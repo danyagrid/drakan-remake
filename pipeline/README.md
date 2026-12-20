@@ -1,6 +1,6 @@
 # pipeline/ — asset pipeline & reverse-engineering scripts (owned by Claude Code) 🥞
 
-Handbook of the game's mechanics: `REPORT_FOR_GEMINI.md`. Code health and safety: `REFACTORING_NOTES.md`.
+**Safeguards (binding): `SAFEGUARDS.md`.** Handbook of the game's mechanics: `REPORT_FOR_GEMINI.md`. Code health and safety: `REFACTORING_NOTES.md`.
 
 ## Export a level (Python 3, standard library only)
 

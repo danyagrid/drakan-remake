@@ -16,7 +16,7 @@
 ## New in v7
 - `fx/fx.json` (fireball sprites and values, surfaces), `extras.surface` on world materials, and `params.cutscenes` on triggers (22 triggers start NPC scenes). Class 0x0F is `ladder` (it was `ammo`). The unreversed classes now carry readable names: turret, bow, rope, force_field, weather, and others.
 
-## Safety (owner's rule: no data loss, ever)
+## Safety (binding rules: `pipeline/SAFEGUARDS.md`)
 - The exporter empties only its own earlier export. Output paths only replace a file of the same kind.
 - Saves never delete: unreadable saves are kept, and overwriting asks YES/NO.
 - Nothing leaves the device. No personal data in git. `npm audit` reports 0 vulnerabilities.

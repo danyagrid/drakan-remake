@@ -2,6 +2,8 @@
 
 For Gemini (engine) and the project owner. Written by Claude (pipeline), 2026-12-20.
 
+**First read `pipeline/SAFEGUARDS.md`.** Its rules bind all of us, always: nothing outside the project folder, no data loss, privacy first.
+
 Everything here comes from the retail game files and the export. Values marked ✓ were read from the
 game (`"verified": true` in `balance.json`). Values marked ~ are estimates (`"verified": false`).
 OpenDrakan was used as a guide for file formats only, by reading its headers. No code was copied from it.

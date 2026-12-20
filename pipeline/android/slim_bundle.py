@@ -2,7 +2,9 @@
 
 python pipeline/android/slim_bundle.py --bundle <export dir> --level ruined_village --level wartok_canyons --zip-out <out.zip>
 
-Left out: original cutscenes, logic, atmosphere, music, unused sounds and models, menu textures other than the main picture and maps.
+Kept besides the levels: fireball effects and surface sounds (fx/), swing and grunt sounds, the menu crystals, the HUD
+pictures, and the scenes that the chosen levels' triggers start, with their actors and voices.
+Left out: other cutscenes, logic, atmosphere, music, unused sounds and models, other menu textures.
 """
 import argparse
 import json
@@ -45,13 +47,28 @@ def main():
     keep = {"balance.json", "classes.json", "menu/menu.json", menu["picture"], "models/rynn.glb", "audio/original/newfireball_8.wav",
             "audio/original/fire_ball_explosion.wav"}
     keep |= {f for f in files if re.fullmatch(r"audio/[^/]+", f)}
-    keep |= set(strings(menu["sounds"])) | set(strings(load("classes.json")["classes"]["dragon"]["fields"]))
+    classes = load("classes.json")["classes"]
+    keep |= set(strings(menu["sounds"])) | set(strings(classes["dragon"]["fields"]))
+    # Sword swooshes of every weapon and Rynn's attack grunts (engine: Engine.loadOriginalSounds).
+    keep |= {v for c in classes.values() for k in ("Swoosh Sounds", "Attack Grunts") for v in strings(c["fields"].get(k, []))}
+    # Fireball sprites and values, and the footstep sounds of every surface.
+    if "fx/fx.json" in files:
+        keep |= {"fx/fx.json"} | set(strings(load("fx/fx.json")))
+    # Spinning menu crystals and the retro HUD pictures (engine: MenuCrystals, RetroHud).
+    keep |= {v for v in strings({k: menu.get(k) for k in ("innerRing", "outerRing", "buttons")}) if v.endswith(".glb")}
+    keep |= {"menu/icons/1021.png", "menu/icons/1015.png"}
     words = set()
     for level in args.level:
         doc = load("levels/%s/level.json" % level)
         words |= set(strings(doc))
         keep |= {"levels/%s/level.json" % level, doc["intro"]["cutscene"]} | {c["mesh"] for c in doc["chunks"]}
         keep |= set(strings(menu["maps"].get(level, {}).get("map", "")))
+        # NPC scenes that this level's triggers start, with everything they name (models, voices).
+        for entity in doc["entities"]:
+            for scene in entity["params"].get("cutscenes") or []:
+                rel = "levels/%s/cutscenes/%s.json" % (level, scene)
+                if rel in files:
+                    keep |= {rel} | set(strings(load(rel)))
     keep |= {f for f in files if f.startswith("models/") and (f in words or os.path.basename(f)[:-4] in words)}
     keep &= files
 
