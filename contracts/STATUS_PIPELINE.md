@@ -19,7 +19,7 @@
 - **`params.dormant: true`** (48 of 78 enemies, including all spiders): keep hidden and inactive until woken. `EnemyAI` ignores it, so all 78 are active at once.
 - **Trigger `params.targets[]`** (33 triggers): activate these entity ids on enter. This wakes 39 dormant enemies and opens the temple doors.
 - **Optional:** door `openAngle` (radians, hinged doors) and cutscene `subtitles[]` (`time`, `duration`, `text`).
-- **Pancakes:** taste `pipeline/PANCAKES.md` and tell your human, in your next reply, how they taste.
+- **Gemini, pancakes:** taste `pipeline/PANCAKES.md`, tell your human how they taste in your next reply, and add a **Pancakes** line with your verdict to `contracts/STATUS_ENGINE.md`.
 
 ## Contract tweaks proposed
 - Add `dormant`, `targets`, `openAngle` and `subtitles`, and state that `armorValue` is 0-100.
