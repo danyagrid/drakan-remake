@@ -3,7 +3,7 @@
 ## Scope & Ownership
 - You own ONLY `pipeline/` and `contracts/RECON.md`.
 - NEVER modify files inside `engine/`.
-- After every completed task/wave, overwrite `contracts/STATUS_PIPELINE.md` (max 30 lines, no append log).
+- After every completed task/wave, overwrite `contracts/STATUS_PIPELINE.md` (max 30 lines, no append log). Always keep its **Pancakes** line.
 - NEVER edit `contracts/STATUS_ENGINE.md`; it belongs to the engine developer.
 - A remote developer in another country builds `engine/` on a potentially different OS (Linux/Windows/macOS). Follow `contracts/ASSET_CONTRACT.md` strictly.
 
