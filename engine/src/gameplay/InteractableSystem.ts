@@ -1,0 +1,816 @@
+import * as THREE from 'three';
+import type { AudioManager } from '../audio/AudioManager';
+import type { EventBus } from '../core/EventBus';
+import type { InputManager } from '../core/InputManager';
+import type {
+  DestructibleDropSpec,
+  EntityDef,
+  EntityType,
+  InteractPromptState,
+} from '../core/types';
+import type { CollisionWorld } from '../world/CollisionWorld';
+import type { SpawnedEntity, WorldManager } from '../world/WorldManager';
+import { formatItemName, type Inventory } from './Inventory';
+
+const INTERACT_RADIUS = 2.65;
+const DOOR_ANIM_DURATION = 1.1;
+const LEVER_ANIM_DURATION = 0.35;
+const DEBRIS_POOL_SIZE = 24;
+const DEBRIS_GRAVITY = 16.0;
+const DEBRIS_LIFETIME = 1.25;
+
+export interface DestructibleTarget {
+  readonly id: string;
+  readonly position: THREE.Vector3;
+  readonly hitRadius: number;
+  readonly height: number;
+  alive: boolean;
+}
+
+interface PickupRecord {
+  id: string;
+  type: EntityType;
+  root: THREE.Group;
+  bodyPivot: THREE.Group;
+  baseY: number;
+  phase: number;
+  collected: boolean;
+  params: Record<string, unknown>;
+  label: string;
+}
+
+interface LeverRecord {
+  id: string;
+  root: THREE.Group;
+  handlePivot?: THREE.Group;
+  active: boolean;
+  animProgress: number;
+  targetId: string | null;
+  requiresKey: string | null;
+}
+
+interface DoorRecord {
+  id: string;
+  root: THREE.Group;
+  closedPos: THREE.Vector3;
+  openPos: THREE.Vector3;
+  open: boolean;
+  animProgress: number;
+  locked: boolean;
+  requiresKey: string | null;
+  collisionActive: boolean;
+  collisionChunkId: string;
+  halfWidth: number;
+  halfDepth: number;
+  height: number;
+}
+
+interface DestructibleRecord extends DestructibleTarget {
+  root: THREE.Group;
+  bodyPivot: THREE.Group;
+  hp: number;
+  maxHp: number;
+  hitShakeTimer: number;
+  drops: DestructibleDropSpec[];
+  collisionChunkId: string;
+}
+
+interface TriggerRecord {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  radiusSq: number;
+  event: string;
+  once: boolean;
+  fired: boolean;
+  inside: boolean;
+}
+
+interface DebrisParticle {
+  mesh: THREE.Mesh;
+  active: boolean;
+  life: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  groundY: number;
+}
+
+type InteractCandidateKind = 'none' | 'pickup' | 'lever' | 'door';
+
+export class InteractableSystem {
+  private readonly worldManager: WorldManager;
+  private readonly collisionWorld: CollisionWorld;
+  private readonly inventory: Inventory;
+  private readonly audioManager: AudioManager;
+  private readonly eventBus: EventBus;
+
+  private readonly pickups: PickupRecord[] = [];
+  private readonly levers: LeverRecord[] = [];
+  private readonly doors: DoorRecord[] = [];
+  private readonly doorsById = new Map<string, DoorRecord>();
+  private readonly destructibles: DestructibleRecord[] = [];
+  private readonly triggers: TriggerRecord[] = [];
+
+  private readonly debrisGroup = new THREE.Group();
+  private readonly debrisGeo: THREE.BoxGeometry;
+  private readonly debrisMat: THREE.MeshStandardMaterial;
+  private readonly debrisPool: DebrisParticle[] = [];
+  private nextDebrisIdx = 0;
+  private dynamicDropCounter = 0;
+  private elapsed = 0;
+
+  private readonly _promptState: InteractPromptState = {
+    visible: false,
+    key: 'E',
+    text: '',
+    targetId: '',
+  };
+  private _bestKind: InteractCandidateKind = 'none';
+  private _bestIndex = -1;
+
+  // Pooled temporaries for zero-allocation hot loops.
+  private readonly _toTarget = new THREE.Vector3();
+
+  constructor(
+    worldManager: WorldManager,
+    collisionWorld: CollisionWorld,
+    inventory: Inventory,
+    audioManager: AudioManager,
+    eventBus: EventBus,
+  ) {
+    this.worldManager = worldManager;
+    this.collisionWorld = collisionWorld;
+    this.inventory = inventory;
+    this.audioManager = audioManager;
+    this.eventBus = eventBus;
+
+    this.debrisGroup.name = 'debris_pool';
+    this.debrisGeo = new THREE.BoxGeometry(0.18, 0.08, 0.34);
+    this.debrisMat = new THREE.MeshStandardMaterial({ color: '#854d0e', roughness: 0.88 });
+
+    for (let i = 0; i < DEBRIS_POOL_SIZE; i += 1) {
+      const mesh = new THREE.Mesh(this.debrisGeo, this.debrisMat);
+      mesh.visible = false;
+      mesh.castShadow = true;
+      this.debrisGroup.add(mesh);
+      this.debrisPool.push({
+        mesh,
+        active: false,
+        life: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        rx: 0,
+        ry: 0,
+        rz: 0,
+        groundY: 0,
+      });
+    }
+
+    this.worldManager.rootGroup.add(this.debrisGroup);
+  }
+
+  registerFromEntities(entities: readonly SpawnedEntity[]): void {
+    this.clear();
+
+    for (let i = 0; i < entities.length; i += 1) {
+      const spawned = entities[i];
+      const def = spawned.def;
+
+      switch (def.type) {
+        case 'pickup_weapon':
+        case 'pickup_potion':
+        case 'pickup_key':
+        case 'pickup_armor':
+          this.registerPickup(spawned, i);
+          break;
+
+        case 'lever': {
+          const targetId = typeof def.params.targetId === 'string' && def.params.targetId.length > 0
+            ? def.params.targetId
+            : null;
+          const requiresKey = typeof def.params.requiresKey === 'string' && def.params.requiresKey.length > 0
+            ? def.params.requiresKey
+            : null;
+          this.levers.push({
+            id: def.id,
+            root: spawned.root,
+            handlePivot: spawned.handlePivot,
+            active: false,
+            animProgress: 0,
+            targetId,
+            requiresKey,
+          });
+          break;
+        }
+
+        case 'door': {
+          const locked = def.params.locked === true;
+          const requiresKey = typeof def.params.requiresKey === 'string' && def.params.requiresKey.length > 0
+            ? def.params.requiresKey
+            : null;
+          const rawOffset = Array.isArray(def.params.openOffset) && def.params.openOffset.length >= 3
+            ? def.params.openOffset
+            : [0, 3.5, 0];
+          const ox = typeof rawOffset[0] === 'number' ? rawOffset[0] : 0;
+          const oy = typeof rawOffset[1] === 'number' ? rawOffset[1] : 3.5;
+          const oz = typeof rawOffset[2] === 'number' ? rawOffset[2] : 0;
+
+          const closedPos = spawned.root.position.clone();
+          const openPos = new THREE.Vector3(closedPos.x + ox, closedPos.y + oy, closedPos.z + oz);
+          const collisionChunkId = `door_${def.id}`;
+
+          spawned.root.updateMatrixWorld(true);
+          this.collisionWorld.addChunk(collisionChunkId, spawned.root);
+
+          const door: DoorRecord = {
+            id: def.id,
+            root: spawned.root,
+            closedPos,
+            openPos,
+            open: false,
+            animProgress: 0,
+            locked,
+            requiresKey,
+            collisionActive: true,
+            collisionChunkId,
+            halfWidth: 1.75,
+            halfDepth: 0.65,
+            height: 3.5,
+          };
+          this.doors.push(door);
+          this.doorsById.set(door.id, door);
+          break;
+        }
+
+        case 'prop_destructible': {
+          const maxHp = typeof def.params.hp === 'number' && def.params.hp > 0 ? def.params.hp : 15;
+          const rawDrops = Array.isArray(def.params.drops) ? def.params.drops : [];
+          const drops: DestructibleDropSpec[] = [];
+          for (let d = 0; d < rawDrops.length; d += 1) {
+            const candidate = rawDrops[d] as Partial<DestructibleDropSpec>;
+            if (candidate && typeof candidate.type === 'string') {
+              drops.push({
+                type: candidate.type as EntityType,
+                params: candidate.params && typeof candidate.params === 'object' ? candidate.params : {},
+                chance: typeof candidate.chance === 'number' ? candidate.chance : 1.0,
+              });
+            }
+          }
+
+          const collisionChunkId = `destructible_${def.id}`;
+          spawned.root.updateMatrixWorld(true);
+          this.collisionWorld.addChunk(collisionChunkId, spawned.root);
+
+          this.destructibles.push({
+            id: def.id,
+            root: spawned.root,
+            bodyPivot: spawned.bodyPivot,
+            position: new THREE.Vector3(def.position[0], def.position[1], def.position[2]),
+            hp: maxHp,
+            maxHp,
+            hitRadius: 0.58,
+            height: 1.0,
+            alive: true,
+            hitShakeTimer: 0,
+            drops,
+            collisionChunkId,
+          });
+          break;
+        }
+
+        case 'trigger': {
+          const radius = typeof def.params.radius === 'number' && def.params.radius > 0
+            ? def.params.radius
+            : 2.5;
+          const event = typeof def.params.event === 'string' ? def.params.event : def.id;
+          const once = def.params.once !== false;
+          this.triggers.push({
+            id: def.id,
+            x: def.position[0],
+            y: def.position[1],
+            z: def.position[2],
+            radiusSq: radius * radius,
+            event,
+            once,
+            fired: false,
+            inside: false,
+          });
+          break;
+        }
+
+        default:
+          break;
+      }
+    }
+  }
+
+  fixedUpdate(
+    dt: number,
+    playerPos: THREE.Vector3,
+    playerForward: THREE.Vector3,
+    input: InputManager,
+  ): void {
+    this.updateAnimationsAndDebris(dt, playerPos);
+    this.evaluateTriggers(playerPos);
+    this.selectBestInteractable(playerPos, playerForward);
+
+    if (this._promptState.visible && input.wasKeyPressed('KeyE')) {
+      this.executeInteraction(this._bestKind, this._bestIndex);
+      this.selectBestInteractable(playerPos, playerForward);
+    }
+  }
+
+  fixedUpdateVisualsOnly(dt: number): void {
+    this._promptState.visible = false;
+    this._promptState.text = '';
+    this._promptState.targetId = '';
+    this._bestKind = 'none';
+    this._bestIndex = -1;
+    this.updateAnimationsAndDebris(dt, null);
+  }
+
+  damageDestructible(id: string, damage: number): boolean {
+    let target: DestructibleRecord | null = null;
+    for (let i = 0; i < this.destructibles.length; i += 1) {
+      if (this.destructibles[i].id === id) {
+        target = this.destructibles[i];
+        break;
+      }
+    }
+    if (!target || !target.alive) {
+      return false;
+    }
+
+    target.hp -= damage;
+    target.hitShakeTimer = 0.16;
+
+    if (target.hp > 0) {
+      return true;
+    }
+
+    target.alive = false;
+    this.collisionWorld.removeChunk(target.collisionChunkId);
+    this.worldManager.removeDynamicObject(target.root);
+    this.spawnDebrisBurst(target.position.x, target.position.y + 0.45, target.position.z, target.position.y);
+    this.audioManager.play('barrel_break', 0.9);
+
+    this.eventBus.emit('destructible:broken', {
+      entityId: target.id,
+      position: [target.position.x, target.position.y, target.position.z],
+    });
+
+    this.spawnDrops(target);
+    return true;
+  }
+
+  getDestructibles(): readonly DestructibleTarget[] {
+    return this.destructibles;
+  }
+
+  getPromptState(): Readonly<InteractPromptState> {
+    return this._promptState;
+  }
+
+  clear(): void {
+    this.pickups.length = 0;
+    this.levers.length = 0;
+    this.doors.length = 0;
+    this.doorsById.clear();
+    this.destructibles.length = 0;
+    this.triggers.length = 0;
+    this._promptState.visible = false;
+    this._promptState.text = '';
+    this._promptState.targetId = '';
+    this._bestKind = 'none';
+    this._bestIndex = -1;
+    this.elapsed = 0;
+    this.dynamicDropCounter = 0;
+
+    for (let i = 0; i < this.debrisPool.length; i += 1) {
+      this.debrisPool[i].active = false;
+      this.debrisPool[i].life = 0;
+      this.debrisPool[i].mesh.visible = false;
+    }
+  }
+
+  dispose(): void {
+    this.clear();
+    this.worldManager.rootGroup.remove(this.debrisGroup);
+    this.debrisGeo.dispose();
+    this.debrisMat.dispose();
+  }
+
+  private registerPickup(spawned: SpawnedEntity, index: number): void {
+    const def = spawned.def;
+    let label = 'Item';
+
+    if (def.type === 'pickup_weapon') {
+      const weaponId = typeof def.params.weaponId === 'string' ? def.params.weaponId : 'sword';
+      label = formatItemName(weaponId);
+    } else if (def.type === 'pickup_potion') {
+      const healAmount = typeof def.params.healAmount === 'number' ? def.params.healAmount : 25;
+      label = healAmount >= 75 ? 'Blue Potion (+100 HP)' : 'Red Potion (+25 HP)';
+    } else if (def.type === 'pickup_key') {
+      const keyId = typeof def.params.keyId === 'string' ? def.params.keyId : def.id;
+      label = typeof def.params.label === 'string' ? def.params.label : formatItemName(keyId);
+    } else if (def.type === 'pickup_armor') {
+      const armorValue = typeof def.params.armorValue === 'number' ? def.params.armorValue : 25;
+      label = `Armor (+${Math.round(armorValue)})`;
+    }
+
+    this.pickups.push({
+      id: def.id,
+      type: def.type,
+      root: spawned.root,
+      bodyPivot: spawned.bodyPivot,
+      baseY: spawned.bodyPivot.position.y,
+      phase: index * 1.13,
+      collected: false,
+      params: def.params,
+      label,
+    });
+  }
+
+  private updateAnimationsAndDebris(dt: number, playerPos: THREE.Vector3 | null): void {
+    this.elapsed += dt;
+
+    for (let i = 0; i < this.pickups.length; i += 1) {
+      const p = this.pickups[i];
+      if (p.collected) {
+        continue;
+      }
+      p.bodyPivot.position.y = p.baseY + Math.sin(this.elapsed * 2.6 + p.phase) * 0.08;
+      p.bodyPivot.rotation.y += dt * 1.25;
+    }
+
+    for (let i = 0; i < this.levers.length; i += 1) {
+      const lever = this.levers[i];
+      const target = lever.active ? 1 : 0;
+      if (lever.animProgress !== target) {
+        const step = dt / LEVER_ANIM_DURATION;
+        if (lever.animProgress < target) {
+          lever.animProgress = Math.min(1, lever.animProgress + step);
+        } else {
+          lever.animProgress = Math.max(0, lever.animProgress - step);
+        }
+        if (lever.handlePivot) {
+          lever.handlePivot.rotation.x = -0.55 + lever.animProgress * 1.1;
+        }
+      }
+    }
+
+    for (let i = 0; i < this.doors.length; i += 1) {
+      const door = this.doors[i];
+      const target = door.open ? 1 : 0;
+      if (door.animProgress !== target) {
+        const step = dt / DOOR_ANIM_DURATION;
+        if (door.animProgress < target) {
+          door.animProgress = Math.min(1, door.animProgress + step);
+        } else {
+          door.animProgress = Math.max(0, door.animProgress - step);
+        }
+        const u = door.animProgress;
+        const smooth = u * u * (3 - 2 * u);
+        door.root.position.lerpVectors(door.closedPos, door.openPos, smooth);
+      }
+
+      if (!door.open && door.animProgress <= 0.05 && !door.collisionActive) {
+        const blockedByPlayer = playerPos !== null &&
+          Math.abs(playerPos.x - door.closedPos.x) < door.halfWidth &&
+          Math.abs(playerPos.z - door.closedPos.z) < door.halfDepth &&
+          playerPos.y < door.closedPos.y + door.height &&
+          playerPos.y + 1.7 > door.closedPos.y;
+        if (!blockedByPlayer) {
+          door.root.updateMatrixWorld(true);
+          this.collisionWorld.addChunk(door.collisionChunkId, door.root);
+          door.collisionActive = true;
+        }
+      }
+    }
+
+    for (let i = 0; i < this.destructibles.length; i += 1) {
+      const d = this.destructibles[i];
+      if (!d.alive || d.hitShakeTimer <= 0) {
+        continue;
+      }
+      d.hitShakeTimer = Math.max(0, d.hitShakeTimer - dt);
+      if (d.hitShakeTimer > 0) {
+        const wobble = Math.sin(d.hitShakeTimer * 55) * 0.08;
+        d.bodyPivot.rotation.z = wobble;
+      } else {
+        d.bodyPivot.rotation.z = 0;
+      }
+    }
+
+    for (let i = 0; i < this.debrisPool.length; i += 1) {
+      const p = this.debrisPool[i];
+      if (!p.active) {
+        continue;
+      }
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.active = false;
+        p.mesh.visible = false;
+        continue;
+      }
+      p.vy -= DEBRIS_GRAVITY * dt;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y += p.vy * dt;
+      p.mesh.position.z += p.vz * dt;
+      if (p.mesh.position.y < p.groundY + 0.04) {
+        p.mesh.position.y = p.groundY + 0.04;
+        p.vy = -p.vy * 0.3;
+        p.vx *= 0.68;
+        p.vz *= 0.68;
+      }
+      p.mesh.rotation.x += p.rx * dt;
+      p.mesh.rotation.y += p.ry * dt;
+      p.mesh.rotation.z += p.rz * dt;
+      const scale = Math.min(1, p.life / 0.35);
+      p.mesh.scale.setScalar(scale);
+    }
+  }
+
+  private evaluateTriggers(playerPos: THREE.Vector3): void {
+    for (let i = 0; i < this.triggers.length; i += 1) {
+      const tr = this.triggers[i];
+      if (tr.once && tr.fired) {
+        continue;
+      }
+      const dx = playerPos.x - tr.x;
+      const dy = playerPos.y - tr.y;
+      const dz = playerPos.z - tr.z;
+      const distSq = dx * dx + dz * dz;
+      const isInside = distSq <= tr.radiusSq && Math.abs(dy) <= 3.0;
+      if (isInside && !tr.inside) {
+        tr.inside = true;
+        tr.fired = true;
+        this.eventBus.emit('trigger:entered', { triggerId: tr.id, event: tr.event });
+      } else if (!isInside) {
+        tr.inside = false;
+      }
+    }
+  }
+
+  private selectBestInteractable(playerPos: THREE.Vector3, playerForward: THREE.Vector3): void {
+    let bestScore = Infinity;
+    let bestKind: InteractCandidateKind = 'none';
+    let bestIndex = -1;
+    let bestText = '';
+    let bestTargetId = '';
+
+    const maxSq = INTERACT_RADIUS * INTERACT_RADIUS;
+
+    for (let i = 0; i < this.pickups.length; i += 1) {
+      const p = this.pickups[i];
+      if (p.collected) {
+        continue;
+      }
+      const score = this.scoreCandidate(playerPos, playerForward, p.root.position, maxSq);
+      if (score < bestScore) {
+        bestScore = score;
+        bestKind = 'pickup';
+        bestIndex = i;
+        bestText = `Pick up ${p.label}`;
+        bestTargetId = p.id;
+      }
+    }
+
+    for (let i = 0; i < this.levers.length; i += 1) {
+      const l = this.levers[i];
+      const score = this.scoreCandidate(playerPos, playerForward, l.root.position, maxSq);
+      if (score < bestScore) {
+        bestScore = score;
+        bestKind = 'lever';
+        bestIndex = i;
+        bestText = l.active ? 'Reset Lever' : 'Pull Lever';
+        bestTargetId = l.id;
+      }
+    }
+
+    for (let i = 0; i < this.doors.length; i += 1) {
+      const d = this.doors[i];
+      const score = this.scoreCandidate(playerPos, playerForward, d.closedPos, (INTERACT_RADIUS + 0.55) * (INTERACT_RADIUS + 0.55));
+      if (score < bestScore) {
+        bestScore = score;
+        bestKind = 'door';
+        bestIndex = i;
+        if (d.open) {
+          bestText = 'Close Gate';
+        } else if (d.requiresKey && !this.inventory.hasKey(d.requiresKey)) {
+          bestText = `Locked (${formatItemName(d.requiresKey)} required)`;
+        } else if (d.locked) {
+          bestText = 'Locked Gate';
+        } else {
+          bestText = 'Open Gate';
+        }
+        bestTargetId = d.id;
+      }
+    }
+
+    this._bestKind = bestKind;
+    this._bestIndex = bestIndex;
+    this._promptState.visible = bestKind !== 'none';
+    this._promptState.key = 'E';
+    this._promptState.text = bestText;
+    this._promptState.targetId = bestTargetId;
+  }
+
+  private scoreCandidate(
+    playerPos: THREE.Vector3,
+    playerForward: THREE.Vector3,
+    targetPos: THREE.Vector3,
+    maxDistSq: number,
+  ): number {
+    this._toTarget.set(
+      targetPos.x - playerPos.x,
+      targetPos.y - playerPos.y,
+      targetPos.z - playerPos.z,
+    );
+    const horizSq = this._toTarget.x * this._toTarget.x + this._toTarget.z * this._toTarget.z;
+    if (horizSq > maxDistSq || Math.abs(this._toTarget.y) > 2.4) {
+      return Infinity;
+    }
+    const dist = Math.sqrt(Math.max(1e-5, horizSq));
+    const dot = (this._toTarget.x * playerForward.x + this._toTarget.z * playerForward.z) / dist;
+    return dist - Math.max(-0.2, dot) * 0.65;
+  }
+
+  private executeInteraction(kind: InteractCandidateKind, index: number): void {
+    if (index < 0) {
+      return;
+    }
+
+    if (kind === 'pickup') {
+      const p = this.pickups[index];
+      if (!p || p.collected) {
+        return;
+      }
+      p.collected = true;
+      this.worldManager.removeDynamicObject(p.root);
+      this.audioManager.play('pickup', 0.85);
+
+      let itemId = p.id;
+      let label = p.label;
+
+      if (p.type === 'pickup_weapon') {
+        itemId = typeof p.params.weaponId === 'string' ? p.params.weaponId : 'sword';
+        const res = this.inventory.addWeapon(itemId);
+        label = res.label;
+      } else if (p.type === 'pickup_potion') {
+        const healAmount = typeof p.params.healAmount === 'number' ? p.params.healAmount : 25;
+        const res = this.inventory.addPotionByHealAmount(healAmount);
+        itemId = `potion_${res.kind}`;
+        label = res.label;
+      } else if (p.type === 'pickup_key') {
+        itemId = typeof p.params.keyId === 'string' ? p.params.keyId : p.id;
+        const customLabel = typeof p.params.label === 'string' ? p.params.label : undefined;
+        const res = this.inventory.addKey(itemId, customLabel);
+        label = res.label;
+      } else if (p.type === 'pickup_armor') {
+        const armorVal = typeof p.params.armorValue === 'number' ? p.params.armorValue : 25;
+        const res = this.inventory.addArmor(armorVal);
+        itemId = 'armor';
+        label = `Armor (${res.armorValue})`;
+      }
+
+      this.eventBus.emit('pickup:collected', {
+        entityId: p.id,
+        type: p.type,
+        itemId,
+        label,
+      });
+      return;
+    }
+
+    if (kind === 'lever') {
+      const lever = this.levers[index];
+      if (!lever) {
+        return;
+      }
+      if (lever.requiresKey && !this.inventory.hasKey(lever.requiresKey)) {
+        this.audioManager.play('locked', 0.75);
+        this.eventBus.emit('door:locked', {
+          doorId: lever.targetId ?? lever.id,
+          requiresKey: lever.requiresKey,
+        });
+        return;
+      }
+
+      lever.active = !lever.active;
+      this.audioManager.play('lever', 0.85);
+      this.eventBus.emit('lever:toggled', {
+        leverId: lever.id,
+        targetId: lever.targetId,
+        active: lever.active,
+      });
+
+      if (lever.targetId) {
+        this.setDoorOpen(lever.targetId, lever.active, true);
+      }
+      return;
+    }
+
+    if (kind === 'door') {
+      const door = this.doors[index];
+      if (!door) {
+        return;
+      }
+      if (door.open) {
+        this.setDoorOpen(door.id, false, false);
+        return;
+      }
+      if (door.requiresKey) {
+        if (!this.inventory.hasKey(door.requiresKey)) {
+          this.audioManager.play('locked', 0.75);
+          this.eventBus.emit('door:locked', { doorId: door.id, requiresKey: door.requiresKey });
+          return;
+        }
+        door.locked = false;
+      } else if (door.locked) {
+        this.audioManager.play('locked', 0.75);
+        this.eventBus.emit('door:locked', { doorId: door.id, requiresKey: null });
+        return;
+      }
+      this.setDoorOpen(door.id, true, false);
+    }
+  }
+
+  private setDoorOpen(doorId: string, open: boolean, unlock: boolean): void {
+    const door = this.doorsById.get(doorId);
+    if (!door) {
+      return;
+    }
+    if (unlock) {
+      door.locked = false;
+    }
+    if (door.open === open) {
+      return;
+    }
+    door.open = open;
+    this.audioManager.play('door_open', 0.9);
+    if (open) {
+      if (door.collisionActive) {
+        this.collisionWorld.removeChunk(door.collisionChunkId);
+        door.collisionActive = false;
+      }
+      this.eventBus.emit('door:opened', { doorId: door.id });
+    } else {
+      this.eventBus.emit('door:closed', { doorId: door.id });
+    }
+  }
+
+  private spawnDrops(source: DestructibleRecord): void {
+    for (let i = 0; i < source.drops.length; i += 1) {
+      const drop = source.drops[i];
+      const chance = drop.chance ?? 1.0;
+      if (Math.random() > chance) {
+        continue;
+      }
+
+      this.dynamicDropCounter += 1;
+      const offsetX = source.drops.length > 1 ? (i - (source.drops.length - 1) * 0.5) * 0.55 : 0;
+      const dropDef: EntityDef = {
+        id: `${source.id}_drop_${this.dynamicDropCounter}`,
+        type: drop.type,
+        position: [source.position.x + offsetX, source.position.y + 0.08, source.position.z],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        model: null,
+        params: drop.params ? { ...drop.params } : {},
+      };
+      const spawned = this.worldManager.spawnDynamicEntity(dropDef);
+      this.registerPickup(spawned, this.pickups.length);
+    }
+  }
+
+  private spawnDebrisBurst(x: number, y: number, z: number, groundY: number): void {
+    const count = 8;
+    for (let i = 0; i < count; i += 1) {
+      const p = this.debrisPool[this.nextDebrisIdx];
+      this.nextDebrisIdx = (this.nextDebrisIdx + 1) % this.debrisPool.length;
+
+      const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+      const speed = 1.6 + Math.random() * 2.2;
+      p.active = true;
+      p.life = DEBRIS_LIFETIME * (0.7 + Math.random() * 0.45);
+      p.groundY = groundY;
+      p.vx = Math.cos(angle) * speed;
+      p.vy = 2.6 + Math.random() * 2.6;
+      p.vz = Math.sin(angle) * speed;
+      p.rx = (Math.random() - 0.5) * 10;
+      p.ry = (Math.random() - 0.5) * 10;
+      p.rz = (Math.random() - 0.5) * 10;
+      p.mesh.position.set(x, y, z);
+      p.mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+      p.mesh.scale.setScalar(1);
+      p.mesh.visible = true;
+    }
+  }
+}

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { AudioManager } from '../../audio/AudioManager';
+import type { EventBus } from '../../core/EventBus';
 import type { InputManager, MouseDelta } from '../../core/InputManager';
 import type {
   ModeDebugInfo,
@@ -9,6 +11,7 @@ import type {
   SpawnTransform,
   WaterQueryResult,
 } from '../../core/types';
+import type { AnimationSystem } from '../../render/AnimationSystem';
 import type { RendererManager } from '../../render/RendererManager';
 import type { CapsuleResolution, CollisionWorld } from '../../world/CollisionWorld';
 import type { WorldManager } from '../../world/WorldManager';
@@ -45,12 +48,17 @@ export class OnFootMode implements IControlMode {
   private readonly collisionWorld: CollisionWorld;
   private readonly worldManager: WorldManager;
   private readonly rendererManager: RendererManager;
+  private readonly animationSystem: AnimationSystem;
+  private readonly audioManager: AudioManager;
+  private readonly eventBus: EventBus;
   private readonly scene: THREE.Scene;
   private balance: PlayerBalance;
 
   // Lightweight procedural Rynn placeholder avatar.
   private readonly avatarGroup = new THREE.Group();
   private readonly bodyPivot = new THREE.Group();
+  private readonly weaponPivot = new THREE.Group();
+  private readonly weaponBladeMesh: THREE.Mesh;
   private readonly capeMesh: THREE.Mesh;
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
@@ -66,13 +74,15 @@ export class OnFootMode implements IControlMode {
   private swimming = false;
   private submerged = false;
   private inWater = false;
+  private wasInWater = false;
   private oxygen = 30;
   private maxOxygen = 30;
   private dodgeTimer = 0;
   private dodgeCooldownTimer = 0;
   private coyoteTimer = 0;
   private jumpBufferTimer = 0;
-  private animPhase = 0;
+  private blocking = false;
+  private dead = false;
   private locomotionState: PlayerLocomotionState = 'ground';
 
   // Camera state.
@@ -125,6 +135,9 @@ export class OnFootMode implements IControlMode {
     collisionWorld: CollisionWorld,
     worldManager: WorldManager,
     rendererManager: RendererManager,
+    animationSystem: AnimationSystem,
+    audioManager: AudioManager,
+    eventBus: EventBus,
     balance: PlayerBalance,
   ) {
     this.scene = scene;
@@ -132,6 +145,9 @@ export class OnFootMode implements IControlMode {
     this.collisionWorld = collisionWorld;
     this.worldManager = worldManager;
     this.rendererManager = rendererManager;
+    this.animationSystem = animationSystem;
+    this.audioManager = audioManager;
+    this.eventBus = eventBus;
     this.balance = balance;
     this.maxOxygen = balance.oxygenSeconds.value;
     this.oxygen = this.maxOxygen;
@@ -168,18 +184,65 @@ export class OnFootMode implements IControlMode {
     this.capeMesh.castShadow = true;
     this.bodyPivot.add(this.capeMesh);
 
-    // Subtle visor/front marker to read facing direction clearly against night backgrounds.
+    // Subtle front crest to read facing direction clearly against night backgrounds.
     const crestGeo = new THREE.BoxGeometry(0.14, 0.08, 0.14);
     const crestMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.6, roughness: 0.3 });
     const crestMesh = new THREE.Mesh(crestGeo, crestMat);
     crestMesh.position.set(0, 1.24, -0.24);
     this.bodyPivot.add(crestMesh);
 
-    this.ownedGeometries.push(torsoGeo, headGeo, hairGeo, capeGeo, crestGeo);
-    this.ownedMaterials.push(torsoMat, headMat, hairMat, capeMat, crestMat);
+    // Right-hand weapon pivot driven procedurally by AnimationSystem.
+    this.weaponPivot.name = 'player_weapon_pivot';
+    this.weaponPivot.position.set(0.36, 0.98, -0.18);
+    this.weaponPivot.rotation.set(-0.35, 0, 0);
+
+    const bladeGeo = new THREE.BoxGeometry(0.065, 0.04, 0.9);
+    const bladeMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.88, roughness: 0.22 });
+    this.weaponBladeMesh = new THREE.Mesh(bladeGeo, bladeMat);
+    this.weaponBladeMesh.position.set(0, 0, -0.5);
+    this.weaponBladeMesh.castShadow = true;
+    this.weaponPivot.add(this.weaponBladeMesh);
+
+    const guardGeo = new THREE.BoxGeometry(0.24, 0.05, 0.06);
+    const guardMat = new THREE.MeshStandardMaterial({ color: '#eab308', metalness: 0.78, roughness: 0.3 });
+    const guardMesh = new THREE.Mesh(guardGeo, guardMat);
+    guardMesh.position.set(0, 0, -0.05);
+    this.weaponPivot.add(guardMesh);
+
+    const gripGeo = new THREE.CylinderGeometry(0.024, 0.026, 0.2, 6);
+    gripGeo.rotateX(Math.PI * 0.5);
+    const gripMat = new THREE.MeshStandardMaterial({ color: '#451a03', roughness: 0.9 });
+    const gripMesh = new THREE.Mesh(gripGeo, gripMat);
+    gripMesh.position.set(0, 0, 0.08);
+    this.weaponPivot.add(gripMesh);
+
+    this.weaponPivot.visible = false;
+    this.bodyPivot.add(this.weaponPivot);
+
+    this.ownedGeometries.push(torsoGeo, headGeo, hairGeo, capeGeo, crestGeo, bladeGeo, guardGeo, gripGeo);
+    this.ownedMaterials.push(torsoMat, headMat, hairMat, capeMat, crestMat, bladeMat, guardMat, gripMat);
 
     this.avatarGroup.visible = false;
     this.scene.add(this.avatarGroup);
+  }
+
+  registerAnimation(): void {
+    this.animationSystem.registerActor('player', this.avatarGroup, undefined, {
+      bodyPivot: this.bodyPivot,
+      weaponPivot: this.weaponPivot,
+      capeMesh: this.capeMesh,
+    });
+  }
+
+  setEquippedWeaponVisual(weaponId: string | null): void {
+    if (!weaponId) {
+      this.weaponPivot.visible = false;
+      return;
+    }
+    this.weaponPivot.visible = true;
+    const isBroad = weaponId.includes('broad') || weaponId.includes('great');
+    this.weaponBladeMesh.scale.set(isBroad ? 1.4 : 1.0, 1.0, isBroad ? 1.24 : 1.0);
+    this.weaponBladeMesh.position.z = isBroad ? -0.6 : -0.5;
   }
 
   setBalance(balance: PlayerBalance): void {
@@ -202,15 +265,21 @@ export class OnFootMode implements IControlMode {
     this.swimming = false;
     this.submerged = false;
     this.inWater = false;
+    this.wasInWater = false;
     this.oxygen = this.maxOxygen;
     this.dodgeTimer = 0;
     this.dodgeCooldownTimer = 0;
     this.coyoteTimer = 0;
     this.jumpBufferTimer = 0;
+    this.blocking = false;
+    this.dead = false;
     this.locomotionState = 'ground';
     this.avatarGroup.position.copy(this.feetPos);
     this.avatarGroup.rotation.y = this.facingYaw;
     this.avatarGroup.visible = true;
+    this.bodyPivot.position.set(0, 0, 0);
+    this.bodyPivot.rotation.set(0, 0, 0);
+    this.registerAnimation();
   }
 
   blendFromCamera(pos: THREE.Vector3, quat: THREE.Quaternion, durationSec = 0.75): void {
@@ -227,6 +296,61 @@ export class OnFootMode implements IControlMode {
 
   getAvatarPosition(out: THREE.Vector3): void {
     out.copy(this._interpFeet);
+  }
+
+  getAvatarGroup(): THREE.Group {
+    return this.avatarGroup;
+  }
+
+  getForward(out: THREE.Vector3): void {
+    out.set(-Math.sin(this.facingYaw), 0, -Math.cos(this.facingYaw));
+  }
+
+  getFacingYaw(): number {
+    return this.facingYaw;
+  }
+
+  faceCameraForward(): void {
+    this.facingYaw = this.cameraYaw;
+  }
+
+  isDodging(): boolean {
+    return this.dodgeTimer > 0;
+  }
+
+  isInvulnerable(): boolean {
+    return this.dodgeTimer > 0.04;
+  }
+
+  isSwimming(): boolean {
+    return this.swimming;
+  }
+
+  isSubmerged(): boolean {
+    return this.submerged;
+  }
+
+  getOxygen(): number {
+    return this.oxygen;
+  }
+
+  setBlocking(blocking: boolean): void {
+    this.blocking = blocking;
+  }
+
+  setDead(dead: boolean): void {
+    this.dead = dead;
+    if (dead) {
+      this.blocking = false;
+      this.dodgeTimer = 0;
+      this.velocity.x = 0;
+      this.velocity.z = 0;
+    }
+  }
+
+  applyKnockback(vx: number, vz: number): void {
+    this.velocity.x += vx;
+    this.velocity.z += vz;
   }
 
   enter(transfer?: ModeTransferState): void {
@@ -254,12 +378,14 @@ export class OnFootMode implements IControlMode {
     this.prevFeetPos.copy(this.feetPos);
     this.prevFacingYaw = this.facingYaw;
 
-    // Update orbital angles inside fixedUpdate? Better keep responsive mouse delta applied in updateCamera;
-    // here we read movement keys and cameraYaw to drive camera-relative locomotion.
-    const wantForward = (this.input.isKeyDown('KeyW') || this.input.isKeyDown('ArrowUp') ? 1 : 0) -
-      (this.input.isKeyDown('KeyS') || this.input.isKeyDown('ArrowDown') ? 1 : 0);
-    const wantRight = (this.input.isKeyDown('KeyD') || this.input.isKeyDown('ArrowRight') ? 1 : 0) -
-      (this.input.isKeyDown('KeyA') || this.input.isKeyDown('ArrowLeft') ? 1 : 0);
+    const wantForward = this.dead
+      ? 0
+      : (this.input.isKeyDown('KeyW') || this.input.isKeyDown('ArrowUp') ? 1 : 0) -
+        (this.input.isKeyDown('KeyS') || this.input.isKeyDown('ArrowDown') ? 1 : 0);
+    const wantRight = this.dead
+      ? 0
+      : (this.input.isKeyDown('KeyD') || this.input.isKeyDown('ArrowRight') ? 1 : 0) -
+        (this.input.isKeyDown('KeyA') || this.input.isKeyDown('ArrowLeft') ? 1 : 0);
 
     this._camForward.set(-Math.sin(this.cameraYaw), 0, -Math.cos(this.cameraYaw));
     this._camRight.set(Math.cos(this.cameraYaw), 0, -Math.sin(this.cameraYaw));
@@ -280,14 +406,20 @@ export class OnFootMode implements IControlMode {
     this.inWater = this._waterResult.inWater;
     this.submerged = this._waterResult.submerged;
 
-    // Manage oxygen drain/recovery.
-    if (this.submerged) {
-      this.oxygen = Math.max(0, this.oxygen - dt);
-    } else {
-      this.oxygen = Math.min(this.maxOxygen, this.oxygen + dt * 6.0);
+    if (this.inWater && !this.wasInWater && !this.dead) {
+      this.audioManager.play('splash', 0.85);
+      this.eventBus.emit('water:entered', { volumeId: this._waterResult.volumeId });
+    }
+    this.wasInWater = this.inWater;
+
+    if (!this.dead) {
+      if (this.submerged) {
+        this.oxygen = Math.max(0, this.oxygen - dt);
+      } else {
+        this.oxygen = Math.min(this.maxOxygen, this.oxygen + dt * 6.0);
+      }
     }
 
-    // Automatic swim/dive sub-state transition based on water depth.
     if (this.inWater && this.feetPos.y + SWIM_ENTER_DEPTH < this._waterResult.surfaceY) {
       this.swimming = true;
     } else if (this.swimming) {
@@ -306,7 +438,6 @@ export class OnFootMode implements IControlMode {
       this.stepOnGround(dt, inputLenSq > 1e-5);
     }
 
-    // Re-evaluate water after moving so oxygen/HUD state matches post-step position.
     this.worldManager.queryWater(
       this.feetPos.x,
       this.feetPos.y,
@@ -317,7 +448,22 @@ export class OnFootMode implements IControlMode {
     this.inWater = this._waterResult.inWater;
     this.submerged = this._waterResult.submerged;
 
-    this.input.consumeStepEdges();
+    // Feed locomotion state into AnimationSystem.
+    if (!this.dead) {
+      const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+      if (this.swimming) {
+        const swimNorm = this.balance.swimSpeed.value > 0
+          ? Math.hypot(this.velocity.x, this.velocity.y, this.velocity.z) / this.balance.swimSpeed.value
+          : 0;
+        this.animationSystem.setLocomotion('player', 'swim', swimNorm);
+      } else if (this.grounded && horizSpeed > 0.35) {
+        const isRunning = horizSpeed > this.balance.walkSpeed.value * 1.15;
+        const speedNorm = this.balance.runSpeed.value > 0 ? horizSpeed / this.balance.runSpeed.value : 0.5;
+        this.animationSystem.setLocomotion('player', isRunning ? 'run' : 'walk', speedNorm);
+      } else {
+        this.animationSystem.setLocomotion('player', 'idle', 0);
+      }
+    }
   }
 
   private stepOnGround(dt: number, hasMoveInput: boolean): void {
@@ -328,13 +474,14 @@ export class OnFootMode implements IControlMode {
     const jumpVelocity = this.balance.jumpVelocity.value;
     const gravity = this.balance.gravity.value;
 
-    const shiftHeld = this.input.isKeyDown('ShiftLeft') || this.input.isKeyDown('ShiftRight');
+    const shiftHeld = !this.dead && (this.input.isKeyDown('ShiftLeft') || this.input.isKeyDown('ShiftRight'));
     const dodgePressed =
-      this.input.wasKeyPressed('AltLeft') ||
-      this.input.wasKeyPressed('AltRight') ||
-      this.input.wasKeyPressed('ControlLeft') ||
-      this.input.wasKeyPressed('ControlRight');
-    const jumpPressed = this.input.wasKeyPressed('Space');
+      !this.dead &&
+      (this.input.wasKeyPressed('AltLeft') ||
+        this.input.wasKeyPressed('AltRight') ||
+        this.input.wasKeyPressed('ControlLeft') ||
+        this.input.wasKeyPressed('ControlRight'));
+    const jumpPressed = !this.dead && this.input.wasKeyPressed('Space');
 
     if (jumpPressed) {
       this.jumpBufferTimer = JUMP_BUFFER_TIME;
@@ -351,12 +498,15 @@ export class OnFootMode implements IControlMode {
     if (dodgePressed && this.dodgeTimer <= 0 && this.dodgeCooldownTimer <= 0 && this.grounded) {
       this.dodgeTimer = DODGE_DURATION;
       this.dodgeCooldownTimer = dodgeCooldown;
+      this.blocking = false;
+      this.animationSystem.setGuarding('player', false);
       if (hasMoveInput) {
         this.dodgeDir.copy(this._moveInput);
       } else {
         this.dodgeDir.set(-Math.sin(this.facingYaw), 0, -Math.cos(this.facingYaw));
       }
       this.facingYaw = Math.atan2(-this.dodgeDir.x, -this.dodgeDir.z);
+      this.animationSystem.playAction('player', 'dodge', DODGE_DURATION);
     }
 
     if (this.dodgeTimer > 0) {
@@ -365,7 +515,11 @@ export class OnFootMode implements IControlMode {
       this.velocity.z = this.dodgeDir.z * dodgeSpeed;
       this.locomotionState = 'dodge';
     } else {
-      const targetSpeed = shiftHeld ? runSpeed : walkSpeed;
+      const targetSpeed = this.blocking
+        ? walkSpeed * 0.55
+        : shiftHeld
+          ? runSpeed
+          : walkSpeed;
       const targetVx = hasMoveInput ? this._moveInput.x * targetSpeed : 0;
       const targetVz = hasMoveInput ? this._moveInput.z * targetSpeed : 0;
       const accel = this.grounded ? 18.0 : 7.0;
@@ -373,13 +527,15 @@ export class OnFootMode implements IControlMode {
       this.velocity.x += (targetVx - this.velocity.x) * blend;
       this.velocity.z += (targetVz - this.velocity.z) * blend;
 
-      if (hasMoveInput) {
+      if (this.blocking) {
+        this.facingYaw += shortestAngleDiff(this.facingYaw, this.cameraYaw) * Math.min(1, 14.0 * dt);
+      } else if (hasMoveInput) {
         const targetYaw = Math.atan2(-this._moveInput.x, -this._moveInput.z);
         this.facingYaw += shortestAngleDiff(this.facingYaw, targetYaw) * Math.min(1, 14.0 * dt);
       }
     }
 
-    if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0 && this.dodgeTimer <= 0) {
+    if (!this.blocking && this.jumpBufferTimer > 0 && this.coyoteTimer > 0 && this.dodgeTimer <= 0) {
       this.velocity.y = jumpVelocity;
       this.grounded = false;
       this.coyoteTimer = 0;
@@ -404,24 +560,17 @@ export class OnFootMode implements IControlMode {
     if (this.dodgeTimer <= 0) {
       this.locomotionState = this.grounded ? 'ground' : 'air';
     }
-
-    // Advance subtle procedural bob phase when moving on the ground.
-    const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
-    if (this.grounded && horizSpeed > 0.25) {
-      this.animPhase += dt * (4.0 + horizSpeed * 1.15);
-    } else {
-      this.animPhase += dt * 1.8;
-    }
   }
 
   private stepSwimming(dt: number, hasMoveInput: boolean): void {
     this.dodgeTimer = 0;
     const swimSpeed = this.balance.swimSpeed.value;
-    const ascend = this.input.isKeyDown('Space');
+    const ascend = !this.dead && this.input.isKeyDown('Space');
     const dive =
-      this.input.isKeyDown('KeyC') ||
-      this.input.isKeyDown('ShiftLeft') ||
-      this.input.isKeyDown('ShiftRight');
+      !this.dead &&
+      (this.input.isKeyDown('KeyC') ||
+        this.input.isKeyDown('ShiftLeft') ||
+        this.input.isKeyDown('ShiftRight'));
 
     const targetVx = hasMoveInput ? this._moveInput.x * swimSpeed : 0;
     const targetVz = hasMoveInput ? this._moveInput.z * swimSpeed : 0;
@@ -432,7 +581,6 @@ export class OnFootMode implements IControlMode {
     } else if (dive && !ascend) {
       targetVy = -swimSpeed * 0.85;
     } else if (!this.submerged && this.feetPos.y < this._waterResult.surfaceY - 1.35) {
-      // Mild buoyancy keeps head gently at surface when idling.
       targetVy = 0.5;
     }
 
@@ -448,7 +596,6 @@ export class OnFootMode implements IControlMode {
 
     this.feetPos.addScaledVector(this.velocity, dt);
 
-    // Keep player from rising arbitrarily above surface in open water, without blocking ramp walk-outs.
     if (!this.grounded && this.velocity.y > 0) {
       const capY = ascend ? this._waterResult.surfaceY - 0.55 : this._waterResult.surfaceY - 1.02;
       if (this.feetPos.y > capY) {
@@ -468,7 +615,6 @@ export class OnFootMode implements IControlMode {
     );
     this.grounded = this._capsuleResult.grounded;
     this.locomotionState = this.submerged ? 'swim_underwater' : 'swim_surface';
-    this.animPhase += dt * (2.6 + Math.hypot(this.velocity.x, this.velocity.y, this.velocity.z) * 1.1);
   }
 
   updateCamera(camera: THREE.PerspectiveCamera, alpha: number, frameDt: number): void {
@@ -486,24 +632,6 @@ export class OnFootMode implements IControlMode {
 
     this.avatarGroup.position.copy(this._interpFeet);
     this.avatarGroup.rotation.y = interpYaw;
-
-    // Procedural animation accents on avatar body pivot.
-    if (this.dodgeTimer > 0) {
-      const t = 1 - this.dodgeTimer / DODGE_DURATION;
-      this.bodyPivot.rotation.x = -t * Math.PI * 2;
-      this.bodyPivot.position.y = Math.sin(t * Math.PI) * 0.18;
-      this.capeMesh.rotation.x = 0.55;
-    } else if (this.swimming) {
-      this.bodyPivot.rotation.x = this.submerged ? -0.58 : -0.25;
-      this.bodyPivot.position.y = Math.sin(this.animPhase) * 0.07;
-      this.capeMesh.rotation.x = 0.48 + Math.sin(this.animPhase * 1.3) * 0.12;
-    } else {
-      const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
-      const bobAmp = this.grounded && horizSpeed > 0.25 ? 0.045 : 0.015;
-      this.bodyPivot.rotation.x = Math.min(0.14, horizSpeed * 0.016);
-      this.bodyPivot.position.y = Math.sin(this.animPhase) * bobAmp;
-      this.capeMesh.rotation.x = 0.14 + Math.min(0.45, horizSpeed * 0.05);
-    }
 
     // Compute orbital camera position around shoulder pivot with BVH wall-clip raycast.
     this._pivotPos.set(this._interpFeet.x, this._interpFeet.y + PIVOT_HEIGHT, this._interpFeet.z);
@@ -523,10 +651,8 @@ export class OnFootMode implements IControlMode {
       : idealLen;
 
     if (desiredDist < this.currentCamDist) {
-      // Snap in immediately to avoid clipping inside walls.
       this.currentCamDist = desiredDist;
     } else {
-      // Smoothly ease camera back out once clear of occlusion.
       this.currentCamDist += (desiredDist - this.currentCamDist) * Math.min(1, frameDt * 8.0);
     }
 
@@ -572,6 +698,7 @@ export class OnFootMode implements IControlMode {
   }
 
   dispose(): void {
+    this.animationSystem.unregisterActor('player');
     this.scene.remove(this.avatarGroup);
     for (let i = 0; i < this.ownedGeometries.length; i += 1) {
       this.ownedGeometries[i].dispose();

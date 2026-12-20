@@ -40,6 +40,7 @@ export interface PlayerBalance {
   dodgeCooldown: VerifiedNumber;
   jumpVelocity: VerifiedNumber;
   gravity: VerifiedNumber;
+  blockDamageReduction?: VerifiedNumber;
 }
 
 export interface FlightBalance {
@@ -232,3 +233,52 @@ export interface TorchLightSpec {
   distance: number;
   flicker: boolean;
 }
+
+export interface InteractPromptState {
+  visible: boolean;
+  key: string;
+  text: string;
+  targetId: string;
+}
+
+export type PotionKind = 'red' | 'blue';
+
+export interface KeyItem {
+  id: string;
+  label: string;
+}
+
+export interface InventorySlot {
+  kind: 'weapon' | 'potion' | 'key' | 'armor';
+  id: string;
+  label: string;
+  count: number;
+  equipped: boolean;
+}
+
+export interface InventorySnapshot {
+  equippedWeaponId: string | null;
+  equippedWeaponLabel: string;
+  ownedWeapons: readonly string[];
+  redPotions: number;
+  bluePotions: number;
+  armorValue: number;
+  keys: readonly KeyItem[];
+  slots: readonly InventorySlot[];
+}
+
+export interface ObjectiveItem {
+  id: string;
+  label: string;
+  completed: boolean;
+  current?: number;
+  target?: number;
+}
+
+export interface DestructibleDropSpec {
+  type: EntityType;
+  params?: Record<string, unknown>;
+  chance?: number;
+}
+
+export type EnemyVariant = 'leather' | 'plate';

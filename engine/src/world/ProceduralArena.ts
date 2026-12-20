@@ -319,8 +319,37 @@ export function buildProceduralArena(level: LevelData): ProceduralArenaResult {
   addBoxMesh(collidableGroup, stoneMat, geometries, pillarW, pillarH, 1.2, archX - (archGap * 0.5 + pillarW * 0.5), pillarH * 0.5, archZ);
   addBoxMesh(collidableGroup, stoneMat, geometries, pillarW, pillarH, 1.2, archX + (archGap * 0.5 + pillarW * 0.5), pillarH * 0.5, archZ);
   addBoxMesh(collidableGroup, accentMat, geometries, archGap + pillarW * 2 + 0.6, 0.9, 1.4, archX, pillarH + 0.45, archZ);
-  addBoxMesh(collidableGroup, stoneMat, geometries, 3.6, 2.8, 0.9, archX - (archGap * 0.5 + pillarW + 1.8), 1.4, archZ);
-  addBoxMesh(collidableGroup, stoneMat, geometries, 3.6, 3.2, 0.9, archX + (archGap * 0.5 + pillarW + 1.8), 1.6, archZ);
+
+  const leftWingCenter = archX - (archGap * 0.5 + pillarW + 2.2);
+  const leftWingOverlapsWater = level.waterVolumes.some((v) => {
+    const b = v.bounds;
+    return leftWingCenter + 2.2 > b[0][0] && leftWingCenter - 2.2 < b[1][0] && archZ + 0.6 > b[0][2] && archZ - 0.6 < b[1][2];
+  });
+  if (!leftWingOverlapsWater) {
+    addBoxMesh(collidableGroup, stoneMat, geometries, 4.4, 2.9, 0.9, leftWingCenter, 1.45, archZ);
+  } else {
+    addBoxMesh(collidableGroup, stoneMat, geometries, 2.4, 2.8, 0.9, archX - (archGap * 0.5 + pillarW + 1.2), 1.4, archZ);
+  }
+  addBoxMesh(collidableGroup, stoneMat, geometries, 5.2, 3.2, 0.9, archX + (archGap * 0.5 + pillarW + 2.6), 1.6, archZ);
+
+  // Place solid stone pedestals beneath elevated lever entities so they never float in midair.
+  for (let i = 0; i < level.entities.length; i += 1) {
+    const entity = level.entities[i];
+    if (entity.type === 'lever' && entity.position[1] > 0.25) {
+      const h = entity.position[1];
+      addBoxMesh(
+        collidableGroup,
+        accentMat,
+        geometries,
+        0.65,
+        h,
+        0.65,
+        entity.position[0],
+        h * 0.5,
+        entity.position[2],
+      );
+    }
+  }
 
   // Add ruined perimeter walls around the courtyard.
   const wallThick = 1.2;

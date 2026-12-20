@@ -1,0 +1,763 @@
+import * as THREE from 'three';
+import type { EventBus } from '../core/EventBus';
+import type {
+  EnemyBalance,
+  EnemyVariant,
+  EntityType,
+  QualityPreset,
+  RaycastHit,
+  WaterQueryResult,
+} from '../core/types';
+import type { AnimationSystem } from '../render/AnimationSystem';
+import type { CapsuleResolution, CollisionWorld } from '../world/CollisionWorld';
+import type { SpawnedEntity, WorldManager } from '../world/WorldManager';
+
+export type EnemyState = 'idle' | 'chase' | 'attack' | 'stagger' | 'dead';
+
+export interface EnemyActor {
+  readonly id: string;
+  readonly type: EntityType;
+  readonly variant: EnemyVariant;
+  state: EnemyState;
+  readonly position: THREE.Vector3;
+  facingYaw: number;
+  hp: number;
+  readonly maxHp: number;
+  readonly damage: number;
+  readonly attackRange: number;
+  readonly attackArcDeg: number;
+  readonly friendlyFire: boolean;
+  readonly hitRadius: number;
+  readonly hitHeight: number;
+}
+
+export type EnemyAttackCallback = (attacker: EnemyActor) => void;
+
+interface MaterialFlashEntry {
+  material: THREE.MeshStandardMaterial;
+  baseHex: number;
+  baseIntensity: number;
+}
+
+interface EnemyInternal extends EnemyActor {
+  root: THREE.Group;
+  spawnPos: THREE.Vector3;
+  velocity: THREE.Vector3;
+  moveSpeed: number;
+  attackCooldown: number;
+  aggroRadiusSq: number;
+  leashRadiusSq: number;
+  patrolRadius: number;
+  capsuleRadius: number;
+  capsuleHeight: number;
+  armorMultiplier: number;
+  attackWindup: number;
+  attackDuration: number;
+  staggerDuration: number;
+
+  attackCooldownTimer: number;
+  stateTimer: number;
+  losCheckTimer: number;
+  patrolAngle: number;
+  patrolPauseTimer: number;
+  attackDidStrike: boolean;
+  hitFlashTimer: number;
+
+  hpBarGroup: THREE.Group;
+  hpBarFill: THREE.Mesh;
+  flashEntries: MaterialFlashEntry[];
+}
+
+interface EnemyArchetypeDefaults {
+  maxHp: number;
+  damage: number;
+  moveSpeed: number;
+  attackRange: number;
+  attackCooldown: number;
+  aggroRadius: number;
+  friendlyFire: boolean;
+  capsuleRadius: number;
+  capsuleHeight: number;
+  hitRadius: number;
+  hitHeight: number;
+  hpBarY: number;
+  attackArcDeg: number;
+  windup: number;
+  duration: number;
+  stagger: number;
+}
+
+const ARCHETYPE_DEFAULTS: Record<string, EnemyArchetypeDefaults> = {
+  enemy_spider: {
+    maxHp: 25,
+    damage: 7,
+    moveSpeed: 3.8,
+    attackRange: 1.4,
+    attackCooldown: 1.1,
+    aggroRadius: 12.0,
+    friendlyFire: false,
+    capsuleRadius: 0.45,
+    capsuleHeight: 0.65,
+    hitRadius: 0.62,
+    hitHeight: 0.72,
+    hpBarY: 0.95,
+    attackArcDeg: 90,
+    windup: 0.25,
+    duration: 0.55,
+    stagger: 0.26,
+  },
+  enemy_scavenger: {
+    maxHp: 45,
+    damage: 12,
+    moveSpeed: 3.2,
+    attackRange: 2.0,
+    attackCooldown: 1.35,
+    aggroRadius: 14.0,
+    friendlyFire: false,
+    capsuleRadius: 0.36,
+    capsuleHeight: 1.6,
+    hitRadius: 0.5,
+    hitHeight: 1.65,
+    hpBarY: 1.9,
+    attackArcDeg: 95,
+    windup: 0.3,
+    duration: 0.62,
+    stagger: 0.3,
+  },
+  enemy_wartok: {
+    maxHp: 95,
+    damage: 22,
+    moveSpeed: 3.5,
+    attackRange: 2.6,
+    attackCooldown: 1.6,
+    aggroRadius: 16.0,
+    friendlyFire: true,
+    capsuleRadius: 0.6,
+    capsuleHeight: 2.15,
+    hitRadius: 0.8,
+    hitHeight: 2.2,
+    hpBarY: 2.55,
+    attackArcDeg: 120,
+    windup: 0.4,
+    duration: 0.78,
+    stagger: 0.2,
+  },
+};
+
+const ENEMY_GRAVITY = 20.0;
+const LOS_CHECK_INTERVAL = 0.25;
+const HP_BAR_WIDTH = 0.95;
+
+function shortestAngleDiff(current: number, target: number): number {
+  let diff = (target - current) % (Math.PI * 2);
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
+export class EnemyManager {
+  private readonly collisionWorld: CollisionWorld;
+  private readonly worldManager: WorldManager;
+  private readonly animationSystem: AnimationSystem;
+  private readonly eventBus: EventBus;
+
+  private readonly enemies: EnemyInternal[] = [];
+  private readonly enemiesById = new Map<string, EnemyInternal>();
+
+  private readonly hpBgGeo = new THREE.PlaneGeometry(HP_BAR_WIDTH, 0.11);
+  private readonly hpFillGeo: THREE.PlaneGeometry;
+  private readonly hpBgMat = new THREE.MeshBasicMaterial({
+    color: '#0f172a',
+    side: THREE.DoubleSide,
+    depthTest: true,
+  });
+  private readonly hpFillMat = new THREE.MeshBasicMaterial({
+    color: '#ef4444',
+    side: THREE.DoubleSide,
+    depthTest: true,
+  });
+
+  private sleepDistSq = 45 * 45;
+  private cullDistSq = 75 * 75;
+
+  // Pooled temporaries for zero-allocation AI/physics updates.
+  private readonly _toPlayer = new THREE.Vector3();
+  private readonly _moveDir = new THREE.Vector3();
+  private readonly _rayOrigin = new THREE.Vector3();
+  private readonly _rayDir = new THREE.Vector3();
+  private readonly _rayHit: RaycastHit = {
+    hit: false,
+    distance: 0,
+    point: new THREE.Vector3(),
+    normal: new THREE.Vector3(0, 1, 0),
+  };
+  private readonly _capsuleResult: CapsuleResolution = {
+    grounded: false,
+    hitWall: false,
+    hitCeiling: false,
+    groundNormal: new THREE.Vector3(0, 1, 0),
+  };
+  private readonly _waterResult: WaterQueryResult = {
+    inWater: false,
+    submerged: false,
+    surfaceY: -Infinity,
+    bottomY: -Infinity,
+    volumeId: '',
+  };
+
+  constructor(
+    collisionWorld: CollisionWorld,
+    worldManager: WorldManager,
+    animationSystem: AnimationSystem,
+    eventBus: EventBus,
+  ) {
+    this.collisionWorld = collisionWorld;
+    this.worldManager = worldManager;
+    this.animationSystem = animationSystem;
+    this.eventBus = eventBus;
+
+    this.hpFillGeo = new THREE.PlaneGeometry(HP_BAR_WIDTH - 0.06, 0.07);
+    this.hpFillGeo.translate((HP_BAR_WIDTH - 0.06) * 0.5, 0, 0);
+  }
+
+  setQualityPreset(preset: QualityPreset): void {
+    if (preset === 'low') {
+      this.sleepDistSq = 28 * 28;
+      this.cullDistSq = 42 * 42;
+    } else if (preset === 'medium') {
+      this.sleepDistSq = 45 * 45;
+      this.cullDistSq = 75 * 75;
+    } else {
+      this.sleepDistSq = 70 * 70;
+      this.cullDistSq = 120 * 120;
+    }
+  }
+
+  spawnFromEntities(
+    entities: readonly SpawnedEntity[],
+    enemiesBalance: Record<string, EnemyBalance>,
+  ): void {
+    this.clear();
+
+    for (let i = 0; i < entities.length; i += 1) {
+      const spawned = entities[i];
+      const def = spawned.def;
+      if (
+        def.type !== 'enemy_spider' &&
+        def.type !== 'enemy_scavenger' &&
+        def.type !== 'enemy_wartok'
+      ) {
+        continue;
+      }
+
+      const defaults = ARCHETYPE_DEFAULTS[def.type];
+      const bal = enemiesBalance[def.type];
+      const variant: EnemyVariant = def.params.variant === 'plate' ? 'plate' : 'leather';
+      const isPlateWartok = def.type === 'enemy_wartok' && variant === 'plate';
+
+      const baseMaxHp = bal ? bal.maxHp.value : defaults.maxHp;
+      const hasHpOverride = typeof def.params.hp === 'number' && def.params.hp > 0;
+      const maxHp = hasHpOverride
+        ? (def.params.hp as number)
+        : isPlateWartok
+          ? Math.round(baseMaxHp * 1.25)
+          : baseMaxHp;
+
+      const damage = bal ? bal.damage.value : defaults.damage;
+      const baseSpeed = bal ? bal.moveSpeed.value : defaults.moveSpeed;
+      const moveSpeed = isPlateWartok ? baseSpeed * 0.92 : baseSpeed;
+      const attackRange = bal ? bal.attackRange.value : defaults.attackRange;
+      const attackCooldown = bal ? bal.attackCooldown.value : defaults.attackCooldown;
+      const aggroRadius =
+        typeof def.params.aggroRadius === 'number' && def.params.aggroRadius > 0
+          ? def.params.aggroRadius
+          : bal
+            ? bal.aggroRadius.value
+            : defaults.aggroRadius;
+      const patrolRadius =
+        typeof def.params.patrolRadius === 'number' && def.params.patrolRadius >= 0
+          ? def.params.patrolRadius
+          : 3.0;
+      const friendlyFire =
+        typeof def.params.friendlyFire === 'boolean'
+          ? def.params.friendlyFire
+          : bal && typeof bal.friendlyFire === 'boolean'
+            ? bal.friendlyFire
+            : defaults.friendlyFire;
+
+      const pos = new THREE.Vector3(def.position[0], def.position[1], def.position[2]);
+      this.nudgeOutOfDeepWater(pos, defaults.capsuleRadius, defaults.capsuleHeight);
+
+      const zeroVel = new THREE.Vector3(0, 0, 0);
+      this.collisionWorld.resolveCapsule(
+        pos,
+        zeroVel,
+        defaults.capsuleRadius,
+        defaults.capsuleHeight,
+        0.2,
+        true,
+        this._capsuleResult,
+      );
+
+      spawned.root.position.copy(pos);
+      const facingYaw = def.rotation[1];
+      spawned.root.rotation.y = facingYaw;
+
+      const hpBarGroup = new THREE.Group();
+      hpBarGroup.position.set(0, defaults.hpBarY, 0);
+      hpBarGroup.visible = false;
+      const bgMesh = new THREE.Mesh(this.hpBgGeo, this.hpBgMat);
+      const fillMesh = new THREE.Mesh(this.hpFillGeo, this.hpFillMat);
+      fillMesh.position.set(-(HP_BAR_WIDTH - 0.06) * 0.5, 0, 0.005);
+      hpBarGroup.add(bgMesh, fillMesh);
+      spawned.root.add(hpBarGroup);
+
+      const flashEntries: MaterialFlashEntry[] = [];
+      spawned.bodyPivot.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.isMesh) {
+          return;
+        }
+        const mat = mesh.material;
+        if (mat instanceof THREE.MeshStandardMaterial) {
+          flashEntries.push({
+            material: mat,
+            baseHex: mat.emissive.getHex(),
+            baseIntensity: mat.emissiveIntensity,
+          });
+        }
+      });
+
+      this.animationSystem.registerActor(
+        def.id,
+        spawned.root,
+        spawned.clips,
+        {
+          bodyPivot: spawned.bodyPivot,
+          weaponPivot: spawned.weaponPivot,
+        },
+      );
+
+      const enemy: EnemyInternal = {
+        id: def.id,
+        type: def.type,
+        variant,
+        state: 'idle',
+        position: pos,
+        facingYaw,
+        hp: maxHp,
+        maxHp,
+        damage,
+        attackRange,
+        attackArcDeg: defaults.attackArcDeg,
+        friendlyFire,
+        hitRadius: defaults.hitRadius,
+        hitHeight: defaults.hitHeight,
+
+        root: spawned.root,
+        spawnPos: pos.clone(),
+        velocity: zeroVel,
+        moveSpeed,
+        attackCooldown,
+        aggroRadiusSq: aggroRadius * aggroRadius,
+        leashRadiusSq: aggroRadius * aggroRadius * 3.24,
+        patrolRadius,
+        capsuleRadius: defaults.capsuleRadius,
+        capsuleHeight: defaults.capsuleHeight,
+        armorMultiplier: isPlateWartok ? 0.85 : 1.0,
+        attackWindup: defaults.windup,
+        attackDuration: defaults.duration,
+        staggerDuration: defaults.stagger,
+
+        attackCooldownTimer: 0,
+        stateTimer: 0,
+        losCheckTimer: Math.random() * LOS_CHECK_INTERVAL,
+        patrolAngle: Math.random() * Math.PI * 2,
+        patrolPauseTimer: 1.0 + Math.random() * 2.0,
+        attackDidStrike: false,
+        hitFlashTimer: 0,
+
+        hpBarGroup,
+        hpBarFill: fillMesh,
+        flashEntries,
+      };
+
+      this.enemies.push(enemy);
+      this.enemiesById.set(enemy.id, enemy);
+    }
+  }
+
+  applyDamage(
+    enemyId: string,
+    amount: number,
+    sourceId: string,
+    knockDirX: number,
+    knockDirZ: number,
+  ): boolean {
+    const enemy = this.enemiesById.get(enemyId);
+    if (!enemy || enemy.state === 'dead') {
+      return false;
+    }
+
+    const scaled = Math.max(1, Math.round(amount * enemy.armorMultiplier));
+    enemy.hp = Math.max(0, enemy.hp - scaled);
+    enemy.root.visible = true;
+
+    const ratio = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
+    enemy.hpBarFill.scale.x = Math.max(0.001, ratio);
+    enemy.hpBarGroup.visible = enemy.hp > 0;
+
+    enemy.hitFlashTimer = 0.16;
+    for (let i = 0; i < enemy.flashEntries.length; i += 1) {
+      const f = enemy.flashEntries[i];
+      f.material.emissive.setHex(0xffffff);
+      f.material.emissiveIntensity = 0.65;
+    }
+
+    const kLen = Math.hypot(knockDirX, knockDirZ);
+    const kx = kLen > 1e-4 ? knockDirX / kLen : 0;
+    const kz = kLen > 1e-4 ? knockDirZ / kLen : 0;
+
+    if (enemy.hp <= 0) {
+      enemy.state = 'dead';
+      enemy.stateTimer = 0;
+      enemy.velocity.set(0, 0, 0);
+      enemy.hpBarGroup.visible = false;
+      this.animationSystem.playAction(enemy.id, 'death', 0.65);
+      this.eventBus.emit('enemy:killed', {
+        entityId: enemy.id,
+        enemyType: enemy.type,
+        killerId: sourceId,
+      });
+      return true;
+    }
+
+    enemy.state = 'stagger';
+    enemy.stateTimer = 0;
+    enemy.attackDidStrike = false;
+    const knockPower = enemy.type === 'enemy_wartok' ? 2.4 : 4.2;
+    enemy.velocity.x = kx * knockPower;
+    enemy.velocity.z = kz * knockPower;
+    this.animationSystem.playAction(enemy.id, 'hit', enemy.staggerDuration);
+    return true;
+  }
+
+  fixedUpdate(
+    dt: number,
+    playerPos: THREE.Vector3,
+    playerAlive: boolean,
+    onAttack: EnemyAttackCallback,
+  ): void {
+    const count = this.enemies.length;
+    for (let i = 0; i < count; i += 1) {
+      const enemy = this.enemies[i];
+
+      if (enemy.hitFlashTimer > 0) {
+        enemy.hitFlashTimer -= dt;
+        if (enemy.hitFlashTimer <= 0) {
+          enemy.hitFlashTimer = 0;
+          for (let f = 0; f < enemy.flashEntries.length; f += 1) {
+            const entry = enemy.flashEntries[f];
+            entry.material.emissive.setHex(entry.baseHex);
+            entry.material.emissiveIntensity = entry.baseIntensity;
+          }
+        }
+      }
+
+      if (enemy.hpBarGroup.visible) {
+        enemy.hpBarGroup.rotation.y =
+          Math.atan2(playerPos.x - enemy.position.x, playerPos.z - enemy.position.z) -
+          enemy.facingYaw;
+      }
+
+      if (enemy.state === 'dead') {
+        continue;
+      }
+
+      const dx = playerPos.x - enemy.position.x;
+      const dz = playerPos.z - enemy.position.z;
+      const distSq = dx * dx + dz * dz;
+
+      if (distSq > this.cullDistSq) {
+        enemy.root.visible = false;
+        continue;
+      }
+      enemy.root.visible = true;
+
+      if (enemy.state === 'idle' && distSq > this.sleepDistSq) {
+        continue;
+      }
+
+      if (enemy.attackCooldownTimer > 0) {
+        enemy.attackCooldownTimer = Math.max(0, enemy.attackCooldownTimer - dt);
+      }
+      if (enemy.losCheckTimer > 0) {
+        enemy.losCheckTimer -= dt;
+      }
+      enemy.stateTimer += dt;
+
+      const dist = Math.sqrt(Math.max(1e-5, distSq));
+      this._toPlayer.set(dx / dist, 0, dz / dist);
+
+      let movingSpeed = 0;
+
+      if (enemy.state === 'idle') {
+        if (playerAlive && distSq <= enemy.aggroRadiusSq && enemy.losCheckTimer <= 0) {
+          enemy.losCheckTimer = LOS_CHECK_INTERVAL;
+          if (this.hasLineOfSight(enemy, playerPos)) {
+            enemy.state = 'chase';
+            enemy.stateTimer = 0;
+          }
+        }
+
+        if (enemy.state === 'idle' && enemy.patrolRadius > 0.35) {
+          if (enemy.patrolPauseTimer > 0) {
+            enemy.patrolPauseTimer -= dt;
+            enemy.velocity.x *= 0.8;
+            enemy.velocity.z *= 0.8;
+          } else {
+            const tx = enemy.spawnPos.x + Math.cos(enemy.patrolAngle) * enemy.patrolRadius * 0.65;
+            const tz = enemy.spawnPos.z + Math.sin(enemy.patrolAngle) * enemy.patrolRadius * 0.65;
+            const pdx = tx - enemy.position.x;
+            const pdz = tz - enemy.position.z;
+            const pDist = Math.hypot(pdx, pdz);
+            if (pDist < 0.45) {
+              enemy.patrolAngle += 1.9;
+              enemy.patrolPauseTimer = 1.6;
+              enemy.velocity.x = 0;
+              enemy.velocity.z = 0;
+            } else {
+              const pSpeed = enemy.moveSpeed * 0.42;
+              this._moveDir.set(pdx / pDist, 0, pdz / pDist);
+              if (this.isDeepWaterAhead(enemy.position, this._moveDir, enemy.capsuleRadius + 0.65)) {
+                enemy.patrolAngle += 2.2;
+                enemy.patrolPauseTimer = 0.8;
+                enemy.velocity.x = 0;
+                enemy.velocity.z = 0;
+              } else {
+                enemy.velocity.x = this._moveDir.x * pSpeed;
+                enemy.velocity.z = this._moveDir.z * pSpeed;
+                const yaw = Math.atan2(-this._moveDir.x, -this._moveDir.z);
+                enemy.facingYaw += shortestAngleDiff(enemy.facingYaw, yaw) * Math.min(1, dt * 6.0);
+                movingSpeed = pSpeed;
+              }
+            }
+          }
+        } else if (enemy.state === 'idle') {
+          enemy.velocity.x *= 0.82;
+          enemy.velocity.z *= 0.82;
+        }
+      } else if (enemy.state === 'chase') {
+        if (!playerAlive || distSq > enemy.leashRadiusSq) {
+          enemy.state = 'idle';
+          enemy.stateTimer = 0;
+          enemy.velocity.x = 0;
+          enemy.velocity.z = 0;
+        } else if (dist <= enemy.attackRange * 0.92 && Math.abs(playerPos.y - enemy.position.y) < 2.2 && enemy.attackCooldownTimer <= 0) {
+          enemy.state = 'attack';
+          enemy.stateTimer = 0;
+          enemy.attackDidStrike = false;
+          enemy.velocity.x = 0;
+          enemy.velocity.z = 0;
+          const anim = enemy.type === 'enemy_wartok' ? 'attack_1' : 'lunge';
+          this.animationSystem.playAction(enemy.id, anim, enemy.attackDuration);
+        } else {
+          this._moveDir.copy(this._toPlayer);
+          this.addEnemySeparation(enemy, i, this._moveDir);
+
+          const mLen = Math.hypot(this._moveDir.x, this._moveDir.z);
+          if (mLen > 1e-4) {
+            this._moveDir.x /= mLen;
+            this._moveDir.z /= mLen;
+          }
+
+          if (this.isDeepWaterAhead(enemy.position, this._moveDir, enemy.capsuleRadius + 0.55)) {
+            enemy.velocity.x = 0;
+            enemy.velocity.z = 0;
+          } else {
+            const blend = Math.min(1, dt * 10.0);
+            enemy.velocity.x += (this._moveDir.x * enemy.moveSpeed - enemy.velocity.x) * blend;
+            enemy.velocity.z += (this._moveDir.z * enemy.moveSpeed - enemy.velocity.z) * blend;
+            movingSpeed = Math.hypot(enemy.velocity.x, enemy.velocity.z);
+          }
+
+          const targetYaw = Math.atan2(-this._toPlayer.x, -this._toPlayer.z);
+          enemy.facingYaw += shortestAngleDiff(enemy.facingYaw, targetYaw) * Math.min(1, dt * 9.0);
+        }
+      } else if (enemy.state === 'attack') {
+        enemy.velocity.x *= 0.78;
+        enemy.velocity.z *= 0.78;
+        if (enemy.stateTimer < enemy.attackWindup * 0.65 && playerAlive) {
+          const targetYaw = Math.atan2(-this._toPlayer.x, -this._toPlayer.z);
+          enemy.facingYaw += shortestAngleDiff(enemy.facingYaw, targetYaw) * Math.min(1, dt * 8.0);
+        }
+        if (!enemy.attackDidStrike && enemy.stateTimer >= enemy.attackWindup) {
+          enemy.attackDidStrike = true;
+          onAttack(enemy);
+        }
+        if (enemy.stateTimer >= enemy.attackDuration) {
+          enemy.attackCooldownTimer = enemy.attackCooldown;
+          enemy.state = playerAlive ? 'chase' : 'idle';
+          enemy.stateTimer = 0;
+        }
+      } else if (enemy.state === 'stagger') {
+        const damp = Math.max(0, 1 - dt * 9.0);
+        enemy.velocity.x *= damp;
+        enemy.velocity.z *= damp;
+        if (enemy.stateTimer >= enemy.staggerDuration) {
+          enemy.state = playerAlive ? 'chase' : 'idle';
+          enemy.stateTimer = 0;
+        }
+      }
+
+      enemy.velocity.y -= ENEMY_GRAVITY * dt;
+      enemy.position.addScaledVector(enemy.velocity, dt);
+
+      this.collisionWorld.resolveCapsule(
+        enemy.position,
+        enemy.velocity,
+        enemy.capsuleRadius,
+        enemy.capsuleHeight,
+        0.35,
+        true,
+        this._capsuleResult,
+      );
+
+      // Gentle lateral wall steer during chase so enemies slide past pillars smoothly.
+      if (enemy.state === 'chase' && this._capsuleResult.hitWall) {
+        const steerSign = i % 2 === 0 ? 1 : -1;
+        enemy.position.x += -this._toPlayer.z * steerSign * enemy.moveSpeed * 0.35 * dt;
+        enemy.position.z += this._toPlayer.x * steerSign * enemy.moveSpeed * 0.35 * dt;
+      }
+
+      enemy.root.position.copy(enemy.position);
+      enemy.root.rotation.y = enemy.facingYaw;
+
+      const normSpeed = enemy.moveSpeed > 0 ? movingSpeed / enemy.moveSpeed : 0;
+      if (movingSpeed > 0.35) {
+        this.animationSystem.setLocomotion(enemy.id, enemy.state === 'chase' ? 'run' : 'walk', normSpeed);
+      } else {
+        this.animationSystem.setLocomotion(enemy.id, 'idle', 0);
+      }
+    }
+  }
+
+  getEnemies(): readonly EnemyActor[] {
+    return this.enemies;
+  }
+
+  getAliveCount(): number {
+    let alive = 0;
+    for (let i = 0; i < this.enemies.length; i += 1) {
+      if (this.enemies[i].state !== 'dead') {
+        alive += 1;
+      }
+    }
+    return alive;
+  }
+
+  getTotalCount(): number {
+    return this.enemies.length;
+  }
+
+  clear(): void {
+    for (let i = 0; i < this.enemies.length; i += 1) {
+      const enemy = this.enemies[i];
+      this.animationSystem.unregisterActor(enemy.id);
+      enemy.root.remove(enemy.hpBarGroup);
+      for (let f = 0; f < enemy.flashEntries.length; f += 1) {
+        const entry = enemy.flashEntries[f];
+        entry.material.emissive.setHex(entry.baseHex);
+        entry.material.emissiveIntensity = entry.baseIntensity;
+      }
+    }
+    this.enemies.length = 0;
+    this.enemiesById.clear();
+  }
+
+  dispose(): void {
+    this.clear();
+    this.hpBgGeo.dispose();
+    this.hpFillGeo.dispose();
+    this.hpBgMat.dispose();
+    this.hpFillMat.dispose();
+  }
+
+  private hasLineOfSight(enemy: EnemyInternal, playerPos: THREE.Vector3): boolean {
+    const startY = enemy.position.y + enemy.capsuleHeight * 0.72;
+    const targetY = playerPos.y + 1.1;
+    this._rayOrigin.set(enemy.position.x, startY, enemy.position.z);
+    this._rayDir.set(
+      playerPos.x - enemy.position.x,
+      targetY - startY,
+      playerPos.z - enemy.position.z,
+    );
+    const dist = this._rayDir.length();
+    if (dist < 0.1) {
+      return true;
+    }
+    this._rayDir.divideScalar(dist);
+    this.collisionWorld.raycast(this._rayOrigin, this._rayDir, dist - 0.1, this._rayHit);
+    return !this._rayHit.hit;
+  }
+
+  private isDeepWaterAhead(pos: THREE.Vector3, dir: THREE.Vector3, probeDist: number): boolean {
+    const px = pos.x + dir.x * probeDist;
+    const pz = pos.z + dir.z * probeDist;
+    this.worldManager.queryWater(px, pos.y, pos.y + 1.5, pz, this._waterResult);
+    return this._waterResult.inWater && this._waterResult.surfaceY - this._waterResult.bottomY > 0.8;
+  }
+
+  private addEnemySeparation(enemy: EnemyInternal, selfIndex: number, outDir: THREE.Vector3): void {
+    for (let j = 0; j < this.enemies.length; j += 1) {
+      if (j === selfIndex) {
+        continue;
+      }
+      const other = this.enemies[j];
+      if (other.state === 'dead') {
+        continue;
+      }
+      const minDist = enemy.capsuleRadius + other.capsuleRadius + 0.3;
+      const sx = enemy.position.x - other.position.x;
+      const sz = enemy.position.z - other.position.z;
+      const sq = sx * sx + sz * sz;
+      if (sq > 1e-4 && sq < minDist * minDist) {
+        const d = Math.sqrt(sq);
+        const weight = (minDist - d) / minDist;
+        outDir.x += (sx / d) * weight * 1.1;
+        outDir.z += (sz / d) * weight * 1.1;
+      }
+    }
+  }
+
+  private nudgeOutOfDeepWater(pos: THREE.Vector3, radius: number, height: number): void {
+    this.worldManager.queryWater(pos.x, pos.y, pos.y + height, pos.z, this._waterResult);
+    if (!this._waterResult.inWater || this._waterResult.surfaceY - this._waterResult.bottomY <= 0.8) {
+      return;
+    }
+
+    const dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+      [0.7, 0.7],
+      [-0.7, 0.7],
+      [0.7, -0.7],
+      [-0.7, -0.7],
+    ];
+    const maxStep = radius + 1.25;
+    for (let step = 0.4; step <= maxStep; step += 0.4) {
+      for (let i = 0; i < dirs.length; i += 1) {
+        const nx = pos.x + dirs[i][0] * step;
+        const nz = pos.z + dirs[i][1] * step;
+        this.worldManager.queryWater(nx, pos.y, pos.y + height, nz, this._waterResult);
+        if (!this._waterResult.inWater || this._waterResult.surfaceY - this._waterResult.bottomY <= 0.8) {
+          pos.x = nx;
+          pos.z = nz;
+          return;
+        }
+      }
+    }
+  }
+}

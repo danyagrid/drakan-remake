@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { IAssetProvider } from '../assets/IAssetProvider';
 import type {
   EntityDef,
@@ -9,9 +10,20 @@ import type {
 import type { CollisionWorld } from './CollisionWorld';
 import { buildProceduralArena, type ProceduralArenaResult } from './ProceduralArena';
 
+export interface SpawnedEntity {
+  def: EntityDef;
+  root: THREE.Group;
+  bodyPivot: THREE.Group;
+  weaponPivot?: THREE.Group;
+  handlePivot?: THREE.Group;
+  clips: THREE.AnimationClip[];
+  usedPlaceholder: boolean;
+}
+
 export interface LoadedWorldInfo {
   level: LevelData;
   torches: TorchLightSpec[];
+  spawnedEntities: SpawnedEntity[];
   usedProceduralFallback: boolean;
 }
 
@@ -22,19 +34,10 @@ interface AnimatedFlame {
   phase: number;
 }
 
-const ENTITY_PLACEHOLDER_COLORS: Record<string, string> = {
-  enemy_spider: '#c2410c',
-  enemy_scavenger: '#dc2626',
-  enemy_wartok: '#991b1b',
-  pickup_weapon: '#38bdf8',
-  pickup_potion: '#22c55e',
-  pickup_key: '#eab308',
-  pickup_armor: '#94a3b8',
-  lever: '#f59e0b',
-  door: '#64748b',
-  prop_destructible: '#854d0e',
-  prop_static: '#6b7280',
-};
+interface PlaceholderParts {
+  weaponPivot?: THREE.Group;
+  handlePivot?: THREE.Group;
+}
 
 export class WorldManager {
   public readonly rootGroup = new THREE.Group();
@@ -51,6 +54,7 @@ export class WorldManager {
   private readonly waterMeshes: THREE.Mesh[] = [];
   private readonly animatedFlames: AnimatedFlame[] = [];
   private readonly torchSpecs: TorchLightSpec[] = [];
+  private readonly spawnedEntities: SpawnedEntity[] = [];
 
   constructor(
     scene: THREE.Scene,
@@ -115,7 +119,6 @@ export class WorldManager {
       }
     }
 
-    // If a real level had waterVolumes but no procedural arena, render translucent surfaces for visibility.
     if (!usedProceduralFallback && level.waterVolumes.length > 0) {
       this.createWaterSurfaceVisuals(level);
     }
@@ -125,8 +128,41 @@ export class WorldManager {
     return {
       level,
       torches: this.torchSpecs,
+      spawnedEntities: this.spawnedEntities,
       usedProceduralFallback,
     };
+  }
+
+  spawnDynamicEntity(def: EntityDef): SpawnedEntity {
+    const root = new THREE.Group();
+    root.name = def.id;
+    root.position.set(def.position[0], def.position[1], def.position[2]);
+    root.rotation.set(def.rotation[0], def.rotation[1], def.rotation[2]);
+    root.scale.set(def.scale[0], def.scale[1], def.scale[2]);
+
+    const bodyPivot = new THREE.Group();
+    bodyPivot.name = `${def.id}_body`;
+    root.add(bodyPivot);
+
+    const parts = this.buildDistinctPlaceholder(def, bodyPivot, this.spawnedEntities.length);
+    this.rootGroup.add(root);
+    this.loadedRoots.push(root);
+
+    const spawned: SpawnedEntity = {
+      def,
+      root,
+      bodyPivot,
+      weaponPivot: parts.weaponPivot,
+      handlePivot: parts.handlePivot,
+      clips: [],
+      usedPlaceholder: true,
+    };
+    this.spawnedEntities.push(spawned);
+    return spawned;
+  }
+
+  removeDynamicObject(obj: THREE.Object3D): void {
+    this.rootGroup.remove(obj);
   }
 
   queryWater(
@@ -234,6 +270,7 @@ export class WorldManager {
     this.waterMeshes.length = 0;
     this.animatedFlames.length = 0;
     this.torchSpecs.length = 0;
+    this.spawnedEntities.length = 0;
     this.activeLevel = null;
   }
 
@@ -297,99 +334,484 @@ export class WorldManager {
       }
 
       if (entity.type === 'trigger' || entity.type === 'checkpoint') {
+        const root = new THREE.Group();
+        root.name = entity.id;
+        root.position.set(entity.position[0], entity.position[1], entity.position[2]);
+        const bodyPivot = new THREE.Group();
+        this.spawnedEntities.push({
+          def: entity,
+          root,
+          bodyPivot,
+          clips: [],
+          usedPlaceholder: true,
+        });
         continue;
       }
+
+      const root = new THREE.Group();
+      root.name = entity.id;
+      root.position.set(entity.position[0], entity.position[1], entity.position[2]);
+      root.rotation.set(entity.rotation[0], entity.rotation[1], entity.rotation[2]);
+      root.scale.set(entity.scale[0], entity.scale[1], entity.scale[2]);
+
+      const bodyPivot = new THREE.Group();
+      bodyPivot.name = `${entity.id}_body`;
+      root.add(bodyPivot);
+
+      let loadedGltf = false;
+      let clips: THREE.AnimationClip[] = [];
+      let parts: PlaceholderParts = {};
 
       if (entity.model) {
         const gltf = await this.assetProvider.loadGltf(entity.model);
         if (gltf) {
-          const obj = gltf.scene.clone(true);
-          obj.name = entity.id;
-          obj.position.set(entity.position[0], entity.position[1], entity.position[2]);
-          obj.rotation.set(entity.rotation[0], entity.rotation[1], entity.rotation[2]);
-          obj.scale.set(entity.scale[0], entity.scale[1], entity.scale[2]);
-          this.rootGroup.add(obj);
-          this.loadedRoots.push(obj);
-          continue;
+          const obj = gltf.animations.length > 0
+            ? SkeletonUtils.clone(gltf.scene)
+            : gltf.scene.clone(true);
+          obj.traverse((child) => {
+            if ((child as THREE.Mesh).isMesh) {
+              child.castShadow = true;
+              child.receiveShadow = true;
+            }
+          });
+          bodyPivot.add(obj);
+          clips = gltf.animations;
+          loadedGltf = true;
         }
       }
 
-      const placeholder = this.createEntityPlaceholder(entity, i);
-      this.rootGroup.add(placeholder);
-      this.loadedRoots.push(placeholder);
+      if (!loadedGltf) {
+        parts = this.buildDistinctPlaceholder(entity, bodyPivot, i);
+      }
+
+      this.rootGroup.add(root);
+      this.loadedRoots.push(root);
+
+      if (entity.type === 'prop_static' && entity.params.collidable === true) {
+        this.collisionWorld.addChunk(`prop_${entity.id}`, root);
+      }
+
+      this.spawnedEntities.push({
+        def: entity,
+        root,
+        bodyPivot,
+        weaponPivot: parts.weaponPivot,
+        handlePivot: parts.handlePivot,
+        clips,
+        usedPlaceholder: !loadedGltf,
+      });
     }
   }
 
-  private createEntityPlaceholder(entity: EntityDef, index: number): THREE.Object3D {
-    const group = new THREE.Group();
-    group.name = `placeholder_${entity.id}`;
-    group.position.set(entity.position[0], entity.position[1], entity.position[2]);
-    group.rotation.set(entity.rotation[0], entity.rotation[1], entity.rotation[2]);
-    group.scale.set(entity.scale[0], entity.scale[1], entity.scale[2]);
+  private trackGeo<T extends THREE.BufferGeometry>(geo: T): T {
+    this.ownedGeometries.push(geo);
+    return geo;
+  }
 
-    if (entity.type === 'light_torch') {
-      const stickGeo = new THREE.CylinderGeometry(0.05, 0.07, 0.85, 6);
-      const stickMat = new THREE.MeshStandardMaterial({ color: '#4a3525', roughness: 0.9 });
-      const stick = new THREE.Mesh(stickGeo, stickMat);
-      stick.position.y = -0.45;
-      group.add(stick);
+  private trackMat<T extends THREE.Material>(mat: T): T {
+    this.ownedMaterials.push(mat);
+    return mat;
+  }
 
-      const flameGeo = new THREE.ConeGeometry(0.14, 0.36, 7);
-      const flameMat = new THREE.MeshBasicMaterial({ color: '#ffb048' });
-      const flame = new THREE.Mesh(flameGeo, flameMat);
-      flame.position.y = 0.08;
-      group.add(flame);
-
-      this.ownedGeometries.push(stickGeo, flameGeo);
-      this.ownedMaterials.push(stickMat, flameMat);
-      this.animatedFlames.push({
-        mesh: flame,
-        baseScaleY: 1,
-        baseY: 0.08,
-        phase: index * 1.37,
-      });
-      return group;
-    }
-
-    const color = ENTITY_PLACEHOLDER_COLORS[entity.type] ?? '#64748b';
-    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.1 });
-    let geo: THREE.BufferGeometry;
-    let offsetY = 0.4;
-
-    if (entity.type === 'door') {
-      geo = new THREE.BoxGeometry(3.0, 3.4, 0.35);
-      offsetY = 1.7;
-    } else if (entity.type === 'pickup_weapon') {
-      geo = new THREE.BoxGeometry(0.12, 0.95, 0.08);
-      offsetY = 0.48;
-      mat.metalness = 0.65;
-      mat.roughness = 0.3;
-    } else if (entity.type === 'prop_destructible') {
-      geo = new THREE.CylinderGeometry(0.42, 0.42, 0.95, 10);
-      offsetY = 0.48;
-    } else if (entity.type === 'lever') {
-      geo = new THREE.BoxGeometry(0.2, 0.75, 0.2);
-      offsetY = 0.38;
-    } else if (entity.type === 'enemy_spider') {
-      geo = new THREE.SphereGeometry(0.48, 10, 8);
-      geo.scale(1.2, 0.55, 1.2);
-      offsetY = 0.3;
-    } else if (entity.type === 'enemy_wartok') {
-      geo = new THREE.CapsuleGeometry(0.55, 1.35, 6, 10);
-      offsetY = 1.22;
-    } else {
-      geo = new THREE.BoxGeometry(0.6, 0.6, 0.6);
-      offsetY = 0.3;
-    }
-
+  private addShadowMesh(
+    parent: THREE.Object3D,
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    x = 0,
+    y = 0,
+    z = 0,
+  ): THREE.Mesh {
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.y = offsetY;
+    mesh.position.set(x, y, z);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    group.add(mesh);
+    parent.add(mesh);
+    return mesh;
+  }
 
-    this.ownedGeometries.push(geo);
-    this.ownedMaterials.push(mat);
-    return group;
+  private buildDistinctPlaceholder(
+    entity: EntityDef,
+    bodyPivot: THREE.Group,
+    index: number,
+  ): PlaceholderParts {
+    switch (entity.type) {
+      case 'light_torch': {
+        const stickGeo = this.trackGeo(new THREE.CylinderGeometry(0.05, 0.07, 0.85, 6));
+        const stickMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#4a3525', roughness: 0.9 }));
+        const stick = new THREE.Mesh(stickGeo, stickMat);
+        stick.position.y = -0.45;
+        bodyPivot.add(stick);
+
+        const flameGeo = this.trackGeo(new THREE.ConeGeometry(0.14, 0.36, 7));
+        const flameMat = this.trackMat(new THREE.MeshBasicMaterial({ color: '#ffb048' }));
+        const flame = new THREE.Mesh(flameGeo, flameMat);
+        flame.position.y = 0.08;
+        bodyPivot.add(flame);
+
+        this.animatedFlames.push({
+          mesh: flame,
+          baseScaleY: 1,
+          baseY: 0.08,
+          phase: index * 1.37,
+        });
+        return {};
+      }
+
+      case 'enemy_spider':
+        this.buildSpiderPlaceholder(bodyPivot);
+        return {};
+
+      case 'enemy_scavenger':
+        return { weaponPivot: this.buildScavengerPlaceholder(bodyPivot) };
+
+      case 'enemy_wartok': {
+        const variant = entity.params.variant === 'plate' ? 'plate' : 'leather';
+        return { weaponPivot: this.buildWartokPlaceholder(bodyPivot, variant) };
+      }
+
+      case 'pickup_weapon': {
+        const weaponId = typeof entity.params.weaponId === 'string' ? entity.params.weaponId.toLowerCase() : 'sword';
+        this.buildWeaponPlaceholder(bodyPivot, weaponId);
+        return {};
+      }
+
+      case 'pickup_potion': {
+        const healAmount = typeof entity.params.healAmount === 'number' ? entity.params.healAmount : 25;
+        this.buildPotionPlaceholder(bodyPivot, healAmount);
+        return {};
+      }
+
+      case 'pickup_key':
+        this.buildKeyPlaceholder(bodyPivot);
+        return {};
+
+      case 'pickup_armor':
+        this.buildArmorPlaceholder(bodyPivot);
+        return {};
+
+      case 'lever':
+        return { handlePivot: this.buildLeverPlaceholder(bodyPivot) };
+
+      case 'door':
+        this.buildDoorPlaceholder(bodyPivot);
+        return {};
+
+      case 'prop_destructible': {
+        const isCrate = (entity.className ?? '').toLowerCase().includes('crate');
+        this.buildDestructiblePlaceholder(bodyPivot, isCrate);
+        return {};
+      }
+
+      default: {
+        const geo = this.trackGeo(new THREE.BoxGeometry(0.8, 0.8, 0.8));
+        const mat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#6b7280', roughness: 0.82, metalness: 0.08 }));
+        this.addShadowMesh(bodyPivot, geo, mat, 0, 0.4, 0);
+        return {};
+      }
+    }
+  }
+
+  private buildSpiderPlaceholder(parent: THREE.Group): void {
+    const carapaceMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#451a03', roughness: 0.72, metalness: 0.15 }));
+    const chitinMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#9a3412', roughness: 0.65, metalness: 0.1 }));
+    const eyeMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#dc2626', emissiveIntensity: 1.4, roughness: 0.3 }));
+
+    const abdomenGeo = this.trackGeo(new THREE.SphereGeometry(0.32, 10, 8));
+    abdomenGeo.scale(1.1, 0.72, 1.35);
+    this.addShadowMesh(parent, abdomenGeo, chitinMat, 0, 0.32, 0.25);
+
+    const headGeo = this.trackGeo(new THREE.SphereGeometry(0.22, 10, 8));
+    headGeo.scale(1.1, 0.75, 1.0);
+    this.addShadowMesh(parent, headGeo, carapaceMat, 0, 0.28, -0.22);
+
+    const eyeGeo = this.trackGeo(new THREE.SphereGeometry(0.045, 6, 6));
+    this.addShadowMesh(parent, eyeGeo, eyeMat, -0.09, 0.32, -0.4);
+    this.addShadowMesh(parent, eyeGeo, eyeMat, 0.09, 0.32, -0.4);
+
+    const legGeo = this.trackGeo(new THREE.BoxGeometry(0.55, 0.06, 0.06));
+    const zOffsets = [-0.22, 0.02, 0.24];
+    for (let i = 0; i < zOffsets.length; i += 1) {
+      const z = zOffsets[i];
+      const yawSpread = (i - 1) * 0.34;
+
+      const leftLeg = this.addShadowMesh(parent, legGeo, carapaceMat, -0.42, 0.22, z);
+      leftLeg.rotation.set(0, -yawSpread, 0.38);
+
+      const rightLeg = this.addShadowMesh(parent, legGeo, carapaceMat, 0.42, 0.22, z);
+      rightLeg.rotation.set(0, yawSpread, -0.38);
+    }
+  }
+
+  private buildScavengerPlaceholder(parent: THREE.Group): THREE.Group {
+    const ragMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#7c2d12', roughness: 0.85, metalness: 0.05 }));
+    const skinMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#84a98c', roughness: 0.78 }));
+    const eyeMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#ca8a04', emissiveIntensity: 1.2 }));
+    const bladeMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.75, roughness: 0.35 }));
+
+    const torsoGeo = this.trackGeo(new THREE.CapsuleGeometry(0.28, 0.65, 5, 8));
+    this.addShadowMesh(parent, torsoGeo, ragMat, 0, 0.78, 0);
+
+    const headGeo = this.trackGeo(new THREE.SphereGeometry(0.2, 10, 8));
+    this.addShadowMesh(parent, headGeo, skinMat, 0, 1.38, -0.06);
+
+    const shoulderGeo = this.trackGeo(new THREE.BoxGeometry(0.82, 0.2, 0.3));
+    this.addShadowMesh(parent, shoulderGeo, ragMat, 0, 1.12, 0);
+
+    const eyeGeo = this.trackGeo(new THREE.BoxGeometry(0.05, 0.03, 0.04));
+    this.addShadowMesh(parent, eyeGeo, eyeMat, -0.07, 1.4, -0.24);
+    this.addShadowMesh(parent, eyeGeo, eyeMat, 0.07, 1.4, -0.24);
+
+    const weaponPivot = new THREE.Group();
+    weaponPivot.position.set(0.45, 0.96, -0.08);
+    const handleGeo = this.trackGeo(new THREE.CylinderGeometry(0.035, 0.035, 0.38, 6));
+    const handleMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#3b2416', roughness: 0.9 }));
+    this.addShadowMesh(weaponPivot, handleGeo, handleMat, 0, 0.1, -0.18).rotation.x = Math.PI * 0.42;
+
+    const cleaverGeo = this.trackGeo(new THREE.BoxGeometry(0.06, 0.22, 0.62));
+    this.addShadowMesh(weaponPivot, cleaverGeo, bladeMat, 0, 0.22, -0.46);
+    parent.add(weaponPivot);
+    return weaponPivot;
+  }
+
+  private buildWartokPlaceholder(parent: THREE.Group, variant: 'leather' | 'plate'): THREE.Group {
+    const isPlate = variant === 'plate';
+    const skinMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#4d6b41', roughness: 0.8 }));
+    const armorMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: isPlate ? '#64748b' : '#7f1d1d',
+        metalness: isPlate ? 0.78 : 0.12,
+        roughness: isPlate ? 0.32 : 0.84,
+      }),
+    );
+    const trimMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: isPlate ? '#cbd5e1' : '#b45309',
+        metalness: isPlate ? 0.82 : 0.35,
+        roughness: 0.36,
+      }),
+    );
+    const eyeMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#f97316', emissive: '#ea580c', emissiveIntensity: 1.3 }));
+    const tuskMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#e7e5e4', roughness: 0.45 }));
+
+    const torsoGeo = this.trackGeo(new THREE.CapsuleGeometry(0.5, 0.95, 6, 10));
+    this.addShadowMesh(parent, torsoGeo, armorMat, 0, 1.05, 0);
+
+    const chestGeo = this.trackGeo(new THREE.BoxGeometry(1.18, 0.68, 0.72));
+    this.addShadowMesh(parent, chestGeo, armorMat, 0, 1.28, 0);
+
+    const pauldronGeo = this.trackGeo(new THREE.SphereGeometry(0.32, 8, 8));
+    this.addShadowMesh(parent, pauldronGeo, trimMat, -0.68, 1.48, 0);
+    this.addShadowMesh(parent, pauldronGeo, trimMat, 0.68, 1.48, 0);
+
+    const headGeo = this.trackGeo(new THREE.BoxGeometry(0.46, 0.44, 0.46));
+    this.addShadowMesh(parent, headGeo, skinMat, 0, 1.88, -0.06);
+
+    if (isPlate) {
+      const helmGeo = this.trackGeo(new THREE.BoxGeometry(0.52, 0.24, 0.52));
+      this.addShadowMesh(parent, helmGeo, trimMat, 0, 2.08, -0.06);
+    } else {
+      const browGeo = this.trackGeo(new THREE.BoxGeometry(0.5, 0.12, 0.2));
+      this.addShadowMesh(parent, browGeo, armorMat, 0, 1.98, -0.22);
+    }
+
+    const eyeGeo = this.trackGeo(new THREE.BoxGeometry(0.08, 0.04, 0.04));
+    this.addShadowMesh(parent, eyeGeo, eyeMat, -0.12, 1.9, -0.29);
+    this.addShadowMesh(parent, eyeGeo, eyeMat, 0.12, 1.9, -0.29);
+
+    const tuskGeo = this.trackGeo(new THREE.ConeGeometry(0.045, 0.18, 5));
+    const tuskL = this.addShadowMesh(parent, tuskGeo, tuskMat, -0.14, 1.72, -0.32);
+    tuskL.rotation.x = -0.35;
+    const tuskR = this.addShadowMesh(parent, tuskGeo, tuskMat, 0.14, 1.72, -0.32);
+    tuskR.rotation.x = -0.35;
+
+    const weaponPivot = new THREE.Group();
+    weaponPivot.position.set(0.76, 1.25, -0.1);
+    const shaftGeo = this.trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 1.55, 6));
+    const shaftMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#3b2416', roughness: 0.9 }));
+    const shaft = this.addShadowMesh(weaponPivot, shaftGeo, shaftMat, 0, 0.15, -0.45);
+    shaft.rotation.x = Math.PI * 0.4;
+
+    const axeHeadGeo = this.trackGeo(new THREE.BoxGeometry(0.1, 0.56, 0.44));
+    const axeMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.8, roughness: 0.28 }));
+    this.addShadowMesh(weaponPivot, axeHeadGeo, axeMat, 0, 0.36, -0.92);
+    parent.add(weaponPivot);
+    return weaponPivot;
+  }
+
+  private buildWeaponPlaceholder(parent: THREE.Group, weaponId: string): void {
+    const isBroad = weaponId.includes('broad') || weaponId.includes('great');
+    const bladeLen = isBroad ? 1.05 : 0.82;
+    const bladeW = isBroad ? 0.13 : 0.085;
+
+    const bladeMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#dbeafe',
+        emissive: '#38bdf8',
+        emissiveIntensity: 0.25,
+        metalness: 0.88,
+        roughness: 0.22,
+      }),
+    );
+    const guardMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#eab308', metalness: 0.78, roughness: 0.3 }),
+    );
+    const gripMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#451a03', roughness: 0.9 }),
+    );
+
+    const holder = new THREE.Group();
+    holder.position.y = 0.6;
+    holder.rotation.z = -0.35;
+
+    const bladeGeo = this.trackGeo(new THREE.BoxGeometry(bladeW, bladeLen, 0.032));
+    this.addShadowMesh(holder, bladeGeo, bladeMat, 0, bladeLen * 0.5, 0);
+
+    const tipGeo = this.trackGeo(new THREE.ConeGeometry(bladeW * 0.58, 0.18, 4));
+    const tip = this.addShadowMesh(holder, tipGeo, bladeMat, 0, bladeLen + 0.09, 0);
+    tip.rotation.y = Math.PI * 0.25;
+
+    const guardGeo = this.trackGeo(new THREE.BoxGeometry(isBroad ? 0.4 : 0.3, 0.05, 0.08));
+    this.addShadowMesh(holder, guardGeo, guardMat, 0, 0, 0);
+
+    const gripGeo = this.trackGeo(new THREE.CylinderGeometry(0.028, 0.032, 0.24, 6));
+    this.addShadowMesh(holder, gripGeo, gripMat, 0, -0.14, 0);
+
+    const pommelGeo = this.trackGeo(new THREE.SphereGeometry(0.045, 8, 8));
+    this.addShadowMesh(holder, pommelGeo, guardMat, 0, -0.28, 0);
+
+    parent.add(holder);
+  }
+
+  private buildPotionPlaceholder(parent: THREE.Group, healAmount: number): void {
+    const isBlue = healAmount >= 75;
+    const liquidColor = isBlue ? '#3b82f6' : '#ef4444';
+    const emissiveColor = isBlue ? '#1d4ed8' : '#b91c1c';
+
+    const flaskMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: liquidColor,
+        emissive: emissiveColor,
+        emissiveIntensity: 0.65,
+        roughness: 0.18,
+        metalness: 0.1,
+      }),
+    );
+    const corkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.9 }));
+
+    const bulbGeo = this.trackGeo(new THREE.SphereGeometry(0.2, 12, 10));
+    this.addShadowMesh(parent, bulbGeo, flaskMat, 0, 0.25, 0);
+
+    const neckGeo = this.trackGeo(new THREE.CylinderGeometry(0.065, 0.09, 0.18, 8));
+    this.addShadowMesh(parent, neckGeo, flaskMat, 0, 0.46, 0);
+
+    const corkGeo = this.trackGeo(new THREE.CylinderGeometry(0.06, 0.055, 0.08, 8));
+    this.addShadowMesh(parent, corkGeo, corkMat, 0, 0.56, 0);
+  }
+
+  private buildKeyPlaceholder(parent: THREE.Group): void {
+    const goldMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#facc15',
+        emissive: '#a16207',
+        emissiveIntensity: 0.45,
+        metalness: 0.85,
+        roughness: 0.26,
+      }),
+    );
+    const holder = new THREE.Group();
+    holder.position.y = 0.55;
+    holder.rotation.z = 0.35;
+
+    const ringGeo = this.trackGeo(new THREE.TorusGeometry(0.13, 0.032, 6, 12));
+    this.addShadowMesh(holder, ringGeo, goldMat, 0, 0.2, 0);
+
+    const shaftGeo = this.trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.42, 6));
+    this.addShadowMesh(holder, shaftGeo, goldMat, 0, -0.1, 0);
+
+    const toothGeo = this.trackGeo(new THREE.BoxGeometry(0.12, 0.045, 0.04));
+    this.addShadowMesh(holder, toothGeo, goldMat, 0.06, -0.22, 0);
+    this.addShadowMesh(holder, toothGeo, goldMat, 0.06, -0.3, 0);
+
+    parent.add(holder);
+  }
+
+  private buildArmorPlaceholder(parent: THREE.Group): void {
+    const steelMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#cbd5e1',
+        emissive: '#334155',
+        emissiveIntensity: 0.2,
+        metalness: 0.82,
+        roughness: 0.28,
+      }),
+    );
+    const cuirassGeo = this.trackGeo(new THREE.BoxGeometry(0.48, 0.54, 0.24));
+    this.addShadowMesh(parent, cuirassGeo, steelMat, 0, 0.45, 0);
+
+    const shoulderGeo = this.trackGeo(new THREE.BoxGeometry(0.22, 0.14, 0.28));
+    this.addShadowMesh(parent, shoulderGeo, steelMat, -0.28, 0.68, 0);
+    this.addShadowMesh(parent, shoulderGeo, steelMat, 0.28, 0.68, 0);
+  }
+
+  private buildLeverPlaceholder(parent: THREE.Group): THREE.Group {
+    const ironMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.72, roughness: 0.42 }));
+    const knobMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#f59e0b', emissive: '#b45309', emissiveIntensity: 0.4, metalness: 0.5, roughness: 0.35 }));
+
+    const baseGeo = this.trackGeo(new THREE.BoxGeometry(0.44, 0.16, 0.32));
+    this.addShadowMesh(parent, baseGeo, ironMat, 0, 0.08, 0);
+
+    const handlePivot = new THREE.Group();
+    handlePivot.position.set(0, 0.14, 0);
+    handlePivot.rotation.x = -0.55;
+
+    const rodGeo = this.trackGeo(new THREE.CylinderGeometry(0.032, 0.038, 0.78, 8));
+    this.addShadowMesh(handlePivot, rodGeo, ironMat, 0, 0.39, 0);
+
+    const knobGeo = this.trackGeo(new THREE.SphereGeometry(0.085, 10, 8));
+    this.addShadowMesh(handlePivot, knobGeo, knobMat, 0, 0.8, 0);
+
+    parent.add(handlePivot);
+    return handlePivot;
+  }
+
+  private buildDoorPlaceholder(parent: THREE.Group): void {
+    const ironMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.74, roughness: 0.44 }));
+    const woodMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#4b3621', roughness: 0.88 }));
+
+    const frameGeo = this.trackGeo(new THREE.BoxGeometry(3.0, 3.4, 0.24));
+    this.addShadowMesh(parent, frameGeo, woodMat, 0, 1.7, 0);
+
+    const crossGeo = this.trackGeo(new THREE.BoxGeometry(3.08, 0.22, 0.32));
+    this.addShadowMesh(parent, crossGeo, ironMat, 0, 0.5, 0);
+    this.addShadowMesh(parent, crossGeo, ironMat, 0, 1.7, 0);
+    this.addShadowMesh(parent, crossGeo, ironMat, 0, 2.95, 0);
+
+    const barGeo = this.trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 3.35, 6));
+    for (let b = -1.2; b <= 1.21; b += 0.6) {
+      this.addShadowMesh(parent, barGeo, ironMat, b, 1.7, 0.12);
+    }
+  }
+
+  private buildDestructiblePlaceholder(parent: THREE.Group, isCrate: boolean): void {
+    const woodMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#854d0e', roughness: 0.86 }));
+    const hoopMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.68, roughness: 0.48 }));
+
+    if (isCrate) {
+      const boxGeo = this.trackGeo(new THREE.BoxGeometry(0.88, 0.88, 0.88));
+      this.addShadowMesh(parent, boxGeo, woodMat, 0, 0.44, 0);
+      const braceGeo = this.trackGeo(new THREE.BoxGeometry(0.92, 0.1, 0.92));
+      this.addShadowMesh(parent, braceGeo, hoopMat, 0, 0.14, 0);
+      this.addShadowMesh(parent, braceGeo, hoopMat, 0, 0.74, 0);
+      return;
+    }
+
+    const bodyGeo = this.trackGeo(new THREE.CylinderGeometry(0.38, 0.36, 0.92, 10));
+    this.addShadowMesh(parent, bodyGeo, woodMat, 0, 0.46, 0);
+
+    const hoopGeo = this.trackGeo(new THREE.TorusGeometry(0.39, 0.032, 6, 12));
+    const hoopTop = this.addShadowMesh(parent, hoopGeo, hoopMat, 0, 0.74, 0);
+    hoopTop.rotation.x = Math.PI * 0.5;
+    const hoopBot = this.addShadowMesh(parent, hoopGeo, hoopMat, 0, 0.2, 0);
+    hoopBot.rotation.x = Math.PI * 0.5;
   }
 }

@@ -1,8 +1,11 @@
 import type {
   AssetSourceInfo,
   ControlModeId,
+  EntityType,
+  InventorySnapshot,
   LevelData,
   QualityPreset,
+  Vec3Tuple,
 } from './types';
 
 export interface EngineEventMap {
@@ -13,6 +16,22 @@ export interface EngineEventMap {
   'cutscene:start': { kind: 'video' | 'camera' };
   'cutscene:end': { skipped: boolean };
   'world:loaded': { level: LevelData; usedProceduralFallback: boolean };
+  'player:damaged': { amount: number; hp: number; maxHp: number; blocked: boolean; sourceId: string };
+  'player:healed': { amount: number; hp: number; maxHp: number; source: string };
+  'player:died': { sourceId: string };
+  'player:respawned': { levelId: string };
+  'inventory:changed': { snapshot: InventorySnapshot };
+  'pickup:collected': { entityId: string; type: EntityType; itemId: string; label: string };
+  'lever:toggled': { leverId: string; targetId: string | null; active: boolean };
+  'door:opened': { doorId: string };
+  'door:closed': { doorId: string };
+  'door:locked': { doorId: string; requiresKey: string | null };
+  'destructible:broken': { entityId: string; position: Vec3Tuple };
+  'enemy:killed': { entityId: string; enemyType: EntityType; killerId: string };
+  'trigger:entered': { triggerId: string; event: string };
+  'water:entered': { volumeId: string };
+  'audio:muted': { muted: boolean };
+  'quest:updated': { completedCount: number; totalCount: number };
 }
 
 type EventHandler<T> = (payload: T) => void;

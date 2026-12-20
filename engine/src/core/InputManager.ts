@@ -1,5 +1,6 @@
 const PREVENT_DEFAULT_CODES = new Set<string>([
   'Space',
+  'Tab',
   'F3',
   'AltLeft',
   'AltRight',
@@ -18,6 +19,8 @@ export class InputManager {
   private readonly canvas: HTMLCanvasElement;
   private readonly keysDown = new Set<string>();
   private readonly keysPressed = new Set<string>();
+  private readonly mouseButtonsDown = new Set<number>();
+  private readonly mouseButtonsPressed = new Set<number>();
 
   private mouseDeltaX = 0;
   private mouseDeltaY = 0;
@@ -33,8 +36,9 @@ export class InputManager {
   private readonly onBlurBound: () => void;
   private readonly onMouseMoveBound: (e: MouseEvent) => void;
   private readonly onMouseDownBound: (e: MouseEvent) => void;
-  private readonly onMouseUpBound: () => void;
+  private readonly onMouseUpBound: (e: MouseEvent) => void;
   private readonly onWheelBound: (e: WheelEvent) => void;
+  private readonly onContextMenuBound: (e: MouseEvent) => void;
   private readonly onPointerLockChangeBound: () => void;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -47,6 +51,7 @@ export class InputManager {
     this.onMouseDownBound = this.handleMouseDown.bind(this);
     this.onMouseUpBound = this.handleMouseUp.bind(this);
     this.onWheelBound = this.handleWheel.bind(this);
+    this.onContextMenuBound = this.handleContextMenu.bind(this);
     this.onPointerLockChangeBound = this.handlePointerLockChange.bind(this);
 
     window.addEventListener('keydown', this.onKeyDownBound, { passive: false });
@@ -56,6 +61,7 @@ export class InputManager {
     window.addEventListener('mouseup', this.onMouseUpBound);
     this.canvas.addEventListener('mousedown', this.onMouseDownBound);
     this.canvas.addEventListener('wheel', this.onWheelBound, { passive: false });
+    this.canvas.addEventListener('contextmenu', this.onContextMenuBound);
     document.addEventListener('pointerlockchange', this.onPointerLockChangeBound);
   }
 
@@ -94,8 +100,17 @@ export class InputManager {
     return this.keysPressed.has(code);
   }
 
+  isMouseDown(button: number): boolean {
+    return this.mouseButtonsDown.has(button);
+  }
+
+  wasMousePressed(button: number): boolean {
+    return this.mouseButtonsPressed.has(button);
+  }
+
   consumeStepEdges(): void {
     this.keysPressed.clear();
+    this.mouseButtonsPressed.clear();
   }
 
   consumeMouseDelta(out: MouseDelta): void {
@@ -128,12 +143,19 @@ export class InputManager {
   private handleBlur(): void {
     this.keysDown.clear();
     this.keysPressed.clear();
+    this.mouseButtonsDown.clear();
+    this.mouseButtonsPressed.clear();
     this.dragging = false;
     this.mouseDeltaX = 0;
     this.mouseDeltaY = 0;
   }
 
   private handleMouseDown(e: MouseEvent): void {
+    if (!this.mouseButtonsDown.has(e.button)) {
+      this.mouseButtonsPressed.add(e.button);
+    }
+    this.mouseButtonsDown.add(e.button);
+
     if (e.button === 0) {
       this.dragging = true;
       this.lastDragX = e.clientX;
@@ -144,8 +166,15 @@ export class InputManager {
     }
   }
 
-  private handleMouseUp(): void {
-    this.dragging = false;
+  private handleMouseUp(e: MouseEvent): void {
+    this.mouseButtonsDown.delete(e.button);
+    if (e.button === 0) {
+      this.dragging = false;
+    }
+  }
+
+  private handleContextMenu(e: MouseEvent): void {
+    e.preventDefault();
   }
 
   private handleMouseMove(e: MouseEvent): void {
@@ -177,6 +206,7 @@ export class InputManager {
     window.removeEventListener('mouseup', this.onMouseUpBound);
     this.canvas.removeEventListener('mousedown', this.onMouseDownBound);
     this.canvas.removeEventListener('wheel', this.onWheelBound);
+    this.canvas.removeEventListener('contextmenu', this.onContextMenuBound);
     document.removeEventListener('pointerlockchange', this.onPointerLockChangeBound);
   }
 }

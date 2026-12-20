@@ -1,0 +1,439 @@
+import * as THREE from 'three';
+import type { AudioManager } from '../audio/AudioManager';
+import type { EventBus } from '../core/EventBus';
+import type { InputManager } from '../core/InputManager';
+import type { PlayerBalance } from '../core/types';
+import type { OnFootMode } from '../modes/onfoot/OnFootMode';
+import type { ActionAnimState, AnimationSystem } from '../render/AnimationSystem';
+import type { EnemyActor, EnemyManager } from './EnemyAI';
+import type { InteractableSystem } from './InteractableSystem';
+import type { Inventory } from './Inventory';
+
+const DEG_TO_RAD = Math.PI / 180;
+const COMBO_ANIMS: readonly ActionAnimState[] = ['attack_1', 'attack_2', 'attack_3'];
+const COMBO_MULT: readonly number[] = [1.0, 1.1, 1.35];
+
+export class CombatSystem {
+  private readonly input: InputManager;
+  private readonly onFootMode: OnFootMode;
+  private readonly inventory: Inventory;
+  private readonly enemyManager: EnemyManager;
+  private readonly interactables: InteractableSystem;
+  private readonly animationSystem: AnimationSystem;
+  private readonly audioManager: AudioManager;
+  private readonly eventBus: EventBus;
+
+  private maxHp = 100;
+  private hp = 100;
+  private dead = false;
+  private blocking = false;
+  private blockDamageReduction = 0.65;
+
+  private comboStep = 0;
+  private swingTimer = 0;
+  private swingDuration = 0.36;
+  private hitActiveStart = 0.08;
+  private hitActiveEnd = 0.24;
+  private attackCooldownTimer = 0;
+  private comboWindowTimer = 0;
+  private drownTickTimer = 0;
+
+  private readonly swingHitIds = new Set<string>();
+  private readonly slashGeo: THREE.RingGeometry;
+  private readonly slashMat: THREE.MeshBasicMaterial;
+  private readonly slashMesh: THREE.Mesh;
+  private readonly _enemyTargetPos = new THREE.Vector3();
+
+  public readonly resolveEnemyAttackBound: (attacker: EnemyActor) => void;
+
+  constructor(
+    input: InputManager,
+    onFootMode: OnFootMode,
+    inventory: Inventory,
+    enemyManager: EnemyManager,
+    interactables: InteractableSystem,
+    animationSystem: AnimationSystem,
+    audioManager: AudioManager,
+    eventBus: EventBus,
+    playerBalance: PlayerBalance,
+  ) {
+    this.input = input;
+    this.onFootMode = onFootMode;
+    this.inventory = inventory;
+    this.enemyManager = enemyManager;
+    this.interactables = interactables;
+    this.animationSystem = animationSystem;
+    this.audioManager = audioManager;
+    this.eventBus = eventBus;
+
+    this.slashGeo = new THREE.RingGeometry(0.85, 1.85, 16, 1, -Math.PI * 0.38, Math.PI * 0.76);
+    this.slashGeo.rotateX(-Math.PI * 0.5);
+    this.slashGeo.rotateY(Math.PI * 0.5);
+    this.slashMat = new THREE.MeshBasicMaterial({
+      color: '#bae6fd',
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.slashMesh = new THREE.Mesh(this.slashGeo, this.slashMat);
+    this.slashMesh.position.set(0, 1.02, 0);
+    this.slashMesh.visible = false;
+    this.onFootMode.getAvatarGroup().add(this.slashMesh);
+
+    this.resolveEnemyAttackBound = this.resolveEnemyAttack.bind(this);
+    this.setBalance(playerBalance);
+    this.reset();
+  }
+
+  setBalance(playerBalance: PlayerBalance): void {
+    this.maxHp = Math.max(1, playerBalance.maxHp.value);
+    this.blockDamageReduction = Math.max(
+      0,
+      Math.min(0.95, playerBalance.blockDamageReduction?.value ?? 0.65),
+    );
+    if (this.hp > this.maxHp) {
+      this.hp = this.maxHp;
+    }
+  }
+
+  reset(): void {
+    this.hp = this.maxHp;
+    this.dead = false;
+    this.blocking = false;
+    this.comboStep = 0;
+    this.swingTimer = 0;
+    this.attackCooldownTimer = 0;
+    this.comboWindowTimer = 0;
+    this.drownTickTimer = 0;
+    this.swingHitIds.clear();
+    this.slashMesh.visible = false;
+    this.slashMat.opacity = 0;
+    this.onFootMode.setBlocking(false);
+    this.onFootMode.setDead(false);
+    this.animationSystem.setGuarding('player', false);
+  }
+
+  fixedUpdate(dt: number, playerPos: THREE.Vector3, playerForward: THREE.Vector3): void {
+    if (this.dead) {
+      this.slashMesh.visible = false;
+      return;
+    }
+
+    // Drink health potion via Q or H.
+    if (this.input.wasKeyPressed('KeyQ') || this.input.wasKeyPressed('KeyH')) {
+      const consumed = this.inventory.drinkBestPotion(this.hp, this.maxHp);
+      if (consumed) {
+        const before = this.hp;
+        this.hp = Math.min(this.maxHp, this.hp + consumed.healAmount);
+        this.audioManager.play('potion', 0.85);
+        this.eventBus.emit('player:healed', {
+          amount: this.hp - before,
+          hp: this.hp,
+          maxHp: this.maxHp,
+          source: consumed.label,
+        });
+      }
+    }
+
+    // Underwater drowning damage once oxygen runs dry.
+    if (this.onFootMode.isSubmerged() && this.onFootMode.getOxygen() <= 0) {
+      this.drownTickTimer += dt;
+      if (this.drownTickTimer >= 1.0) {
+        this.drownTickTimer -= 1.0;
+        this.applyDirectDamage(12, 'drowning', false, 0, 0);
+        if (this.dead) {
+          return;
+        }
+      }
+    } else {
+      this.drownTickTimer = 0;
+    }
+
+    if (this.attackCooldownTimer > 0) {
+      this.attackCooldownTimer = Math.max(0, this.attackCooldownTimer - dt);
+    }
+    if (this.comboWindowTimer > 0) {
+      this.comboWindowTimer = Math.max(0, this.comboWindowTimer - dt);
+    }
+
+    const canCombat = !this.onFootMode.isSwimming() && !this.onFootMode.isDodging();
+
+    // Right-click block.
+    const wantBlock = canCombat && this.swingTimer <= 0 && this.input.isMouseDown(2);
+    if (wantBlock !== this.blocking) {
+      this.blocking = wantBlock;
+      this.onFootMode.setBlocking(this.blocking);
+      this.animationSystem.setGuarding('player', this.blocking);
+    }
+
+    // Left-click melee swing with 3-hit combo window.
+    if (canCombat && this.attackCooldownTimer <= 0 && this.input.wasMousePressed(0)) {
+      this.blocking = false;
+      this.onFootMode.setBlocking(false);
+      this.animationSystem.setGuarding('player', false);
+
+      this.onFootMode.faceCameraForward();
+      this.onFootMode.getForward(playerForward);
+
+      if (this.comboWindowTimer > 0) {
+        this.comboStep = (this.comboStep + 1) % 3;
+      } else {
+        this.comboStep = 0;
+      }
+
+      const weapon = this.inventory.getEquippedWeapon();
+      this.swingDuration = Math.min(0.42, Math.max(0.24, weapon.attackCooldown * 0.85));
+      this.swingTimer = this.swingDuration;
+      this.hitActiveStart = this.swingDuration * 0.2;
+      this.hitActiveEnd = this.swingDuration * 0.68;
+      this.attackCooldownTimer = weapon.attackCooldown;
+      this.comboWindowTimer = weapon.attackCooldown + 0.55;
+      this.swingHitIds.clear();
+
+      this.animationSystem.playAction('player', COMBO_ANIMS[this.comboStep], this.swingDuration);
+      this.audioManager.play('sword_swing', 0.85, 0.08);
+
+      const scaleFactor = weapon.range / 2.2;
+      this.slashMesh.scale.set(scaleFactor, 1, scaleFactor);
+      this.slashMesh.rotation.z = this.comboStep === 0 ? -0.18 : this.comboStep === 1 ? 0.22 : 0.78;
+      this.slashMesh.visible = true;
+    }
+
+    if (this.swingTimer > 0) {
+      this.swingTimer = Math.max(0, this.swingTimer - dt);
+      const elapsed = this.swingDuration - this.swingTimer;
+
+      if (elapsed >= this.hitActiveStart && elapsed <= this.hitActiveEnd) {
+        const u = (elapsed - this.hitActiveStart) / Math.max(0.01, this.hitActiveEnd - this.hitActiveStart);
+        this.slashMat.opacity = Math.sin(u * Math.PI) * (this.comboStep === 2 ? 0.52 : 0.36);
+        this.evaluatePlayerSwingHits(playerPos, playerForward);
+      } else {
+        this.slashMat.opacity = 0;
+      }
+
+      if (this.swingTimer <= 0) {
+        this.slashMesh.visible = false;
+        this.slashMat.opacity = 0;
+      }
+    }
+  }
+
+  getHp(): number {
+    return this.hp;
+  }
+
+  getMaxHp(): number {
+    return this.maxHp;
+  }
+
+  isDead(): boolean {
+    return this.dead;
+  }
+
+  isBlocking(): boolean {
+    return this.blocking;
+  }
+
+  dispose(): void {
+    this.onFootMode.getAvatarGroup().remove(this.slashMesh);
+    this.slashGeo.dispose();
+    this.slashMat.dispose();
+  }
+
+  private evaluatePlayerSwingHits(playerPos: THREE.Vector3, playerForward: THREE.Vector3): void {
+    const weapon = this.inventory.getEquippedWeapon();
+    const damage = Math.round(weapon.damage * COMBO_MULT[this.comboStep]);
+    const halfArcRad = weapon.arcDeg * 0.5 * DEG_TO_RAD;
+    const cosHalfArc = Math.cos(halfArcRad);
+
+    const swingOriginY = playerPos.y + 1.0;
+    const minReachY = swingOriginY - weapon.verticalReachLow;
+    const maxReachY = swingOriginY + 1.15;
+
+    // 1. Check enemies (using verticalReachLow so low spiders on the floor are hit reliably).
+    const enemies = this.enemyManager.getEnemies();
+    for (let i = 0; i < enemies.length; i += 1) {
+      const enemy = enemies[i];
+      if (enemy.state === 'dead' || this.swingHitIds.has(enemy.id)) {
+        continue;
+      }
+
+      const targetBottomY = enemy.position.y;
+      const targetTopY = enemy.position.y + enemy.hitHeight;
+      if (targetTopY < minReachY || targetBottomY > maxReachY) {
+        continue;
+      }
+
+      const dx = enemy.position.x - playerPos.x;
+      const dz = enemy.position.z - playerPos.z;
+      const dist = Math.hypot(dx, dz);
+      const maxDist = weapon.range + enemy.hitRadius;
+      if (dist > maxDist) {
+        continue;
+      }
+
+      if (dist > 0.35) {
+        const dot = (dx * playerForward.x + dz * playerForward.z) / dist;
+        if (dot < cosHalfArc - 0.15) {
+          continue;
+        }
+      }
+
+      this.swingHitIds.add(enemy.id);
+      this.enemyManager.applyDamage(enemy.id, damage, 'player', dx, dz);
+      this.audioManager.play('hit', 0.9);
+    }
+
+    // 2. Check destructible props (barrels/crates).
+    const destructibles = this.interactables.getDestructibles();
+    for (let i = 0; i < destructibles.length; i += 1) {
+      const prop = destructibles[i];
+      if (!prop.alive || this.swingHitIds.has(prop.id)) {
+        continue;
+      }
+
+      const targetBottomY = prop.position.y;
+      const targetTopY = prop.position.y + prop.height;
+      if (targetTopY < minReachY || targetBottomY > maxReachY) {
+        continue;
+      }
+
+      const dx = prop.position.x - playerPos.x;
+      const dz = prop.position.z - playerPos.z;
+      const dist = Math.hypot(dx, dz);
+      const maxDist = weapon.range + prop.hitRadius;
+      if (dist > maxDist) {
+        continue;
+      }
+
+      if (dist > 0.35) {
+        const dot = (dx * playerForward.x + dz * playerForward.z) / dist;
+        if (dot < cosHalfArc - 0.18) {
+          continue;
+        }
+      }
+
+      this.swingHitIds.add(prop.id);
+      this.interactables.damageDestructible(prop.id, damage);
+      this.audioManager.play('hit', 0.72);
+    }
+  }
+
+  private resolveEnemyAttack(attacker: EnemyActor): void {
+    const fwdX = -Math.sin(attacker.facingYaw);
+    const fwdZ = -Math.cos(attacker.facingYaw);
+    const cosHalfArc = Math.cos(attacker.attackArcDeg * 0.5 * DEG_TO_RAD);
+
+    // 1. Check hit against player in simulation space.
+    if (!this.dead) {
+      this.onFootMode.getFeetPosition(this._enemyTargetPos);
+      const dx = this._enemyTargetPos.x - attacker.position.x;
+      const dy = this._enemyTargetPos.y - attacker.position.y;
+      const dz = this._enemyTargetPos.z - attacker.position.z;
+      const dist = Math.hypot(dx, dz);
+      const maxDist = attacker.attackRange + 0.35;
+
+      if (dist <= maxDist && Math.abs(dy) <= 1.8) {
+        const dot = dist > 0.25 ? (dx * fwdX + dz * fwdZ) / dist : 1;
+        if (dot >= cosHalfArc - 0.1) {
+          if (!this.onFootMode.isInvulnerable()) {
+            const armorMult = this.inventory.getArmorDamageMultiplier();
+            const raw = attacker.damage * armorMult;
+            const amount = this.blocking
+              ? Math.max(1, Math.round(raw * (1 - this.blockDamageReduction)))
+              : Math.max(1, Math.round(raw));
+            const knockScale = dist > 0.05 ? (this.blocking ? 2.2 : 4.2) / dist : 0;
+            this.applyDirectDamage(amount, attacker.id, this.blocking, dx * knockScale, dz * knockScale);
+          }
+        }
+      }
+    }
+
+    // 2. Friendly fire (e.g. Wartoks accidentally hitting nearby enemies or smashing barrels).
+    if (!attacker.friendlyFire) {
+      return;
+    }
+
+    const ffDamage = Math.max(1, Math.round(attacker.damage * 0.85));
+    const enemies = this.enemyManager.getEnemies();
+    for (let i = 0; i < enemies.length; i += 1) {
+      const other = enemies[i];
+      if (other.id === attacker.id || other.state === 'dead') {
+        continue;
+      }
+      const dx = other.position.x - attacker.position.x;
+      const dy = other.position.y - attacker.position.y;
+      const dz = other.position.z - attacker.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= attacker.attackRange + other.hitRadius && Math.abs(dy) <= 1.8) {
+        const dot = dist > 0.25 ? (dx * fwdX + dz * fwdZ) / dist : 1;
+        if (dot >= cosHalfArc - 0.12) {
+          this.enemyManager.applyDamage(other.id, ffDamage, attacker.id, dx, dz);
+          this.audioManager.play('hit', 0.8);
+        }
+      }
+    }
+
+    const destructibles = this.interactables.getDestructibles();
+    for (let i = 0; i < destructibles.length; i += 1) {
+      const prop = destructibles[i];
+      if (!prop.alive) {
+        continue;
+      }
+      const dx = prop.position.x - attacker.position.x;
+      const dy = prop.position.y - attacker.position.y;
+      const dz = prop.position.z - attacker.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= attacker.attackRange + prop.hitRadius && Math.abs(dy) <= 1.8) {
+        const dot = dist > 0.25 ? (dx * fwdX + dz * fwdZ) / dist : 1;
+        if (dot >= cosHalfArc - 0.12) {
+          this.interactables.damageDestructible(prop.id, ffDamage);
+        }
+      }
+    }
+  }
+
+  private applyDirectDamage(
+    amount: number,
+    sourceId: string,
+    blocked: boolean,
+    knockVx: number,
+    knockVz: number,
+  ): void {
+    this.hp = Math.max(0, this.hp - amount);
+
+    if (blocked) {
+      this.audioManager.play('block', 0.85);
+    } else {
+      this.audioManager.play('player_hurt', 0.9);
+      if (this.hp > 0) {
+        this.animationSystem.playAction('player', 'hit', 0.22);
+      }
+    }
+
+    if (knockVx !== 0 || knockVz !== 0) {
+      this.onFootMode.applyKnockback(knockVx, knockVz);
+    }
+
+    this.eventBus.emit('player:damaged', {
+      amount,
+      hp: this.hp,
+      maxHp: this.maxHp,
+      blocked,
+      sourceId,
+    });
+
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      this.blocking = false;
+      this.swingTimer = 0;
+      this.slashMesh.visible = false;
+      this.onFootMode.setDead(true);
+      this.animationSystem.setGuarding('player', false);
+      this.animationSystem.playAction('player', 'death', 0.75);
+      this.audioManager.play('death', 0.95);
+      this.eventBus.emit('player:died', { sourceId });
+    }
+  }
+}
