@@ -1,0 +1,31 @@
+# Оригинальные файлы игры (НИКОГДА не коммитить)
+*.lvl
+*.mod
+*.txd
+*.odb
+*.adb
+*.sdb
+*.ssd
+*.rrc
+*.rfl
+*.exe
+*.dll
+*.bik
+*.avi
+
+# Экспортированные ассеты, HD-паки и временные дампы
+engine/public/export/
+engine/public/overrides/
+pipeline/dist/
+pipeline/tmp/
+*.zip
+*.tar.gz
+
+# Зависимости и сборки
+node_modules/
+engine/dist/
+__pycache__/
+*.pyc
+.venv/
+build/
+.DS_Store
