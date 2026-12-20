@@ -34,24 +34,45 @@ ENEMIES = {SPIDER: "enemy_spider", SCAVENGER: "enemy_scavenger", ORC: "enemy_war
 BREAKABLE = re.compile(r"barrel|crate|jug|glass|plate", re.I)
 
 # Output name -> (database, sound name). Missing names are reported, never guessed.
+# The names that engine/src/audio/AudioManager.ts loads. Sources marked * are what the game classes reference;
+# the others are chosen by name.
+ENGINE_SFX = {
+    "sword_swing": ("common/resources/resources", "Whoosh1"),       # * sword "Swoosh Sounds"
+    "hit": ("common/resources/resources", "Flesh01"),
+    "block": ("common/resources/resources", "Sword01"),
+    "pickup": ("common/resources/resources", "SwordUp_5"),          # * sword "Picked Up Sound"
+    "door_open": ("common/fx/fx", "BigDoorO_5"),                    # * Door "Open Start Sound"
+    "barrel_break": ("common/fx/fx", "Barrel Explode"),
+    "splash": ("common/fx/fx", "Dive into water"),                  # * Rynn "Fall Into Water Sound"
+    "lever": ("common/fx/fx", "Switchverb_1"),                      # * Switch "On Sound"
+    "potion": ("common/resources/resources", "Drink_5"),            # * potion "Activate Sound"
+    "player_hurt": ("common/system/system", "hurt1"),               # * Rynn "HitRxn"
+    "death": ("common/system/system", "death 1"),
+    "locked": ("common/system/system", "Its Locked 2"),             # * SilverLock "No Key Sound"
+}
+# Variants and ambience for later use.
 SFX = {
-    "sword_swing_1": ("common/resources/resources", "Sword01"), "sword_swing_2": ("common/resources/resources", "Sword02"),
-    "sword_swing_3": ("common/resources/resources", "Sword03"), "sword_draw": ("common/resources/resources", "Equip Sword"),
-    "hit_1": ("mountain world/mountain world common/mountain world common", "Buff Hit"),
-    "potion_pickup": ("common/resources/resources", "PotionRed"), "potion_drink": ("common/resources/resources", "Drink_5"),
+    "sword_swing_2": ("common/resources/resources", "Whoosh2"), "sword_swing_3": ("common/resources/resources", "Whoosh3"),
+    "hit_2": ("common/resources/resources", "Flesh02"), "hit_3": ("common/resources/resources", "Flesh03"),
+    "block_2": ("common/resources/resources", "Sword02"), "block_3": ("common/resources/resources", "Sword03"),
+    "player_hurt_2": ("common/system/system", "hurt2"), "player_hurt_3": ("common/system/system", "hurt3"),
+    "key_pickup": ("common/resources/resources", "KeyAquire_1"), "armor_pickup": ("common/resources/resources", "RynnArmorPU"),
+    "sword_draw": ("common/resources/resources", "Equip Sword"),
+    "potion_pickup": ("common/resources/resources", "PotionRed"),
     "door_wood": ("common/fx/fx", "DoorWood_C_1"), "door_temple": ("common/fx/fx", "TempleDoor_1"),
-    "gate_open": ("common/fx/fx", "SmallGate_1e_Open"), "lever": ("common/fx/fx", "Switch_3"),
-    "barrel_explode": ("common/fx/fx", "Barrel Explode"), "splash_1": ("common/fx/fx", "Splash_1"),
-    "splash_2": ("common/fx/fx", "Splash_2"), "dive": ("common/fx/fx", "Dive into water"),
+    "gate_open": ("common/fx/fx", "SmallGate_1e_Open"),
+    "splash_1": ("common/fx/fx", "Splash_1"),
+    "splash_2": ("common/fx/fx", "Splash_2"),
     "underwater_loop": ("common/fx/fx", "Underwater Loop"), "ambient_crickets": ("common/fx/fx", "Crickets Loop"),
     "ambient_river": ("common/fx/fx", "River"), "ambient_wind": ("common/fx/fx", "Light Wind"),
     "ambient_fire": ("common/fx/fx", "Smallfire"), "ambient_waterfall": ("common/fx/fx", "Waterfall large"),
-    "rynn_death": ("common/system/system", "death 1"), "rynn_drown": ("common/system/system", "death drowned"),
+    "rynn_drown": ("common/system/system", "death drowned"),
     "spider_attack": ("common/npc/npcs", "Spider_Groundattack"), "spider_death": ("common/npc/npcs", "Spider_Death"),
     "scavenger_attack": ("common/npc/npcs", "Scav_attacklow"), "scavenger_hit": ("common/npc/npcs", "Scav_hitxnfront"),
     "scavenger_death": ("common/npc/npcs", "Scav_death"), "wartok_attack": ("common/npc/npcs", "Orc_01AttackMed01"),
     "wartok_hit": ("common/npc/npcs", "Orc_01HitReaciton"), "wartok_death": ("common/npc/npcs", "Orc_01Death1"),
 }
+SFX.update(ENGINE_SFX)
 SFX.update({"footstep_dirt_%d" % i: ("common/system/system", "Dirt Step%d" % i) for i in range(1, 6)})
 SFX.update({"footstep_rock_%d" % i: ("common/system/system", "Rock Step%d" % i) for i in range(1, 6)})
 SFX.update({"rynn_attack_%d" % i: ("common/system/system", "attack%d" % i) for i in range(1, 4)})
@@ -112,7 +133,8 @@ def unit(n):
 
 
 class Exporter:
-    def __init__(self, game, level, out):
+    def __init__(self, game, level, out, version=1):
+        self.version = version
         self.out, self.pool, self.files, self.log = out, srsc.DatabasePool(game), [], []
         path = next((n for n in game.names() if n.endswith(".lvl") and slug(n.rsplit("/", 1)[1][:-4]) == slug(level)), None)
         if not path:
@@ -335,7 +357,7 @@ class Exporter:
                 elif cls.rfl == KEY:
                     add(item, "pickup_key", {"keyId": slug(cls.name)})
                 else:
-                    add(item, "pickup_armor", {"armorValue": round(f["Damage Prevention (0-1)"], 3)})
+                    add(item, "pickup_armor", {"armorValue": round(100 * f["Damage Prevention (0-1)"])})
             elif cls.rfl == DOOR:
                 need = [keys.get(self.by_index[i][2].get("Lock Code")) for i in o.links
                         if i in self.by_index and self.by_index[i][1].rfl == LOCK]
@@ -488,7 +510,7 @@ class Exporter:
         lo = [min(b[0][a] for b in bounds) for a in range(3)]
         hi = [max(b[1][a] for b in bounds) for a in range(3)]
         self.write_json("manifest.json", {
-            "contractVersion": CONTRACT, "exportVersion": 1, "defaultLevel": self.level_id, "levels": [self.level_id],
+            "contractVersion": CONTRACT, "exportVersion": self.version, "defaultLevel": self.level_id, "levels": [self.level_id],
             "fallbacks": {"animations": "fallback_procedural", "cutscenes": "camera_json"},
             "stats": {self.level_id: {"triangles": solid.triangles() + visual.triangles(), "entities": len(entities),
                                       "bboxMin": lo, "bboxMax": hi}},
@@ -532,6 +554,7 @@ def main():
     ap.add_argument("--level", required=True, help='level file name without extension, e.g. "ruined village"')
     ap.add_argument("--out-dir", required=True, help="bundle directory (replaced)")
     ap.add_argument("--work-dir", help="optional cache for unpacked game files (pipeline/tmp)")
+    ap.add_argument("--export-version", type=int, default=1, help="exportVersion written to manifest.json")
     ap.add_argument("--zip-out", help="validate the bundle and package it here")
     args = ap.parse_args()
     out = Path(args.out_dir)
@@ -540,7 +563,7 @@ def main():
             raise SystemExit("--out-dir is not empty and does not look like an export bundle: %s" % out)
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    stats = Exporter(GameFiles(args.mdx, args.work_dir), args.level, out).run()
+    stats = Exporter(GameFiles(args.mdx, args.work_dir), args.level, out, args.export_version).run()
     print(json.dumps(stats, indent=1))
     if args.zip_out:
         import validate_bundle

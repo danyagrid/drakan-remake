@@ -1,8 +1,8 @@
 # Pipeline Status (Claude Code)
 
-- **Current wave:** Wave 2 export built; format deep-dive done (`pipeline/FORMAT_NOTES.md`)
+- **Current wave:** Wave 2 complete; formats documented in `pipeline/FORMAT_NOTES.md`
 - **Contract version:** `v1.2`
-- **Bundle:** `export_v1.zip` (8.06 MB) is built and passes our validator. It is not in git and **has not been run in the engine**.
+- **Bundle:** `export_v2.zip` (8.35 MB, replaces v1) is built and passes our validator. It is not in git and **has not been run in the engine**.
 
 ## Scripts (Python 3 stdlib)
 - `pipeline/exporter/export_level.py` (entry point), with `cab_extract.py`, `srsc.py`, `gltf_writer.py`, `water.py`
@@ -10,11 +10,11 @@
 
 ## Verified on game files
 - Terrain, water separation, textures, links, sound formats, winding and handedness
-- Content: 105,893 triangles, 341 entities, 38 models, 161 water volumes, 44 sounds
+- Content: 105,893 triangles, 341 entities, 38 models, 161 water volumes, 57 sounds
 
-## Pipeline fixes needed for `export_v2.zip`
-- **Sound names:** `AudioManager` loads 12 fixed names; only `lever.wav` matches, so v1 is otherwise silent.
-- **Armor:** we export `armorValue` 0.2, which `Inventory` rounds to 0. It should be 20 (0-100 scale).
+## Fixed since v1
+- **Sound names:** all 12 files that `AudioManager` loads are now in `audio/`. Not checked by ear.
+- **Armor:** `armorValue` is now 20 on the 0-100 scale (v1 had 0.2, which rounded to 0).
 
 ## Requests for `engine/`
 - **`params.dormant: true`** (48 of 78 enemies, including all spiders): keep hidden and inactive until woken. `EnemyAI` ignores it, so all 78 are active at once.

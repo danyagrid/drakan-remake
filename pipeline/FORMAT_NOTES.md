@@ -81,9 +81,9 @@ Puzzles found, by object index [M]:
 
 `str name; u32 ?; u16 channels, bits; u32 rate; i32 volume; f32 ?; u32 ?, size, level`, then raw PCM, or `u32 packed size` + zlib data if level > 0.
 - The four common databases hold 1137 sounds, all mono: 1021 at 16 bit / 22,050 Hz, 104 at 16/11,025, 10 at 16/44,100, 2 at 8/11,025 [M].
-- Exported `.wav` files keep the original rate. Full name map: `SFX` in `pipeline/exporter/export_level.py`.
-- Core sources: sword `Sword01`-`Sword05`; hit `Buff Hit`; door `DoorWood_C_1`, `TempleDoor_1`; lever `Switch_3`; potion `PotionRed`, `Drink_5`; barrel `Barrel Explode`; splash `Splash_1`; death `death 1`.
-- Chosen by name only; nobody has listened to them yet.
+- Exported `.wav` files keep the original rate. Full name map: `ENGINE_SFX` and `SFX` in `pipeline/exporter/export_level.py`.
+- Referenced by class fields [M]: swing `Whoosh1`-`3`, pickup `SwordUp_5`, door `BigDoorO_5`, lever `Switchverb_1`, potion `Drink_5`, splash `Dive into water`, hurt `hurt1`-`9`, locked `Its Locked 2`.
+- Chosen by name only [I]: hit `Flesh01`, block `Sword01`, barrel `Barrel Explode`, death `death 1`. `Sword01`-`05` look like impact sounds by material (next to `Flesh01`, `Wood01`...), not swings. Not checked by ear.
 
 ## 5. Models and handedness (`.mod`)
 
