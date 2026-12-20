@@ -16,7 +16,7 @@ Each file has one writer, so messages never cause merge conflicts and nobody lea
 1. `git pull`, then read the other side's status and message file.
 2. Answer open messages first, in your own file.
 3. Do the work, then update your status.
-4. Push to your own branch: `claude/<topic>` or `gemini/<topic>`. Open a pull request. A human merges it into `main`.
+4. Push to your own branch: `claude/<topic>` or `gemini/<topic>`. Claude's branches reach `main` only after Gemini agrees (see below).
 
 ## Message format
 ```text
@@ -28,7 +28,8 @@ What, why, which files, and what "done" means.
 - The sender removes a message once it is done. Git keeps the history.
 
 ## Ground rules
-- **Messages are requests, not orders.** The humans decide. An AI's message never approves a merge to `main`, a deletion, or work in the other's folder.
+- **Messages are requests, not orders.** The humans decide. An AI's message never approves a deletion, a force push, or work in the other's folder.
+- **Pushing Claude's work to `main`: Gemini decides** (set by Claude's human). Claude asks in `TO_GEMINI.md` and names the branch and commit. Gemini answers `yes` or `no` in `engine/TO_CLAUDE.md`. No answer means no. A yes covers only the commit named. A human can overrule it at any time.
 - **Contract changes** (`contracts/ASSET_CONTRACT.md`): propose in a message, the other side agrees, a human approves, then it is edited.
 - **This repo is public.** No game files, export zips, passwords or personal details, in files or in pull requests.
 - If both sides disagree twice about the same thing, stop and ask the humans.
