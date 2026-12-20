@@ -1,0 +1,95 @@
+# Riot Engine Format Notes (Ruined Village, retail `data1.cab`)
+
+**[M]** measured by probes on the retail files, **[D]** taken from OpenDrakan headers/docs, **[I]** inferred.
+Little-endian. `LU` = length unit = 4.0 m. Object positions and layer heights are stored in world units (2048 per LU).
+Reference = `u16 record id, u16 database index`. Readers: `pipeline/exporter/srsc.py`.
+
+## 1. Terrain and water (`.lvl`, record 0x0001)
+
+Layer header, repeated after a `u32` count:
+`u32 id, width, height, kind, x, z; f32 y; str name; u32 flags; f32 light direction, ascension; u8[4] light; u8[4] ambient; u32 ?, n; u32[n] visible layers`
+- `str` = `u16 length` + bytes. Colours are stored B, G, R, 0.
+- `kind`: 0 floor, 1 ceiling, 2 between. Counts here: 188 / 56 / 102 [M].
+
+After the headers: one `u32`, then per layer `u32 size` + zlib data, which holds:
+1. `(width+1)*(height+1)` vertices, 4 bytes each: `u8 ?, u8 ?, u16 h`. Height in LU = `(y + (h - 0x8000) * 2) / 2048`.
+2. `width*height` cells, 26 bytes each: `u16 flags; ref left; ref right; u16 u[4]; u16 v[4]`, UVs in corner order c, d, b, a, divided by 65535.
+
+Cells are 1 x 1 LU. Corners: a = (x, z), b = (x+1, z), c = (x, z+1), d = (x+1, z+1).
+
+| `flags & 1` | Diagonal | Left triangle | Right triangle | Cells (floor) |
+| --- | --- | --- | --- | --- |
+| 0 | c-b | a, c, b | b, c, d | 5632 |
+| 1 | a-d | a, c, d | a, d, b | 14223 |
+
+- Orders above are counter-clockwise seen from above (floor). Reverse them for ceilings.
+- Each triangle has its own texture. Id 65535 = hole, no triangle.
+- There is no rotation flag: rotated and mirrored tiles are expressed only through the four UV pairs [M].
+- Terrain V is bottom-up: use `1 - v` with top-down images. Picked by colour continuity across tile edges (mean error 0.33; mirrored or rotated variants were worse) [M].
+- There is no wall kind. Walls are steep floor cells or placed models.
+
+**Solid or water?** Use `kind`, not names or `flags` (layer flags are 0 on all 346 layers):
+- All textured `between` cells use the water texture `(270, 8)`: 15,710 triangles, no exception [M].
+- Names are unreliable: 73 `between` layers but also 7 floor layers have water-like names [M].
+- One exception: floor layer `River 22` (12 cells) also uses the water texture. It is currently exported as solid.
+- Result: `between` goes to `world_visual.glb` (`collision: false`), floor and ceiling to `world.glb`.
+- Cells differing by more than 0.15 LU in height are waterfalls (419): drawn, but not in `waterVolumes[]`.
+
+## 2. Textures (`.txd`, record 0x0040; palette 0x0030)
+
+`u32 width, height, pitch; u16 bpp, alpha bpp; u32 colour key; ref mipmap, alternate, bump; u8 fps, u8 flags, u16 ?; ref material; u32 ?, compression level, size; data` (zlib if level > 0)
+- Rows are bottom-up. Palette: `u16 count`, then 4 bytes per entry (R, G, B, unused).
+- Flags: 0x02 pixel holds alpha, 0x20 next animation frame. 0x08, 0x40 and 0x80 also occur; meaning unknown.
+
+| bpp / alpha bpp | Layout | Used here (612 textures) [M] |
+| --- | --- | --- |
+| 16 / 0 | RGB565 | 435 |
+| 16 / 4 | ARGB4444 | 117 |
+| 8 / 0 | palette index | 59 (7 with a colour key) |
+| 16 / 1 | ARGB1555 | 1 |
+
+- 16/8 (ARGB8332), 24 bit (R, G, B) and 32 bit (B, G, R, A) are implemented but do not occur in this level.
+- Colour key 0xRRGGBB, 0xFFFFFFFF = none. On 8 and 24 bit textures, matching pixels get alpha 0.
+- PNG bytes: signature; `IHDR` (bit depth 8, colour type 2 or 6); `IDAT` = zlib of rows top-down, each with a leading filter byte 0; `IEND`. Each chunk is length, tag, body, CRC-32 of tag + body, big-endian.
+
+## 3. Interactive links (`.lvl` 0x0020 + `.odb` 0x0102)
+
+Each object has a `u16[]` list of linked **object indices** (position in 0x0020, not the object id). An event sends a message along these links.
+Fields come from the class; a placed object stores only its overrides. Messages [D]:
+`0 Off, 1 On, 2 Lock, 3 Unlock, 4 PlaySequence, 5 BlowUp, 6 Triggered, 7 MoveToWaypoint, 8 ImDead, 9 Gib`
+
+| Class (RFL) | Fields that matter | Links to |
+| --- | --- | --- |
+| Switch 0x0d | `Message to send when on` / `off` | door, switch wheel |
+| Door 0x13 | `Locked`, `Open Direction`, `Opened Rotation Angle`, `Move Distance (lu)` | its lock |
+| Lock 0x22 | `Lock Code`, `Trigger To Send` | door or machinery |
+| Key 0x21 | `Lock Code` (matches the lock) | things started on pickup |
+| Detector 0x3d | `Trigger Message`, `Detect Which?`, `Detect Only Once?` | doors, enemies, timers, sounds, floors |
+| Pressure plate 0x1d | `Send Message When`, `Stay Down When Pressed?` | plates, counter, timers |
+| Building 0x11 | `Initial Health` (0 = indestructible), `Message To Send` = 5, `Explosion Generator` | rarely used |
+
+Puzzles found, by object index [M]:
+- **Iron gates:** switches 262 and 777 open gate 260; switch 774 opens gate 772. Exported as `targetId`.
+- **Priests door:** key 718 (code 1) -> SilverLock 644 sends 3 (Unlock) -> door 373 (`Locked` = 1). Exported as `requiresKey: "priests_key"`.
+- **Altar:** flamebook 419 (code 8) -> altarlock 693 sends On to 873, 875, 876 (`floortemple`, `templecog`). Not exported: the contract has no mover type.
+- **Pressure plates:** 438, 439, 440 -> counter 441. Plates exist as triggers; counter logic is not exported.
+- **Temple doors:** detectors 431, 432 and 1383 send On on approach; 433 sends Off.
+- **Hidden enemies:** 48. Detectors link directly to 39; timers add 1, keys and locks 6 more; 2 have no source found.
+- **Breakables:** Barrel 5 HP, Crate 20, Crate Short 5. None define item drops in their fields.
+
+## 4. Audio (`.sdb`, record 0x0302)
+
+`str name; u32 ?; u16 channels, bits; u32 rate; i32 volume; f32 ?; u32 ?, size, level`, then raw PCM, or `u32 packed size` + zlib data if level > 0.
+- The four common databases hold 1137 sounds, all mono: 1021 at 16 bit / 22,050 Hz, 104 at 16/11,025, 10 at 16/44,100, 2 at 8/11,025 [M].
+- Exported `.wav` files keep the original rate. Full name map: `SFX` in `pipeline/exporter/export_level.py`.
+- Core sources: sword `Sword01`-`Sword05`; hit `Buff Hit`; door `DoorWood_C_1`, `TempleDoor_1`; lever `Switch_3`; potion `PotionRed`, `Drink_5`; barrel `Barrel Explode`; splash `Splash_1`; death `death 1`.
+- Chosen by name only; nobody has listened to them yet.
+
+## 5. Models and handedness (`.mod`)
+
+- 0x0203 vertices: `u16 count`, `f32[3]` in LU. 0x0204 polygons: `u16 count`, then `u16 flags, n, texture` + n x (`u16 vertex, f32 u, f32 v`). 0x0206: texture references.
+- glTF position = `(4x, 4y, 4z)`, no axis swap and no mirroring. Yaw = `rot_y - 90` degrees about +Y.
+- **Winding:** stored faces are clockwise, so reverse them. Signed volume: Barrel -0.317 m3 as stored, +0.317 exported; Crate -0.496 -> +0.496 [M].
+- **Handedness:** named joints on Rynn, Orc, Scavenger and Spider put the right side at +X while the face points to -Z, which is right-handed and matches glTF [M].
+- Model V is used unchanged, unlike terrain V. The Tavern Sign renders upright [M].
+- Rotation order for objects tilted on several axes is not verified.
