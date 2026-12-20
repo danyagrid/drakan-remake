@@ -39,6 +39,7 @@ PLAYER, SPIDER, SCAVENGER, ORC, FIRE, BREAK_FLOOR, ARMOR, DETECTOR, PLATE, LIGHT
     0x09, 0x28, 0x29, 0x31, 0x2B, 0x2C, 0x2D, 0x3D, 0x1D, 0x84, 0x75)
 WAYPOINT = 0x70
 CUTSCENE_PLAYER = 0x33
+LADDER = 0x0F  # an invisible climbing strip laid over a ladder of the level geometry
 BAKED = {BUILDING, PUSHABLE, LOCK, PLATE, CRYSTAL, BREAK_FLOOR}
 AROKH, FLYER, GIANT, KNIGHT, MAGE, GOBLIN, SUCCUBUS, QUEEN, LEVEL_EXIT = 0x1C, 0x1E, 0x3B, 0x44, 0x52, 0x58, 0x64, 0x65, 0x37
 # The contract has no types for the later creatures: walkers use enemy_wartok, flyers enemy_dragon; params.species tells them apart.
@@ -574,17 +575,58 @@ class Exporter:
         for o, cls, f, _, _ in self.items:
             if cls.rfl != CUTSCENE_PLAYER:
                 continue
-            db, names = self.dbs[o.cls[1]], []
-            for ref in f.get("Sequence List") or []:
-                target, rid = db.follow(ref)
-                r = target.archive("ssd").record(0x0311, rid) if target and target.archive("ssd") else None
-                if r is not None:
-                    names.append("%d_%s" % (rid, slug(r.text())))
+            names = self.scene_names(o, f)
             for j in self.sources(o.index, through_detectors=False):
                 e = by_index.get(j)
                 if e is not None and e["type"] == "trigger" and names:
                     e["params"].setdefault("cutscenes", [])
                     e["params"]["cutscenes"] += [n for n in names if n not in e["params"]["cutscenes"]]
+
+    def ladders(self):
+        """Climbing strips of the level: [{bottom (m), height, width, normal}]. The model of a ladder object is a flat
+        strip (local x = width, y = up); Rynn can climb it from either face."""
+        out = []
+        for o, cls, f, mdb, model in self.items:
+            if cls.rfl != LADDER or model is None or not model.verts:
+                continue
+            xs, ys = [v[0] * o.scale[0] for v in model.verts], [v[1] * o.scale[1] for v in model.verts]
+            r = rotation(o.rot)
+            bottom = apply(r, ((min(xs) + max(xs)) / 2, min(ys), 0))
+            normal = apply(r, (0, 0, 1))
+            out.append({"bottom": [m(o.pos[i] + bottom[i]) for i in range(3)], "height": m(max(ys) - min(ys)),
+                        "width": m(max(xs) - min(xs)), "normal": [round(normal[0], 4) + 0.0, 0.0, round(normal[2], 4) + 0.0]})
+        return out
+
+    def scene_names(self, o, f):
+        """Ids of the scenes a cutscene player plays (its "Sequence List"), as in levels/<level>/cutscenes/<id>.json."""
+        db, names = self.dbs[o.cls[1]], []
+        for ref in f.get("Sequence List") or []:
+            target, rid = db.follow(ref)
+            r = target.archive("ssd").record(0x0311, rid) if target and target.archive("ssd") else None
+            if r is not None:
+                names.append("%d_%s" % (rid, slug(r.text())))
+        return names
+
+    def link_story(self, scenes):
+        """Scenes that start other scenes, and the scene that opens the level.
+
+        A scene starts the next one by sending a message to a cutscene player that is one of its actors (in Ruined
+        Village: 1_1 -> "Trigger 1.2" -> 1_2a -> "Trigger 1.3" -> 1_3). Such scene files get "next": <scene id>.
+        A cutscene player switched on from the start ("Initial State" 1) opens the level; -> its scene id or None."""
+        players = {o.index: self.scene_names(o, f) for o, cls, f, _, _ in self.items if cls.rfl == CUTSCENE_PLAYER}
+        written = {s["id"]: s for s in scenes}
+        for s in scenes:
+            path = self.shared.out.joinpath(*s["file"].split("/"))
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            nxt = [players[a["object"]][0] for a in doc["actors"] if players.get(a.get("object"))
+                   and any("message" in e for e in a.get("events", [])) and players[a["object"]][0] in written]
+            if nxt:
+                doc["next"] = s["next"] = nxt[0]
+                path.write_text(json.dumps(doc, separators=(",", ":")) + "\n", encoding="ascii")  # already listed in files
+        opening = [players[o.index][0] for o, cls, f, _, _ in self.items if cls.rfl == CUTSCENE_PLAYER
+                   and f.get("Initial State") == 1 and players[o.index] and players[o.index][0] in written
+                   and written[players[o.index][0]]["hasCamera"] and not self.incoming[o.index]]
+        return opening[0] if len(opening) == 1 else None
 
     def sources(self, index, depth=4, through_detectors=True):
         """Detectors that can lead to a node, also through timers and counters; -> their object indices.
@@ -751,10 +793,14 @@ class Exporter:
             if db.path.startswith(self.folder) and db.archive("ssd"):
                 scenes += [sequences.export(self, db, e.id, self.entity_ids, used) for e in db.archive("ssd").of_type(0x0311)]
         drafts, scenes = sum(1 for s in scenes if s is None), [s for s in scenes if s]
+        story = self.link_story(scenes)
+        if story:  # the original opening scene of the level, played instead of the camera-only intro
+            level["intro"]["scene"] = "levels/%s/cutscenes/%s.json" % (self.level_id, story)
         graph, air = scene.logic(self, self.entity_ids), scene.atmosphere(self)
         self.write_json(root + "logic.json", graph, compact=True)
         self.write_json(root + "atmosphere.json", air, compact=True)
-        level["extras"] = {"logic": root + "logic.json", "atmosphere": root + "atmosphere.json", "cutscenes": scenes}
+        level["extras"] = {"logic": root + "logic.json", "atmosphere": root + "atmosphere.json", "cutscenes": scenes,
+                           "ladders": self.ladders()}
         self.write_json(root + "level.json", level)
         if player:
             self.balance(player, balance)
