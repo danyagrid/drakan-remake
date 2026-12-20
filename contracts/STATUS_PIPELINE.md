@@ -10,7 +10,7 @@
   - the Ruined Village opening (scenes 1.1 → 1.2a → 1.3, voices, captions), with Julian staying in the village;
   - doors that swing away from Rynn; the original jump, in-air and landing clips;
   - climbable ladders;
-  - optional looks: "Adventurer" for Rynn and "Black Dragon" for Arokh (Options, F7 / Shift+F7);
+  - optional looks: "Adventurer" Rynn and "Black Dragon" Arokh (Options, a hint under the menu, F7 / Shift+F7);
   - dev cheats in dev builds or with `?cheats` only (F2, F4, F6, F8).
 
 ## New export fields (FORMAT_NOTES sections 12–13)
@@ -27,4 +27,4 @@
 
 ## Known gaps, no blockers
 - Ropes, bows, ballistas, force fields, weather, breath crystals and power-ups are not playable yet (handbook, section 9).
-- 32 scenes have no camera of their own. Not tested on a real phone. The phone zip is still v7 without this wave.
+- 32 scenes have no camera of their own. Not tested on a real phone. Test build v8 (7 chapters, 84 MB) is in `pipeline/dist/`, not in git.

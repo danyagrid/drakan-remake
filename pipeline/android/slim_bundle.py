@@ -4,7 +4,7 @@ python pipeline/android/slim_bundle.py --bundle <export dir> --level ruined_vill
 
 Kept besides the levels: fireball effects and surface sounds (fx/), swing and grunt sounds, the menu crystals, the HUD
 pictures, and the scenes that the chosen levels' triggers start, with their actors and voices.
-Left out: other cutscenes, logic, atmosphere, music, unused sounds and models, other menu textures.
+Left out: other cutscenes (kept: trigger scenes and the opening story), logic, atmosphere, music, unused sounds and models, other menu textures.
 """
 import argparse
 import json
@@ -63,12 +63,18 @@ def main():
         words |= set(strings(doc))
         keep |= {"levels/%s/level.json" % level, doc["intro"]["cutscene"]} | {c["mesh"] for c in doc["chunks"]}
         keep |= set(strings(menu["maps"].get(level, {}).get("map", "")))
-        # NPC scenes that this level's triggers start, with everything they name (models, voices).
-        for entity in doc["entities"]:
-            for scene in entity["params"].get("cutscenes") or []:
-                rel = "levels/%s/cutscenes/%s.json" % (level, scene)
-                if rel in files:
-                    keep |= {rel} | set(strings(load(rel)))
+        # NPC scenes that this level's triggers start, and the opening story (intro.scene and the scenes it chains to
+        # with "next"), with everything they name (models, voices).
+        todo = ["levels/%s/cutscenes/%s.json" % (level, scene)
+                for entity in doc["entities"] for scene in entity["params"].get("cutscenes") or []]
+        todo += [doc["intro"]["scene"]] if doc["intro"].get("scene") else []
+        while todo:
+            rel = todo.pop()
+            if rel in files and rel not in keep:
+                scene = load(rel)
+                keep |= {rel} | set(strings(scene))
+                if scene.get("next"):
+                    todo.append("levels/%s/cutscenes/%s.json" % (level, scene["next"]))
     keep |= {f for f in files if f.startswith("models/") and (f in words or os.path.basename(f)[:-4] in words)}
     keep &= files
 
