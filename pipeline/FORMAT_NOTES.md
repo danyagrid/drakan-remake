@@ -93,3 +93,19 @@ Puzzles found, by object index [M]:
 - **Handedness:** named joints on Rynn, Orc, Scavenger and Spider put the right side at +X while the face points to -Z, which is right-handed and matches glTF [M].
 - Model V is used unchanged, unlike terrain V. The Tavern Sign renders upright [M].
 - Rotation order for objects tilted on several axes is not verified.
+
+## 6. Skeletons, animations and sequences
+
+**Skeleton** (`.mod`, record 0x0208) [M]: sphere (16 bytes), oriented box (48), `u16 LODs`, LOD names (one fewer than LODs), `u16 n` + n x (`char[32] name, i32 joint`), then `u16 joints`, each `f32[12] matrix; i32 mesh, first child, next sibling` and, per LOD, `u16 n` + n x (`u32 vertex, f32 weight`). Child and sibling <= 0 mean none.
+
+**Animation** (`.adb`) [M]: every file read was consumed to the last byte.
+- 0x0501 info: `str name; f32 duration; u32 original frames, frames, flags, nodes, channels, ?, references; f32[3] thresholds`. Looping if `flags & 1` is 0 [D].
+- 0x0502 keys: `u16 count`, then `f32 time, f32[12] matrix`.
+- 0x0503 lookup: one `u32 first key, u32 key count` per joint.
+- Matrix = nine rotation values, then x, y, z in LU. The nine values are for row vectors: transpose them for column vectors.
+- **Keys are offsets from the rest pose in model space**, with the joint pivot already in the translation. Skin matrix = parent's skin matrix x own key. Do not apply the 0x0208 matrix.
+- Check: with this rule the median edge length stays at 0.995-1.000 of the rest pose, and Rynn is 1.63 m tall standing (1.65 m at rest). The other conventions tried distort the meshes.
+- Rynn's walk and run move the root joint along -Z (1.86 m and 2.97 m per cycle). Enemy walk and run cycles stay in place.
+
+**Sequence** (`.ssd`, 0x0311) [M for sizes, D for meaning]: `str name; u32 flags, run state, ?, actors`. Actor: `str name; u32 id, ?, ?, level object id, actions`. Action: `u16 type, f32 time` + data:
+0 transform (36 bytes: quaternion, position in world units, relative actor, options), 1 animation (24), 3 sound (12), 4 attach (8), 5 AI on/off (4), 6 show/hide (4), 7 message (8), 8 music (16).
