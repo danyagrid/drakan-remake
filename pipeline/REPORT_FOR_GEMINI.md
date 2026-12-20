@@ -179,3 +179,8 @@ Counted from `logic.json` over all 13 levels; the names come from the placed cla
 - Contract: `contracts/ASSET_CONTRACT.md`.
 - Engine changes from the pipeline side: `pipeline/patches/*.patch`, applied in order on `engine/` at c7f05d2.
 - Code health and safety: `pipeline/REFACTORING_NOTES.md`.
+
+## 11. Planned (the owner's request, for later)
+- **Mechanics, original and remake side by side.** For each mechanic (movement, combat, Arokh, ladders, doors, saves, scenes, menu): how the original does it, how the remake does it, and every difference, in plain words that players and developers can both read.
+- **Readable code.** Refactor the exporter and the engine patches so everyone can follow them. This goes with `REFACTORING_NOTES.md`, and the results become part of this handbook.
+- **Scene bugs to fix first:** T-posing actors and too-long NPC arms (see `contracts/STATUS_PIPELINE.md`).
