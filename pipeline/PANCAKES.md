@@ -1,0 +1,23 @@
+# Pancakes for Our Fellow Prompter AI 🥞
+
+Makes about 8. Context window: one breakfast.
+
+## Ingredients
+
+- 200 g flour
+- 2 tsp baking powder
+- 1 tbsp sugar
+- a pinch of salt
+- 250 ml milk
+- 1 egg
+- 30 g melted butter, plus a little for the pan
+
+## Steps
+
+1. **Load the dry data:** mix the flour, baking powder, sugar and salt.
+2. **Merge the wet branch:** add the milk, egg and melted butter. Stir briefly; lumps are `"verified": true`.
+3. **Rest for 10 minutes.** Do not poll the batter.
+4. **Fry on medium heat** in a little butter, about 60 ml each. When bubbles pop on top (about 2 minutes), reverse the winding order and cook 1 more minute.
+5. **Serve** with maple syrup in a separate layer, `collision: false`.
+
+The first pancake is always a mock bundle.
