@@ -6,8 +6,8 @@ Goal: play the first level from the original intro to the exit into Wartok Canyo
 ## What we learned
 - **The original files drive the plan.** They name the animations, sounds, combat values, patrol paths and cutscenes [M].
 - **OpenDrakan helps with formats, not gameplay.** Its player only runs forward and back, its attack only writes a log line, and it has no enemy AI class. It is GPL-3.0: use it as documentation, never copy code.
-- **Animations can be exported now.** All 126 animation fields on Rynn, 23 per Wartok type, 21 on the Scavenger and 17 on the Spider fit their skeletons. Posed meshes keep their shape [M].
-- **The engine already plays glTF clips** for enemies (`AnimationSystem`). The player is still a capsule: `OnFootMode` never loads `models/rynn.glb`.
+- **Animations are exported (v3).** All 126 animation fields on Rynn, 23 per Wartok type, 21 on the Scavenger and 17 on the Spider fit their skeletons. Posed meshes keep their shape [M].
+- **The engine already plays glTF clips** for enemies (`AnimationSystem`). For the player it needs `pipeline/patches/animated_player.patch`.
 
 ## How the original level runs [M]
 1. Sequences `1.1` (61 s), `1.2a` (53 s) and `1.3` (91 s) sit at the player start. `1.1` starts by itself. [I] The other two follow it.
@@ -20,7 +20,7 @@ Goal: play the first level from the original intro to the exit into Wartok Canyo
 ## Steps, in order
 | # | Step | Pipeline | Engine |
 | --- | --- | --- | --- |
-| 1 | **Animated characters** | Skinned `.glb` with clips for Rynn, both Wartoks, Scavenger, Spider; weapon joint | Load Rynn, attach the weapon to her hand |
+| 1 | **Animated characters** (pipeline done) | Skinned `.glb` with clips for Rynn, both Wartoks, Scavenger, Spider; weapon joint | Load Rynn, attach the weapon to her hand |
 | 2 | **Correct combat numbers** | Export the values below | Use them |
 | 3 | **Enemies behave** | Patrol waypoints (48 Wartok links), `dormant`, `targets` | Patrol, wake on trigger, field of view, flee |
 | 4 | **Level can be finished** | Movers, pressure-plate counter, altar lock, timers, collapsing floors, hazards, exit | New entity types, checkpoints |
@@ -33,10 +33,10 @@ Dragon flight (M2) and other levels wait until step 4 is playable.
 ## Values to correct (step 2) [M]
 | Value | Original | Now |
 | --- | --- | --- |
-| Rynn block | 75 % less damage | engine default 65 %, never exported |
+| Rynn block | 75 % less damage | exported in v3 |
 | Chain Mail | 20 % less damage | 11 % (`armorValue` 20 x 0.0055) |
 | Wartok Plate | `Armor %` 40 | engine constant 15 % |
-| Fall damage / death speed | 12.4 / 19 m/s | not exported |
+| Fall damage / death speed | 12.4 / 19 m/s | exported in v3, engine ignores it |
 | Camera distance / height | 2.15 / 0.68 m | not exported |
 | Wartok low attack / Rynn swing | 0.93 s / 0.87-0.93 s | estimated cooldowns |
 
@@ -50,7 +50,7 @@ Dragon flight (M2) and other levels wait until step 4 is playable.
 - Step 4: one play-through from start to exit without debug tools, on PC and on a phone.
 
 ## Open questions
-- Which joint is which "channel" (needed for hands and weapons), and how upper- and lower-body clips combine.
+- How upper- and lower-body clips combine.
 - Sequence rotations: OpenDrakan inverts them; check against a known shot.
 - Whether the awakening cutscene really moves the player to the exit.
 - Frame rate on a real phone, before adding animated crowds.

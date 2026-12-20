@@ -61,9 +61,9 @@ def glb_triangles(data):
     def read(i):
         a = doc["accessors"][i]
         v = views[a["bufferView"]]
-        code = {5126: "f", 5125: "I", 5123: "H"}[a["componentType"]]
+        code = {5126: "f", 5125: "I", 5123: "H", 5121: "B"}[a["componentType"]]
         out = array.array(code)
-        size = a["count"] * {"SCALAR": 1, "VEC2": 2, "VEC3": 3}[a["type"]] * out.itemsize
+        size = a["count"] * {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}[a["type"]] * out.itemsize
         if size > v["byteLength"]:
             raise ValueError("accessor outside its bufferView")
         out.frombytes(blob[v.get("byteOffset", 0):v.get("byteOffset", 0) + size])
@@ -82,6 +82,29 @@ def glb_triangles(data):
             if not 0 <= p["material"] < len(doc["materials"]):
                 raise ValueError("bad material index")
             total += len(idx) // 3
+            if "JOINTS_0" in attrs:
+                count = len(doc["skins"][0]["joints"])
+                if len(attrs["JOINTS_0"]) != 4 * n or max(attrs["JOINTS_0"]) >= count:
+                    raise ValueError("bad joint indices")
+                w = attrs["WEIGHTS_0"]
+                if len(w) != 4 * n or any(abs(sum(w[i:i + 4]) - 1) > 1e-3 for i in range(0, 4 * n, 4)):
+                    raise ValueError("skin weights do not add up to 1")
+    if "skins" in doc and not any("JOINTS_0" in p["attributes"] for mesh in doc["meshes"] for p in mesh["primitives"]):
+        raise ValueError("skin without joint weights")
+    names = [a["name"] for a in doc.get("animations", ())]
+    if len(set(names)) != len(names):
+        raise ValueError("duplicate clip names")
+    for clip in doc.get("animations", ()):
+        for c in clip["channels"]:
+            s = clip["samplers"][c["sampler"]]
+            t, v = read(s["input"]), read(s["output"])
+            width = {"translation": 3, "rotation": 4, "scale": 3}[c["target"]["path"]]
+            if not 0 <= c["target"]["node"] < len(doc["nodes"]) or len(v) != width * len(t) or t[0] < 0:
+                raise ValueError("bad channel in clip " + clip["name"])
+            if any(b <= a for a, b in zip(t, t[1:])) or not all(math.isfinite(x) for x in v):
+                raise ValueError("bad keys in clip " + clip["name"])
+            if width == 4 and any(abs(sum(x * x for x in v[i:i + 4]) - 1) > 1e-3 for i in range(0, len(v), 4)):
+                raise ValueError("rotation is not normalised in clip " + clip["name"])
     for image in doc.get("images", ()):
         o = views[image["bufferView"]].get("byteOffset", 0)
         if blob[o:o + 8] != b"\x89PNG\r\n\x1a\n":

@@ -1,0 +1,230 @@
+"""Skeletons and animation clips of skinned models -> glTF skins.
+
+Source rules (measured, see pipeline/FORMAT_NOTES.md section 6):
+    key          = offset from the rest pose in model space, 9 rotation values for row vectors + translation in LU
+    skin matrix  = parent's skin matrix x own key
+    record 0x0208 matrix = model space -> joint space, so its inverse holds the joint's pivot and frame
+
+glTF nodes get translation-only rest transforms at the pivots, so every inverse bind matrix is a plain translation.
+"""
+import math
+
+# Clip name -> class field, or "=name" for a clip that no field refers to. Engines match these names by substring, so extra clips must avoid the words
+# idle, walk, run, swim, block, attack, dodge, roll, hit, lunge and death.
+PLAYER_CLIPS = {
+    "idle": "Ready", "walk": "Walk", "run": "Run", "swim": "Swim", "block": "Block",
+    "attack_1": "OneHand RM1", "attack_2": "OneHand RH", "attack_3": "OneHand RL",
+    "dodge": "Roll Forward", "hit": "=hitrxn_FSL", "death": ("Ground Death", 0),
+    "jump": "Jump", "in_air": "In Air", "land": "Landing", "strafe_l": "Strafe Left OneHanded",
+    "strafe_r": "Strafe Right OneHanded", "backpedal": "Run Backwards", "tread": "Tread Water", "drown": "Drown"}
+ENEMY_CLIPS = {
+    "idle": "Base Idle", "walk": "Walk", "run": "Run", "block": "Defense Animations",
+    "attack_1": ("Attack Animations", 0), "attack_2": ("Attack Animations", 1), "attack_3": ("Attack Animations", 2),
+    "hit": "Hit Rxn Med", "death": "Death", "flee": "Flee", "taunt": "Taunt Animation", "let_go": "Let Go", "land": "Land"}
+KEEP_TRAVEL = {"death", "drown", "jump", "let_go", "land"}  # every other clip is exported in place
+FREE_HEIGHT = {"swim", "tread", "drown", "jump", "in_air", "land", "let_go"}  # every other clip is put on the ground
+
+
+def read_clip(db, aid):
+    """-> {name, duration, tracks: [[(time, 12 floats), ...] per joint]} or None."""
+    a = db.archive("adb") if db else None
+    r = a.record(0x0501, aid) if a else None
+    if r is None:
+        return None
+    name, duration = r.text(), r.one("f")
+    r = a.record(0x0502, aid)
+    keys = [r.get("f12f") for _ in range(r.one("H"))]
+    r = a.record(0x0503, aid)
+    look = [r.get("II") for _ in range(r.one("H"))]
+    return {"name": name, "duration": duration, "tracks": [[(k[0], k[1:]) for k in keys[f:f + n]] for f, n in look]}
+
+
+def find_clip(db, name):
+    a = db.archive("adb")
+    return next((read_clip(db, e.id) for e in a.of_type(0x0501) if a.body(e).text() == name), None) if a else None
+
+
+def read_skeleton(db, mid):
+    """-> [(name, parent, frame (3x3 rows, joint -> model), pivot, [(vertex, weight)] of LOD 0)] per joint."""
+    r = db.archive("mod").record(0x0208, mid)
+    r.raw(64)
+    lods = r.one("H")
+    for _ in range(lods - 1):
+        r.text()
+    names, joints = {}, []
+    for _ in range(r.one("H")):
+        label = r.raw(32).split(b"\0")[0].decode("latin-1")
+        names[r.one("i")] = label
+    for _ in range(r.one("H")):
+        mat, (_, child, sibling) = r.get("12f"), r.get("3i")
+        weights = [[r.get("If") for _ in range(r.one("H"))] for _ in range(lods)]
+        joints.append((mat, child, sibling, weights[0]))
+    parent = [-1] * len(joints)
+    for i, j in enumerate(joints):
+        c = j[1]
+        while c > 0:
+            parent[c], c = i, joints[c][2]
+    out = []
+    for i, (mat, _, _, weights) in enumerate(joints):
+        frame = (mat[0:3], mat[3:6], mat[6:9])
+        pivot = tuple(-sum(frame[a][b] * mat[9 + b] for b in range(3)) for a in range(3))
+        out.append((names.get(i, "joint_%d" % i), parent[i], frame, pivot, weights))
+    return out
+
+
+def quaternion(m):
+    """3x3 rows (column-vector convention) -> (x, y, z, w)."""
+    cols = [math.sqrt(sum(m[r][c] ** 2 for r in range(3))) or 1.0 for c in range(3)]
+    (a, b, c), (d, e, f), (g, h, i) = [[m[r][k] / cols[k] for k in range(3)] for r in range(3)]
+    t = a + e + i
+    if t > 0:
+        s = 2 * math.sqrt(t + 1)
+        q = ((h - f) / s, (c - g) / s, (d - b) / s, s / 4)
+    elif a > e and a > i:
+        s = 2 * math.sqrt(max(1e-12, 1 + a - e - i))
+        q = (s / 4, (b + d) / s, (c + g) / s, (h - f) / s)
+    elif e > i:
+        s = 2 * math.sqrt(max(1e-12, 1 + e - a - i))
+        q = ((b + d) / s, s / 4, (f + h) / s, (c - g) / s)
+    else:
+        s = 2 * math.sqrt(max(1e-12, 1 + i - a - e))
+        q = ((c + g) / s, (f + h) / s, s / 4, (d - b) / s)
+    n = math.sqrt(sum(v * v for v in q))
+    return tuple(v / n for v in q)
+
+
+def local_keys(joints, i, track, scale):
+    """Source keys of joint i -> [(time, translation in metres, quaternion, scale)] relative to the parent's pivot."""
+    _, parent, _, pivot, _ = joints[i]
+    base = joints[parent][3] if parent >= 0 else (0.0, 0.0, 0.0)
+    out = []
+    for t, k in track:
+        rows = ((k[0], k[3], k[6]), (k[1], k[4], k[7]), (k[2], k[5], k[8]))
+        move = [scale * (sum(rows[a][b] * pivot[b] for b in range(3)) + k[9 + a] - base[a]) for a in range(3)]
+        q = quaternion(rows)
+        if out and sum(x * y for x, y in zip(q, out[-1][2])) < 0:
+            q = tuple(-v for v in q)
+        size = [math.sqrt(sum(rows[r][c] ** 2 for r in range(3))) for c in range(3)]  # Rynn's thighs are 4 % longer
+        out.append((max(0.0, t), move, q, size))
+    return out
+
+
+def in_place(keys):
+    """Remove the steady horizontal travel between the first and the last key of the root."""
+    if len(keys) < 2 or keys[-1][0] <= keys[0][0]:
+        return keys
+    (t0, a), (t1, b) = keys[0][:2], keys[-1][:2]
+    return [(t, [p[0] - (b[0] - a[0]) * (t - t0) / (t1 - t0), p[1], p[2] - (b[2] - a[2]) * (t - t0) / (t1 - t0)], *rest)
+            for t, p, *rest in keys]
+
+
+def lowest_point(joints, verts, weights, clip, at):
+    """Height (LU) of the lowest skinned vertex at one time of a clip."""
+    world = []
+    for (_, parent, _, _, _), track in zip(joints, clip["tracks"]):
+        k = ([k for t, k in track if t <= at + 1e-4] or [track[0][1]])[-1]
+        m = [[k[a + 3 * b] for b in range(3)] + [k[9 + a]] for a in range(3)]
+        if parent >= 0:
+            p = world[parent]
+            m = [[sum(p[a][c] * m[c][b] for c in range(3)) + (p[a][3] if b == 3 else 0) for b in range(4)] for a in range(3)]
+        world.append(m)
+    rows = [m[1] for m in world]
+    return min(sum(w * (rows[j][0] * v[0] + rows[j][1] * v[1] + rows[j][2] * v[2] + rows[j][3]) for j, w in zip(js, ws) if w)
+               for v, (js, ws) in zip(verts, weights))
+
+
+def drawn_vertices(model):
+    """Indices of vertices that belong to a triangle with an area; a few models keep hidden leftovers."""
+    out = set()
+    for p in model.polys:
+        ids = [v[0] for v in p.verts]
+        for k in range(1, len(ids) - 1):
+            a, b, c = (model.verts[i] for i in (ids[0], ids[k], ids[k + 1]))
+            u, v = [b[i] - a[i] for i in range(3)], [c[i] - a[i] for i in range(3)]
+            if sum((u[i - 2] * v[i - 1] - u[i - 1] * v[i - 2]) ** 2 for i in range(3)) > 1e-18:
+                out.update((ids[0], ids[k], ids[k + 1]))
+    return sorted(out)
+
+
+def vertex_weights(joints, count):
+    """-> [((4 joints), (4 weights))] per vertex, normalised."""
+    per = [[] for _ in range(count)]
+    for i, joint in enumerate(joints):
+        for v, w in joint[4]:
+            if v < count and w > 0:
+                per[v].append((w, i))
+    out = []
+    for p in per:
+        p = sorted(p, reverse=True)[:4] or [(1.0, 0)]
+        total = sum(w for w, _ in p)
+        p += [(0.0, 0)] * (4 - len(p))
+        out.append((tuple(i for _, i in p), tuple(w / total for w, _ in p)))
+    return out
+
+
+class Character:
+    """Everything the exporter needs to write one skinned model."""
+
+    def __init__(self, class_db, fields, mdb, model, is_player):
+        self.joints = read_skeleton(mdb, model.id)
+        self.weights = vertex_weights(self.joints, len(model.verts))
+        self.clips, self.missing = {}, []
+        for name, field in (PLAYER_CLIPS if is_player else ENEMY_CLIPS).items():
+            field, n = field if isinstance(field, tuple) else (field, 0)
+            ref = fields.get(field)
+            if isinstance(ref, list):
+                ref = ref[n] if n < len(ref) else None
+            clip = read_clip(*class_db.follow(ref)) if isinstance(ref, tuple) and ref != (0, 0) else None
+            if field.startswith("="):
+                clip = find_clip(mdb, field[1:])
+            if clip and len(clip["tracks"]) == len(self.joints) and all(clip["tracks"]):
+                self.clips[name] = clip
+            elif n == 0:
+                self.missing.append("%s (%s)" % (name, field))
+        drawn = drawn_vertices(model)
+        verts, weights = [model.verts[i] for i in drawn], [self.weights[i] for i in drawn]
+        self.low = {name: [lowest_point(self.joints, verts, weights, clip, t) for t in self.times(clip)]
+                    for name, clip in self.clips.items() if name not in FREE_HEIGHT}
+        self.foot = min(self.low["idle"]) if "idle" in self.clips else None
+        channel = fields.get("Right Weapon Channel", fields.get("Weapon Channel", -1))
+        self.weapon_joint = channel if isinstance(channel, int) and 0 <= channel < len(self.joints) else None
+
+    @staticmethod
+    def times(clip):
+        return [t for t, _ in clip["tracks"][0]] if len(clip["tracks"][0]) > 8 else [clip["duration"] * i / 8 for i in range(9)]
+
+    def ground(self, name, t):
+        """Height correction (LU): constant, except for death, which only rises where the body would sink in."""
+        if name not in self.low:
+            return 0.0
+        low = [y - self.foot for y in self.low[name]]
+        if name != "death":
+            return -min(low)
+        times = self.times(self.clips[name])
+        return max(0.0, -low[min(range(len(low)), key=lambda i: abs(times[i] - t))])
+
+    def skin(self, scale):
+        """-> dict for Glb.skin. Original weapon models attach to weapon_r unrotated (blade along +Z)."""
+        lift = (0.0, -self.foot * scale, 0.0)
+        nodes = [{"name": "j_%02d_%s" % (i, "".join(c if c.isalnum() else "_" for c in name.lower())), "parent": parent,
+                  "translation": [scale * (pivot[a] - (self.joints[parent][3][a] if parent >= 0 else 0)) +
+                                  (lift[a] if parent < 0 else 0) for a in range(3)],
+                  "bind": [scale * pivot[a] + lift[a] for a in range(3)]}
+                 for i, (name, parent, _, pivot, _) in enumerate(self.joints)]
+        clips = {}
+        for name, clip in self.clips.items():
+            tracks = []
+            for i, track in enumerate(clip["tracks"]):
+                if i == 0 and track[-1][0] < clip["duration"] - 1e-3:
+                    track = track + [(clip["duration"], track[-1][1])]
+                keys = local_keys(self.joints, i, track, scale)
+                if self.joints[i][1] < 0:
+                    keys = keys if name in KEEP_TRAVEL else in_place(keys)
+                    keys = [(t, [p[0], p[1] + lift[1] + scale * self.ground(name, t), p[2]], *rest) for t, p, *rest in keys]
+                tracks.append(keys)
+            clips[name] = tracks
+        extra = []
+        if self.weapon_joint is not None:
+            frame = [(-r[0], r[1], -r[2]) for r in self.joints[self.weapon_joint][2]]  # half a turn: checked on renders
+            extra.append({"name": "weapon_r", "parent": self.weapon_joint, "rotation": list(quaternion(frame))})
+        return {"nodes": nodes, "extra": extra, "clips": clips}

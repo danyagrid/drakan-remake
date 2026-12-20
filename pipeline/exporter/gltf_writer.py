@@ -16,8 +16,9 @@ import struct
 
 from srsc import encode_png
 
-FLOAT, UINT16, UINT32 = 5126, 5123, 5125
+FLOAT, UINT8, UINT16, UINT32 = 5126, 5121, 5123, 5125
 ATLAS_SIZE, GUTTER = 2048, 8
+HELD = "held_weapon"  # mesh that is parented to the weapon_r node of a skinned model
 
 
 class Batch:
@@ -26,16 +27,20 @@ class Batch:
     def __init__(self):
         self.lookup, self.pos, self.nrm, self.uv = {}, array.array("f"), array.array("f"), array.array("f")
         self.idx = array.array("I")
+        self.joints, self.weights = array.array("B"), array.array("f")  # filled for skinned models only
 
-    def corner(self, p, n, t):
+    def corner(self, p, n, t, skin=None):
         key = (round(p[0], 4), round(p[1], 4), round(p[2], 4),
-               round(n[0], 2), round(n[1], 2), round(n[2], 2), round(t[0], 5), round(t[1], 5))
+               round(n[0], 2), round(n[1], 2), round(n[2], 2), round(t[0], 5), round(t[1], 5), skin)
         i = self.lookup.get(key)
         if i is None:
             i = self.lookup[key] = len(self.lookup)
             self.pos.extend(p)
             self.nrm.extend(n)
             self.uv.extend(t)
+            if skin:
+                self.joints.extend(skin[0])
+                self.weights.extend(skin[1])
         self.idx.append(i)
 
     @property
@@ -50,6 +55,7 @@ class Glb:
         self.images = []  # (width, height, rgba, has alpha)
         self.meshes = {}  # node name -> {material index: Batch}
         self.extras = {}
+        self.skin = None  # {nodes, extra, clips} from characters.Character.skin
 
     def material(self, key, image=None, color=(1, 1, 1, 1), alpha="OPAQUE", double=False, emissive=False):
         """Register a material once per key and return its index."""
@@ -161,8 +167,54 @@ class Glb:
                     slot["index"] = where[old]
         self.images = images
 
+    def _skin(self, nodes, roots, accessor):
+        """Append the skeleton nodes; return the document's skins and animations."""
+        first = len(nodes)
+        bones = self.skin["nodes"] + self.skin["extra"]
+        for bone in bones:
+            nodes.append({k: quantised(v) if k != "name" else v for k, v in bone.items()
+                          if k in ("name", "translation", "rotation")})
+        for i, bone in enumerate(bones):
+            if bone["parent"] < 0:
+                roots.append(first + i)
+            else:
+                nodes[first + bone["parent"]].setdefault("children", []).append(first + i)
+            if bone["name"] == "weapon_r":
+                nodes[first + i].setdefault("children", []).extend(n for n in range(first) if nodes[n]["name"] == HELD)
+        joints = self.skin["nodes"]
+        bind = array.array("f")
+        for j in joints:
+            bind.extend([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, *(-v for v in j["bind"]), 1])
+        skin = {"joints": [first + i for i in range(len(joints))], "skeleton": first,
+                "inverseBindMatrices": accessor(bind.tobytes(), FLOAT, "MAT4", len(joints), None)}
+        times, animations = {}, []
+
+        def track(keys, width, kind):
+            t, v = array.array("f", [k[0] for k in keys]), array.array("f", [c for k in keys for c in k[1]])
+            if t.tobytes() not in times:
+                times[t.tobytes()] = accessor(t.tobytes(), FLOAT, "SCALAR", len(t), None, min=[min(t)], max=[max(t)])
+            return {"input": times[t.tobytes()], "output": accessor(v.tobytes(), FLOAT, kind, len(v) // width, None),
+                    "interpolation": "LINEAR"}
+        for name, tracks in self.skin["clips"].items():
+            samplers, channels = [], []
+            for i, keys in enumerate(tracks):
+                for path, part, width, kind, rest in (("translation", 1, 3, "VEC3", joints[i]["translation"]),
+                                                      ("rotation", 2, 4, "VEC4", (0, 0, 0, 1)),
+                                                      ("scale", 3, 3, "VEC3", (1, 1, 1))):
+                    ks = [(k[0], k[part]) for k in keys]
+                    still = all(abs(a - b) < 1e-5 for k in ks for a, b in zip(k[1], ks[0][1]))
+                    if still and (i or path == "scale"):  # the root's other keys carry the clip's length
+                        if all(abs(a - b) < 1e-3 if path == "scale" else abs(a - b) < 1e-4 for a, b in zip(ks[0][1], rest)):
+                            continue
+                        ks = ks[:1]
+                    samplers.append(track(ks, width, kind))
+                    channels.append({"sampler": len(samplers) - 1, "target": {"node": first + i, "path": path}})
+            animations.append({"name": name, "samplers": samplers, "channels": channels})
+        return {"skins": [skin], "animations": animations} if animations else {"skins": [skin]}
+
     def to_bytes(self):
         blob, views, accessors, meshes, nodes = bytearray(), [], [], [], []
+        skinned = {}
 
         def view(data, target=None):
             while len(blob) % 4:
@@ -188,11 +240,16 @@ class Glb:
                 idx = array.array("H", b.idx) if small else b.idx
                 lo = [min(b.pos[a::3]) for a in range(3)]
                 hi = [max(b.pos[a::3]) for a in range(3)]
+                extra = {}
+                if b.joints:
+                    extra = {"JOINTS_0": accessor(b.joints.tobytes(), UINT8, "VEC4", n, 34962),
+                             "WEIGHTS_0": accessor(b.weights.tobytes(), FLOAT, "VEC4", n, 34962)}
                 prims.append({
                     "attributes": {
                         "POSITION": accessor(b.pos.tobytes(), FLOAT, "VEC3", n, 34962, min=lo, max=hi),
                         "NORMAL": accessor(b.nrm.tobytes(), FLOAT, "VEC3", n, 34962),
                         "TEXCOORD_0": accessor(b.uv.tobytes(), FLOAT, "VEC2", n, 34962),
+                        **extra,
                     },
                     "indices": accessor(idx.tobytes(), UINT16 if small else UINT32, "SCALAR", len(idx), 34963),
                     "material": mat,
@@ -202,10 +259,15 @@ class Glb:
                 node = {"name": name, "mesh": len(meshes) - 1}
                 if name in self.extras:
                     node["extras"] = self.extras[name]
+                if self.skin and name != HELD:
+                    node["skin"] = 0
                 nodes.append(node)
+        roots = [i for i, n in enumerate(nodes) if not self.skin or n["name"] != HELD]
+        if self.skin:
+            skinned = self._skin(nodes, roots, accessor)
         doc = {"asset": {"version": "2.0", "generator": self.generator}, "scene": 0,
-               "scenes": [{"nodes": list(range(len(nodes)))}], "nodes": nodes, "meshes": meshes,
-               "materials": self.materials, "accessors": accessors}
+               "scenes": [{"nodes": roots}], "nodes": nodes, "meshes": meshes,
+               "materials": self.materials, "accessors": accessors, **skinned}
         if self.images:
             doc["images"] = [{"mimeType": "image/png", "bufferView": view(encode_png(*i))} for i in self.images]
             doc["samplers"] = [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}]
@@ -218,6 +280,10 @@ class Glb:
         js += b" " * (-len(js) % 4)
         return (struct.pack("<4sII", b"glTF", 2, 28 + len(js) + len(blob)) + struct.pack("<I4s", len(js), b"JSON") + js
                 + struct.pack("<I4s", len(blob), b"BIN\0") + bytes(blob))
+
+
+def quantised(values):
+    return [round(v, 6) + 0.0 for v in values]
 
 
 def read_glb(data):

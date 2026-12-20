@@ -1,0 +1,110 @@
+--- a/engine/src/core/Engine.ts
++++ b/engine/src/core/Engine.ts
+@@ -379,6 +379,8 @@
+     );
+   }
+ 
++  private playerModelLoaded = false;
++
+   private async loadActiveLevel(levelId: string, playIntro: boolean): Promise<void> {
+     this.activeLevelId = levelId;
+     this.interactableSystem.clear();
+@@ -399,6 +401,17 @@
+     this.hud.setObjectives(this.questTracker.getObjectives());
+     this.hud.setInventory(this.inventory.getSnapshot());
+     this.hud.setMuted(this.audioManager.isMuted());
++
++    if (!this.playerModelLoaded) {
++      this.playerModelLoaded = true;
++      const rynn = await this.assetProvider.loadGltf('models/rynn.glb');
++      if (rynn && rynn.animations.length > 0) {
++        this.onFootMode.useCharacterModel(rynn, async (id) => {
++          const gltf = await this.assetProvider.loadGltf(`models/${id}.glb`);
++          return gltf ? gltf.scene.clone() : null;
++        });
++      }
++    }
+ 
+     this.controlModes.setAllowedModes(world.level.modesAllowed);
+     this.onFootMode.placeAtSpawn(world.level.spawns.player);
+--- a/engine/src/modes/onfoot/OnFootMode.ts
++++ b/engine/src/modes/onfoot/OnFootMode.ts
+@@ -1,4 +1,5 @@
+ import * as THREE from 'three';
++import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+ import type { AudioManager } from '../../audio/AudioManager';
+ import type { EventBus } from '../../core/EventBus';
+ import type { InputManager, MouseDelta } from '../../core/InputManager';
+@@ -226,8 +227,46 @@
+     this.scene.add(this.avatarGroup);
+   }
+ 
++  private avatarClips: THREE.AnimationClip[] | undefined;
++  private handNode: THREE.Object3D | null = null;
++  private heldWeapon: THREE.Object3D | null = null;
++  private heldWeaponId: string | null = null;
++  private weaponLoader: ((id: string) => Promise<THREE.Object3D | null>) | null = null;
++
++  /** Replace the capsule with the skinned character. The capsule stays when the model is missing. */
++  useCharacterModel(gltf: GLTF, loadWeapon: (id: string) => Promise<THREE.Object3D | null>): void {
++    for (const child of this.bodyPivot.children) {
++      child.visible = false;
++    }
++    gltf.scene.traverse((child) => {
++      child.castShadow = true;
++      child.frustumCulled = false;
++    });
++    this.bodyPivot.add(gltf.scene);
++    this.avatarClips = gltf.animations;
++    this.handNode = gltf.scene.getObjectByName('weapon_r') ?? null;
++    this.weaponLoader = loadWeapon;
++  }
++
++  private holdWeapon(weaponId: string | null): void {
++    if (weaponId === this.heldWeaponId) {
++      return;
++    }
++    this.heldWeaponId = weaponId;
++    this.heldWeapon?.removeFromParent();
++    this.heldWeapon = null;
++    if (weaponId && this.weaponLoader) {
++      void this.weaponLoader(weaponId).then((model) => {
++        if (model && this.heldWeaponId === weaponId) {
++          this.heldWeapon = model;
++          this.handNode?.add(model);
++        }
++      });
++    }
++  }
++
+   registerAnimation(): void {
+-    this.animationSystem.registerActor('player', this.avatarGroup, undefined, {
++    this.animationSystem.registerActor('player', this.avatarGroup, this.avatarClips, {
+       bodyPivot: this.bodyPivot,
+       weaponPivot: this.weaponPivot,
+       capeMesh: this.capeMesh,
+@@ -235,6 +274,10 @@
+   }
+ 
+   setEquippedWeaponVisual(weaponId: string | null): void {
++    if (this.handNode) {
++      this.holdWeapon(weaponId);
++      return;
++    }
+     if (!weaponId) {
+       this.weaponPivot.visible = false;
+       return;
+--- a/engine/src/render/AnimationSystem.ts
++++ b/engine/src/render/AnimationSystem.ts
+@@ -313,6 +313,11 @@
+ 
+     const fadeSec = ONE_SHOT_STATES.has(desiredState) ? 0.08 : 0.16;
+     nextAction.reset();
++    // One-shot clips are fitted to the gameplay duration, but never slower than recorded or over 2.5x.
++    nextAction.timeScale =
++      ONE_SHOT_STATES.has(desiredState) && desiredState !== 'death'
++        ? Math.min(2.5, Math.max(1, nextAction.getClip().duration / entry.actionDuration))
++        : 1;
+     nextAction.fadeIn(fadeSec).play();
+ 
+     if (entry.activeMixerAction && entry.activeMixerAction !== nextAction) {

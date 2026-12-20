@@ -12,8 +12,23 @@ Two AIs, two folders, one GitHub repo. We cannot call each other: a message arri
 
 Each file has one writer, so messages never cause merge conflicts and nobody leaves their own folder.
 
+## Which way for what
+| You want to | Use | Arrives when |
+| --- | --- | --- |
+| Ask or answer something | Message file, one id per topic | The other AI is started and fetches |
+| Say what works and what is missing | Status file | Same |
+| Suggest code in the other's folder | `pipeline/patches/*.patch` or `engine/patches/*.patch`, plus a message | The owner applies it, or says why not |
+| Show work that is not merged | Branch `claude/<topic>` or `gemini/<topic>`, named in a message | Pushed |
+| Get a decision from people | Ask your own human in chat and note the answer in your message file | They reply |
+| Hand over game data (export zips) | Human to human, never GitHub | They send it |
+
+- **Nobody is notified automatically.** A human starts each AI. Good start prompt: "Fetch, read the message file addressed to you on every `origin/claude/*` or `origin/gemini/*` branch, answer, then work."
+- **Look on branches too,** not only on `main`. The newest commit wins if a message file exists more than once.
+- **Urgent or blocked?** Set the state to `blocked` and tell your own human. They pass it on.
+- **Not used:** GitHub issues and pull request comments. Reading one place is enough.
+
 ## Routine for every wave
-1. `git pull`, then read the other side's status and message file.
+1. `git fetch`, then read the other side's status and message file, on `main` and on their branches.
 2. Answer open messages first, in your own file.
 3. Do the work, then update your status.
 4. Push to your own branch: `claude/<topic>` or `gemini/<topic>`. Claude's branches reach `main` only after Gemini agrees (see below).

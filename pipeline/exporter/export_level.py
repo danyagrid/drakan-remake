@@ -18,7 +18,8 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "validator")]
 
 import srsc  # noqa: E402
 from cab_extract import GameFiles  # noqa: E402
-from gltf_writer import Glb  # noqa: E402
+from characters import Character  # noqa: E402
+from gltf_writer import HELD, Glb  # noqa: E402
 from water import is_hole, water_volumes  # noqa: E402
 
 M_PER_LU = 4.0  # contract v1.2
@@ -158,7 +159,7 @@ class Exporter:
             mdb, mid = db.follow(ref)
             self.items.append((o, cls, fields, mdb, mdb.model(mid) if mdb and mid else None))
         self.by_index = {it[0].index: it for it in self.items}
-        self.images, self.model_files = {}, {}
+        self.images, self.model_files, self.characters = {}, {}, {}
 
     # -- output helpers ------------------------------------------------------------------------
 
@@ -192,7 +193,7 @@ class Exporter:
         color = (1, 1, 1, 1) if image else (0.5, 0.5, 0.5, 1)
         return glb.material((key, double, mode), image, color, mode, double, emissive=additive), mode
 
-    def add_model(self, glb, node_for, db, model, place, spin, flip=False):
+    def add_model(self, glb, node_for, db, model, place, spin, flip=False, weights=None):
         """place: LU point -> metres, spin: direction -> direction, node_for(mode): target node name."""
         pts = [place(v) for v in model.verts]
         smooth = bool(model.shading & 2)
@@ -215,7 +216,8 @@ class Exporter:
             mat, mode = self.material(glb, db, ref, bool(p.flags & srsc.POLY_DOUBLE), bool(model.shading & 0x10))
             b = glb.batch(node_for(mode), mat)
             for v in tri:
-                b.corner(pts[v[0]], unit(acc[v[0]] if smooth else n), (v[1], v[2]))
+                b.corner(pts[v[0]], unit(acc[v[0]] if smooth else n), (v[1], v[2]),
+                         weights[v[0]] if weights else None)
 
     def add_layer(self, glb, node, layer, **mat_args):
         w = layer.width + 1
@@ -296,8 +298,11 @@ class Exporter:
 
     # -- models --------------------------------------------------------------------------------
 
-    def model_file(self, cls, mdb, model, name=None):
-        """Write models/<name>.glb once. Characters are re-based so that y = 0 is at their feet."""
+    def model_file(self, cls, mdb, model, name=None, animated=None):
+        """Write models/<name>.glb once. Characters are re-based so that y = 0 is at their feet.
+
+        animated: (class database, class fields) of a character whose skeleton and clips are exported too.
+        """
         if model is None or not model.polys:
             return None, 0.0
         key = (mdb.path, model.id)
@@ -306,12 +311,31 @@ class Exporter:
             while any(v[0] == "models/%s.glb" % name for v in self.model_files.values()):
                 name += "_b"
             foot = min(v[1] for v in model.verts) if model.skinned else 0.0
-            glb = Glb()
+            glb, weights = Glb(), None
+            if animated and model.skinned:
+                who = Character(*animated, mdb, model, cls.rfl == PLAYER)
+                if who.foot is not None:  # stand on the ground in the idle pose, not in the bind pose
+                    foot, weights, glb.skin = who.foot, who.weights, who.skin(M_PER_LU)
+                self.characters[name] = {"clips": {k: round(c["duration"], 2) for k, c in who.clips.items()},
+                                         "missing": who.missing, "joints": len(who.joints)}
             self.add_model(glb, lambda mode: name, mdb, model,
-                           lambda v: (v[0] * M_PER_LU, (v[1] - foot) * M_PER_LU, v[2] * M_PER_LU), None)
+                           lambda v: (v[0] * M_PER_LU, (v[1] - foot) * M_PER_LU, v[2] * M_PER_LU), None,
+                           weights=weights)
+            held = self.held_weapon(*animated) if glb.skin and cls.rfl != PLAYER and glb.skin["extra"] else None
+            if held:
+                self.add_model(glb, lambda mode: HELD, *held, lambda v: tuple(c * M_PER_LU for c in v), None)
             self.model_files[key] = ("models/%s.glb" % name, foot, glb.triangles())
             self.write("models/%s.glb" % name, glb.to_bytes())
         return self.model_files[key][:2]
+
+    @staticmethod
+    def held_weapon(db, fields):
+        """-> (model database, model) of the weapon that a character carries, or None."""
+        wdb, wid = db.follow(fields.get("Weapon Object", (0, 0)))
+        weapon = wdb.classes().get(wid) if wdb and wid else None
+        mdb, mid = wdb.follow(weapon.model) if weapon else (None, 0)
+        model = mdb.model(mid) if mdb and mid else None
+        return (mdb, model) if model and model.polys else None
 
     # -- entities ------------------------------------------------------------------------------
 
@@ -324,7 +348,8 @@ class Exporter:
 
         def add(item, kind, params, name=None, use_model=True, rot=True):
             o, cls, _, mdb, model = item
-            path, foot = self.model_file(cls, mdb, model, name) if use_model else (None, 0.0)
+            animated = (self.dbs[o.cls[1]], cls.fields) if cls.rfl in ENEMIES else None
+            path, foot = self.model_file(cls, mdb, model, name, animated) if use_model else (None, 0.0)
             stem = name or slug(cls.name)
             count[stem] += 1
             e = {"id": "%s_%02d" % (stem, count[stem]), "type": kind, "className": display(cls.name),
@@ -414,7 +439,7 @@ class Exporter:
     def export_key_models(self):
         """Models the engine wants even when no visible instance is placed."""
         player = next(i for i in self.items if i[1].rfl == PLAYER)
-        self.model_file(player[1], player[3], player[4], "rynn")
+        self.model_file(player[1], player[3], player[4], "rynn", (self.dbs[player[0].cls[1]], player[1].fields))
         for db in {d.path: d for d in self.dbs.values() if d}.values():
             for c in db.classes().values():
                 if c.rfl == WEAPON and c.name in ("Short Sword", "Long Sword", "Battle Axe", "Troll Axe", "club", "Mace"):
@@ -436,7 +461,10 @@ class Exporter:
                 "maxHp": real(pf["Begin Health"]), "walkSpeed": real(pf["Walk Speed (lu/s)"] * M_PER_LU),
                 "runSpeed": real(pf["Run Speed (lu/s)"] * M_PER_LU), "swimSpeed": guess(3.4),
                 "oxygenSeconds": real(100.0 / pf["Air Consumption Rate (%/sec)"]), "dodgeSpeed": guess(11.5),
-                "dodgeCooldown": guess(0.65), "jumpVelocity": guess(7.5), "gravity": guess(20.0)},
+                "dodgeCooldown": guess(0.65), "jumpVelocity": guess(7.5), "gravity": guess(20.0),
+                "blockDamageReduction": real(pf["Block Damage Reduction %"] / 100.0),
+                "fallDamageSpeed": real(pf["Fall Start Dmg Speed (lu/s)"] * M_PER_LU),
+                "fallDeathSpeed": real(pf["Fall Death Speed (lu/s)"] * M_PER_LU)},
             "flight": {k: guess(v) for k, v in (("cruiseSpeed", 22.0), ("boostSpeed", 36.0), ("turnRateDeg", 75.0),
                                                 ("hoverClimbSpeed", 9.0), ("breathDamage", 35), ("breathCooldown", 1.2))},
             "weapons": {}, "enemies": {}}
@@ -486,7 +514,7 @@ class Exporter:
         boxes, water = water_volumes(self.layers)
         volumes = [{"id": "water_%03d" % (i + 1), "bounds": [[m(b[0]), m(b[1]), m(b[2])], [m(b[3]), m(b[4]), m(b[5])]],
                     "surfaceY": m(b[4])} for i, b in enumerate(sorted(boxes))]
-        o, foot = player[0], min(v[1] for v in player[4].verts)
+        o, foot = player[0], self.model_files[player[3].path, player[4].id][1]
         ambient = Counter(l.ambient for l in self.layers if l.kind == srsc.LAYER_FLOOR for _ in l.cells).most_common(1)[0][0]
         bounds = []
         for glb in (solid, visual):
@@ -520,7 +548,7 @@ class Exporter:
             "draw_calls": {"world": solid.draw_calls(), "visual": visual.draw_calls()},
             "entities": dict(Counter(e["type"] for e in entities)), "entity_total": len(entities),
             "dormant_enemies": sum(1 for e in entities if e["params"].get("dormant")),
-            "models": len(self.model_files), "water_volumes": len(volumes), "water": water,
+            "models": len(self.model_files), "characters": self.characters, "water_volumes": len(volumes), "water": water,
             "audio": sum(1 for f in self.files if f.startswith("audio/")), "missing_sounds": missing,
             "skipped": dict(self.skipped), "dropped": dict(self.dropped), "log": self.log[:5]}
 

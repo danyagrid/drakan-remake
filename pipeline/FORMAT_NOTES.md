@@ -104,6 +104,11 @@ Puzzles found, by object index [M]:
 - 0x0503 lookup: one `u32 first key, u32 key count` per joint.
 - Matrix = nine rotation values, then x, y, z in LU. The nine values are for row vectors: transpose them for column vectors.
 - **Keys are offsets from the rest pose in model space**, with the joint pivot already in the translation. Skin matrix = parent's skin matrix x own key. Do not apply the 0x0208 matrix.
+- The 0x0208 matrix maps model space to joint space. Its inverse gives the joint's pivot and frame [M].
+- "... Channel" class fields are joint indices: `Rweapon` is 18 on Rynn, `rweapon` 24 on Wartoks [M]. Weapon models need half a turn in that frame (blade forward) [checked on renders].
+- Keys can contain scale: Rynn's thighs are 4 % longer in every clip [M].
+- The vertical position of a clip is free (the Scavenger's run sits 0.6 m too low), so the exporter puts ground clips on the ground.
+- Rynn's `HitRxn` class fields do not resolve to animations. The clips are called `hitrxn_FSL`, `hitrxn_HSL` and so on [M].
 - Check: with this rule the median edge length stays at 0.995-1.000 of the rest pose, and Rynn is 1.63 m tall standing (1.65 m at rest). The other conventions tried distort the meshes.
 - Rynn's walk and run move the root joint along -Z (1.86 m and 2.97 m per cycle). Enemy walk and run cycles stay in place.
 
