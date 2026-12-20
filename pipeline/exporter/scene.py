@@ -12,14 +12,20 @@ from gltf_writer import Glb
 
 # RFL class ids whose behaviour is known from their fields, links and placement.
 KINDS = {
-    0x06: "sound", 0x07: "counter", 0x09: "player", 0x0A: "potion", 0x0D: "switch", 0x0E: "weapon", 0x0F: "ammo", 0x10: "pushable",
+    0x06: "sound", 0x07: "counter", 0x09: "player", 0x0A: "potion", 0x0D: "switch", 0x0E: "weapon", 0x0F: "ladder", 0x10: "pushable",
     0x11: "building", 0x13: "door", 0x14: "flame", 0x1A: "sky", 0x1B: "camera", 0x1C: "arokh", 0x1D: "pressure_plate",
     0x1E: "enemy_flyer", 0x21: "key", 0x22: "lock", 0x23: "mover", 0x28: "enemy_spider", 0x29: "enemy_scavenger", 0x2B: "fire",
     0x2C: "breakable_floor", 0x2D: "armor", 0x31: "enemy_orc", 0x33: "cutscene_player", 0x37: "level_exit", 0x3B: "enemy_giant",
     0x3D: "detector", 0x3E: "timer", 0x3F: "effect", 0x42: "npc", 0x44: "enemy_knight", 0x52: "enemy_mage", 0x58: "enemy_goblin",
     0x63: "morphing_object", 0x64: "enemy_succubus", 0x65: "enemy_queen", 0x6F: "current", 0x70: "waypoint", 0x74: "reverb_zone",
     0x75: "crystal", 0x79: "visibility_toggler", 0x81: "music_zone", 0x83: "ambient_transition", 0x84: "static_light",
-    0x85: "dynamic_light", 0x88: "fader", 0x8D: "menu_launcher"}
+    0x85: "dynamic_light", 0x88: "fader", 0x8D: "menu_launcher",
+    # Named after the classes placed with them in the 13 levels (behaviour not reversed yet, see FORMAT_NOTES.md).
+    0x25: "turret", 0x27: "arrows", 0x35: "morph", 0x39: "dragon_power_up", 0x41: "ambient_creatures", 0x47: "particles",
+    0x48: "marker", 0x49: "rope", 0x4A: "force_field", 0x4E: "object_group", 0x4F: "bow", 0x50: "quickening_effect",
+    0x53: "particle_effect", 0x59: "magic_potion", 0x5B: "elemental_crystal", 0x5C: "boss", 0x61: "weather",
+    0x68: "map_marker", 0x7B: "combination_lock", 0x82: "ship", 0x86: "sparkle", 0x89: "class_messenger",
+    0x8A: "dragon_power_up", 0x8F: "sky_fog_changer", 0x90: "water_droplet"}
 PLAIN = {0x11, 0x14, 0x84, 0x6F, 0x83, 0x74, 0x85, 0x06}  # only part of the graph when something links to them
 MOVER_TYPE = {0: "slide", 1: "rotate"}  # 2, 3 and 4 use both; their order is not settled
 AXES = "xyz"
@@ -40,6 +46,8 @@ class Shared:
         self.sounds, self.sound_info, self.sound_paths = {}, {}, set()
         self.class_keys, self.classes, self.todo = {}, {}, []
         self.actors, self.actor_names = {}, set()
+        # texture digest -> surface name, and surface name -> its material class fields (fx.surfaces writes them out)
+        self.surfaces, self.surface_classes = {}, {}
 
     def write(self, rel, data):
         if rel in self.files:

@@ -1,6 +1,6 @@
 """Wrap a single-file HTML build in an installable Android app. Needs only Python: no Java, no Android SDK.
 
-python build_apk.py --html drakan-android.html --key signing_key.json --out drakan.apk [--version-code 4]
+python build_apk.py --html drakan-android.html --key ../tmp/apk_signing_key.json --out ../dist/drakan.apk [--version-code 4]
 
 The app is one full-screen, landscape WebView that loads the page from its own assets. It asks for no
 permissions, not even internet. This script writes the binary manifest, classes.dex and APK Signature
@@ -398,6 +398,8 @@ def main():
     ap.add_argument("--label", default="Drakan Remake")
     ap.add_argument("--version-code", type=int, default=1)
     a = ap.parse_args()
+    if a.out.suffix.lower() != ".apk" or (a.out.exists() and not a.out.is_file()):
+        raise SystemExit("--out must be an .apk file; an existing folder or other file is never replaced")
 
     activity = a.package + ".Main"
     files = [

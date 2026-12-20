@@ -106,8 +106,9 @@ class Glb:
                 continue
             batches = [parts[i] for parts in self.meshes.values() if i in parts]
             if batches and all(min(b.uv) > -0.002 and max(b.uv) < 1.002 for b in batches if b.uv):
-                groups.setdefault((mat.get("alphaMode"), mat.get("doubleSided", False)), []).append(i)
-        for (mode, double), members in groups.items():
+                surface = mat.get("extras", {}).get("surface")
+                groups.setdefault((mat.get("alphaMode"), mat.get("doubleSided", False), surface), []).append(i)
+        for (mode, double, surface), members in groups.items():
             members.sort(key=lambda i: -self.images[self._image(i)][1])
             page, x, y, shelf, number = None, 0, 0, 0, 0
             placed = []
@@ -129,8 +130,10 @@ class Glb:
             for n, (page, tiles) in enumerate(placed):
                 used = min(ATLAS_SIZE, max(ty + h + GUTTER for _, _, ty, _, h in tiles))
                 used = 1 << (used - 1).bit_length()
-                target = self.material(("atlas", mode, double, n), (ATLAS_SIZE, used, bytes(page[:4 * ATLAS_SIZE * used]),
+                target = self.material(("atlas", mode, double, surface, n), (ATLAS_SIZE, used, bytes(page[:4 * ATLAS_SIZE * used]),
                                                                     mode == "MASK"), alpha=mode or "OPAQUE", double=double)
+                if surface:
+                    self.materials[target]["extras"] = {"surface": surface}
                 for i, tx, ty, w, h in tiles:
                     for parts in self.meshes.values():
                         b = parts.pop(i, None)

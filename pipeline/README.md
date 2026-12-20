@@ -1,18 +1,20 @@
 # pipeline/ — asset pipeline & reverse-engineering scripts (owned by Claude Code) 🥞
 
-Push test from Windows PC.
+Handbook of the game's mechanics: `REPORT_FOR_GEMINI.md`. Code health and safety: `REFACTORING_NOTES.md`.
 
 ## Export a level (Python 3, standard library only)
 
 ```
-python pipeline/exporter/export_level.py --mdx <DRAKAN.mdx> --all --out-dir pipeline/dist/export_v6 --work-dir pipeline/tmp/game --export-version 6 --zip-out pipeline/dist/export_v6.zip
-python pipeline/exporter/export_level.py --mdx <DRAKAN.mdx> --level ruined_village --level wartok_canyons --out-dir <dir> --work-dir pipeline/tmp/game --export-version 6
-python pipeline/validator/validate_bundle.py --bundle pipeline/dist/export_v6 --zip-out pipeline/dist/export_v6.zip
+python pipeline/exporter/export_level.py --mdx <DRAKAN.mdx> --all --out-dir pipeline/dist/export_v7 --work-dir pipeline/tmp/game --export-version 7 --zip-out pipeline/dist/export_v7.zip
+python pipeline/exporter/export_level.py --mdx <DRAKAN.mdx> --level ruined_village --level wartok_canyons --out-dir <dir> --work-dir pipeline/tmp/game --export-version 7
+python pipeline/validator/validate_bundle.py --bundle pipeline/dist/export_v7 --zip-out pipeline/dist/export_v7.zip
 python pipeline/exporter/music.py --mdx <DRAKAN.mdx> --work-dir pipeline/tmp/game --song 4 --seconds 60 --preview pipeline/tmp/menu.wav
-python pipeline/android/slim_bundle.py --bundle pipeline/dist/export_v6 --level ruined_village --level wartok_canyons --zip-out pipeline/tmp/phone.zip
+python pipeline/android/slim_bundle.py --bundle pipeline/dist/export_v7 --level ruined_village --level wartok_canyons --zip-out pipeline/tmp/phone.zip
 ```
 
 `--level` can be repeated, `--all` takes the 13 single-player levels (about one minute, 218 MB as zip). `slim_bundle.py` keeps only what the engine reads today.
+
+**No data loss:** the exporter empties `--out-dir` only if every file in it belongs to an earlier export (listed in its `manifest.json`); otherwise it stops and deletes nothing. Output files (`--zip-out`, `--report`, `--out`) only replace a file of the same kind.
 
 `world.glb` is the collision chunk. Water, foliage and other masked geometry is in `world_visual.glb` (`collision: false`).
 

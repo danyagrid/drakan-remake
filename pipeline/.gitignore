@@ -1,0 +1,4 @@
+# Signing keys of the test APK must never be committed (keep them in pipeline/tmp).
+*signing_key*.json
+*.keystore
+*.jks

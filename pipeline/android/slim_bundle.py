@@ -58,6 +58,8 @@ def main():
     manifest.update(defaultLevel=args.level[0], levels=args.level,
                     stats={k: v for k, v in manifest.get("stats", {}).items() if k in args.level})
     manifest.pop("extras", None)
+    if not args.zip_out.lower().endswith(".zip") or (os.path.exists(args.zip_out) and not os.path.isfile(args.zip_out)):
+        raise SystemExit("--zip-out must be a .zip file; an existing folder or other file is never replaced")
     with zipfile.ZipFile(args.zip_out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr("manifest.json", json.dumps(manifest))
         for rel in sorted(keep):

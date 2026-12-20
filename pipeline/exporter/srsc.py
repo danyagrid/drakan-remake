@@ -300,6 +300,18 @@ def parse_texture(srsc, tid, palette=None):
     return Texture(tid, width, height, rgba, min(rgba[3::4], default=255) < 255), key, flags
 
 
+def texture_material(srsc, tid):
+    """-> reference to the material class of a texture (footsteps, weapon hits, kill floors), or None."""
+    r = srsc.record(0x0040, tid)
+    if r is None:
+        return None
+    r.get("IIIHII")
+    r.raw(12)
+    r.get("BBH")
+    ref = r.get("HH")
+    return None if ref == (0, 0) else ref
+
+
 def texture_frames(srsc, tid):
     """-> ([texture ids], frames per second). Follow-up frames have consecutive ids and the next-frame flag."""
     r = srsc.record(0x0040, tid)

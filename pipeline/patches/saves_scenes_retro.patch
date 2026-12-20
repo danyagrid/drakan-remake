@@ -1,0 +1,3117 @@
+diff --git a/engine/src/audio/AudioManager.ts b/engine/src/audio/AudioManager.ts
+index d3e5201..9525b78 100644
+--- a/engine/src/audio/AudioManager.ts
++++ b/engine/src/audio/AudioManager.ts
+@@ -244,5 +244,36 @@ export class AudioManager {
+     source.connect(gain);
+     gain.connect(this.masterGain);
+     source.start();
++    this.lastSource = source;
++  }
++
++  private lastSource: AudioBufferSourceNode | null = null;
++
++  /** Like playFile, but the returned function stops the sound (used for voice lines of a skipped scene). */
++  playVoice(path: string, volume = 1): () => void {
++    let stopped = false;
++    let node: AudioBufferSourceNode | null = null;
++    const ctx = this.disposed || this.muted ? null : this.ensureContext();
++    if (ctx) {
++      let loading = this.files.get(path);
++      if (!loading) {
++        loading = this.assetProvider.loadAudioBuffer(path, ctx).catch(() => null);
++        this.files.set(path, loading);
++      }
++      void loading.then((buffer) => {
++        if (buffer && !stopped && !this.disposed && !this.muted && this.ctx === ctx) {
++          this.triggerBuffer(ctx, buffer, volume, 0, 1);
++          node = this.lastSource;
++        }
++      });
++    }
++    return () => {
++      stopped = true;
++      try {
++        node?.stop();
++      } catch {
++        // already ended
++      }
++    };
+   }
+ }
+diff --git a/engine/src/core/Engine.ts b/engine/src/core/Engine.ts
+index bd5a364..b88983c 100644
+--- a/engine/src/core/Engine.ts
++++ b/engine/src/core/Engine.ts
+@@ -1,5 +1,8 @@
+ import * as THREE from 'three';
+ import { LayeredAssetProvider } from '../assets/LayeredAssetProvider';
++import { SAVE_VERSION, SaveSystem, type SaveGame, type SaveSlotId } from '../gameplay/SaveSystem';
++import type { MenuChoice } from '../ui/MainMenu';
++import { applyRetroHud } from '../ui/RetroHud';
+ import { AudioManager } from '../audio/AudioManager';
+ import { CutscenePlayer } from '../cutscene/CutscenePlayer';
+ import { CombatSystem } from '../gameplay/CombatSystem';
+@@ -20,6 +23,8 @@ import { MainMenu } from '../ui/MainMenu';
+ import { TouchControls } from '../ui/TouchControls';
+ import { CollisionWorld } from '../world/CollisionWorld';
+ import { WorldManager } from '../world/WorldManager';
++import { ScenePlayer, type SceneData } from '../cutscene/ScenePlayer';
++import { KeyLegendOverlay } from '../ui/KeyLegend';
+ import { EventBus } from './EventBus';
+ import { FixedLoop } from './FixedLoop';
+ import { InputManager } from './InputManager';
+@@ -134,6 +139,7 @@ export class Engine {
+   private readonly combatSystem: CombatSystem;
+   private readonly questTracker: QuestTracker;
+   private readonly cutscenePlayer: CutscenePlayer;
++  private readonly keyLegend: KeyLegendOverlay;
+   private readonly hud: HudManager;
+   private readonly menu: MainMenu;
+   private touch: TouchControls | null = null;
+@@ -141,6 +147,8 @@ export class Engine {
+ 
+   private activeBalance: BalanceData = DEFAULT_BALANCE;
+   private activeLevelId = '';
++  /** In-level scenes already shown in this level (each plays once, like the original's detectors). */
++  private readonly scenesSeen = new Set<string>();
+   private fallbackCutsceneStrategy = 'camera_json';
+   private elapsedSec = 0;
+   private disposed = false;
+@@ -263,7 +271,9 @@ export class Engine {
+       this.eventBus,
+     );
+     this.hud = new HudManager(elements.hudRoot);
+-    this.menu = new MainMenu(this.assetProvider, this.audioManager);
++    this.keyLegend = new KeyLegendOverlay(elements.hudRoot);
++    this.menu = new MainMenu(this.assetProvider, this.audioManager, this.saves);
++    this.input.onPointerLockLost = () => void this.openMenu();
+     if (options.touch) {
+       this.enableTouch();
+     }
+@@ -287,6 +297,11 @@ export class Engine {
+ 
+   async boot(): Promise<void> {
+     await this.assetProvider.init();
++    void this.fireballs.load(this.assetProvider, this.rendererManager.camera, (path, volume, rate) =>
++      this.audioManager.playFile(path, volume, rate),
++    );
++    void this.loadOriginalSounds();
++    void applyRetroHud(this.assetProvider);
+     const manifest = await this.assetProvider.loadJson<ManifestData>('manifest.json');
+     if (!manifest || !manifest.defaultLevel) {
+       throw new Error('Could not load manifest.json with a valid defaultLevel.');
+@@ -319,13 +334,46 @@ export class Engine {
+     let first = wanted && /^[a-z0-9_]+$/.test(wanted) ? wanted : null;
+     this.levelIds = manifest.levels ?? [manifest.defaultLevel];
+     const hasMenu = await this.menu.load(this.levelIds);
++    let choice: MenuChoice = null;
+     if (!first && hasMenu) {
+-      first = await this.menu.open(false);
++      choice = await this.menu.open(null);
++    }
++    if (choice && 'load' in choice && (await this.loadGame(choice.load))) {
++      this.loop.start();
++      return;
++    }
++    if (choice && 'level' in choice) {
++      first = choice.level;
+     }
+     await this.loadActiveLevel(first ?? manifest.defaultLevel, true);
+     this.loop.start();
+   }
+ 
++  /** Footsteps per surface, attack grunts and weapon swooshes of the retail game, when the bundle has them. */
++  private async loadOriginalSounds(): Promise<void> {
++    type Sounds = Array<{ sound?: string } | null> | { sound?: string } | undefined;
++    const files = (v: Sounds): string[] =>
++      (Array.isArray(v) ? v : [v]).map((x) => x?.sound).filter((x): x is string => typeof x === 'string');
++    const fx = await this.assetProvider.loadJson<{ surfaces?: Record<string, { rynnFootsteps?: string[] }> }>('fx/fx.json');
++    const steps: Record<string, string[]> = {};
++    for (const [name, surface] of Object.entries(fx?.surfaces ?? {})) {
++      if (surface.rynnFootsteps?.length) {
++        steps[name] = surface.rynnFootsteps;
++      }
++    }
++    this.onFootMode.setFootstepSounds(steps);
++    const doc = await this.assetProvider.loadJson<{ classes: Record<string, { fields: Record<string, Sounds> }> }>('classes.json');
++    const classes = doc?.classes ?? {};
++    const swooshes: Record<string, string[]> = {};
++    for (const [id, cls] of Object.entries(classes)) {
++      const list = files(cls.fields['Swoosh Sounds']);
++      if (list.length) {
++        swooshes[id] = list;
++      }
++    }
++    this.combatSystem.setOriginalSounds(files(classes.rynn?.fields['Attack Grunts']), swooshes);
++  }
++
+   private readonly checkpoint = { valid: false, position: [0, 0, 0] as [number, number, number], rotationY: 0 };
+   private checkpointTimer = 0;
+ 
+@@ -384,21 +432,126 @@ export class Engine {
+ 
+   private levelIds: readonly string[] = [];
+ 
++  /** Play levels/<level>/cutscenes/<id>.json with its actors and voices (meeting Tuiri, the slaves...). */
++  private async playScene(id: string): Promise<void> {
++    if (this.scenesSeen.has(id) || this.cutscenePlayer.isPlaying() || !this.activeLevelId) {
++      return;
++    }
++    this.scenesSeen.add(id);
++    const data = await this.assetProvider.loadJson<SceneData>(`levels/${this.activeLevelId}/cutscenes/${id}.json`);
++    if (!data || !Array.isArray(data.keyframes) || data.keyframes.length < 2) {
++      return; // scenes without a camera of their own are not shown yet
++    }
++    const actors = new ScenePlayer(this.rendererManager.scene, this.cutscenePlayer.caption, (file, volume) =>
++      this.audioManager.playVoice(file, volume),
++    );
++    await actors.load(this.assetProvider, data);
++    this.onFootMode.setHidden(true);
++    this.flightMode.setHidden(true);
++    document.body.classList.add('in-scene');
++    this.cutscenePlayer.playScene(data, actors, () => {
++      this.onFootMode.setHidden(false);
++      this.flightMode.setHidden(false);
++      document.body.classList.remove('in-scene');
++    });
++  }
++
+   private async openMenu(): Promise<void> {
+     if (this.menu.isOpen() || this.restarting || this.cutscenePlayer.isPlaying()) {
+       return;
+     }
+     this.setPaused(true);
+     this.input.setPointerLockEnabled(false);
+-    const level = await this.menu.open(true);
+-    if (level) {
+-      await this.switchLevel(level, false);
++    const choice = await this.menu.open((slot) => this.saveGame(slot));
++    if (choice && 'level' in choice) {
++      await this.switchLevel(choice.level, false);
++    } else if (choice && 'load' in choice) {
++      if (!(await this.loadGame(choice.load))) {
++        this.hud.showToast('That save could not be loaded', 3);
++        this.input.setPointerLockEnabled(true);
++      }
+     } else {
+       this.input.setPointerLockEnabled(true);
+     }
+     this.setPaused(false);
+   }
+ 
++  // -- saved games ------------------------------------------------------------
++
++  private readonly saves = new SaveSystem();
++  /** Armour body Rynn wears, so a loaded game shows it again. */
++  private bodyModel: string | null = null;
++  private levelStartedAt = 0;
++
++  /** Writes the running game into a slot; false when there is nothing to save or the browser refused. */
++  saveGame(slot: SaveSlotId): boolean {
++    if (!this.activeLevelId || this.combatSystem.isDead() || this.restarting || this.cutscenePlayer.isPlaying()) {
++      return false;
++    }
++    // On Arokh or in the air the last safe ground is saved: a loaded game starts Rynn on foot.
++    const flying = this.flightMode.isActive();
++    const safe = flying || !this.onFootMode.isSafeGround();
++    const position: [number, number, number] =
++      safe && this.checkpoint.valid
++        ? [...this.checkpoint.position]
++        : [this._playerPos.x, this._playerPos.y + 0.05, this._playerPos.z];
++    const game: SaveGame = {
++      version: SAVE_VERSION,
++      levelId: this.activeLevelId,
++      savedAt: new Date().toISOString(),
++      playSeconds: Math.round(this.elapsedSec - this.levelStartedAt),
++      player: {
++        position,
++        rotationY: safe && this.checkpoint.valid ? this.checkpoint.rotationY : this.onFootMode.getFacingYaw(),
++        hp: this.combatSystem.getHp(),
++        bodyModel: this.bodyModel,
++      },
++      inventory: this.inventory.getState(),
++      world: { ...this.interactableSystem.getState(), defeatedEnemies: this.enemyManager.getDefeatedIds() },
++      quests: this.questTracker.getState(),
++    };
++    return this.saves.write(slot, game);
++  }
++
++  /** Loads the level of a save and puts it into the saved state; false when the slot is empty or unknown. */
++  async loadGame(slot: SaveSlotId): Promise<boolean> {
++    const game = this.saves.read(slot);
++    if (!game || !this.levelIds.includes(game.levelId) || this.restarting || this.disposed) {
++      return false;
++    }
++    this.restarting = true;
++    try {
++      await this.loadActiveLevel(game.levelId, false, false, game);
++    } finally {
++      this.restarting = false;
++    }
++    this.hud.showToast(`Loaded ${slot === 'quick' ? 'quick save' : slot === 'auto' ? 'autosave' : slot.replace('_', ' ')}`, 2.4);
++    return true;
++  }
++
++  private applySave(game: SaveGame): void {
++    this.inventory.applyState(game.inventory);
++    this.interactableSystem.applyState(game.world);
++    this.enemyManager.applyState(game.world.firedTriggers, game.world.defeatedEnemies);
++    this.questTracker.applyState(game.quests);
++    this.hud.setObjectives(this.questTracker.getObjectives());
++    this.hud.setInventory(this.inventory.getSnapshot());
++    this.combatSystem.setHp(game.player.hp);
++    this.onFootMode.placeAtSpawn({ position: game.player.position, rotationY: game.player.rotationY });
++    this.onFootMode.setEquippedWeaponVisual(this.inventory.getSnapshot().equippedWeaponId);
++    this.bodyModel = game.player.bodyModel;
++    if (game.player.bodyModel) {
++      void this.assetProvider.loadGltf(game.player.bodyModel).then((gltf) => gltf && this.onFootMode.wearBody(gltf));
++    }
++  }
++
++  private quickSave(): void {
++    if (this.menu.isOpen()) {
++      return;
++    }
++    this.hud.showToast(this.saveGame('quick') ? 'Quick saved (F9 loads)' : 'Cannot save right now', 2);
++  }
++
+   async restartLevel(): Promise<void> {
+     if (this.restarting || this.disposed || !this.activeLevelId) {
+       return;
+@@ -448,6 +601,7 @@ export class Engine {
+     this.eventUnsubs.length = 0;
+ 
+     this.cutscenePlayer.dispose();
++    this.keyLegend.dispose();
+     this.questTracker.dispose();
+     this.combatSystem.dispose();
+     this.interactableSystem.dispose();
+@@ -484,6 +638,11 @@ export class Engine {
+         this.hud.flashDamage(blocked);
+       }),
+       this.eventBus.on('trigger:entered', ({ triggerId }) => {
++        const trigger = this.worldManager.getSpawnedEntities().find(({ def }) => def.id === triggerId)?.def;
++        const scenes = trigger?.params.cutscenes;
++        if (Array.isArray(scenes) && scenes.length) {
++          void this.playScene(String(scenes[0]));
++        }
+         for (const { def } of this.worldManager.getSpawnedEntities()) {
+           const { targetLevel, triggeredBy } = def.params;
+           if (def.type === 'zone_portal' && Array.isArray(triggeredBy) && triggeredBy.includes(triggerId)) {
+@@ -492,6 +651,9 @@ export class Engine {
+               return;
+             }
+             this.hud.showToast(`Entering ${formatItemName(String(targetLevel))}`, 3);
++            if (this.activeLevelId) {
++              this.saves.markFinished(this.activeLevelId);
++            }
+             // After this simulation step: the level must not change while its entities are being updated.
+             setTimeout(() => void this.switchLevel(String(targetLevel), true), 0);
+             return;
+@@ -540,15 +702,17 @@ export class Engine {
+   private async wearArmor(entityId: string): Promise<void> {
+     const params = this.worldManager.getEntityParams(entityId);
+     const body = typeof params?.bodyModel === 'string' ? params.bodyModel : null;
++    this.bodyModel = body ?? this.bodyModel;
+     const gltf = body ? await this.assetProvider.loadGltf(body) : null;
+     if (gltf) {
+       this.onFootMode.wearBody(gltf);
+     }
+   }
+ 
+-  private async loadActiveLevel(levelId: string, playIntro: boolean, keepInventory = false): Promise<void> {
++  private async loadActiveLevel(levelId: string, playIntro: boolean, keepInventory = false, save: SaveGame | null = null): Promise<void> {
+     this.controlModes.setEnabled(false);
+     this.activeLevelId = levelId;
++    this.scenesSeen.clear();
+     this.checkpoint.valid = false;
+     this.interactableSystem.clear();
+     this.enemyManager.clear();
+@@ -559,8 +723,10 @@ export class Engine {
+     this.flightMode.detach();
+     this.enemyDragons.clear();
+     this.fireballs.clear();
++    this.burning.clear();
+     if (!keepInventory) {
+       this.inventory.reset();
++      this.bodyModel = null;
+     }
+     this.combatSystem.reset();
+     this.hud.setDead(false);
+@@ -603,6 +769,12 @@ export class Engine {
+     );
+     this.onFootMode.placeAtSpawn(world.level.spawns.player);
+     this.onFootMode.setEquippedWeaponVisual(this.inventory.getSnapshot().equippedWeaponId);
++    this.levelStartedAt = this.elapsedSec;
++    this.saves.markReached(levelId);
++    if (save) {
++      this.applySave(save);
++      playIntro = false;
++    }
+ 
+     const initialMode: ControlModeId = world.level.modesAllowed.includes('on_foot')
+       ? 'on_foot'
+@@ -617,6 +789,9 @@ export class Engine {
+     });
+     this.eventBus.emit('engine:ready', { levelId: world.level.id, source });
+     this.menu.close();
++    if (!save && world.level.spawns.player) {
++      this.saveGame('auto'); // the start of every level, as a chapter save
++    }
+ 
+     if (playIntro) {
+       this.controlModes.setEnabled(false);
+@@ -654,6 +829,7 @@ export class Engine {
+ 
+       const isOnFoot = this.controlModes.getActiveModeId() === 'on_foot';
+       this.fireballs.fixedUpdate(dt);
++      this.updateBurning(dt);
+       if (!isOnFoot) {
+         this.flightMode.getPosition(this._playerPos);
+         this.interactableSystem.fixedUpdateVisualsOnly(dt);
+@@ -701,7 +877,6 @@ export class Engine {
+ 
+   private readonly enemyShotBound = (from: THREE.Vector3, direction: THREE.Vector3, damage: number): void => {
+     this.fireballs.launch(from, direction, 32, 4, damage, 'enemy');
+-    this.audioManager.playFile('audio/original/newfireball_8.wav', 0.35);
+   };
+ 
+   private readonly _aim = new THREE.Vector3();
+@@ -732,6 +907,36 @@ export class Engine {
+     return found ? this._aimBest : null;
+   }
+ 
++  /** Enemies set on fire by Arokh's breath: seconds left, seconds to the next damage, damage per second. */
++  private readonly burning = new Map<string, { left: number; tick: number; dps: number; flame: number }>();
++  private readonly _flame = new THREE.Vector3();
++
++  private updateBurning(dt: number): void {
++    for (const [id, b] of this.burning) {
++      const e = this.enemyManager.getEnemies().find((x) => x.id === id);
++      if (!e || e.state === 'dead' || b.left <= 0) {
++        this.burning.delete(id);
++        continue;
++      }
++      b.left -= dt;
++      b.tick -= dt;
++      b.flame -= dt;
++      if (b.tick <= 0) {
++        b.tick += 1;
++        this.enemyManager.applyDamage(id, b.dps, 'player', 0, 0);
++      }
++      if (b.flame <= 0) {
++        b.flame = 0.12;
++        this._flame.set(
++          e.position.x + (Math.random() - 0.5) * e.hitRadius * 2,
++          e.position.y + Math.random() * e.hitHeight,
++          e.position.z + (Math.random() - 0.5) * e.hitRadius * 2,
++        );
++        this.fireballs.smallFire(this._flame);
++      }
++    }
++  }
++
+   private fireballTouches(point: THREE.Vector3, owner: FireballOwner): boolean {
+     if (owner === 'enemy') {
+       const reach = this.flightMode.isActive() ? 2.6 : 1.3;
+@@ -764,11 +969,19 @@ export class Engine {
+     }
+     const blast = 2.6;
+     this.enemyDragons.damageAround(point, 1.0, damage);
++    const burn = this.fireballs.getBurn();
+     for (const e of this.enemyManager.getEnemies()) {
+       const dx = e.position.x - point.x;
+       const dz = e.position.z - point.z;
+       if (Math.hypot(dx, e.position.y + e.hitHeight * 0.5 - point.y, dz) < blast + e.hitRadius) {
+         this.enemyManager.applyDamage(e.id, damage, 'player', dx, dz);
++        // The retail breath sets what it hits on fire ("Small Fire Effect").
++        if (burn && e.state !== 'dead') {
++          this.burning.set(e.id, { left: burn.seconds, tick: 1, dps: burn.damagePerSecond, flame: 0 });
++          if (burn.sound) {
++            this.audioManager.playFile(burn.sound, 0.35);
++          }
++        }
+       }
+     }
+     for (const d of this.interactableSystem.getDestructibles()) {
+@@ -850,7 +1063,16 @@ export class Engine {
+       return;
+     }
+ 
++    if (this.keyLegend.isOpen() && e.code === 'Escape') {
++      this.keyLegend.hide();
++      return;
++    }
++
+     switch (e.code) {
++      case 'F1':
++        e.preventDefault();
++        this.keyLegend.toggle();
++        break;
+       case 'Digit1':
+         this.setQuality('low');
+         break;
+@@ -876,8 +1098,19 @@ export class Engine {
+         break;
+       }
+       case 'KeyL':
++      case 'Escape':
+         void this.openMenu();
+         break;
++      case 'F5':
++        e.preventDefault();
++        this.quickSave();
++        break;
++      case 'F9':
++        e.preventDefault();
++        if (!this.menu.isOpen()) {
++          void this.loadGame('quick').then((ok) => ok || this.hud.showToast('No quick save yet', 2));
++        }
++        break;
+       case 'KeyT':
+         if (this.controlModes.isEnabled() && !this.combatSystem.isDead()) {
+           this.flightMode.call(this._playerPos, this.onFootMode.getFacingYaw());
+diff --git a/engine/src/core/InputManager.ts b/engine/src/core/InputManager.ts
+index 08b745d..a6be5bd 100644
+--- a/engine/src/core/InputManager.ts
++++ b/engine/src/core/InputManager.ts
+@@ -250,8 +250,15 @@ export class InputManager {
+     this.wheelDelta += e.deltaY;
+   }
+ 
++  /** Called when the browser ends pointer lock by itself, which it does on Escape: the key never reaches the page then. */
++  onPointerLockLost: (() => void) | null = null;
++
+   private handlePointerLockChange(): void {
++    const was = this.pointerLocked;
+     this.pointerLocked = document.pointerLockElement === this.canvas;
++    if (was && !this.pointerLocked && this.pointerLockEnabled) {
++      this.onPointerLockLost?.();
++    }
+   }
+ 
+   dispose(): void {
+diff --git a/engine/src/core/types.ts b/engine/src/core/types.ts
+index 901e1d8..9047a3c 100644
+--- a/engine/src/core/types.ts
++++ b/engine/src/core/types.ts
+@@ -223,6 +223,8 @@ export interface RaycastHit {
+   distance: number;
+   point: THREE.Vector3;
+   normal: THREE.Vector3;
++  /** Surface name of the hit triangle ("grass", "rock"...), '' when the world has none. */
++  surface?: string;
+ }
+ 
+ export interface TorchLightSpec {
+diff --git a/engine/src/cutscene/CutscenePlayer.ts b/engine/src/cutscene/CutscenePlayer.ts
+index ff1f271..f264ff5 100644
+--- a/engine/src/cutscene/CutscenePlayer.ts
++++ b/engine/src/cutscene/CutscenePlayer.ts
+@@ -6,6 +6,7 @@ import type {
+   LevelIntro,
+   SpawnTransform,
+ } from '../core/types';
++import type { ScenePlayer } from './ScenePlayer';
+ 
+ export type CutsceneCompleteCallback = (
+   finalCamPos: THREE.Vector3,
+@@ -29,6 +30,9 @@ export class CutscenePlayer {
+   private readonly barTop: HTMLDivElement;
+   private readonly barBottom: HTMLDivElement;
+   private readonly skipHint: HTMLDivElement;
++  /** Who speaks and the first words of the line, for scenes with actors. */
++  readonly caption: HTMLDivElement;
++  private actors: ScenePlayer | null = null;
+ 
+   // Pooled temporaries for zero-allocation keyframe interpolation.
+   private readonly _posA = new THREE.Vector3();
+@@ -66,6 +70,20 @@ export class CutscenePlayer {
+     this.root.appendChild(this.barTop);
+     this.root.appendChild(this.barBottom);
+     this.root.appendChild(this.skipHint);
++
++    this.caption = document.createElement('div');
++    this.caption.className = 'cutscene-caption';
++    this.caption.hidden = true;
++    this.root.appendChild(this.caption);
++  }
++
++  /** An in-level scene: its camera track plus actors, voices and captions (NPC meetings and the like). */
++  playScene(track: CutsceneData, actors: ScenePlayer, onComplete: CutsceneCompleteCallback): void {
++    this.stopInternal(false, false);
++    this.baseFov = this.camera.fov;
++    this.onComplete = onComplete;
++    this.actors = actors;
++    this.startCameraTrack(track);
+   }
+ 
+   isPlaying(): boolean {
+@@ -138,7 +156,10 @@ export class CutscenePlayer {
+     const duration = Math.max(0.01, track.duration);
+     const t = Math.min(duration, this.activeElapsed);
+ 
+-    this.evaluateTrack(track, t);
++    if (track.keyframes.length >= 2) {
++      this.evaluateTrack(track, t);
++    }
++    this.actors?.update(t, dt);
+ 
+     if (this.activeElapsed >= duration) {
+       this.finish(false);
+@@ -238,7 +259,9 @@ export class CutscenePlayer {
+     this.barBottom.style.display = 'block';
+     this.skipHint.style.display = track.skippable !== false ? 'block' : 'none';
+     this.root.classList.add('active');
+-    this.evaluateTrack(track, 0);
++    if (track.keyframes.length >= 2) {
++      this.evaluateTrack(track, 0);
++    }
+     this.eventBus.emit('cutscene:start', { kind: 'camera' });
+   }
+ 
+@@ -323,6 +346,8 @@ export class CutscenePlayer {
+     this.activeTrack = null;
+     this.activeElapsed = 0;
+     this.onComplete = null;
++    this.actors?.dispose();
++    this.actors = null;
+     this.root.classList.remove('active');
+ 
+     if (Math.abs(this.camera.fov - this.baseFov) > 0.05) {
+diff --git a/engine/src/cutscene/ScenePlayer.ts b/engine/src/cutscene/ScenePlayer.ts
+new file mode 100644
+index 0000000..b00e3a3
+--- /dev/null
++++ b/engine/src/cutscene/ScenePlayer.ts
+@@ -0,0 +1,214 @@
++import * as THREE from 'three';
++import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
++import type { IAssetProvider } from '../assets/IAssetProvider';
++import type { CutsceneKeyframe } from '../core/types';
++
++/** One placed actor of an in-level scene (levels/<level>/cutscenes/<id>.json, see FORMAT_NOTES.md). */
++interface SceneKey {
++  time: number;
++  curve: 'cut' | 'linear' | string;
++  position: [number, number, number];
++  rotation: [number, number, number, number];
++}
++
++interface SceneClip {
++  time: number;
++  clip: string;
++  duration: number;
++  speed: number;
++}
++
++interface SceneSound {
++  time: number;
++  file: string;
++  duration: number;
++  volume: number;
++}
++
++interface SceneEvent {
++  time: number;
++  visible?: boolean;
++}
++
++interface SceneActorData {
++  name: string;
++  class: string;
++  model?: string;
++  keys?: SceneKey[];
++  clips?: SceneClip[];
++  sounds?: SceneSound[];
++  events?: SceneEvent[];
++}
++
++export interface SceneData {
++  id: string;
++  name: string;
++  duration: number;
++  skippable: boolean;
++  keyframes: CutsceneKeyframe[];
++  actors: SceneActorData[];
++}
++
++interface LiveActor {
++  data: SceneActorData;
++  root: THREE.Object3D | null;
++  mixer: THREE.AnimationMixer | null;
++  actions: Map<string, THREE.AnimationAction>;
++  nextClip: number;
++  nextEvent: number;
++  visible: boolean;
++}
++
++interface Caption {
++  from: number;
++  to: number;
++  speaker: string;
++  text: string;
++}
++
++/** Actor names that are part of the scene's machinery, not people who speak. */
++const SILENT = /roar|effect|timer|camera|sound|particles/i;
++
++/**
++ * The game has no subtitle text: each voice file is named after the first words of its line
++ * ("02_hail_form_one_once_known_as"). The caption shows those words, so the player knows who speaks.
++ */
++export function captionFromFile(file: string): string {
++  const base = file.split('/').pop()?.replace(/\.wav$/i, '') ?? '';
++  const words = base.replace(/^\d+[a-z]?_/, '').replace(/_/g, ' ').trim();
++  if (!words) {
++    return '';
++  }
++  return `${words.charAt(0).toUpperCase()}${words.slice(1)}…`;
++}
++
++/** Plays the actors, voices and captions of a scene; CutscenePlayer moves the camera along its keyframes. */
++export class ScenePlayer {
++  private readonly actors: LiveActor[] = [];
++  private readonly sounds: { at: number; file: string; volume: number }[] = [];
++  private readonly captions: Caption[] = [];
++  private readonly stops: (() => void)[] = [];
++  private nextSound = 0;
++  private readonly group = new THREE.Group();
++
++  constructor(
++    private readonly scene: THREE.Scene,
++    private readonly captionEl: HTMLElement,
++    private readonly playVoice: (file: string, volume: number) => () => void,
++  ) {}
++
++  async load(assets: IAssetProvider, data: SceneData): Promise<void> {
++    this.group.name = `scene:${data.id}`;
++    for (const actor of data.actors) {
++      let root: THREE.Object3D | null = null;
++      let mixer: THREE.AnimationMixer | null = null;
++      const actions = new Map<string, THREE.AnimationAction>();
++      if (actor.model && actor.keys?.length) {
++        const gltf = await assets.loadGltf(actor.model);
++        if (gltf) {
++          root = SkeletonUtils.clone(gltf.scene);
++          root.visible = false;
++          this.group.add(root);
++          if (gltf.animations.length) {
++            mixer = new THREE.AnimationMixer(root);
++            for (const clip of gltf.animations) {
++              actions.set(clip.name, mixer.clipAction(clip));
++            }
++          }
++        }
++      }
++      this.actors.push({ data: actor, root, mixer, actions, nextClip: 0, nextEvent: 0, visible: false });
++      for (const s of actor.sounds ?? []) {
++        this.sounds.push({ at: s.time, file: s.file, volume: s.volume });
++        const text = SILENT.test(actor.name) || !/^\d/.test(s.file.split('/').pop() ?? '') ? '' : captionFromFile(s.file);
++        if (text) {
++          this.captions.push({ from: s.time, to: s.time + Math.max(2, s.duration), speaker: actor.name, text });
++        }
++      }
++    }
++    this.sounds.sort((a, b) => a.at - b.at);
++    this.scene.add(this.group);
++  }
++
++  update(t: number, dt: number): void {
++    while (this.nextSound < this.sounds.length && this.sounds[this.nextSound].at <= t) {
++      const s = this.sounds[this.nextSound++];
++      this.stops.push(this.playVoice(s.file, s.volume));
++    }
++    for (const a of this.actors) {
++      this.updateActor(a, t, dt);
++    }
++    const caption = this.captions.find((c) => t >= c.from && t < c.to);
++    const text = caption ? `${caption.speaker}: ${caption.text}` : '';
++    if (this.captionEl.textContent !== text) {
++      this.captionEl.textContent = text;
++      this.captionEl.hidden = !text;
++    }
++  }
++
++  private updateActor(a: LiveActor, t: number, dt: number): void {
++    const events = a.data.events ?? [];
++    while (a.nextEvent < events.length && events[a.nextEvent].time <= t) {
++      const e = events[a.nextEvent++];
++      if (typeof e.visible === 'boolean') {
++        a.visible = e.visible;
++      }
++    }
++    const keys = a.data.keys ?? [];
++    if (!a.root || !keys.length) {
++      return;
++    }
++    // Before its first key the actor is not placed yet.
++    a.root.visible = a.visible && t >= keys[0].time;
++    if (!a.root.visible) {
++      return;
++    }
++    let i = 0;
++    while (i + 1 < keys.length && keys[i + 1].time <= t) {
++      i += 1;
++    }
++    const k0 = keys[i];
++    const k1 = keys[Math.min(i + 1, keys.length - 1)];
++    // A "cut" key is a jump: hold the previous pose until its time comes.
++    const u = k1 === k0 || k1.curve === 'cut' ? 0 : Math.min(1, (t - k0.time) / Math.max(1e-4, k1.time - k0.time));
++    a.root.position.set(
++      k0.position[0] + (k1.position[0] - k0.position[0]) * u,
++      k0.position[1] + (k1.position[1] - k0.position[1]) * u,
++      k0.position[2] + (k1.position[2] - k0.position[2]) * u,
++    );
++    _q0.set(...k0.rotation);
++    _q1.set(...k1.rotation);
++    a.root.quaternion.slerpQuaternions(_q0, _q1, u);
++
++    const clips = a.data.clips ?? [];
++    while (a.mixer && a.nextClip < clips.length && clips[a.nextClip].time <= t) {
++      const c = clips[a.nextClip++];
++      const next = a.actions.get(c.clip);
++      if (next) {
++        for (const other of a.actions.values()) {
++          if (other !== next && other.isRunning()) {
++            other.fadeOut(0.2);
++          }
++        }
++        next.reset().setEffectiveTimeScale(c.speed || 1).fadeIn(0.2).play();
++      }
++    }
++    a.mixer?.update(dt);
++  }
++
++  dispose(): void {
++    for (const stop of this.stops) {
++      stop();
++    }
++    this.stops.length = 0;
++    for (const a of this.actors) {
++      a.mixer?.stopAllAction();
++    }
++    this.scene.remove(this.group);
++    this.captionEl.textContent = '';
++    this.captionEl.hidden = true;
++  }
++}
++
++const _q0 = new THREE.Quaternion();
++const _q1 = new THREE.Quaternion();
+diff --git a/engine/src/gameplay/CombatSystem.ts b/engine/src/gameplay/CombatSystem.ts
+index 9838ab8..0142c77 100644
+--- a/engine/src/gameplay/CombatSystem.ts
++++ b/engine/src/gameplay/CombatSystem.ts
+@@ -10,6 +10,8 @@ import type { InteractableSystem } from './InteractableSystem';
+ import type { Inventory } from './Inventory';
+ 
+ const DEG_TO_RAD = Math.PI / 180;
++/** Share of swings with a grunt: an estimate, the original picks per attack animation. */
++const GRUNT_CHANCE = 0.6;
+ const COMBO_ANIMS: readonly ActionAnimState[] = ['attack_1', 'attack_2', 'attack_3'];
+ const COMBO_MULT: readonly number[] = [1.0, 1.1, 1.35];
+ 
+@@ -86,6 +88,13 @@ export class CombatSystem {
+     this.reset();
+   }
+ 
++  /** Rynn's "Attack Grunts" and each weapon's "Swoosh Sounds", from classes.json. */
++  private originalSounds: { grunts: string[]; swooshes: Record<string, string[]> } = { grunts: [], swooshes: {} };
++
++  setOriginalSounds(grunts: string[], swooshes: Record<string, string[]>): void {
++    this.originalSounds = { grunts, swooshes };
++  }
++
+   setBalance(playerBalance: PlayerBalance): void {
+     this.maxHp = Math.max(1, playerBalance.maxHp.value);
+     this.blockDamageReduction = Math.max(
+@@ -194,7 +203,16 @@ export class CombatSystem {
+       this.swingHitIds.clear();
+ 
+       this.animationSystem.playAction('player', COMBO_ANIMS[this.comboStep], this.swingDuration);
+-      this.audioManager.play('sword_swing', 0.85, 0.08);
++      const swooshes = this.originalSounds.swooshes[weapon.id];
++      if (swooshes?.length) {
++        this.audioManager.playFile(swooshes[Math.floor(Math.random() * swooshes.length)], 0.75, 0.95 + Math.random() * 0.1);
++      } else {
++        this.audioManager.play('sword_swing', 0.85, 0.08);
++      }
++      const grunts = this.originalSounds.grunts;
++      if (grunts.length && Math.random() < GRUNT_CHANCE) {
++        this.audioManager.playFile(grunts[Math.floor(Math.random() * grunts.length)], 0.8);
++      }
+ 
+       const scaleFactor = weapon.range / 2.2;
+       this.slashMesh.scale.set(scaleFactor, 1, scaleFactor);
+@@ -221,6 +239,11 @@ export class CombatSystem {
+     }
+   }
+ 
++  /** For a loaded game. */
++  setHp(hp: number): void {
++    this.hp = Math.max(1, Math.min(this.maxHp, Math.round(hp)));
++  }
++
+   getHp(): number {
+     return this.hp;
+   }
+diff --git a/engine/src/gameplay/EnemyAI.ts b/engine/src/gameplay/EnemyAI.ts
+index c40a368..fcd463a 100644
+--- a/engine/src/gameplay/EnemyAI.ts
++++ b/engine/src/gameplay/EnemyAI.ts
+@@ -685,6 +685,33 @@ export class EnemyManager {
+     }
+   }
+ 
++  /** Ids of defeated enemies, for a saved game. */
++  getDefeatedIds(): string[] {
++    return this.enemies.filter((e) => e.state === 'dead').map((e) => e.id);
++  }
++
++  /** For a loaded game: wake what these triggers woke, then take out the enemies that were already defeated. */
++  applyState(firedTriggers: readonly string[], defeated: readonly string[]): void {
++    for (const id of firedTriggers) {
++      this.wakeTargets(id);
++    }
++    for (const id of defeated) {
++      const sleeping = this.dormant.get(id);
++      if (sleeping) {
++        this.dormant.delete(id);
++        continue;
++      }
++      const enemy = this.enemiesById.get(id);
++      if (enemy && enemy.state !== 'dead') {
++        enemy.hp = 0;
++        enemy.state = 'dead';
++        enemy.velocity.set(0, 0, 0);
++        enemy.hpBarGroup.visible = false;
++        enemy.root.visible = false;
++      }
++    }
++  }
++
+   getEnemies(): readonly EnemyActor[] {
+     return this.enemies;
+   }
+diff --git a/engine/src/gameplay/InteractableSystem.ts b/engine/src/gameplay/InteractableSystem.ts
+index 6796769..26dd17d 100644
+--- a/engine/src/gameplay/InteractableSystem.ts
++++ b/engine/src/gameplay/InteractableSystem.ts
+@@ -1,3 +1,4 @@
++import type { WorldState } from './SaveSystem';
+ import * as THREE from 'three';
+ import type { AudioManager } from '../audio/AudioManager';
+ import type { EventBus } from '../core/EventBus';
+@@ -369,6 +370,58 @@ export class InteractableSystem {
+     return true;
+   }
+ 
++  /** What the player changed in this level, for a saved game. */
++  getState(): Omit<WorldState, 'defeatedEnemies'> {
++    return {
++      collected: this.pickups.filter((p) => p.collected).map((p) => p.id),
++      broken: this.destructibles.filter((d) => !d.alive).map((d) => d.id),
++      openDoors: this.doors.filter((d) => d.open).map((d) => d.id),
++      unlockedDoors: this.doors.filter((d) => !d.locked).map((d) => d.id),
++      activeLevers: this.levers.filter((l) => l.active).map((l) => l.id),
++      firedTriggers: this.triggers.filter((t) => t.fired).map((t) => t.id),
++    };
++  }
++
++  /** Puts a freshly loaded level into a saved state at once, without sounds, drops or events. */
++  applyState(state: Omit<WorldState, 'defeatedEnemies'>): void {
++    const has = (list: string[], id: string): boolean => list.includes(id);
++    for (const p of this.pickups) {
++      if (!p.collected && has(state.collected, p.id)) {
++        p.collected = true;
++        this.worldManager.removeDynamicObject(p.root);
++      }
++    }
++    for (const d of this.destructibles) {
++      if (d.alive && has(state.broken, d.id)) {
++        d.alive = false;
++        this.collisionWorld.removeChunk(d.collisionChunkId);
++        this.worldManager.removeDynamicObject(d.root);
++      }
++    }
++    for (const lever of this.levers) {
++      lever.active = has(state.activeLevers, lever.id);
++      lever.animProgress = lever.active ? 1 : 0;
++      if (lever.handlePivot) {
++        lever.handlePivot.rotation.x = -0.55 + lever.animProgress * 1.1;
++      }
++    }
++    for (const door of this.doors) {
++      if (has(state.unlockedDoors, door.id)) {
++        door.locked = false;
++      }
++      door.open = has(state.openDoors, door.id);
++      door.animProgress = door.open ? 1 : 0;
++      door.root.position.copy(door.open ? door.openPos : door.closedPos);
++      if (door.open && door.collisionActive) {
++        this.collisionWorld.removeChunk(door.collisionChunkId);
++        door.collisionActive = false;
++      }
++    }
++    for (const t of this.triggers) {
++      t.fired = has(state.firedTriggers, t.id);
++    }
++  }
++
+   getDestructibles(): readonly DestructibleTarget[] {
+     return this.destructibles;
+   }
+diff --git a/engine/src/gameplay/Inventory.ts b/engine/src/gameplay/Inventory.ts
+index a12b38b..8f6de18 100644
+--- a/engine/src/gameplay/Inventory.ts
++++ b/engine/src/gameplay/Inventory.ts
+@@ -1,3 +1,4 @@
++import type { InventoryState } from './SaveSystem';
+ import type { EventBus } from '../core/EventBus';
+ import type {
+   InventorySlot,
+@@ -102,6 +103,30 @@ export class Inventory {
+     return { label, autoEquipped };
+   }
+ 
++  /** Everything carried, for a saved game. */
++  getState(): InventoryState {
++    return {
++      ownedWeapons: [...this.ownedWeapons],
++      equippedWeaponId: this.equippedWeaponId,
++      redPotions: this.redPotions,
++      bluePotions: this.bluePotions,
++      armorValue: this.armorValue,
++      keys: this.keys.map((k) => ({ id: k.id, label: k.label })),
++    };
++  }
++
++  applyState(state: InventoryState): void {
++    this.ownedWeapons.length = 0;
++    this.ownedWeapons.push(...state.ownedWeapons);
++    this.equippedWeaponId = state.equippedWeaponId;
++    this.redPotions = state.redPotions;
++    this.bluePotions = state.bluePotions;
++    this.armorValue = state.armorValue;
++    this.keys.length = 0;
++    this.keys.push(...state.keys);
++    this.emitChanged();
++  }
++
+   cycleWeapon(): ResolvedWeaponStats | null {
+     if (this.ownedWeapons.length <= 1) {
+       return null;
+diff --git a/engine/src/gameplay/QuestTracker.ts b/engine/src/gameplay/QuestTracker.ts
+index 3a690b5..e2ce977 100644
+--- a/engine/src/gameplay/QuestTracker.ts
++++ b/engine/src/gameplay/QuestTracker.ts
+@@ -1,3 +1,4 @@
++import type { QuestState } from './SaveSystem';
+ import type { EventBus } from '../core/EventBus';
+ import type { LevelData, ObjectiveItem } from '../core/types';
+ 
+@@ -117,6 +118,23 @@ export class QuestTracker {
+     this.emitUpdated();
+   }
+ 
++  getState(): QuestState {
++    return { objectives: this.objectives.map((o) => ({ id: o.id, completed: o.completed, current: o.current })) };
++  }
++
++  applyState(state: QuestState): void {
++    for (const saved of state.objectives) {
++      const obj = this.objectives.find((o) => o.id === saved.id);
++      if (obj) {
++        obj.completed = saved.completed;
++        if (saved.current !== undefined) {
++          obj.current = saved.current;
++        }
++      }
++    }
++    this.emitUpdated();
++  }
++
+   getObjectives(): readonly ObjectiveItem[] {
+     return this.objectives;
+   }
+diff --git a/engine/src/gameplay/SaveSystem.ts b/engine/src/gameplay/SaveSystem.ts
+new file mode 100644
+index 0000000..de6c2c8
+--- /dev/null
++++ b/engine/src/gameplay/SaveSystem.ts
+@@ -0,0 +1,189 @@
++/**
++ * Saved games and campaign progress, kept in the browser's localStorage.
++ *
++ * Slots: "auto" (written when a level is entered), "quick" (F5 / F9) and six named slots from the menu.
++ * Progress: levels reached and levels finished through one of their exits. Nothing leaves the device.
++ */
++
++export const SAVE_VERSION = 1;
++const SAVES_KEY = 'drakan-remake.saves.v1';
++const PROGRESS_KEY = 'drakan-remake.progress.v1';
++
++export const MANUAL_SLOTS = ['slot_1', 'slot_2', 'slot_3', 'slot_4', 'slot_5', 'slot_6'] as const;
++export type SaveSlotId = 'auto' | 'quick' | (typeof MANUAL_SLOTS)[number];
++
++export interface InventoryState {
++  ownedWeapons: string[];
++  equippedWeaponId: string | null;
++  redPotions: number;
++  bluePotions: number;
++  armorValue: number;
++  keys: Array<{ id: string; label: string }>;
++}
++
++export interface WorldState {
++  collected: string[];
++  broken: string[];
++  openDoors: string[];
++  unlockedDoors: string[];
++  activeLevers: string[];
++  firedTriggers: string[];
++  defeatedEnemies: string[];
++}
++
++export interface QuestState {
++  objectives: Array<{ id: string; completed: boolean; current?: number }>;
++}
++
++export interface SaveGame {
++  version: number;
++  levelId: string;
++  savedAt: string;
++  /** Seconds played in this level when saved. */
++  playSeconds: number;
++  player: { position: [number, number, number]; rotationY: number; hp: number; bodyModel: string | null };
++  inventory: InventoryState;
++  world: WorldState;
++  quests: QuestState;
++}
++
++export interface Progress {
++  reached: string[];
++  finished: string[];
++  lastLevel: string | null;
++}
++
++export interface SlotSummary {
++  slot: SaveSlotId;
++  levelId: string;
++  savedAt: string;
++}
++
++function readJson<T>(key: string, fallback: T): T {
++  try {
++    const text = window.localStorage.getItem(key);
++    return text ? (JSON.parse(text) as T) : fallback;
++  } catch {
++    return fallback;
++  }
++}
++
++function keepUnreadableText(key: string): void {
++  try {
++    const text = window.localStorage.getItem(key);
++    if (text === null) {
++      return;
++    }
++    try {
++      JSON.parse(text);
++    } catch {
++      const backup = `${key}.damaged`;
++      if (window.localStorage.getItem(backup) === null) {
++        window.localStorage.setItem(backup, text);
++      }
++    }
++  } catch {
++    // storage not available: nothing is read or written then
++  }
++}
++
++function isSaveGame(value: unknown): value is SaveGame {
++  const g = value as SaveGame | null | undefined;
++  const list = (v: unknown): boolean => Array.isArray(v);
++  return (
++    !!g &&
++    g.version === SAVE_VERSION &&
++    typeof g.levelId === 'string' &&
++    typeof g.savedAt === 'string' &&
++    !!g.player &&
++    list(g.player.position) &&
++    g.player.position.length === 3 &&
++    g.player.position.every(Number.isFinite) &&
++    Number.isFinite(g.player.hp) &&
++    !!g.world &&
++    ['collected', 'broken', 'openDoors', 'unlockedDoors', 'activeLevers', 'firedTriggers', 'defeatedEnemies'].every((k) =>
++      list((g.world as unknown as Record<string, unknown>)[k]),
++    ) &&
++    g.inventory !== undefined
++  );
++}
++
++function writeJson(key: string, value: unknown): boolean {
++  try {
++    window.localStorage.setItem(key, JSON.stringify(value));
++    return true;
++  } catch {
++    return false; // private mode or storage full
++  }
++}
++
++export class SaveSystem {
++  private saves: Partial<Record<SaveSlotId, SaveGame>>;
++  private progress: Progress;
++
++  constructor() {
++    // Everything stored is kept as it is, also saves this version cannot read (another version, damaged): they are
++    // skipped by read() and list(), but writing a slot never drops them. Text that is not JSON at all is copied
++    // to a backup entry once, before anything could overwrite it.
++    keepUnreadableText(SAVES_KEY);
++    const saves = readJson<unknown>(SAVES_KEY, {});
++    this.saves = saves && typeof saves === 'object' && !Array.isArray(saves) ? (saves as Partial<Record<SaveSlotId, SaveGame>>) : {};
++    keepUnreadableText(PROGRESS_KEY);
++    const p = readJson<Partial<Progress>>(PROGRESS_KEY, {});
++    this.progress = {
++      reached: Array.isArray(p.reached) ? p.reached : [],
++      finished: Array.isArray(p.finished) ? p.finished : [],
++      lastLevel: typeof p.lastLevel === 'string' ? p.lastLevel : null,
++    };
++  }
++
++  list(): SlotSummary[] {
++    const order: SaveSlotId[] = ['quick', 'auto', ...MANUAL_SLOTS];
++    return order
++      .map((slot) => ({ slot, game: this.read(slot) }))
++      .filter((s): s is { slot: SaveSlotId; game: SaveGame } => s.game !== null)
++      .map(({ slot, game }) => ({ slot, levelId: game.levelId, savedAt: game.savedAt }));
++  }
++
++  /** The newest save, for "Continue". */
++  latest(): SlotSummary | null {
++    const all = this.list();
++    all.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
++    return all[0] ?? null;
++  }
++
++  /** True when the slot holds anything, also a save this version cannot read. */
++  isUsed(slot: SaveSlotId): boolean {
++    return this.saves[slot] !== undefined && this.saves[slot] !== null;
++  }
++
++  /** A save that is damaged or from another version is ignored (shown as empty), never half applied. */
++  read(slot: SaveSlotId): SaveGame | null {
++    const game = this.saves[slot];
++    return isSaveGame(game) ? game : null;
++  }
++
++  write(slot: SaveSlotId, game: SaveGame): boolean {
++    this.saves[slot] = game;
++    return writeJson(SAVES_KEY, this.saves);
++  }
++
++  getProgress(): Readonly<Progress> {
++    return this.progress;
++  }
++
++  markReached(levelId: string): void {
++    if (!this.progress.reached.includes(levelId)) {
++      this.progress.reached.push(levelId);
++    }
++    this.progress.lastLevel = levelId;
++    writeJson(PROGRESS_KEY, this.progress);
++  }
++
++  markFinished(levelId: string): void {
++    if (!this.progress.finished.includes(levelId)) {
++      this.progress.finished.push(levelId);
++      writeJson(PROGRESS_KEY, this.progress);
++    }
++  }
++}
+diff --git a/engine/src/modes/flight/Fireballs.ts b/engine/src/modes/flight/Fireballs.ts
+index d32f7ab..0cb6e02 100644
+--- a/engine/src/modes/flight/Fireballs.ts
++++ b/engine/src/modes/flight/Fireballs.ts
+@@ -1,26 +1,102 @@
+ import * as THREE from 'three';
++import type { IAssetProvider } from '../../assets/IAssetProvider';
+ import type { RaycastHit } from '../../core/types';
+ import type { CollisionWorld } from '../../world/CollisionWorld';
+ 
+ export type FireballOwner = 'player' | 'enemy';
+ 
++export interface FireballHitHandler {
++  /** Return true when something solid to the fireball is at this point. */
++  touches(point: THREE.Vector3, owner: FireballOwner): boolean;
++  explode(point: THREE.Vector3, owner: FireballOwner, damage: number): void;
++}
++
++/** One part of fx/fx.json, written by pipeline/exporter/fx.py from the retail effect classes. */
++interface FxPart {
++  sheet?: string;
++  frames?: number;
++  fps?: number;
++  width?: number;
++  height?: number;
++  flat?: boolean;
++  upSpeed?: number;
++  initialScale?: number;
++  maximumScale?: number;
++  growthRate?: number;
++  shrinkFadeRate?: number;
++  windSpeed?: number;
++  rotationDegPerSecond?: number;
++  count?: number;
++  scatter?: number;
++  pickOne?: boolean;
++  spawnEvery?: number;
++  life?: number;
++  fade?: number;
++  startScale?: number;
++  scaleLimit?: number;
++  color?: string;
++  intensity?: number;
++  radius?: number;
++  alpha?: number;
++  seconds?: number;
++  fullWithin?: number;
++  upTo?: number;
++}
++
++interface FxDoc {
++  fireball?: {
++    topSpeed?: { value: number };
++    acceleration?: { value: number };
++    accelerationTime?: { value: number };
++    launchPitchNotes?: { value: number };
++    sounds?: { launch?: string; impact?: string };
++    burn?: { damagePerSecond: number; seconds: number; sound?: string } | null;
++    parts?: Record<string, FxPart>;
++    impact?: string[];
++  };
++}
++
++/** A sprite sheet: one texture per sprite so each can show its own frame. */
++interface Sheet {
++  texture: THREE.Texture;
++  part: FxPart;
++  additive: boolean;
++}
++
++interface Puff {
++  sprite: THREE.Sprite | null;
++  mesh: THREE.Mesh | null;
++  sheet: Sheet | null;
++  velocity: THREE.Vector3;
++  age: number;
++  /** Seconds the animation runs; the puff goes away after it. */
++  span: number;
++  size: number;
++  scale: number;
++  /** Trail sprites fade over the last `fade` seconds and grow between two scales. */
++  fade: number;
++  growTo: number;
++  spin: number;
++}
++
+ interface Ball {
+   sprite: THREE.Sprite;
++  texture: THREE.Texture | null;
+   velocity: THREE.Vector3;
++  direction: THREE.Vector3;
++  speed: number;
++  topSpeed: number;
+   owner: FireballOwner;
+   damage: number;
+   life: number;
+-  /** Seconds since impact, or -1 while flying. */
++  age: number;
++  trailGap: number;
++  /** Seconds since impact for the fallback burst, or -1 while flying. */
+   burst: number;
+ }
+ 
+-export interface FireballHitHandler {
+-  /** Return true when something solid to the fireball is at this point. */
+-  touches(point: THREE.Vector3, owner: FireballOwner): boolean;
+-  explode(point: THREE.Vector3, owner: FireballOwner, damage: number): void;
+-}
+-
+-const POOL = 32;
++const BALL_POOL = 32;
++const PUFF_POOL = 320;
+ const BURST_SECONDS = 0.45;
+ 
+ function glowTexture(): THREE.CanvasTexture {
+@@ -37,29 +113,139 @@ function glowTexture(): THREE.CanvasTexture {
+   return new THREE.CanvasTexture(canvas);
+ }
+ 
+-/** Pooled fireballs of Arokh and of enemy dragons. */
++function showFrame(texture: THREE.Texture, frames: number, frame: number): void {
++  texture.offset.x = Math.min(frames - 1, Math.max(0, Math.floor(frame))) / frames;
++}
++
++/**
++ * Pooled fireballs of Arokh and of enemy dragons, drawn with the retail effect sprites when the bundle has fx/fx.json:
++ * an animated ball with its light, a flame trail behind it and, on impact, a flat blast ring, four fire bursts,
++ * a smoke cloud and a short flash of the screen. Without fx.json a plain glow is drawn as before.
++ */
+ export class Fireballs {
+   private readonly group = new THREE.Group();
+   private readonly balls: Ball[] = [];
++  private readonly puffs: Puff[] = [];
+   private readonly light = new THREE.PointLight('#ff8a2a', 0, 26, 1.6);
++  private readonly glow = glowTexture();
++  private readonly flashDiv: HTMLDivElement;
++  private flashLeft = 0;
++  private flashPeak = 0;
++  private flashSeconds = 0.5;
+   private readonly _dir = new THREE.Vector3();
++  private readonly _p = new THREE.Vector3();
+   private readonly _hit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
++  private readonly sheets = new Map<string, Sheet>();
++  private fx: NonNullable<FxDoc['fireball']> | null = null;
++  private lightPower = 60;
++  private camera: THREE.Camera | null = null;
++  private playSound: ((path: string, volume: number, rate: number) => void) | null = null;
+ 
+   constructor(
+     scene: THREE.Scene,
+     private readonly collision: CollisionWorld,
+     private readonly handler: FireballHitHandler,
+   ) {
+-    const map = glowTexture();
+-    for (let i = 0; i < POOL; i += 1) {
+-      const material = new THREE.SpriteMaterial({ map, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
++    for (let i = 0; i < BALL_POOL; i += 1) {
++      const material = new THREE.SpriteMaterial({ map: this.glow, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+       const sprite = new THREE.Sprite(material);
+       sprite.visible = false;
+       this.group.add(sprite);
+-      this.balls.push({ sprite, velocity: new THREE.Vector3(), owner: 'player', damage: 0, life: 0, burst: -1 });
++      this.balls.push({
++        sprite, texture: null, velocity: new THREE.Vector3(), direction: new THREE.Vector3(), speed: 0, topSpeed: 0,
++        owner: 'player', damage: 0, life: 0, age: 0, trailGap: 0, burst: -1,
++      });
+     }
+     this.group.add(this.light);
+     scene.add(this.group);
++    this.flashDiv = document.createElement('div');
++    this.flashDiv.style.cssText = 'position:fixed;inset:0;pointer-events:none;opacity:0;z-index:5;';
++    document.body.appendChild(this.flashDiv);
++  }
++
++  /** Reads fx/fx.json and its sheets. Safe to call more than once; keeps the plain glow when the files are missing. */
++  async load(assets: IAssetProvider, camera: THREE.Camera, playSound: (path: string, volume: number, rate: number) => void): Promise<void> {
++    this.camera = camera;
++    this.playSound = playSound;
++    if (this.fx || this.puffs.length > 0) {
++      return;
++    }
++    const doc = await assets.loadJson<FxDoc>('fx/fx.json');
++    const fx = doc?.fireball;
++    if (!fx?.parts) {
++      return;
++    }
++    const loader = new THREE.TextureLoader();
++    for (const [key, part] of Object.entries(fx.parts)) {
++      if (!part.sheet || !part.frames) {
++        continue;
++      }
++      const url = await assets.resolveUrl(part.sheet);
++      if (!url) {
++        continue;
++      }
++      try {
++        // A blob URL also works in builds that carry the bundle inside the page.
++        const blob = await (await fetch(url)).blob();
++        const blobUrl = URL.createObjectURL(blob.type ? blob : new Blob([blob], { type: 'image/png' }));
++        const texture = await loader.loadAsync(blobUrl);
++        URL.revokeObjectURL(blobUrl);
++        texture.colorSpace = THREE.SRGBColorSpace;
++        texture.magFilter = THREE.LinearFilter;
++        texture.repeat.set(1 / part.frames, 1);
++        this.sheets.set(key, { texture, part, additive: !key.includes('smoke') });
++      } catch {
++        // Leave this part out.
++      }
++    }
++    const ball = this.sheets.get('ball');
++    if (!ball) {
++      return;
++    }
++    this.fx = fx;
++    const light = fx.parts.light;
++    if (light?.color) {
++      this.light.color.set(light.color);
++      this.light.distance = (light.radius ?? 12) * 2;
++      this.lightPower = 20 * (light.intensity ?? 3);
++    }
++    for (const b of this.balls) {
++      b.texture = ball.texture.clone();
++      b.sprite.material.map = b.texture;
++      b.sprite.material.needsUpdate = true;
++    }
++    const flash = fx.parts.flash;
++    if (flash?.color) {
++      this.flashDiv.style.background = flash.color;
++      this.flashSeconds = flash.seconds ?? 0.5;
++    }
++    for (let i = 0; i < PUFF_POOL; i += 1) {
++      this.puffs.push({
++        sprite: null, mesh: null, sheet: null, velocity: new THREE.Vector3(), age: 0, span: 0, size: 1, scale: 1,
++        fade: 0, growTo: 0, spin: 0,
++      });
++    }
++  }
++
++  /** Burning values of the breath, for the damage that keeps going after a hit. */
++  getBurn(): { damagePerSecond: number; seconds: number; sound?: string } | null {
++    return this.fx?.burn ?? null;
++  }
++
++  /** A small flame on something that burns after a hit. */
++  smallFire(at: THREE.Vector3): void {
++    const sheet = this.sheets.get('fire_explosion');
++    if (!sheet) {
++      return;
++    }
++    const puff = this.spawn(sheet, at, 1.1, (sheet.part.frames ?? 20) / (sheet.part.fps ?? 30));
++    if (puff) {
++      puff.velocity.set(0, 0.8, 0);
++      puff.growTo = 1.4;
++      if (puff.sprite) {
++        puff.sprite.material.rotation = Math.random() * Math.PI * 2;
++      }
++    }
+   }
+ 
+   launch(from: THREE.Vector3, direction: THREE.Vector3, speed: number, life: number, damage: number, owner: FireballOwner): void {
+@@ -69,16 +255,32 @@ export class Fireballs {
+     }
+     ball.sprite.visible = true;
+     ball.sprite.position.copy(from);
+-    ball.sprite.scale.setScalar(1.5);
+     ball.sprite.material.opacity = 1;
+-    ball.velocity.copy(direction).normalize().multiplyScalar(speed);
++    ball.sprite.material.rotation = Math.random() * Math.PI * 2;
++    ball.direction.copy(direction).normalize();
++    ball.topSpeed = speed;
++    // The retail ball leaves slowly and reaches top speed within its acceleration period.
++    ball.speed = this.fx ? speed * 0.25 : speed;
++    ball.velocity.copy(ball.direction).multiplyScalar(ball.speed);
+     ball.owner = owner;
+     ball.damage = damage;
+     ball.life = life;
++    ball.age = 0;
++    ball.trailGap = 0;
+     ball.burst = -1;
++    const part = this.fx?.parts?.ball;
++    ball.sprite.scale.setScalar(part?.width ?? 1.5);
++    if (this.playSound) {
++      // The retail launch sound is shifted by up to launchPitchNotes semitones either way.
++      const notes = this.fx?.launchPitchNotes?.value ?? 0;
++      const rate = 2 ** (((Math.random() * 2 - 1) * notes) / 12);
++      const sound = this.fx?.sounds?.launch ?? 'audio/original/newfireball_8.wav';
++      this.playSound(sound, owner === 'player' ? 0.7 : 0.35, rate);
++    }
+   }
+ 
+   fixedUpdate(dt: number): void {
++    const accel = this.fx?.acceleration?.value ?? 0;
+     let brightest: Ball | null = null;
+     for (const ball of this.balls) {
+       if (!ball.sprite.visible) {
+@@ -92,19 +294,31 @@ export class Fireballs {
+         ball.sprite.material.opacity = Math.max(0, 1 - u);
+         ball.sprite.visible = u < 1;
+       } else {
+-        const speed = Math.max(1e-6, ball.velocity.length());
+-        this._dir.copy(ball.velocity).divideScalar(speed);
++        ball.age += dt;
++        if (ball.speed < ball.topSpeed) {
++          ball.speed = Math.min(ball.topSpeed, ball.speed + accel * dt);
++          ball.velocity.copy(ball.direction).multiplyScalar(ball.speed);
++        }
++        const speed = Math.max(1e-6, ball.speed);
++        this._dir.copy(ball.direction);
+         this.collision.raycast(pos, this._dir, speed * dt, this._hit);
+         const wall = this._hit.hit;
+         ball.life -= dt;
+-        if (wall) {
+-          pos.copy(this._hit.point).addScaledVector(this._dir, -0.3);
+-        } else {
+-          pos.addScaledVector(ball.velocity, dt);
++        const step = wall ? Math.max(0, this._hit.distance - 0.3) : speed * dt;
++        pos.addScaledVector(this._dir, step);
++        this.leaveTrail(ball, step);
++        if (ball.texture) {
++          const part = this.fx?.parts?.ball;
++          showFrame(ball.texture, part?.frames ?? 1, ball.age * (part?.fps ?? 10) % (part?.frames ?? 1));
+         }
+         if (wall || ball.life <= 0 || this.handler.touches(pos, ball.owner)) {
+-          ball.burst = 0;
+           this.handler.explode(pos, ball.owner, ball.damage);
++          if (this.fx) {
++            this.impact(pos, wall ? this._hit.normal : null);
++            ball.sprite.visible = false;
++          } else {
++            ball.burst = 0;
++          }
+         }
+       }
+       if (ball.sprite.visible && (!brightest || ball.burst >= 0)) {
+@@ -112,24 +326,223 @@ export class Fireballs {
+       }
+     }
+     // One light for the newest impact or shot: more lights would cost every material in view.
+-    this.light.intensity = brightest ? 60 * brightest.sprite.material.opacity : 0;
++    this.light.intensity = brightest ? this.lightPower * brightest.sprite.material.opacity : this.light.intensity * 0.85;
+     if (brightest) {
+       this.light.position.copy(brightest.sprite.position);
+     }
++    this.updatePuffs(dt);
++    if (this.flashLeft > 0) {
++      this.flashLeft = Math.max(0, this.flashLeft - dt);
++      this.flashDiv.style.opacity = String(this.flashPeak * (this.flashLeft / this.flashSeconds));
++    }
++  }
++
++  private leaveTrail(ball: Ball, step: number): void {
++    const trail = this.sheets.get('trail');
++    if (!trail) {
++      return;
++    }
++    // The retail links overlap by 70 %, so they read as one flame; half the spawn length comes close to that.
++    const every = Math.max(0.25, (trail.part.spawnEvery ?? 1) * 0.5);
++    ball.trailGap += step;
++    while (ball.trailGap >= every) {
++      ball.trailGap -= every;
++      this._p.copy(ball.sprite.position).addScaledVector(ball.direction, -ball.trailGap);
++      const size = trail.part.width ?? 4;
++      const life = (trail.part.life ?? 0.1) + (trail.part.fade ?? 0.2);
++      const puff = this.spawn(trail, this._p, size, life);
++      if (puff) {
++        puff.scale = trail.part.startScale ?? 0.1;
++        puff.growTo = trail.part.scaleLimit ?? 0.3;
++        puff.fade = trail.part.fade ?? 0.2;
++      }
++    }
++  }
++
++  private impact(point: THREE.Vector3, normal: THREE.Vector3 | null): void {
++    const fx = this.fx;
++    if (!fx) {
++      return;
++    }
++    // A generator with several sprites and "pick one" spawns exactly one of them.
++    const choices = (fx.impact ?? []).filter((k) => this.sheets.get(k)?.part.pickOne);
++    const chosen = choices[Math.floor(Math.random() * choices.length)];
++    for (const key of fx.impact ?? []) {
++      const sheet = this.sheets.get(key);
++      if (!sheet || (sheet.part.pickOne && key !== chosen)) {
++        continue;
++      }
++      const part = sheet.part;
++      const count = part.count ?? 1;
++      const span = (part.frames ?? 1) / (part.fps ?? 30);
++      for (let i = 0; i < count; i += 1) {
++        const puff = this.spawn(sheet, point, part.width ?? 3, span, part.flat ? normal : undefined);
++        if (!puff) {
++          break;
++        }
++        const scatter = part.scatter ?? 0;
++        puff.velocity.set((Math.random() * 2 - 1) * scatter, (Math.random() * 2 - 1) * scatter + (part.upSpeed ?? 0), (Math.random() * 2 - 1) * scatter);
++        puff.velocity.y += part.windSpeed ?? 0;
++        puff.scale = part.initialScale ?? 1;
++        puff.growTo = part.maximumScale ?? 1;
++        puff.spin = THREE.MathUtils.degToRad(part.rotationDegPerSecond ?? 0) * (Math.random() < 0.5 ? -1 : 1);
++        puff.fade = part.shrinkFadeRate ? Math.min(span, 1 / part.shrinkFadeRate) * 0.5 : 0;
++        if (puff.sprite) {
++          puff.sprite.material.rotation = Math.random() * Math.PI * 2;
++        }
++      }
++    }
++    const flash = fx.parts?.flash;
++    if (flash && this.camera) {
++      const far = this.camera.position.distanceTo(point);
++      const full = flash.fullWithin ?? 6;
++      const upTo = flash.upTo ?? 12;
++      const k = far <= full ? 1 : Math.max(0, 1 - (far - full) / Math.max(0.01, upTo - full));
++      if (k > 0) {
++        this.flashPeak = Math.max(this.flashLeft > 0 ? this.flashPeak : 0, (flash.alpha ?? 0.15) * k);
++        this.flashLeft = this.flashSeconds;
++      }
++    }
++    this.light.position.copy(point);
++    this.light.intensity = this.lightPower * 1.5;
++  }
++
++  private spawn(sheet: Sheet, at: THREE.Vector3, size: number, span: number, flatNormal?: THREE.Vector3 | null): Puff | null {
++    const puff = this.puffs.find((p) => p.sheet === null);
++    if (!puff) {
++      return null;
++    }
++    const flat = flatNormal !== undefined;
++    if (flat) {
++      if (!puff.mesh) {
++        const material = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
++        puff.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
++        this.group.add(puff.mesh);
++      }
++      const m = puff.mesh.material as THREE.MeshBasicMaterial;
++      this.bind(m, sheet);
++      puff.mesh.visible = true;
++      puff.mesh.position.copy(at);
++      // Lie on what was hit; in the open air the ring lies level.
++      this._p.copy(flatNormal ?? THREE.Object3D.DEFAULT_UP).normalize();
++      puff.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), this._p);
++      puff.mesh.position.addScaledVector(this._p, 0.15);
++    } else {
++      if (!puff.sprite) {
++        puff.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, fog: false }));
++        this.group.add(puff.sprite);
++      }
++      this.bind(puff.sprite.material, sheet);
++      puff.sprite.visible = true;
++      puff.sprite.position.copy(at);
++      puff.sprite.material.rotation = 0;
++    }
++    puff.sheet = sheet;
++    puff.velocity.set(0, 0, 0);
++    puff.age = 0;
++    puff.span = span;
++    puff.size = size;
++    puff.scale = 1;
++    puff.growTo = 1;
++    puff.fade = 0;
++    puff.spin = 0;
++    this.applyLook(puff, flat);
++    return puff;
++  }
++
++  private bind(material: THREE.SpriteMaterial | THREE.MeshBasicMaterial, sheet: Sheet): void {
++    const current = material.map;
++    if (!current || current.image !== sheet.texture.image) {
++      current?.dispose();
++      material.map = sheet.texture.clone();
++      material.blending = sheet.additive ? THREE.AdditiveBlending : THREE.NormalBlending;
++      material.needsUpdate = true;
++    }
++    material.opacity = 1;
++  }
++
++  private applyLook(puff: Puff, flat: boolean): void {
++    const sheet = puff.sheet as Sheet;
++    const part = sheet.part;
++    const object = flat ? puff.mesh : puff.sprite;
++    if (!object) {
++      return;
++    }
++    const material = object.material as THREE.SpriteMaterial | THREE.MeshBasicMaterial;
++    const frames = part.frames ?? 1;
++    if (material.map) {
++      showFrame(material.map, frames, (puff.age / Math.max(0.001, puff.span)) * frames);
++    }
++    object.scale.setScalar(puff.size * puff.scale);
++    const left = puff.span - puff.age;
++    material.opacity = puff.fade > 0 && left < puff.fade ? Math.max(0, left / puff.fade) : 1;
++  }
++
++  private updatePuffs(dt: number): void {
++    for (const puff of this.puffs) {
++      if (!puff.sheet) {
++        continue;
++      }
++      puff.age += dt;
++      const flat = puff.mesh !== null && puff.mesh.visible;
++      if (puff.age >= puff.span) {
++        puff.sheet = null;
++        if (puff.sprite) {
++          puff.sprite.visible = false;
++        }
++        if (puff.mesh) {
++          puff.mesh.visible = false;
++        }
++        continue;
++      }
++      const part = puff.sheet.part;
++      const rate = part.growthRate ?? (puff.growTo - puff.scale) / Math.max(0.001, puff.span - puff.age + dt);
++      puff.scale = Math.min(puff.growTo, puff.scale + rate * dt);
++      if (puff.sprite && puff.sprite.visible) {
++        puff.sprite.position.addScaledVector(puff.velocity, dt);
++        puff.sprite.material.rotation += puff.spin * dt;
++      }
++      this.applyLook(puff, flat);
++    }
+   }
+ 
+   clear(): void {
+     for (const ball of this.balls) {
+       ball.sprite.visible = false;
+     }
++    for (const puff of this.puffs) {
++      puff.sheet = null;
++      if (puff.sprite) {
++        puff.sprite.visible = false;
++      }
++      if (puff.mesh) {
++        puff.mesh.visible = false;
++      }
++    }
+     this.light.intensity = 0;
++    this.flashLeft = 0;
++    this.flashDiv.style.opacity = '0';
+   }
+ 
+   dispose(): void {
+     this.group.removeFromParent();
+-    this.balls[0].sprite.material.map?.dispose();
++    this.flashDiv.remove();
++    this.glow.dispose();
+     for (const ball of this.balls) {
++      ball.texture?.dispose();
+       ball.sprite.material.dispose();
+     }
++    for (const puff of this.puffs) {
++      puff.sprite?.material.map?.dispose();
++      puff.sprite?.material.dispose();
++      if (puff.mesh) {
++        (puff.mesh.material as THREE.MeshBasicMaterial).map?.dispose();
++        (puff.mesh.material as THREE.MeshBasicMaterial).dispose();
++        puff.mesh.geometry.dispose();
++      }
++    }
++    for (const sheet of this.sheets.values()) {
++      sheet.texture.dispose();
++    }
+   }
+ }
+diff --git a/engine/src/modes/flight/FlightMode.ts b/engine/src/modes/flight/FlightMode.ts
+index 7029b1b..f83d320 100644
+--- a/engine/src/modes/flight/FlightMode.ts
++++ b/engine/src/modes/flight/FlightMode.ts
+@@ -600,7 +600,6 @@ export class FlightMode implements IControlMode {
+       this._b.multiplyScalar(reach).add(cam.position).sub(from).normalize();
+     }
+     this.hooks.shoot(from, this._b, speed, this.stat('fireballLifetime', 6), this.stat('breathDamage', 15));
+-    this.audio.playFile('audio/original/newfireball_8.wav', 0.7);
+   }
+ 
+   // -- camera ---------------------------------------------------------------
+@@ -655,6 +654,13 @@ export class FlightMode implements IControlMode {
+     out.speed = this.velocity.length();
+   }
+ 
++  /** Hide the model while a scene shows its own actor in its place. */
++  setHidden(hidden: boolean): void {
++    if (this.root) {
++      this.root.visible = !hidden;
++    }
++  }
++
+   dispose(): void {
+     this.detach();
+     this.hud.remove();
+diff --git a/engine/src/modes/onfoot/OnFootMode.ts b/engine/src/modes/onfoot/OnFootMode.ts
+index ca1fa59..09ecc07 100644
+--- a/engine/src/modes/onfoot/OnFootMode.ts
++++ b/engine/src/modes/onfoot/OnFootMode.ts
+@@ -19,6 +19,8 @@ import type { WorldManager } from '../../world/WorldManager';
+ import type { IControlMode } from '../ControlModeManager';
+ 
+ const CAPSULE_RADIUS = 0.35;
++/** Metres between two footsteps when running (estimate: one step per run-cycle half). */
++const STEP_LENGTH = 1.6;
+ const CAPSULE_HEIGHT = 1.75;
+ const HEAD_HEIGHT = 1.62;
+ const SWIM_ENTER_DEPTH = 1.05;
+@@ -537,6 +539,7 @@ export class OnFootMode implements IControlMode {
+         this.animationSystem.setLocomotion('player', 'swim', swimNorm);
+       } else if (this.grounded && horizSpeed > 0.35) {
+         const isRunning = horizSpeed > this.balance.walkSpeed.value * 1.15;
++        this.footsteps(dt, isRunning, horizSpeed);
+         const speedNorm = this.balance.runSpeed.value > 0 ? horizSpeed / this.balance.runSpeed.value : 0.5;
+         this.animationSystem.setLocomotion('player', isRunning ? 'run' : 'walk', speedNorm);
+       } else {
+@@ -545,6 +548,54 @@ export class OnFootMode implements IControlMode {
+     }
+   }
+ 
++  // -- footsteps ---------------------------------------------------------------
++
++  /** Surface name -> Rynn's footstep sounds, from fx/fx.json "surfaces" (the retail material classes). */
++  private footstepSounds: Record<string, string[]> = {};
++  private stepDistance = 0;
++  private lastStep = '';
++  private readonly _stepHit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
++  private readonly _down = new THREE.Vector3(0, -1, 0);
++  private readonly _stepFrom = new THREE.Vector3();
++
++  setFootstepSounds(table: Record<string, string[]>): void {
++    this.footstepSounds = table;
++  }
++
++  /** As in the original, Rynn's steps are heard when she runs; walking (Shift) is quiet. */
++  private footsteps(dt: number, running: boolean, speed: number): void {
++    if (!running) {
++      this.stepDistance = 0;
++      return;
++    }
++    this.stepDistance += speed * dt;
++    if (this.stepDistance < STEP_LENGTH) {
++      return;
++    }
++    this.stepDistance -= STEP_LENGTH;
++    let surface = 'dirt';
++    if (this.inWater) {
++      surface = 'water';
++    } else {
++      this._stepFrom.copy(this.feetPos).setY(this.feetPos.y + 0.4);
++      this.collisionWorld.raycast(this._stepFrom, this._down, 1.2, this._stepHit);
++      if (this._stepHit.hit && this._stepHit.surface) {
++        surface = this._stepHit.surface;
++      }
++    }
++    const list = this.footstepSounds[surface] ?? this.footstepSounds.dirt;
++    if (!list || list.length === 0) {
++      return;
++    }
++    // Never the same file twice in a row, so steps do not sound like a loop.
++    let pick = list[Math.floor(Math.random() * list.length)];
++    if (pick === this.lastStep && list.length > 1) {
++      pick = list[(list.indexOf(pick) + 1) % list.length];
++    }
++    this.lastStep = pick;
++    this.audioManager.playFile(pick, 0.45, 0.96 + Math.random() * 0.08);
++  }
++
+   private stepOnGround(dt: number, hasMoveInput: boolean): void {
+     const walkSpeed = this.balance.walkSpeed.value;
+     const runSpeed = this.balance.runSpeed.value;
+@@ -553,9 +604,12 @@ export class OnFootMode implements IControlMode {
+     const jumpVelocity = this.balance.jumpVelocity.value;
+     const gravity = this.balance.gravity.value;
+ 
++    // As in the original: Rynn runs by default, holding Shift walks.
++    // On touch the stick decides: pushed far runs, a little walks.
++    const walkHeld = this.input.isKeyDown('ShiftLeft') || this.input.isKeyDown('ShiftRight');
+     const shiftHeld =
+       !this.dead &&
+-      (this.input.isKeyDown('ShiftLeft') || this.input.isKeyDown('ShiftRight') || this.input.isTouchRunning());
++      (this.input.isTouchMode() ? this.input.isTouchRunning() : !walkHeld);
+     const dodgePressed =
+       !this.dead &&
+       (this.input.wasKeyPressed('AltLeft') ||
+@@ -778,6 +832,11 @@ export class OnFootMode implements IControlMode {
+     out.speed = Math.hypot(this.velocity.x, this.velocity.y, this.velocity.z);
+   }
+ 
++  /** Hide the model while a scene shows its own actor in its place. */
++  setHidden(hidden: boolean): void {
++    this.avatarGroup.visible = !hidden;
++  }
++
+   dispose(): void {
+     this.animationSystem.unregisterActor('player');
+     this.scene.remove(this.avatarGroup);
+diff --git a/engine/src/ui/HudManager.ts b/engine/src/ui/HudManager.ts
+index 1dd1893..8188e13 100644
+--- a/engine/src/ui/HudManager.ts
++++ b/engine/src/ui/HudManager.ts
+@@ -230,7 +230,7 @@ export class HudManager {
+     this.promptEl = document.createElement('div');
+     this.promptEl.className = 'hud-prompt hidden';
+     this.promptEl.textContent =
+-      'LMB attack  •  RMB block  •  E interact  •  Q/H potion  •  Tab/J goals  •  M mute  •  1/2/3 quality  •  F3 debug';
++      'F1 all keys  •  Esc menu  •  LMB attack  •  RMB block  •  E use  •  Shift walk  •  T call Arokh  •  F5/F9 quick save/load';
+ 
+     // Death / Respawn overlay.
+     this.deathOverlayEl = document.createElement('div');
+diff --git a/engine/src/ui/KeyLegend.ts b/engine/src/ui/KeyLegend.ts
+new file mode 100644
+index 0000000..c412ea5
+--- /dev/null
++++ b/engine/src/ui/KeyLegend.ts
+@@ -0,0 +1,102 @@
++/**
++ * The keys of the PC version, in one place: the F1 overlay and the menu's Options screen both show this list.
++ * Keep it in step with Engine.handleHotkey, OnFootMode, FlightMode and CombatSystem when a key changes.
++ */
++export const KEY_GROUPS: readonly { title: string; keys: readonly [string, string][] }[] = [
++  {
++    title: 'On foot',
++    keys: [
++      ['W A S D', 'Move (running is the default)'],
++      ['Shift', 'Walk quietly'],
++      ['Mouse', 'Look around'],
++      ['Left mouse', 'Attack'],
++      ['Right mouse', 'Block'],
++      ['Space', 'Jump · swim up'],
++      ['Ctrl / Alt', 'Dodge'],
++      ['C', 'Swim down'],
++      ['E', 'Use · pick up · open · ride Arokh'],
++      ['V', 'Next weapon'],
++      ['Q / H', 'Drink a health potion'],
++      ['T', 'Call Arokh'],
++    ],
++  },
++  {
++    title: 'On Arokh',
++    keys: [
++      ['W A S D', 'Fly · steer'],
++      ['Mouse', 'Aim'],
++      ['Left mouse', 'Fireball'],
++      ['Space', 'Take off · climb'],
++      ['C / Ctrl', 'Descend'],
++      ['Shift', 'Fly faster'],
++      ['E', 'Land · dismount'],
++    ],
++  },
++  {
++    title: 'Game',
++    keys: [
++      ['Esc / L', 'Menu: save, load, chapters'],
++      ['F5', 'Quick save'],
++      ['F9', 'Quick load'],
++      ['Tab / J', 'Objectives'],
++      ['F1', 'This list'],
++      ['Esc / Space', 'Skip a scene'],
++      ['R', 'Continue after death'],
++      ['M', 'Sound on / off'],
++      ['1 / 2 / 3', 'Picture quality'],
++      ['F3', 'Debug info'],
++    ],
++  },
++];
++
++/** The legend as plain DOM (no innerHTML), styled by retro.css. */
++export function renderKeyLegend(): HTMLDivElement {
++  const box = document.createElement('div');
++  box.className = 'key-legend';
++  for (const group of KEY_GROUPS) {
++    const section = document.createElement('section');
++    section.append(Object.assign(document.createElement('h3'), { textContent: group.title }));
++    const list = document.createElement('dl');
++    for (const [key, what] of group.keys) {
++      list.append(
++        Object.assign(document.createElement('dt'), { textContent: key }),
++        Object.assign(document.createElement('dd'), { textContent: what }),
++      );
++    }
++    section.append(list);
++    box.append(section);
++  }
++  return box;
++}
++
++/** F1 overlay in the game. */
++export class KeyLegendOverlay {
++  private readonly el: HTMLDivElement;
++
++  constructor(parent: HTMLElement) {
++    this.el = document.createElement('div');
++    this.el.className = 'key-legend-overlay';
++    this.el.hidden = true;
++    const title = Object.assign(document.createElement('h2'), { textContent: 'Keys' });
++    const hint = Object.assign(document.createElement('p'), { textContent: 'F1 or Esc to close' });
++    this.el.append(title, renderKeyLegend(), hint);
++    this.el.addEventListener('click', () => this.hide());
++    parent.appendChild(this.el);
++  }
++
++  isOpen(): boolean {
++    return !this.el.hidden;
++  }
++
++  toggle(): void {
++    this.el.hidden = !this.el.hidden;
++  }
++
++  hide(): void {
++    this.el.hidden = true;
++  }
++
++  dispose(): void {
++    this.el.remove();
++  }
++}
+diff --git a/engine/src/ui/MainMenu.ts b/engine/src/ui/MainMenu.ts
+index dbbfa4d..245c1bc 100644
+--- a/engine/src/ui/MainMenu.ts
++++ b/engine/src/ui/MainMenu.ts
+@@ -1,5 +1,8 @@
+ import type { IAssetProvider } from '../assets/IAssetProvider';
+ import type { AudioManager } from '../audio/AudioManager';
++import { MANUAL_SLOTS, type SaveSlotId, type SaveSystem } from '../gameplay/SaveSystem';
++import { renderKeyLegend } from './KeyLegend';
++import { MenuCrystals, type CrystalMenuData } from './MenuCrystals';
+ import './dragon.css';
+ 
+ interface MenuButton {
+@@ -21,19 +24,34 @@ interface MenuData {
+   maps: Record<string, { map: string }>;
+ }
+ 
+-const WORKING = new Set(['new_game', 'load']);
++/** What the player chose: a level to start, a saved game to load, or null to go on playing. */
++export type MenuChoice = { level: string } | { load: SaveSlotId } | null;
++
+ const levelName = (id: string): string => id.replace(/_/g, ' ').replace(/\b[a-z]/g, (c) => c.toUpperCase());
++const slotName = (slot: SaveSlotId): string =>
++  slot === 'auto' ? 'Autosave' : slot === 'quick' ? 'Quick save' : `Slot ${slot.slice(5)}`;
++const when = (iso: string): string => {
++  const d = new Date(iso);
++  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
++};
+ 
+-/** The original main menu. "New Game" starts the first level, "Load Game" lists every exported level. */
++/**
++ * The original main menu. New Game starts the first level, Load Game lists saved games and every chapter,
++ * Save Game (only while a game runs) writes one of six slots, Quit goes back to the game. Escape goes back.
++ */
+ export class MainMenu {
+   private readonly el = document.createElement('div');
+   private data: MenuData | null = null;
+   private levels: readonly string[] = [];
+-  private choose: ((level: string | null) => void) | null = null;
++  private choose: ((choice: MenuChoice) => void) | null = null;
++  /** Set while a game runs: writes the running game into a slot, false when the browser refused. */
++  private saveGame: ((slot: SaveSlotId) => boolean) | null = null;
++  private openedAt = 0;
+   private readonly onKeyBound = (e: KeyboardEvent): void => {
+     if (this.choose) {
+       e.stopPropagation();
+-      if (e.code === 'Escape') {
++      // The Escape that ended pointer lock and opened the menu must not close it again at once.
++      if (e.code === 'Escape' && performance.now() - this.openedAt > 300) {
+         this.back();
+       }
+     }
+@@ -42,6 +60,7 @@ export class MainMenu {
+   constructor(
+     private readonly assets: IAssetProvider,
+     private readonly audio: AudioManager,
++    private readonly saves: SaveSystem,
+   ) {
+     this.el.className = 'main-menu';
+     this.el.hidden = true;
+@@ -78,38 +97,45 @@ export class MainMenu {
+     return !this.el.hidden;
+   }
+ 
+-  private cancellable = false;
+-
+-  /** Resolves with a level id, or null when an already running game goes on. */
+-  async open(cancellable: boolean): Promise<string | null> {
+-    this.cancellable = cancellable;
++  /** Resolves with the player's choice; null when an already running game goes on. */
++  async open(saveGame: ((slot: SaveSlotId) => boolean) | null): Promise<MenuChoice> {
++    this.saveGame = saveGame;
++    this.openedAt = performance.now();
+     this.el.hidden = false;
+     await this.showMain();
+     return new Promise((resolve) => {
+-      this.choose = (level) => {
++      this.choose = (choice) => {
+         this.choose = null;
+-        if (level) {
+-          this.el.replaceChildren(Object.assign(document.createElement('p'), { textContent: `Loading ${levelName(level)}…` }));
++        if (choice) {
++          const what = 'level' in choice ? levelName(choice.level) : slotName(choice.load);
++          this.el.replaceChildren(Object.assign(document.createElement('p'), { textContent: `Loading ${what}…` }));
+         } else {
+           this.close();
+         }
+-        resolve(level);
++        resolve(choice);
+       };
+     });
+   }
+ 
+   close(): void {
++    this.dropCrystals();
+     this.el.hidden = true;
+     this.el.replaceChildren();
+   }
+ 
+   private inList = false;
++  private crystals: MenuCrystals | null = null;
++
++  private dropCrystals(): void {
++    this.crystals?.dispose();
++    this.crystals = null;
++  }
+ 
+   private back(): void {
+     this.sound('exit_sound');
+     if (this.inList) {
+       void this.showMain();
+-    } else if (this.cancellable) {
++    } else if (this.saveGame) {
+       this.choose?.(null);
+     }
+   }
+@@ -121,6 +147,13 @@ export class MainMenu {
+     }
+   }
+ 
++  private works(id: string): boolean {
++    if (id === 'new_game' || id === 'load' || id === 'options') {
++      return true;
++    }
++    return (id === 'save' || id === 'quit') && this.saveGame !== null;
++  }
++
+   private async showMain(): Promise<void> {
+     const data = this.data;
+     if (!data) {
+@@ -135,27 +168,42 @@ export class MainMenu {
+     for (const b of data.buttons) {
+       const btn = document.createElement('button');
+       btn.type = 'button';
+-      btn.setAttribute('aria-label', b.label);
++      const label = b.id === 'quit' && this.saveGame ? 'Back to the game' : b.label;
++      btn.setAttribute('aria-label', label);
++      btn.title = label;
+       btn.style.left = `${((b.center[0] - b.diameter / 2) / data.size[0]) * 100}%`;
+       btn.style.top = `${((b.center[1] - b.diameter / 2) / data.size[1]) * 100}%`;
+       btn.style.width = `${(b.diameter / data.size[0]) * 100}%`;
+       btn.style.height = `${(b.diameter / data.size[1]) * 100}%`;
+-      if (WORKING.has(b.id)) {
++      btn.addEventListener('pointerenter', () => this.crystals?.setHovered(b.id));
++      btn.addEventListener('pointerleave', () => this.crystals?.setHovered(null));
++      if (this.works(b.id)) {
+         btn.addEventListener('pointerenter', () => this.sound('hover_sound_looped', b.hoverSemitones, 0.35));
+         btn.addEventListener('click', () => {
+           this.sound('main_gui_button_click_sound');
+           if (b.id === 'new_game') {
+-            this.choose?.(data.firstLevel);
++            this.choose?.({ level: data.firstLevel });
++          } else if (b.id === 'save') {
++            void this.showSave();
++          } else if (b.id === 'quit') {
++            this.choose?.(null);
++          } else if (b.id === 'options') {
++            this.showKeys();
+           } else {
+-            void this.showLevels();
++            void this.showLoad();
+           }
+         });
+       } else {
+         btn.disabled = true;
+-        btn.title = `${b.label} is not part of the remake yet`;
++        btn.title = b.id === 'save' || b.id === 'quit' ? 'Start a game first' : `${b.label} is not part of the remake yet`;
+       }
+       board.appendChild(btn);
+     }
++    // The spinning crystals go between the click areas and the picture, so they show through its holes.
++    this.dropCrystals();
++    const crystals = new MenuCrystals(data as unknown as CrystalMenuData);
++    this.crystals = crystals;
++    board.appendChild(crystals.canvas);
+     if (url) {
+       const img = new Image();
+       img.src = url;
+@@ -163,33 +211,135 @@ export class MainMenu {
+       board.appendChild(img);
+     }
+     this.el.replaceChildren(board);
++    void crystals.load(this.assets, (id) => this.works(id)).then((ok) => {
++      if (ok && this.crystals === crystals) {
++        board.classList.add('with-crystals');
++      }
++    });
+   }
+ 
+-  private async showLevels(): Promise<void> {
++  private list(title: string): HTMLDivElement {
+     this.inList = true;
++    this.dropCrystals();
+     const list = document.createElement('div');
+     list.className = 'main-menu-levels';
+     const backBtn = document.createElement('button');
+     backBtn.type = 'button';
+     backBtn.className = 'back';
+-    backBtn.textContent = 'Back';
++    backBtn.textContent = `Back · ${title}`;
+     backBtn.addEventListener('click', () => this.back());
+     list.appendChild(backBtn);
++    return list;
++  }
++
++  private heading(list: HTMLElement, text: string): void {
++    list.appendChild(Object.assign(document.createElement('h3'), { className: 'menu-heading', textContent: text }));
++  }
++
++  private async card(levelId: string | null, title: string, note: string, onClick: () => void): Promise<HTMLButtonElement> {
++    const map = levelId ? this.data?.maps[levelId]?.map : undefined;
++    const url = map ? await this.picture(map) : null;
++    const btn = document.createElement('button');
++    btn.type = 'button';
++    if (url) {
++      btn.style.backgroundImage = `linear-gradient(transparent 40%, rgba(0, 0, 0, 0.88)), url("${url}")`;
++    } else {
++      btn.classList.add('empty');
++    }
++    const label = document.createElement('span');
++    label.className = 'card-text';
++    label.append(title);
++    if (note) {
++      label.append(Object.assign(document.createElement('small'), { textContent: note }));
++    }
++    btn.appendChild(label);
++    btn.addEventListener('click', onClick);
++    return btn;
++  }
++
++  private async showLoad(): Promise<void> {
++    const list = this.list('Load Game');
++    const saved = this.saves.list();
++    if (saved.length > 0) {
++      this.heading(list, 'Saved games');
++      saved.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
++      for (const s of saved) {
++        list.appendChild(
++          await this.card(s.levelId, `${slotName(s.slot)} · ${levelName(s.levelId)}`, when(s.savedAt), () => {
++            this.sound('button_click_sound');
++            this.choose?.({ load: s.slot });
++          }),
++        );
++      }
++    }
++    const progress = this.saves.getProgress();
++    this.heading(list, 'Chapters');
+     for (const id of this.levels) {
+       if (id === this.data?.introLevel) {
+         continue; // cameras only, nothing to walk on
+       }
+-      const map = this.data?.maps[id]?.map;
+-      const url = map ? await this.picture(map) : null;
++      const note = progress.finished.includes(id) ? 'Finished' : progress.reached.includes(id) ? 'Reached' : '';
++      list.appendChild(
++        await this.card(id, levelName(id), note, () => {
++          this.sound('button_click_sound');
++          this.choose?.({ level: id });
++        }),
++      );
++    }
++    this.el.replaceChildren(list);
++  }
++
++  private async showSave(message = ''): Promise<void> {
++    const list = this.list('Save Game');
++    if (message) {
++      this.heading(list, message);
++    }
++    for (const slot of MANUAL_SLOTS) {
++      const game = this.saves.read(slot);
++      const used = this.saves.isUsed(slot);
++      list.appendChild(
++        await this.card(
++          game?.levelId ?? null,
++          game ? `${slotName(slot)} · ${levelName(game.levelId)}` : used ? `${slotName(slot)} · unreadable save` : `${slotName(slot)} · empty`,
++          game ? `${when(game.savedAt)} · click to overwrite` : used ? 'from another version · kept unless you overwrite it' : 'click to save here',
++          () => {
++            this.sound('button_click_sound');
++            const save = (): void => {
++              const ok = this.saveGame?.(slot) ?? false;
++              void this.showSave(ok ? `Saved in ${slotName(slot)}` : 'The browser did not allow saving here');
++            };
++            if (used) {
++              // Like the original ("Overwrite '%s'?"): an existing save is only replaced after a second, explicit yes.
++              const what = game ? `${slotName(slot)} · ${levelName(game.levelId)}` : `the unreadable save in ${slotName(slot)}`;
++              this.confirm(`Overwrite ${what}?`, save, () => void this.showSave());
++            } else {
++              save();
++            }
++          },
++        ),
++      );
++    }
++    this.el.replaceChildren(list);
++  }
++
++  /** Options: the original keeps its key list ("Commands") here; the remake shows the same list as F1. */
++  private showKeys(): void {
++    const list = this.list('Keys');
++    list.appendChild(renderKeyLegend());
++    this.el.replaceChildren(list);
++  }
++
++  private confirm(question: string, onYes: () => void, onNo: () => void): void {
++    const list = this.list('Save Game');
++    this.heading(list, question);
++    for (const [text, action] of [['YES', onYes], ['NO', onNo]] as const) {
+       const btn = document.createElement('button');
+       btn.type = 'button';
+-      if (url) {
+-        btn.style.backgroundImage = `linear-gradient(transparent 55%, rgba(0, 0, 0, 0.85)), url("${url}")`;
+-      }
+-      btn.textContent = levelName(id);
++      btn.className = 'empty';
++      btn.append(Object.assign(document.createElement('span'), { className: 'card-text', textContent: text }));
+       btn.addEventListener('click', () => {
+         this.sound('button_click_sound');
+-        this.choose?.(id);
++        action();
+       });
+       list.appendChild(btn);
+     }
+@@ -197,6 +347,7 @@ export class MainMenu {
+   }
+ 
+   dispose(): void {
++    this.dropCrystals();
+     window.removeEventListener('keydown', this.onKeyBound, true);
+     this.el.remove();
+     for (const url of this.pictures.values()) {
+diff --git a/engine/src/ui/MenuCrystals.ts b/engine/src/ui/MenuCrystals.ts
+new file mode 100644
+index 0000000..d039cdb
+--- /dev/null
++++ b/engine/src/ui/MenuCrystals.ts
+@@ -0,0 +1,170 @@
++import * as THREE from 'three';
++import type { IAssetProvider } from '../assets/IAssetProvider';
++
++/** What MenuCrystals needs from menu/menu.json. */
++export interface CrystalMenuData {
++  size: [number, number];
++  innerRing?: string;
++  outerRing?: string;
++  crystalScale?: number;
++  colors: { idle: string; hover: string };
++  buttons: { id: string; center: [number, number]; diameter: number; crystal?: string }[];
++}
++
++interface Gem {
++  id: string;
++  pivot: THREE.Group;
++  crystal: THREE.Object3D;
++  rings: THREE.Object3D[];
++  materials: THREE.MeshBasicMaterial[];
++  spin: number;
++  glow: number;
++  enabled: boolean;
++}
++
++/** Spinning speeds; the original turns its crystals slowly and faster under the mouse (estimates). */
++const IDLE_SPIN = 0.6;
++const HOVER_SPIN = 2.4;
++const RING_SPIN = 1.7;
++/** The menu colours are multiplied with a dark texture; this brings them to the original's brightness (estimate). */
++const BRIGHTNESS = 1.9;
++
++/**
++ * The original main menu shows a 3D crystal in each hole of the cross. They spin; the one under the
++ * mouse turns pink and gets two gold rings spinning around it. Rendered on a see-through canvas that
++ * sits between the click areas (below) and the cross picture (above), so they show through the holes.
++ */
++export class MenuCrystals {
++  readonly canvas = document.createElement('canvas');
++  private readonly renderer: THREE.WebGLRenderer;
++  private readonly scene = new THREE.Scene();
++  private readonly camera: THREE.OrthographicCamera;
++  private readonly gems: Gem[] = [];
++  private readonly idle: THREE.Color;
++  private readonly hover: THREE.Color;
++  private hovered: string | null = null;
++  private frame = 0;
++  private last = 0;
++  private disposed = false;
++
++  constructor(private readonly data: CrystalMenuData) {
++    this.canvas.className = 'menu-crystals';
++    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: true });
++    this.renderer.setClearColor(0x000000, 0);
++    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
++    const [w, h] = data.size;
++    // Picture pixels as world units, y pointing up: a button at (x, y) sits at (x, -y).
++    this.camera = new THREE.OrthographicCamera(0, w, 0, -h, -500, 500);
++    this.idle = new THREE.Color(data.colors.idle);
++    this.hover = new THREE.Color(data.colors.hover);
++  }
++
++  /** Load every crystal; false when none could be shown (the painted circles stay then). */
++  async load(assets: IAssetProvider, enabled: (id: string) => boolean): Promise<boolean> {
++    const [inner, outer] = await Promise.all([
++      this.data.innerRing ? assets.loadGltf(this.data.innerRing) : null,
++      this.data.outerRing ? assets.loadGltf(this.data.outerRing) : null,
++    ]);
++    const scale = this.data.crystalScale ?? 0.58;
++    for (const b of this.data.buttons) {
++      const gltf = b.crystal ? await assets.loadGltf(b.crystal) : null;
++      if (!gltf || this.disposed) {
++        continue;
++      }
++      const materials: THREE.MeshBasicMaterial[] = [];
++      const crystal = this.prepare(gltf.scene.clone(true), materials, true);
++      const radius = new THREE.Box3().setFromObject(crystal).getBoundingSphere(new THREE.Sphere()).radius || 1;
++      // crystalScale is the share of the hole the crystal fills (from the menu's own data).
++      crystal.scale.setScalar(((b.diameter / 2) * Math.min(1.15, scale * 1.9)) / radius);
++      const pivot = new THREE.Group();
++      pivot.position.set(b.center[0], -b.center[1], 0);
++      pivot.add(crystal);
++      const rings: THREE.Object3D[] = [];
++      for (const ring of [inner, outer]) {
++        if (ring) {
++          const r = this.prepare(ring.scene.clone(true), materials, false);
++          r.scale.setScalar((b.diameter / 2) / 2.0);
++          r.visible = false;
++          pivot.add(r);
++          rings.push(r);
++        }
++      }
++      this.scene.add(pivot);
++      this.gems.push({ id: b.id, pivot, crystal, rings, materials, spin: Math.random() * Math.PI * 2, glow: 0, enabled: enabled(b.id) });
++    }
++    if (!this.gems.length) {
++      return false;
++    }
++    this.last = performance.now();
++    this.frame = requestAnimationFrame(this.tick);
++    return true;
++  }
++
++  setHovered(id: string | null): void {
++    this.hovered = id;
++  }
++
++  private prepare(root: THREE.Object3D, out: THREE.MeshBasicMaterial[], tinted: boolean): THREE.Object3D {
++    root.traverse((o) => {
++      const mesh = o as THREE.Mesh;
++      if (!mesh.isMesh) {
++        return;
++      }
++      const old = mesh.material as THREE.MeshStandardMaterial;
++      // Unlit like the original interface; crystals take the menu's idle/hover colour over their texture.
++      const mat = new THREE.MeshBasicMaterial({ map: old.map ?? null, color: tinted ? this.idle : 0xffffff });
++      mat.userData.tinted = tinted;
++      mesh.material = mat;
++      out.push(mat);
++    });
++    return root;
++  }
++
++  private readonly tick = (now: number): void => {
++    if (this.disposed) {
++      return;
++    }
++    const dt = Math.min(0.1, (now - this.last) / 1000);
++    this.last = now;
++    const rect = this.canvas.getBoundingClientRect();
++    const w = Math.round(rect.width);
++    const h = Math.round(rect.height);
++    if (w > 0 && h > 0 && (this.canvas.width !== Math.round(w * this.renderer.getPixelRatio()) || this.canvas.height !== Math.round(h * this.renderer.getPixelRatio()))) {
++      this.renderer.setSize(w, h, false);
++    }
++    for (const g of this.gems) {
++      const hot = g.enabled && g.id === this.hovered;
++      g.glow += ((hot ? 1 : 0) - g.glow) * Math.min(1, dt * 8);
++      g.spin += dt * (IDLE_SPIN + (HOVER_SPIN - IDLE_SPIN) * g.glow) * (g.enabled ? 1 : 0.3);
++      g.crystal.rotation.set(0.35, g.spin, 0.15);
++      g.rings.forEach((r, i) => {
++        r.visible = g.glow > 0.05;
++        r.rotation.set(now / 1000 * RING_SPIN * (i ? -1 : 1), now / 1000 * RING_SPIN * 0.6, 0);
++      });
++      for (const m of g.materials) {
++        if (m.userData.tinted) {
++          m.color.copy(this.idle).lerp(this.hover, g.glow).multiplyScalar(BRIGHTNESS);
++          if (!g.enabled) {
++            m.color.multiplyScalar(0.45);
++          }
++        }
++      }
++    }
++    this.renderer.render(this.scene, this.camera);
++    this.frame = requestAnimationFrame(this.tick);
++  };
++
++  dispose(): void {
++    this.disposed = true;
++    cancelAnimationFrame(this.frame);
++    this.scene.traverse((o) => {
++      const mesh = o as THREE.Mesh;
++      if (mesh.isMesh) {
++        (mesh.material as THREE.Material).dispose();
++      }
++    });
++    this.renderer.dispose();
++    this.renderer.forceContextLoss();
++    this.canvas.remove();
++  }
++}
+diff --git a/engine/src/ui/RetroHud.ts b/engine/src/ui/RetroHud.ts
+new file mode 100644
+index 0000000..9850b72
+--- /dev/null
++++ b/engine/src/ui/RetroHud.ts
+@@ -0,0 +1,30 @@
++import type { IAssetProvider } from '../assets/IAssetProvider';
++import './retro.css';
++
++/** Original HUD pictures from dragon.rrc, exported by pipeline/exporter/menu.py, and the CSS variable each one fills. */
++const PICTURES: ReadonlyArray<[variable: string, path: string]> = [
++  ['--retro-claw', 'menu/icons/1021.png'],
++  ['--retro-red', 'menu/icons/1015.png'],
++];
++
++/**
++ * Switches the in-game interface to the retro look of the main menu (body.retro, see retro.css) when the bundle has
++ * the original HUD pictures. Pictures become blob URLs, so this also works in builds that carry the bundle inside the page.
++ */
++export async function applyRetroHud(assets: IAssetProvider): Promise<boolean> {
++  const urls: Array<[string, string]> = [];
++  for (const [variable, path] of PICTURES) {
++    const url = await assets.resolveUrl(path);
++    const response = url ? await fetch(url).catch(() => null) : null;
++    if (!response?.ok) {
++      return false;
++    }
++    const blob = await response.blob();
++    urls.push([variable, URL.createObjectURL(blob.type ? blob : new Blob([blob], { type: 'image/png' }))]);
++  }
++  for (const [variable, url] of urls) {
++    document.body.style.setProperty(variable, `url("${url}")`);
++  }
++  document.body.classList.add('retro');
++  return true;
++}
+diff --git a/engine/src/ui/dragon.css b/engine/src/ui/dragon.css
+index 33bf40a..6d5a89f 100644
+--- a/engine/src/ui/dragon.css
++++ b/engine/src/ui/dragon.css
+@@ -136,3 +136,46 @@
+   outline: 0;
+   border-color: #f4c95d;
+ }
++
++.main-menu-levels .menu-heading {
++  grid-column: 1 / -1;
++  margin: 8px 0 0;
++  color: #f4c95d;
++  font: 600 14px var(--font-ui);
++  letter-spacing: 0.08em;
++  text-transform: uppercase;
++}
++
++.main-menu-levels .card-text {
++  display: flex;
++  flex-direction: column;
++  align-items: center;
++  gap: 2px;
++  text-align: center;
++}
++
++.main-menu-levels .card-text small {
++  color: #cdbb8a;
++  font: 500 12px var(--font-ui);
++}
++
++.main-menu-levels button.empty {
++  background: repeating-linear-gradient(135deg, #14110a 0 12px, #1b170e 12px 24px);
++}
++
++/* Original 3D crystals (MenuCrystals): drawn between the click areas and the picture. */
++.main-menu-board .menu-crystals {
++  position: absolute;
++  inset: 0;
++  width: 100%;
++  height: 100%;
++  pointer-events: none;
++}
++.main-menu-board.with-crystals button,
++.main-menu-board.with-crystals button:not(:disabled):hover,
++.main-menu-board.with-crystals button:focus-visible {
++  background: radial-gradient(circle, #0b0a16 40%, #000 100%);
++}
++.main-menu-board.with-crystals button:disabled {
++  opacity: 1;
++}
+diff --git a/engine/src/ui/retro.css b/engine/src/ui/retro.css
+new file mode 100644
+index 0000000..2a756d2
+--- /dev/null
++++ b/engine/src/ui/retro.css
+@@ -0,0 +1,368 @@
++/*
++ * Retro look of the in-game interface, matching the original main menu: gold frames on black, a book face, and the
++ * retail HUD pictures (menu/icons/1015.png fills, 1021.png claw orb and bars). RetroHud sets body.retro and the
++ * --retro-* picture variables only when the bundle has those pictures; without them the default look stays.
++ */
++body.retro {
++  --panel-bg: rgba(12, 8, 3, 0.84);
++  --panel-border: #8a6a2c;
++  --text-primary: #f1dfa6;
++  --text-muted: #c4a96a;
++  --retro-gold: #d8b25a;
++  --retro-gold-dark: #6b4d17;
++  --retro-face: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Times New Roman', serif;
++}
++
++body.retro #hud-root,
++body.retro .arokh-hud,
++body.retro .hud-death {
++  font-family: var(--retro-face);
++}
++
++/* Shared frame: a dark plate between two gold lines, like the menu's cards. */
++body.retro .hud-objectives,
++body.retro .hud-gear-panel,
++body.retro .hud-badge,
++body.retro .hud-oxygen,
++body.retro .hud-interact,
++body.retro .hud-prompt,
++body.retro .hud-death-card {
++  background:
++    linear-gradient(180deg, rgba(40, 28, 10, 0.55), transparent 40%),
++    var(--panel-bg);
++  border: 2px solid var(--retro-gold-dark);
++  outline: 1px solid rgba(216, 178, 90, 0.55);
++  outline-offset: -5px;
++  border-radius: 3px;
++  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.7), inset 0 0 18px rgba(0, 0, 0, 0.8);
++  backdrop-filter: none;
++  color: var(--text-primary);
++}
++
++body.retro .hud-objectives-header,
++body.retro .hud-badge-source,
++body.retro .hud-toast,
++body.retro .hud-prompt,
++body.retro .hud-potion-hint,
++body.retro .hud-interact-key {
++  font-family: var(--retro-face);
++}
++
++body.retro .hud-objectives-header {
++  color: var(--retro-gold);
++  font-size: 11px;
++  letter-spacing: 0.14em;
++  text-transform: uppercase;
++}
++
++body.retro .hud-objective {
++  font-size: 13px;
++}
++
++body.retro .hud-objective.done .hud-objective-mark {
++  color: var(--retro-gold);
++}
++
++body.retro .hud-weapon-name {
++  color: var(--retro-gold);
++  font-size: 15px;
++  letter-spacing: 0.04em;
++}
++
++body.retro .hud-key-pill,
++body.retro .hud-tag,
++body.retro .hud-armor-pill {
++  border-radius: 2px;
++  border: 1px solid var(--retro-gold-dark);
++  background: #120c04;
++  color: var(--retro-gold);
++  font-family: var(--retro-face);
++}
++
++/* Messages read like the original: gold words with a black edge, no bubble. */
++body.retro .hud-toast {
++  top: 18%;
++  padding: 0;
++  background: none;
++  border: 0;
++  font-size: 19px;
++  letter-spacing: 0.03em;
++  color: #f4e2a8;
++  text-shadow: 0 0 2px #000, 0 2px 6px #000, 0 0 14px rgba(0, 0, 0, 0.9);
++}
++
++body.retro .hud-interact-key {
++  background: linear-gradient(#e9c977, #9a7329);
++  color: #1a1206;
++  border-radius: 2px;
++}
++
++/* --- health: Rynn's red orb held by the gold claw ------------------------------------------- */
++
++body.retro .hud-status-cluster {
++  left: 6px;
++  bottom: 6px;
++  align-items: center;
++}
++
++body.retro .hud-health-orb {
++  width: 192px;
++  height: 182px;
++  border: 0;
++  border-radius: 0;
++  box-shadow: none;
++  background: none;
++  animation: none;
++}
++
++/* The claw and glass sit on top of the liquid. */
++body.retro .hud-health-orb::after {
++  content: '';
++  position: absolute;
++  inset: 0;
++  z-index: 2;
++  background: var(--retro-claw) 0 -262px / 512px 512px no-repeat;
++  pointer-events: none;
++  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.8));
++}
++
++body.retro .hud-health-orb-mask {
++  inset: auto;
++  left: 22px;
++  top: 20px;
++  width: 136px;
++  height: 136px;
++  border-radius: 50%;
++  background: radial-gradient(circle at 50% 45%, #1b0d0b, #050303 80%);
++}
++
++body.retro .hud-health-orb-fill {
++  background:
++    radial-gradient(circle at 38% 30%, rgba(255, 190, 170, 0.35), transparent 45%),
++    radial-gradient(circle at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.55) 100%),
++    var(--retro-red) -600px -440px / 768px 768px repeat;
++  box-shadow: inset 0 3px 6px rgba(255, 210, 190, 0.35);
++}
++
++body.retro .hud-health-orb-sheen {
++  display: none;
++}
++
++body.retro .hud-health-orb-text {
++  z-index: 3;
++  margin-left: -12px;
++  margin-top: -6px;
++}
++
++body.retro .hud-health-orb-value {
++  font-family: var(--retro-face);
++  font-size: 26px;
++  color: #ffe9c2;
++  text-shadow: 0 0 3px #000, 0 2px 4px #000;
++}
++
++body.retro .hud-health-orb-label {
++  display: none;
++}
++
++body.retro .hud-health-orb.low .hud-health-orb-mask {
++  animation: retro-low 0.8s ease-in-out infinite alternate;
++}
++
++@keyframes retro-low {
++  from {
++    box-shadow: 0 0 6px rgba(255, 40, 20, 0.3);
++  }
++  to {
++    box-shadow: 0 0 26px rgba(255, 40, 20, 0.95);
++  }
++}
++
++body.retro .hud-armor-pill {
++  top: 8px;
++  right: 18px;
++}
++
++/* --- air: the original glass bar, lying down ----------------------------------------------- */
++
++body.retro .hud-oxygen-track {
++  height: 10px;
++  border: 1px solid var(--retro-gold-dark);
++  border-radius: 5px;
++  background: #050a0c;
++}
++
++body.retro .hud-oxygen-fill {
++  background: linear-gradient(180deg, #d6f3ff, #4aa3c7 60%, #1d5670);
++}
++
++/* --- Arokh: health and fire as gold-framed bars -------------------------------------------- */
++
++body.retro .arokh-hud b {
++  color: var(--retro-gold);
++  font-size: 16px;
++  letter-spacing: 0.1em;
++  text-transform: uppercase;
++  text-shadow: 0 2px 4px #000;
++}
++
++body.retro .arokh-hud i {
++  height: 10px;
++  border: 1px solid var(--retro-gold-dark);
++  border-radius: 2px;
++  background: #0b0703;
++}
++
++body.retro .arokh-hud s {
++  background: linear-gradient(180deg, #ff6a4a, #a3140a 60%, #5a0804);
++}
++
++body.retro .arokh-hud .fire s {
++  background: linear-gradient(180deg, #ffe08a, #e88a12 60%, #8a3a04);
++}
++
++/* --- death ---------------------------------------------------------------------------------- */
++
++body.retro .hud-death-title {
++  color: #e2483a;
++  font-family: var(--retro-face);
++  letter-spacing: 0.12em;
++  text-transform: uppercase;
++}
++
++body.retro .hud-death-button {
++  border-radius: 2px;
++  border: 1px solid var(--retro-gold-dark);
++  background: linear-gradient(#3a2a10, #1a1206);
++  color: var(--retro-gold);
++  font-family: var(--retro-face);
++}
++
++/* --- touch buttons: round gold-rimmed gems, like the menu's crystals ------------------------ */
++
++body.retro .touch-btn {
++  border: 2px solid var(--retro-gold-dark);
++  box-shadow: inset 0 0 0 1px rgba(216, 178, 90, 0.6), 0 3px 8px rgba(0, 0, 0, 0.7);
++  background: radial-gradient(circle at 40% 32%, rgba(98, 93, 140, 0.75), rgba(14, 10, 24, 0.75) 70%);
++  color: #f1dfa6;
++  font-family: var(--retro-face);
++  text-shadow: 0 1px 3px #000;
++}
++
++body.retro .touch-btn.attack {
++  background: radial-gradient(circle at 40% 32%, rgba(214, 60, 48, 0.85), rgba(60, 6, 4, 0.8) 70%);
++}
++
++body.retro .touch-btn.interact {
++  background: radial-gradient(circle at 40% 32%, rgba(233, 190, 90, 0.9), rgba(110, 70, 12, 0.85) 70%);
++  color: #1a1206;
++  text-shadow: none;
++}
++
++body.retro .touch-btn.small {
++  border-radius: 3px;
++  background: linear-gradient(#2a1d0a, #120c04);
++}
++
++body.retro .touch-btn.active {
++  border-color: var(--retro-gold);
++  box-shadow: 0 0 14px rgba(244, 66, 161, 0.7);
++}
++
++/* Who speaks in a scene, and the first words of the line (the game ships no subtitle text). */
++.cutscene-caption {
++  position: absolute;
++  left: 50%;
++  bottom: 4.5%;
++  transform: translateX(-50%);
++  max-width: min(80vw, 760px);
++  padding: 6px 16px;
++  color: #f1d38a;
++  font-family: 'Palatino Linotype', Palatino, Georgia, serif;
++  font-size: clamp(14px, 2.2vw, 20px);
++  text-align: center;
++  text-shadow: 0 0 4px #000, 0 1px 2px #000;
++  pointer-events: none;
++  z-index: 5;
++}
++.cutscene-caption[hidden] {
++  display: none;
++}
++
++/* A scene shows only its picture and captions, like the original. */
++body.in-scene #hud-root {
++  visibility: hidden;
++}
++
++/* Key legend: F1 overlay in the game and the menu's Options screen. */
++.key-legend {
++  display: grid;
++  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
++  gap: 14px 22px;
++  color: #e8d6a8;
++  font-family: 'Palatino Linotype', Palatino, Georgia, serif;
++  text-align: left;
++}
++.key-legend h3 {
++  margin: 0 0 6px;
++  color: #f1c75a;
++  font-size: 15px;
++  letter-spacing: 0.12em;
++  text-transform: uppercase;
++  border-bottom: 1px solid rgba(201, 151, 54, 0.55);
++  padding-bottom: 3px;
++}
++.key-legend dl {
++  display: grid;
++  grid-template-columns: max-content 1fr;
++  gap: 3px 10px;
++  margin: 0;
++  font-size: 13px;
++}
++.key-legend dt {
++  color: #1a1206;
++  background: linear-gradient(#f3d98c, #b98a2e);
++  border: 1px solid #6b4a14;
++  border-radius: 3px;
++  padding: 0 6px;
++  font-weight: bold;
++  text-align: center;
++  white-space: nowrap;
++  align-self: start;
++}
++.key-legend dd {
++  margin: 0;
++}
++.key-legend-overlay {
++  position: absolute;
++  inset: 6% 8%;
++  overflow: auto;
++  padding: 18px 26px;
++  background: rgba(8, 5, 2, 0.92);
++  border: 2px solid #b98a2e;
++  box-shadow: 0 0 0 1px #3b2708, 0 0 24px rgba(0, 0, 0, 0.8), inset 0 0 18px rgba(185, 138, 46, 0.25);
++  border-radius: 6px;
++  z-index: 40;
++  pointer-events: auto;
++}
++.key-legend-overlay[hidden] {
++  display: none;
++}
++.key-legend-overlay h2 {
++  margin: 0 0 12px;
++  color: #f1c75a;
++  font-family: 'Palatino Linotype', Palatino, Georgia, serif;
++  text-align: center;
++  letter-spacing: 0.25em;
++  text-transform: uppercase;
++}
++.key-legend-overlay p {
++  margin: 14px 0 0;
++  color: #a8936a;
++  font-size: 12px;
++  text-align: center;
++}
++.main-menu-levels .key-legend {
++  grid-column: 1 / -1;
++  padding: 12px 6px;
++}
+diff --git a/engine/src/world/CollisionWorld.ts b/engine/src/world/CollisionWorld.ts
+index 20950bc..f2cb4d5 100644
+--- a/engine/src/world/CollisionWorld.ts
++++ b/engine/src/world/CollisionWorld.ts
+@@ -16,6 +16,8 @@ export interface CapsuleResolution {
+ interface CollisionChunk {
+   geometry: THREE.BufferGeometry;
+   bvh: MeshBVH;
++  /** Surface of each original triangle (index into surfaceNames), from glTF material extras.surface. */
++  surfaceOf: Uint8Array | null;
+ }
+ 
+ const MAX_SOLVE_ITERATIONS = 3;
+@@ -25,6 +27,8 @@ const SLOPE_SNAP_DISTANCE = 0.3;
+ const EPSILON = 1e-6;
+ 
+ export class CollisionWorld {
++  /** Surface names seen so far; index 0 means none. */
++  private readonly surfaceNames: string[] = [''];
+   private readonly chunks = new Map<string, CollisionChunk>();
+   private readonly chunkList: CollisionChunk[] = [];
+ 
+@@ -156,6 +160,8 @@ export class CollisionWorld {
+     }
+ 
+     const positions = new Float32Array(totalFloats);
++    const surfaceOf = new Uint8Array(totalFloats / 9);
++    let anySurface = false;
+     const v = new THREE.Vector3();
+     let offset = 0;
+ 
+@@ -168,6 +174,16 @@ export class CollisionWorld {
+       }
+       const index = geo.getIndex();
+       const matrix = mesh.matrixWorld;
++      const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
++      const surfaceName = typeof material?.userData?.surface === 'string' ? (material.userData.surface as string) : '';
++      let surfaceId = surfaceName ? this.surfaceNames.indexOf(surfaceName) : 0;
++      if (surfaceId < 0 && this.surfaceNames.length < 255) {
++        surfaceId = this.surfaceNames.push(surfaceName) - 1;
++      }
++      surfaceId = Math.max(0, surfaceId);
++      anySurface ||= surfaceId > 0;
++      const firstTriangle = offset / 9;
++      surfaceOf.fill(surfaceId, firstTriangle, firstTriangle + (index ? index.count : pos.count) / 3);
+       if (index) {
+         const count = index.count;
+         for (let j = 0; j < count; j += 1) {
+@@ -191,7 +207,7 @@ export class CollisionWorld {
+     const merged = new THREE.BufferGeometry();
+     merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+     const bvh = new MeshBVH(merged);
+-    const chunk: CollisionChunk = { geometry: merged, bvh };
++    const chunk: CollisionChunk = { geometry: merged, bvh, surfaceOf: anySurface ? surfaceOf : null };
+     this.chunks.set(chunkId, chunk);
+     this.chunkList.push(chunk);
+   }
+@@ -359,6 +375,7 @@ export class CollisionWorld {
+ 
+   private raycastInternal(ray: THREE.Ray, maxDistance: number, outHit: RaycastHit): void {
+     outHit.hit = false;
++    outHit.surface = '';
+     outHit.distance = maxDistance;
+ 
+     let closest = maxDistance;
+@@ -369,6 +386,7 @@ export class CollisionWorld {
+         outHit.hit = true;
+         outHit.distance = hit.distance;
+         outHit.point.copy(hit.point);
++        outHit.surface = this.surfaceAt(this.chunkList[i], hit.faceIndex ?? undefined);
+         if (hit.face) {
+           outHit.normal.copy(hit.face.normal).normalize();
+           if (outHit.normal.dot(ray.direction) > 0) {
+@@ -381,6 +399,15 @@ export class CollisionWorld {
+     }
+   }
+ 
++  /** The BVH reorders the index; the first vertex of a merged, unindexed triangle t is 3 t. */
++  private surfaceAt(chunk: CollisionChunk, faceIndex: number | undefined): string {
++    const index = chunk.geometry.getIndex();
++    if (!chunk.surfaceOf || faceIndex === undefined || !index) {
++      return '';
++    }
++    return this.surfaceNames[chunk.surfaceOf[Math.floor(index.getX(faceIndex * 3) / 3)]] ?? '';
++  }
++
+   private isCapsuleBlocked(feetPos: THREE.Vector3, radius: number, height: number): boolean {
+     this.setCapsuleBounds(feetPos, radius, height, this._stepSegment, this._stepBox);
+     this._activeRadius = radius;
+diff --git a/engine/standalone.mjs b/engine/standalone.mjs
+index fe1e380..676b7f1 100644
+--- a/engine/standalone.mjs
++++ b/engine/standalone.mjs
+@@ -7,6 +7,13 @@ const [zip, out] = process.argv.slice(2);
+ if (!zip || !out) {
+   throw new Error('usage: node standalone.mjs <export.zip> <out.html>');
+ }
++// Only ever replace an earlier page of this build: never a folder or a file of another kind.
++if (!out.toLowerCase().endsWith('.html')) {
++  throw new Error('the output must be an .html file');
++}
++if (fs.existsSync(out) && !fs.statSync(out).isFile()) {
++  throw new Error(`${out} exists and is not a file`);
++}
+ const dist = path.resolve('dist');
+ let html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+ const read = (ref) => fs.readFileSync(path.join(dist, ref), 'utf8');

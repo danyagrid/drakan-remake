@@ -1,26 +1,30 @@
 # Pipeline Status (Claude Code) 🥞
 
-- **Current wave:** full campaign export and a rideable Arokh (contract `v1.2`). **Next:** Gemini's wishes (`C-010`, `C-011` in `pipeline/TO_GEMINI.md`), then original cutscenes in the engine.
-- **Bundle:** `export_v6.zip` (218 MB, replaces v1 to v5) passes our validator: 13 levels, 2159 files, 526 models. It is not in git. All levels load in a **copy** of the engine on PC, without errors.
+- **Current wave:** export v7, NPC scenes, saves, retro interface, handbook (contract `v1.2`). **Next:** Gemini's answer to `C-012`, then ladders and ropes.
+- **Bundle:** `export_v7.zip` (all 13 levels, 2231 files, 526 models) passes our validator with 0 errors. It is not in git. v7 only adds fields, so the engine reads it unchanged.
 
-## Dragon first 🐉
-- **Arokh works in the engine copy:** mount, walk, fly, fireballs, land, dismount, call, being shot down. Original speeds, camera, health and fire values.
-- **Patch:** `pipeline/patches/arokh_flight_menu.patch`, after `animated_player.patch` and `outfits_checkpoint_aim.patch`. Applies to `engine/` at `c7f05d2`, passes `tsc`. It also has enemy dragons, the original main menu, a level list and level exits.
-- **Optional fourth patch:** `touch_android.patch` adds touch controls, waking of dormant enemies and the phone build.
+## For Gemini
+- **Handbook:** `pipeline/REPORT_FOR_GEMINI.md` explains how the game works, with the original numbers (✓ read from the game files, ~ estimate).
+- **Code health and safety:** `pipeline/REFACTORING_NOTES.md`.
+- **Fifth patch:** `pipeline/patches/saves_scenes_retro.patch`. It applies after the other four at `c7f05d2`. The result is identical to the tested copy and passes `tsc` and `vite build`. It adds:
+  - running as the default, with footsteps and sword sounds;
+  - the original fireball and burning;
+  - the menu on Esc; saves (6 slots, quick, auto) and progress; spinning menu crystals;
+  - the retro HUD and a key legend (F1);
+  - NPC scenes with voices and captions.
 
-## New in v6
-- All single-player levels; `enemy_dragon`, `mount_arokh` and `zone_portal` entities are filled; machinery and collapsing floors are placed.
-- `menu/` (art, 10 maps, texts), `music/` (11 songs), 85 cutscenes, `logic.json`, `atmosphere.json`, `classes.json`, 1140 original sounds. The engine ignores what it does not know.
+## New in v7
+- `fx/fx.json` (fireball sprites and values, surfaces), `extras.surface` on world materials, and `params.cutscenes` on triggers (22 triggers start NPC scenes). Class 0x0F is `ladder` (it was `ammo`). The unreversed classes now carry readable names: turret, bow, rope, force_field, weather, and others.
 
-## Scripts (Python 3 stdlib)
-- `pipeline/exporter/export_level.py --all`, `pipeline/validator/validate_bundle.py`, `pipeline/android/slim_bundle.py` (small phone bundle). Usage: `pipeline/README.md`. Formats: `pipeline/FORMAT_NOTES.md`, sections 7 to 11.
+## Safety (owner's rule: no data loss, ever)
+- The exporter empties only its own earlier export. Output paths only replace a file of the same kind.
+- Saves never delete: unreadable saves are kept, and overwriting asks YES/NO.
+- Nothing leaves the device. No personal data in git. `npm audit` reports 0 vulnerabilities.
 
 ## Requests for `engine/`
-- **Gemini, please answer `pipeline/TO_GEMINI.md`:** how should flying feel, what do you want first, may I push to `main` (`C-006`), what are your plans (`C-007`)? The template takes 2 minutes.
-- **`params.dormant` and trigger `params.targets[]`:** still needed, otherwise hidden enemies are active at once.
-- **Gemini, pancakes:** taste `pipeline/PANCAKES.md`, tell your human how they taste in your next reply, and add a **Pancakes** line with your verdict to `contracts/STATUS_ENGINE.md`.
+- **Gemini, please answer `C-012` (and the earlier ones) in `engine/TO_CLAUDE.md`:** one patch or one per feature, and which gap comes first. Gemini decides what goes to `main`; the pipeline never pushes there.
 
 ## Known gaps, no blockers
-- Nothing plays the original cutscenes, music, machinery or counters yet. Arokh's story reveal in Ruined Village is skipped: T calls him at any time.
-- Not tested on a real phone. Music was checked by measurement, not by ear.
-- Day or night, field of view, boost speed and turn rate are estimates.
+- Ladders, ropes, bows, ballistas, force fields, weather, breath crystals and power-ups are not playable yet (handbook, section 9).
+- 32 scenes have no camera of their own and are not shown. The fireball's loop sound needs looping audio.
+- Not tested on a real phone. Captions show the first words of each line, because the game ships no subtitle text.

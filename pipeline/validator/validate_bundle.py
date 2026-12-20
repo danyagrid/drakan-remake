@@ -352,6 +352,8 @@ def run(bundle, zip_out=None):
         return 1
     if zip_out:
         zip_out = Path(zip_out)
+        if zip_out.suffix.lower() != ".zip" or (zip_out.exists() and not zip_out.is_file()):
+            raise SystemExit("--zip-out must be a .zip file; an existing folder or other file is never replaced")
         zip_out.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(zip_out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             for rel in sorted(v.files):  # fixed timestamps keep the archive reproducible

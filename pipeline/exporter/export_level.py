@@ -10,7 +10,6 @@ import hashlib
 import json
 import math
 import re
-import shutil
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -19,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "validator")]
 
 import menu  # noqa: E402
+import fx  # noqa: E402
 import music  # noqa: E402
 import scene  # noqa: E402
 import sequences  # noqa: E402
@@ -38,6 +38,7 @@ BUILDING, PUSHABLE, SWITCH, DOOR, FLAME, WEAPON, HEALTH, KEY, LOCK, MOVER = (
 PLAYER, SPIDER, SCAVENGER, ORC, FIRE, BREAK_FLOOR, ARMOR, DETECTOR, PLATE, LIGHT, CRYSTAL = (
     0x09, 0x28, 0x29, 0x31, 0x2B, 0x2C, 0x2D, 0x3D, 0x1D, 0x84, 0x75)
 WAYPOINT = 0x70
+CUTSCENE_PLAYER = 0x33
 BAKED = {BUILDING, PUSHABLE, LOCK, PLATE, CRYSTAL, BREAK_FLOOR}
 AROKH, FLYER, GIANT, KNIGHT, MAGE, GOBLIN, SUCCUBUS, QUEEN, LEVEL_EXIT = 0x1C, 0x1E, 0x3B, 0x44, 0x52, 0x58, 0x64, 0x65, 0x37
 # The contract has no types for the later creatures: walkers use enemy_wartok, flyers enemy_dragon; params.species tells them apart.
@@ -221,7 +222,23 @@ class Exporter:
             t = tex[0]
             digest = hashlib.sha1(b"%d:" % t.width + t.rgba).hexdigest()
             self.images[key] = (digest, (t.width, t.height, t.rgba, t.has_alpha), t.has_alpha)
+            surface = self.surface(tdb, tid)
+            if surface:
+                self.shared.surfaces.setdefault(digest, surface)
         return self.images[key]
+
+    def surface(self, tdb, tid):
+        """-> short name of the material class a texture points at ("grass", "rock", "water"...), or None."""
+        a = tdb.archive("txd")
+        ref = srsc.texture_material(a, tid) if a else None
+        mdb, mid = tdb.follow(ref) if ref else (None, 0)
+        cls = mdb.classes().get(mid) if mdb else None
+        if cls is None:
+            return None
+        name = slug(cls.name.lower().replace("material properties", "").replace("material", "")) or "dirt"
+        name = "dirt" if name == "s" else name  # the default class is called "Materials"
+        self.shared.surface_classes.setdefault(name, (mdb, cls))
+        return name
 
     def material(self, glb, db, ref, double, additive=False):
         key, image, alpha = self.texture(db, ref) if ref else (None, None, False)
@@ -325,6 +342,11 @@ class Exporter:
                     for c in batch.idx:
                         dst.corner(batch.pos[3 * c:3 * c + 3], batch.nrm[3 * c:3 * c + 3], batch.uv[2 * c:2 * c + 2])
         for glb, flag in ((solid, True), (visual, False)):
+            # Each material carries the surface of its texture: the engine picks footsteps by it.
+            for key, i in glb.material_index.items():
+                surface = self.shared.surfaces.get(key[0]) if isinstance(key, tuple) else None
+                if surface:
+                    glb.materials[i]["extras"] = {"surface": surface}
             glb.pack_atlases()
             for name in glb.meshes:
                 glb.extras[name] = {"collision": flag}
@@ -541,19 +563,44 @@ class Exporter:
                 e["type"], e["params"] = "trigger", {"radius": 1.5, "event": "switch"}
             if e["type"] == "zone_portal":
                 e["params"]["triggeredBy"] = [ids[i] for i in e["params"]["triggeredBy"] if i in ids]
+        self.link_cutscenes(ents)
         self.entity_ids = ids
         return [e for _, e in ents]
 
-    def sources(self, index, depth=4):
-        """Detectors that can lead to a node, also through timers and counters; -> their object indices."""
+    def link_cutscenes(self, ents):
+        """Triggers that start a cutscene player, also through timers and counters, get params.cutscenes: the ids of
+        levels/<level>/cutscenes/<id>.json. This is how the original meets its NPCs (Tuiri, Heron, the slaves...)."""
+        by_index = {o.index: e for (o, _, _, _, _), e in ents}
+        for o, cls, f, _, _ in self.items:
+            if cls.rfl != CUTSCENE_PLAYER:
+                continue
+            db, names = self.dbs[o.cls[1]], []
+            for ref in f.get("Sequence List") or []:
+                target, rid = db.follow(ref)
+                r = target.archive("ssd").record(0x0311, rid) if target and target.archive("ssd") else None
+                if r is not None:
+                    names.append("%d_%s" % (rid, slug(r.text())))
+            for j in self.sources(o.index, through_detectors=False):
+                e = by_index.get(j)
+                if e is not None and e["type"] == "trigger" and names:
+                    e["params"].setdefault("cutscenes", [])
+                    e["params"]["cutscenes"] += [n for n in names if n not in e["params"]["cutscenes"]]
+
+    def sources(self, index, depth=4, through_detectors=True):
+        """Detectors that can lead to a node, also through timers and counters; -> their object indices.
+
+        through_detectors=False stops at the first detector on each path, so a detector that only switches
+        another detector on is not counted as a source of its own."""
         out, todo, seen = [], [(index, depth)], set()
         while todo:
             i, left = todo.pop()
             for j in self.incoming[i]:
                 if j not in seen and left:
                     seen.add(j)
-                    out += [j] if self.by_index[j][1].rfl in (DETECTOR, PLATE) else []
-                    todo.append((j, left - 1))
+                    found = self.by_index[j][1].rfl in (DETECTOR, PLATE)
+                    out += [j] if found else []
+                    if through_detectors or not found:
+                        todo.append((j, left - 1))
         return sorted(out)
 
     def drops(self, o, refs):
@@ -760,6 +807,7 @@ def export_bundle(game, names, out, version):
     report["unfit_cutscene_clips"] = shared.write_actors()
     report["music"] = music.export(game, shared.write, lambda rel, doc, compact: shared.write_json(rel, doc, compact))
     report["menu"] = menu.export(shared, M_PER_LU)
+    report["fx"] = fx.export(shared, M_PER_LU)
     shared.write_catalogue()
     if not balance:
         raise SystemExit("none of these levels has a player; export at least one playable level")
@@ -767,11 +815,44 @@ def export_bundle(game, names, out, version):
     shared.write_json("manifest.json", {
         "contractVersion": CONTRACT, "exportVersion": version, "defaultLevel": first.level_id, "levels": list(stats),
         "fallbacks": {"animations": "fallback_procedural", "cutscenes": "camera_json"}, "stats": stats,
-        "extras": {"classes": "classes.json", "music": "music/index.json", "menu": "menu/menu.json", "sounds": "audio/original.json"},
+        "extras": {"classes": "classes.json", "music": "music/index.json", "menu": "menu/menu.json", "fx": "fx/fx.json", "sounds": "audio/original.json"},
         "files": sorted(shared.files + ["manifest.json"])})
     report.update(characters=shared.characters, models=len(shared.model_files), actors=len(shared.actors),
                   classes=len(shared.classes), original_sounds=len(set(shared.sounds.values())), files=len(shared.files))
     return report
+
+
+def clear_old_export(out):
+    """Empty --out-dir only when it holds nothing but an earlier export: every file must be listed in that export's
+    manifest.json. Anything else (a file of the user's, a .git folder, a wrong path) stops the run and nothing is deleted."""
+    if not out.exists():
+        return
+    if not out.is_dir():
+        raise SystemExit("--out-dir is a file, not a folder: %s" % out)
+    found = {p.relative_to(out).as_posix() for p in out.rglob("*") if not p.is_dir()}
+    if not found:
+        return
+    try:
+        manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+        listed = set(manifest["files"]) | {"manifest.json"} if "contractVersion" in manifest else set()
+    except (OSError, ValueError, KeyError, TypeError):
+        listed = set()
+    foreign = sorted(found - listed)
+    if foreign:
+        raise SystemExit("--out-dir holds files that are not part of an earlier export, nothing was deleted: %s (%s%s)"
+                         % (out, ", ".join(foreign[:5]), ", ..." if len(foreign) > 5 else ""))
+    for rel in found:
+        (out / rel).unlink()
+    for folder in sorted((p for p in out.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
+        folder.rmdir()  # only empty folders are left at this point; rmdir never removes a folder with files in it
+
+
+def refuse_to_overwrite(path, suffix):
+    """--zip-out and --report may replace an earlier file of the same kind, never anything else."""
+    if path is None or not path.exists():
+        return
+    if path.is_dir() or path.suffix.lower() != suffix:
+        raise SystemExit("refusing to overwrite %s: it exists and is not a %s file" % (path, suffix))
 
 
 def main():
@@ -787,11 +868,10 @@ def main():
     ap.add_argument("--report", help="write the export report here instead of printing it")
     args = ap.parse_args()
     out = Path(args.out_dir)
-    if out.exists():
-        if any(out.iterdir()) and not (out / "manifest.json").is_file():
-            raise SystemExit("--out-dir is not empty and does not look like an export bundle: %s" % out)
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
+    for target in (args.zip_out, args.report):
+        refuse_to_overwrite(Path(target) if target else None, ".zip" if target == args.zip_out else ".json")
+    clear_old_export(out)
+    out.mkdir(parents=True, exist_ok=True)
     game = GameFiles(args.mdx, args.work_dir)
     levels = args.level or sorted((n.rsplit("/", 1)[1][:-4] for n in game.names() if n.endswith(".lvl") and not n.startswith("multiplayer/")),
                                   key=lambda n: (n != "ruined village", n))
