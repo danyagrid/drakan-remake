@@ -184,3 +184,7 @@ Counted from `logic.json` over all 13 levels; the names come from the placed cla
 - **Mechanics, original and remake side by side.** For each mechanic (movement, combat, Arokh, ladders, doors, saves, scenes, menu): how the original does it, how the remake does it, and every difference, in plain words that players and developers can both read.
 - **Readable code.** Refactor the exporter and the engine patches so everyone can follow them. This goes with `REFACTORING_NOTES.md`, and the results become part of this handbook.
 - **Scene bugs to fix first:** T-posing actors and too-long NPC arms (see `contracts/STATUS_PIPELINE.md`).
+- **Arokh bugs from the owner's testing:**
+  - Fireballs fly where the mouse points, even when his head looks another way. Shots and head direction should agree.
+  - He can fly into the water.
+  - First check how the original game and OpenDrakan handle both (aiming, water as a floor for flight), then fix.
