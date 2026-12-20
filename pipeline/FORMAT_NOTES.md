@@ -115,3 +115,37 @@ Puzzles found, by object index [M]:
 
 **Sequence** (`.ssd`, 0x0311) [M for sizes, D for meaning]: `str name; u32 flags, run state, ?, actors`. Actor: `str name; u32 id, ?, ?, level object id, actions`. Action: `u16 type, f32 time` + data:
 0 transform (36 bytes: quaternion, position in world units, relative actor, options), 1 animation (24), 3 sound (12), 4 attach (8), 5 AI on/off (4), 6 show/hide (4), 7 message (8), 8 music (16).
+
+## 7. Level logic: patrols, movers, puzzles and exits
+
+**Patrols** (waypoint class 0x70) [M]: an enemy links to a waypoint, each waypoint links to the next.
+| Enemies (78) | Awake | Hidden at start |
+| --- | --- | --- |
+| No waypoint | 11 | 18 |
+| One waypoint, 1 to 15 m away | 9 | 19 |
+| Path of 2 to 8 points | 10 (7 loop) | 11 (2 loop) |
+
+- [I] One point for a hidden enemy is an ambush: it appears, then runs to that spot. Waypoints can also play an animation, ignore the player or wait until the player is seen.
+- Waypoints can send messages: 7 of the links lead to enemies, so a patrol can wake others.
+
+**Senses** (class fields, overridden per enemy) [M]: `Detect Radius` is what an enemy can see, inside `Field of Vision` (Wartok 100, Scavenger 110, Spider 140 or 210 degrees). `Hearing Distance` is shorter, 4 to 32 m. `Flee Health Limit`: Wartok 2 (one has 5), Scavenger 20, Spider 0.
+
+**Movers** (0x23) [M]: `Type`, slide distance in LU, axis (0 x, 1 y, 2 z), total time including acceleration and deceleration, pauses at both ends, `Looping?`, `Damage`. The same set exists for rotation.
+| Object index | What it does | Started by |
+| --- | --- | --- |
+| 873 floortemple | slides along axis 0 in 7 s | altarlock; sent Off by detector 1109 through timer 1797 |
+| 875, 876 templecog | turn against each other | altarlock |
+| 434 Lift | 9.42 LU = 37.7 m up in 8 s, waits 4 s, loops | detector 436 |
+| 952 Rising Floor Ring | rises 3 LU = 12 m in 5 s | counter 441 |
+| 930, 932, 933, 935-937 Swing Blade 02 | 100 damage, 0.5 to 0.75 s strokes, 0.7 to 2.2 s pauses | detector 931, once |
+| 576-584 Blade on ropes | 10 damage, rope period 0.8 to 1.5 s | always |
+| 889-928 Break Brick floor | 37 stones, each falls 0.1 to 1.5 s after the trigger (class default 2 s) | detectors 923 and 907 |
+
+**Counter** [M for values, D for behaviour]: 441 starts at 1. On (1) lowers it, Off (0) raises it, at zero it sends On. Each pressure plate also toggles a neighbour, and the push block is linked to plate 440.
+
+**Exits** (0x37) [M]:
+- Detector 451 (294, 50, 414) -> `wartok canyons.lvl`.
+- The book scene is a level of its own: timer 1404 loads `ruined village book.lvl`, with an exit and an entrance sequence.
+- The disc holds 23 levels: 13 single-player including the intro level and the book scene, and 10 multiplayer.
+
+**Not settled:** whether `Rotate Distance (r)` means turns or radians, and the meaning of `Move To When...` and `Move To By...` on waypoints.

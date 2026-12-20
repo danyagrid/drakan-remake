@@ -30,6 +30,7 @@ BUILDING, PUSHABLE, SWITCH, DOOR, FLAME, WEAPON, HEALTH, KEY, LOCK, MOVER = (
     0x11, 0x10, 0x0D, 0x13, 0x14, 0x0E, 0x0A, 0x21, 0x22, 0x23)
 PLAYER, SPIDER, SCAVENGER, ORC, FIRE, BREAK_FLOOR, ARMOR, DETECTOR, PLATE, LIGHT, CRYSTAL = (
     0x09, 0x28, 0x29, 0x31, 0x2B, 0x2C, 0x2D, 0x3D, 0x1D, 0x84, 0x75)
+WAYPOINT = 0x70
 BAKED = {BUILDING, PUSHABLE, LOCK, PLATE, CRYSTAL, BREAK_FLOOR}
 ENEMIES = {SPIDER: "enemy_spider", SCAVENGER: "enemy_scavenger", ORC: "enemy_wartok"}
 BREAKABLE = re.compile(r"barrel|crate|jug|glass|plate", re.I)
@@ -357,6 +358,19 @@ class Exporter:
 
     # -- entities ------------------------------------------------------------------------------
 
+    def patrol(self, o):
+        """Follow the waypoint links of an enemy. One point: go there and stay. loopTo: index to continue at."""
+        def following(obj):
+            return next((i for i in obj.links if i in self.by_index and self.by_index[i][1].rfl == WAYPOINT), None)
+        path, cur = [], following(o)
+        while cur is not None and cur not in path:
+            path.append(cur)
+            cur = following(self.by_index[cur][0])
+        if not path:
+            return {}
+        return {"waypoints": [[m(c) for c in self.by_index[i][0].pos] for i in path],
+                "loopTo": path.index(cur) if cur is not None else None}
+
     def build_entities(self):
         ents, ids, count = [], {}, Counter()
         lights = [(o.pos, f) for o, c, f, _, _ in self.items if c.rfl == LIGHT]
@@ -383,7 +397,9 @@ class Exporter:
             if cls.rfl in ENEMIES and not (cls.rfl == ORC and not cls.name.startswith("Orc ")):
                 hp = f["Initial Health"]
                 p = {"hp": hp, "maxHp": hp, "aggroRadius": m(f["Detect Radius (lu)"]), "patrolRadius": 4.0,
-                     "dormant": not visible}
+                     "dormant": not visible, "fieldOfViewDeg": f["Field of Vision"],
+                     "hearingRadius": m(f["Hearing Distance (lu)"]), "fleeBelowHp": f["Flee Health Limit"]}
+                p.update(self.patrol(o))
                 name = names.get(cls.rfl)
                 if cls.rfl == ORC:
                     p["variant"] = "plate" if "plate" in cls.name.lower() else "leather"

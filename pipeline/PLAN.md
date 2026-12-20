@@ -12,8 +12,8 @@ Goal: play the first level from the original intro to the exit into Wartok Canyo
 ## How the original level runs [M]
 1. Sequences `1.1` (61 s), `1.2a` (53 s) and `1.3` (91 s) sit at the player start. `1.1` starts by itself. [I] The other two follow it.
 2. Village, iron gates, Priests Key (402, 28, 333), Priests door.
-3. `flamebook` (551, 38, 458) opens `altarlock` (546, 40, 296). That starts `Book 1A` and the temple floor and cogs.
-4. Temple: three pressure plates feed a counter that raises the floor ring. Blades, collapsing floors and death zones guard the way.
+3. `flamebook` (551, 38, 458) opens `altarlock` (546, 40, 296). That starts the temple floor and cogs, and loads the book scene, which is a separate level (`ruined village book.lvl`).
+4. Temple: three pressure plates, which toggle each other, and a push block feed a counter that raises the floor ring by 12 m. A lift goes up 37.7 m. Blades, collapsing floors and death zones guard the way.
 5. Detector (952, 46, 392) starts `arokh awakening` (149 s). Its last camera position is (278, 50, 408).
 6. Detector (294, 50, 414) loads Wartok Canyons. [I] The cutscene carries the player there, so flight may not be needed to finish.
 
@@ -22,7 +22,7 @@ Goal: play the first level from the original intro to the exit into Wartok Canyo
 | --- | --- | --- | --- |
 | 1 | **Animated characters** (pipeline done) | Skinned `.glb` with clips for Rynn, both Wartoks, Scavenger, Spider; weapon joint | Load Rynn, attach the weapon to her hand |
 | 2 | **Correct combat numbers** | Export the values below | Use them |
-| 3 | **Enemies behave** | Patrol waypoints (48 Wartok links), `dormant`, `targets` | Patrol, wake on trigger, field of view, flee |
+| 3 | **Enemies behave** (pipeline done in v5) | `waypoints`, `loopTo`, `fieldOfViewDeg`, `hearingRadius`, `fleeBelowHp`, `dormant`, `targets` | Patrol, wake on trigger, field of view, flee |
 | 4 | **Level can be finished** | Movers, pressure-plate counter, altar lock, timers, collapsing floors, hazards, exit | New entity types, checkpoints |
 | 5 | **Original cutscenes** | Camera, actors, voices and sounds from the `.ssd` files | Play several sequences, animate actors |
 | 6 | **Atmosphere** | 126 placed sounds, music zones, river currents, level lights | 3D sound, currents |
@@ -41,7 +41,7 @@ Dragon flight (M2) and other levels wait until step 4 is playable.
 | Wartok low attack / Rynn swing | 0.93 s / 0.87-0.93 s | estimated cooldowns |
 
 ## Contract additions needed before step 4
-- `params`: `dormant`, `targets`, `openAngle`, `waypoints`. Clip names: `idle`, `walk`, `run`, `swim`, `block`, `attack_1`-`3`, `dodge`, `hit`, `death`.
+- `params`: `dormant`, `targets`, `openAngle`, `waypoints`, `loopTo`, `fieldOfViewDeg`, `hearingRadius`, `fleeBelowHp`. Mover values: `FORMAT_NOTES.md`, section 7. Clip names: `idle`, `walk`, `run`, `swim`, `block`, `attack_1`-`3`, `dodge`, `hit`, `death`.
 - New types: `mover`, `counter`, `timer`, `hazard`; use the reserved `zone_portal` and `checkpoint`.
 - Several cutscenes per level, with actors. The engine developer has to agree to these.
 
