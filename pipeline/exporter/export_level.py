@@ -216,7 +216,7 @@ class Exporter:
             mat, mode = self.material(glb, db, ref, bool(p.flags & srsc.POLY_DOUBLE), bool(model.shading & 0x10))
             b = glb.batch(node_for(mode), mat)
             for v in tri:
-                b.corner(pts[v[0]], unit(acc[v[0]] if smooth else n), (v[1], v[2]),
+                b.corner(pts[v[0]], unit(acc[v[0]] if smooth else n), (v[1], 1.0 - v[2]),
                          weights[v[0]] if weights else None)
 
     def add_layer(self, glb, node, layer, **mat_args):
@@ -328,6 +328,24 @@ class Exporter:
             self.write("models/%s.glb" % name, glb.to_bytes())
         return self.model_files[key][:2]
 
+    def outfit(self, db, cls, fields):
+        """Write Rynn's body in this armour: same skeleton and node names as rynn.glb, which has the clips."""
+        mdb, mid = db.follow(fields.get("Armor Model", (0, 0)))
+        player = next(i for i in self.items if i[1].rfl == PLAYER)
+        rel = "models/rynn_%s.glb" % slug(cls.name)
+        if not mdb or (mdb.path, mid) == (player[3].path, player[4].id) or rel in self.files:
+            return rel if rel in self.files else None
+        model = mdb.model(mid)
+        base = self.model_files[player[3].path, player[4].id][1]
+        who = Character(self.dbs[player[0].cls[1]], player[1].fields, mdb, model, True)
+        who.foot, who.clips = base, {}
+        glb = Glb()
+        glb.skin = who.skin(M_PER_LU)
+        self.add_model(glb, lambda mode: "rynn", mdb, model,
+                       lambda v: (v[0] * M_PER_LU, (v[1] - base) * M_PER_LU, v[2] * M_PER_LU), None, weights=who.weights)
+        self.write(rel, glb.to_bytes())
+        return rel
+
     @staticmethod
     def held_weapon(db, fields):
         """-> (model database, model) of the weapon that a character carries, or None."""
@@ -382,7 +400,11 @@ class Exporter:
                 elif cls.rfl == KEY:
                     add(item, "pickup_key", {"keyId": slug(cls.name)})
                 else:
-                    add(item, "pickup_armor", {"armorValue": round(100 * f["Damage Prevention (0-1)"])})
+                    p = {"armorValue": round(100 * f["Damage Prevention (0-1)"])}
+                    body = self.outfit(self.dbs[o.cls[1]], cls, f)
+                    if body:
+                        p["bodyModel"] = body
+                    add(item, "pickup_armor", p)
             elif cls.rfl == DOOR:
                 need = [keys.get(self.by_index[i][2].get("Lock Code")) for i in o.links
                         if i in self.by_index and self.by_index[i][1].rfl == LOCK]

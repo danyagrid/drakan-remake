@@ -91,7 +91,8 @@ Puzzles found, by object index [M]:
 - glTF position = `(4x, 4y, 4z)`, no axis swap and no mirroring. Yaw = `rot_y - 90` degrees about +Y.
 - **Winding:** stored faces are clockwise, so reverse them. Signed volume: Barrel -0.317 m3 as stored, +0.317 exported; Crate -0.496 -> +0.496 [M].
 - **Handedness:** named joints on Rynn, Orc, Scavenger and Spider put the right side at +X while the face points to -Z, which is right-handed and matches glTF [M].
-- Model V is used unchanged, unlike terrain V. The Tavern Sign renders upright [M].
+- Texture V counts upwards for models and terrain alike: glTF needs 1 - V. Checked on Rynn's face, the chain mail, torch flames and bottles [M]. (Exports up to the first v3 had model textures upside down.)
+- Armour classes name a whole body in `Armor Model`. All of Rynn's bodies share one skeleton [M].
 - Rotation order for objects tilted on several axes is not verified.
 
 ## 6. Skeletons, animations and sequences

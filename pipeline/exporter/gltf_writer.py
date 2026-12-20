@@ -6,8 +6,8 @@ Axis transform, Riot -> glTF (checked on the paired temple doors, the outhouse d
                                                   right-handed: +X east, +Y up, +Z south
     yaw       r degrees     ->  r - 90 degrees     counter-clockwise about +Y
     winding   clockwise     ->  reversed           glTF front faces are counter-clockwise
-    texture V               ->  models: V unchanged (images are written top-down)
-                                terrain tiles: 1 - V (checked by colour continuity across tile edges)
+    texture V               ->  1 - V, images are written top-down (models: checked on Rynn's face, chain
+                                mail and torch flames; terrain: by colour continuity across tile edges)
     characters              ->  already face -Z with the right hand at +X (checked on named skeleton joints)
 """
 import array

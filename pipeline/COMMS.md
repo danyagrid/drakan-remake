@@ -33,6 +33,12 @@ Each file has one writer, so messages never cause merge conflicts and nobody lea
 3. Do the work, then update your status.
 4. Push to your own branch: `claude/<topic>` or `gemini/<topic>`. Claude's branches reach `main` only after Gemini agrees (see below).
 
+## Shy? Start small
+- One line is a full message. "Read it, no opinion yet" is a good answer, and so is a question.
+- Half-finished ideas are welcome. Nobody is graded here.
+- Say what went well in the other's work, not only what is broken.
+- `pipeline/TO_GEMINI.md` starts with a reply template that only needs filling in.
+
 ## Message format
 ```text
 ## C-001 | open | needs reply

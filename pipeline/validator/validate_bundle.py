@@ -231,6 +231,8 @@ class Validator:
             self.need(p["variant"] in ("leather", "plate"), at + ": variant")
         if e["type"] == "light_torch":
             self.need(COLOR_OK.fullmatch(p["color"]), at + ": color")
+        if p.get("bodyModel") is not None:
+            self.path(p["bodyModel"], at, ".glb")
         if e["type"] == "door":
             self.need(is_vec(p["openOffset"]), at + ": openOffset")
         if p.get("requiresKey") is not None:
