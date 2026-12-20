@@ -23,4 +23,5 @@
 - Verify `npm run build` inside `engine/` after changes.
 - Report only changed files, verification status, and blockers—no verbose summaries.
 - After every milestone/wave, overwrite `contracts/STATUS_ENGINE.md` (<=30 lines) to sync engine state with other agents.
+- Before each wave, read `contracts/STATUS_PIPELINE.md` and act on its requests for `engine/`.
 - NEVER create, modify, or touch `contracts/STATUS_PIPELINE.md`.
