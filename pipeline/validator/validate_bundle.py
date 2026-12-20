@@ -117,6 +117,7 @@ def glb_triangles(data):
 class Validator:
     def __init__(self, root):
         self.root, self.errors, self.tris = Path(root), [], {}
+        self.clips = {}
         self.files = {p.relative_to(self.root).as_posix() for p in self.root.rglob("*") if p.is_file()}
 
     def need(self, ok, text):
@@ -149,6 +150,8 @@ class Validator:
             data = (self.root / rel).read_bytes()
             if rel.endswith(".glb"):
                 self.tris[rel] = self.guarded(rel, glb_triangles, data) or 0
+                if self.tris[rel]:
+                    self.clips[rel] = {a["name"] for a in read_glb(data)[0].get("animations", ())}
             elif rel.endswith(".wav"):
                 try:
                     with wave.open(io.BytesIO(data)) as w:
@@ -170,6 +173,12 @@ class Validator:
         for rel in doc["files"]:
             self.path(rel, "manifest.files")
         self.need(len(doc["files"]) == len(set(doc["files"])), "manifest: duplicate files")
+        for key, rel in (doc.get("extras") or {}).items():
+            self.path(rel, "manifest.extras." + key, ".json")
+            extra = self.load(rel)
+            check = {"music": self.check_music, "menu": self.check_menu}.get(key)
+            if check and extra is not None:
+                self.guarded(rel, check, rel, extra)
         for rel in sorted(self.files - set(doc["files"])):
             self.errors.append("manifest: %s is not listed" % rel)
         for level in doc["levels"]:
@@ -217,6 +226,72 @@ class Validator:
         keys = {e["params"].get("keyId") for e in doc["entities"] if e["type"] == "pickup_key"}
         for e in doc["entities"]:
             self.guarded("%s: entity %s" % (rel, e.get("id")), self.check_entity, rel, e, set(ids), keys)
+
+        extras = doc.get("extras") or {}
+        for name, check in (("logic", self.check_logic), ("atmosphere", self.check_atmosphere)):
+            if name in extras:
+                self.path(extras[name], rel, ".json")
+                extra = self.load(extras[name])
+                if extra is not None:
+                    self.guarded(extras[name], check, extras[name], extra, set(ids))
+        for c in extras.get("cutscenes", ()):
+            self.path(c["file"], rel, ".json")
+            cut = self.load(c["file"])
+            if cut is not None:
+                self.guarded(c["file"], self.check_original_cutscene, c["file"], cut, c["hasCamera"])
+
+    def check_logic(self, rel, doc, ids):
+        nodes = {n["id"] for n in doc["nodes"]}
+        self.need(len(nodes) == len(doc["nodes"]), rel + ": duplicate node ids")
+        for n in doc["nodes"]:
+            at = "%s: node %s" % (rel, n["id"])
+            self.need(is_vec(n["position"]) and isinstance(n["kind"], str), at + ": position/kind")
+            self.need(set(n.get("links", ())) <= nodes, at + ": link to a missing node")
+            self.need(n.get("entity") is None or n["entity"] in ids, at + ": unknown entity")
+            if n.get("model"):
+                self.path(n["model"], at, ".glb")
+
+    def check_atmosphere(self, rel, doc, ids):
+        for s in doc["sounds"]:
+            self.need(is_vec(s["position"]) and s["files"], "%s: sound %s" % (rel, s["node"]))
+            for f in s["files"]:
+                self.path(f, rel, ".wav")
+        for light in doc["lights"]:
+            self.need(COLOR_OK.fullmatch(light["color"]) and light["radius"] >= 0, "%s: light %s" % (rel, light["node"]))
+
+    def check_original_cutscene(self, rel, doc, has_camera):
+        if has_camera and len(doc["keyframes"]) > 1:
+            self.check_cutscene(rel, doc)
+        for a in doc["actors"]:
+            at = "%s: actor %s" % (rel, a["name"])
+            for s in a.get("sounds", ()):
+                self.path(s["file"], at, ".wav")
+            for k in a.get("keys", ()):
+                self.need(is_vec(k.get("position", [0, 0, 0])) and abs(sum(c * c for c in k.get("rotation", [1])) - 1) < 0.01, at + ": key")
+            if a.get("model"):
+                self.path(a["model"], at, ".glb")
+                known = self.clips.get(a["model"], set())
+                self.need({c["clip"] for c in a.get("clips", ())} <= known, "%s: clips missing in %s" % (at, a["model"]))
+
+    def check_music(self, rel, doc):
+        for song in doc["songs"]:
+            self.path(song["file"], rel, ".json")
+            data = self.load(song["file"]) or {"channels": {}, "notes": []}
+            for c in data["channels"].values():
+                for r in c["regions"]:
+                    self.path(r["file"], song["file"], ".wav")
+            self.need(data["notes"] and all(n[0] >= 0 and n[1] >= 0 and str(n[2]) in data["channels"] for n in data["notes"]),
+                      song["file"] + ": notes")
+
+    def check_menu(self, rel, doc):
+        for group in (doc["models"], doc["textures"]):
+            for f in group.values():
+                self.path(f, rel)
+        for b in doc["buttons"]:
+            self.need(len(b["center"]) == 2 and b["diameter"] > 0, "%s: button %s" % (rel, b["id"]))
+            self.path(b["crystal"], rel, ".glb")
+        for f in [doc["picture"], doc["texts"]] + [x for m in doc["maps"].values() for x in m.values()] + [s for s in doc["sounds"].values() if s]:
+            self.path(f, rel)
 
     def check_entity(self, rel, e, ids, keys):
         at, p = "%s: entity %s" % (rel, e["id"]), e["params"]

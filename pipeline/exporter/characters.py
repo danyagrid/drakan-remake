@@ -21,8 +21,23 @@ ENEMY_CLIPS = {
     "idle": "Base Idle", "walk": "Walk", "run": "Run", "block": "Defense Animations",
     "attack_1": ("Attack Animations", 0), "attack_2": ("Attack Animations", 1), "attack_3": ("Attack Animations", 2),
     "hit": "Hit Rxn Med", "death": "Death", "flee": "Flee", "taunt": "Taunt Animation", "let_go": "Let Go", "land": "Land"}
-KEEP_TRAVEL = {"death", "drown", "jump", "let_go", "land"}  # every other clip is exported in place
-FREE_HEIGHT = {"swim", "tread", "drown", "jump", "in_air", "land", "let_go"}  # every other clip is put on the ground
+PLAYER_CLIPS.update({  # later additions; names again avoid the engine's keywords
+    "ride": "Ride (Air)", "ride_ground": "Ride (Ground)", "mount": "Mount", "dismount": "Dismount", "cast": "Use Magic Crystal",
+    "push": "Push Rollable", "throw": "Throw", "bow": "Archer Medium", "crouch": "Noncombat Crouched", "climb": "Ladder Up 1",
+    "turn_l": "Turn Left", "turn_r": "Turn Right", "dive": "Swan Dive"})
+DRAGON_CLIPS = {
+    "idle": "Ready", "walk": "Walk", "run": "Run", "walk_back": "Walk Backward", "strafe_l": "Ground Strafe L",
+    "strafe_r": "Ground Strafe R", "fly": "Fly", "fly_to_hover": "Fly-->Hover", "hover": "Hover", "hover_back": "Hover Backwards",
+    "soar": "Soar", "air_strafe_l": "Strafe Left Air", "air_strafe_r": "Strafe Right Air", "landing": "Landing", "bite": "Bite",
+    "mount": "Mount", "dismount": "Dismount", "crash": "Fly Into Wall", "death": ("Ground Death", 0),
+    "fall_start": "Air Death Start", "fall_loop": "Air Death Loop", "fall_impact": "Air Death Impact"}
+FLYER_CLIPS = {
+    "idle": "Hover", "walk": "Glide", "run": "Flight", "fly_back": "Fly Back", "strafe_l": "Strafe Left", "strafe_r": "Strafe Right",
+    "hit": "Hit Reaction", "fall": "Fall", "crash": "Crash", "attack_1": "Physical Attack", "attack_2": "Launch Weapon",
+    "attack_3": "Ground Attack", "ground_idle": "Idle", "landing": "Landing", "take_off": "Take Off", "death": "Ground Death"}
+KEEP_TRAVEL = {"mount", "dismount", "landing", "take_off", "crash", "dive", "climb", "death", "drown", "jump", "let_go", "land"}  # every other clip is exported in place
+FREE_HEIGHT = {"ride", "ride_ground", "mount", "dismount", "climb", "dive", "fly", "fly_to_hover", "hover", "hover_back", "soar",
+               "air_strafe_l", "air_strafe_r", "landing", "take_off", "crash", "fall", "fall_start", "fall_loop", "fall_impact", "swim", "tread", "drown", "jump", "in_air", "land", "let_go"}  # every other clip is put on the ground
 
 
 def read_clip(db, aid):
@@ -165,11 +180,17 @@ def vertex_weights(joints, count):
 class Character:
     """Everything the exporter needs to write one skinned model."""
 
-    def __init__(self, class_db, fields, mdb, model, is_player):
+    def __init__(self, class_db, fields, mdb, model, names, clips=None):
+        """names: clip name -> class field. clips: ready-made clips of cutscene actors, exported exactly as stored."""
         self.joints = read_skeleton(mdb, model.id)
         self.weights = vertex_weights(self.joints, len(model.verts))
-        self.clips, self.missing = {}, []
-        for name, field in (PLAYER_CLIPS if is_player else ENEMY_CLIPS).items():
+        self.clips, self.missing, self.raw = {}, [], clips is not None
+        if self.raw:
+            self.clips = {k: c for k, c in clips.items() if len(c["tracks"]) == len(self.joints) and all(c["tracks"])}
+            self.missing = sorted(set(clips) - set(self.clips))
+            self.low, self.foot, self.weapon_joint = {}, 0.0, None
+            return
+        for name, field in names.items():
             field, n = field if isinstance(field, tuple) else (field, 0)
             ref = fields.get(field)
             if isinstance(ref, list):
@@ -219,7 +240,7 @@ class Character:
                     track = track + [(clip["duration"], track[-1][1])]
                 keys = local_keys(self.joints, i, track, scale)
                 if self.joints[i][1] < 0:
-                    keys = keys if name in KEEP_TRAVEL else in_place(keys)
+                    keys = keys if self.raw or name in KEEP_TRAVEL else in_place(keys)
                     keys = [(t, [p[0], p[1] + lift[1] + scale * self.ground(name, t), p[2]], *rest) for t, p, *rest in keys]
                 tracks.append(keys)
             clips[name] = tracks

@@ -1,7 +1,9 @@
-"""Export one retail level to a bundle that follows contracts/ASSET_CONTRACT.md v1.2.
+"""Export retail levels to a bundle that follows contracts/ASSET_CONTRACT.md v1.2.
 
-    python pipeline/exporter/export_level.py --mdx <image> --level "ruined village" \
-        --out-dir pipeline/dist/export --work-dir pipeline/tmp/game --zip-out pipeline/dist/export_v1.zip
+    python pipeline/exporter/export_level.py --mdx <image> --level "ruined village" --level "wartok canyons" \
+        --out-dir pipeline/dist/export --work-dir pipeline/tmp/game --zip-out pipeline/dist/export_v6.zip
+
+--all exports every single-player level. The first level is the manifest's defaultLevel.
 """
 import argparse
 import hashlib
@@ -10,16 +12,21 @@ import math
 import re
 import shutil
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "validator")]
 
+import menu  # noqa: E402
+import music  # noqa: E402
+import scene  # noqa: E402
+import sequences  # noqa: E402
 import srsc  # noqa: E402
 from cab_extract import GameFiles  # noqa: E402
-from characters import Character  # noqa: E402
+from characters import DRAGON_CLIPS, ENEMY_CLIPS, FLYER_CLIPS, PLAYER_CLIPS, Character  # noqa: E402
 from gltf_writer import HELD, Glb  # noqa: E402
+from scene import slug  # noqa: E402
 from water import is_hole, water_volumes  # noqa: E402
 
 M_PER_LU = 4.0  # contract v1.2
@@ -32,7 +39,13 @@ PLAYER, SPIDER, SCAVENGER, ORC, FIRE, BREAK_FLOOR, ARMOR, DETECTOR, PLATE, LIGHT
     0x09, 0x28, 0x29, 0x31, 0x2B, 0x2C, 0x2D, 0x3D, 0x1D, 0x84, 0x75)
 WAYPOINT = 0x70
 BAKED = {BUILDING, PUSHABLE, LOCK, PLATE, CRYSTAL, BREAK_FLOOR}
-ENEMIES = {SPIDER: "enemy_spider", SCAVENGER: "enemy_scavenger", ORC: "enemy_wartok"}
+AROKH, FLYER, GIANT, KNIGHT, MAGE, GOBLIN, SUCCUBUS, QUEEN, LEVEL_EXIT = 0x1C, 0x1E, 0x3B, 0x44, 0x52, 0x58, 0x64, 0x65, 0x37
+# The contract has no types for the later creatures: walkers use enemy_wartok, flyers enemy_dragon; params.species tells them apart.
+ENEMIES = {SPIDER: "enemy_spider", SCAVENGER: "enemy_scavenger", ORC: "enemy_wartok", GIANT: "enemy_wartok", KNIGHT: "enemy_wartok",
+           MAGE: "enemy_wartok", GOBLIN: "enemy_wartok", FLYER: "enemy_dragon", SUCCUBUS: "enemy_dragon", QUEEN: "enemy_dragon"}
+FLYERS = {FLYER, SUCCUBUS, QUEEN}
+CLIPS = {PLAYER: PLAYER_CLIPS, AROKH: DRAGON_CLIPS, **{k: FLYER_CLIPS for k in FLYERS}}
+FRIENDLY = re.compile(r"slave|lady|hueges", re.I)
 BREAKABLE = re.compile(r"barrel|crate|jug|glass|plate", re.I)
 
 # Output name -> (database, sound name). Missing names are reported, never guessed.
@@ -89,10 +102,6 @@ CUTSCENES = {"ruined_village": {
                   (11.0, 3.5, "Rynn is alone, and the Wartoks are close.")]}}
 
 
-def slug(text):
-    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
-
-
 def display(text):
     return text.split(">")[-1]
 
@@ -124,6 +133,17 @@ def apply(r, v):
     return tuple(r[i][0] * v[0] + r[i][1] * v[1] + r[i][2] * v[2] for i in range(3))
 
 
+def is_enemy(cls):
+    return cls.rfl in ENEMIES and not FRIENDLY.search(cls.name)
+
+
+def enemy_key(cls):
+    """Key in balance.json: the contract's names for the first four enemies, the species for all others."""
+    if cls.rfl == ORC and cls.name.startswith("Orc "):
+        return "enemy_wartok_" + ("plate" if "plate" in cls.name.lower() else "leather")
+    return ENEMIES[cls.rfl] if cls.rfl in (SPIDER, SCAVENGER) else "enemy_" + slug(cls.name)
+
+
 def normal(a, b, c):
     u, v = [b[i] - a[i] for i in range(3)], [c[i] - a[i] for i in range(3)]
     return u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]
@@ -135,9 +155,12 @@ def unit(n):
 
 
 class Exporter:
-    def __init__(self, game, level, out, version=1):
-        self.version = version
-        self.out, self.pool, self.files, self.log = out, srsc.DatabasePool(game), [], []
+    scale, CAMERA_FOV, slug, m = M_PER_LU, 60, staticmethod(slug), staticmethod(m)
+
+    def __init__(self, game, level, out, shared=None):
+        self.shared = shared or scene.Shared(game, out)
+        self.shared.painter = self
+        self.pool, self.files, self.log, self.missing_clips = self.shared.pool, self.shared.files, [], 0
         path = next((n for n in game.names() if n.endswith(".lvl") and slug(n.rsplit("/", 1)[1][:-4]) == slug(level)), None)
         if not path:
             raise SystemExit("level not found; available: " + ", ".join(
@@ -145,6 +168,7 @@ class Exporter:
         self.level_id = slug(level)
         self.name, deps, self.layers, objects = srsc.parse_level(srsc.Srsc(game.read(path)))
         base = path.rsplit("/", 1)[0]
+        self.folder = base + "/"
         self.dbs = {i: self.pool.get(srsc.resolve(base, p)) for i, p in deps.items()}
         self.items = []  # (object, class, effective fields, model database, model)
         for o in objects:
@@ -160,18 +184,29 @@ class Exporter:
             mdb, mid = db.follow(ref)
             self.items.append((o, cls, fields, mdb, mdb.model(mid) if mdb and mid else None))
         self.by_index = {it[0].index: it for it in self.items}
-        self.images, self.model_files, self.characters = {}, {}, {}
+        self.incoming = defaultdict(list)
+        for it in self.items:
+            for i in it[0].links:
+                self.incoming[i].append(it[0].index)
+        self.images, self.model_files, self.characters = self.shared.images, self.shared.model_files, self.shared.characters
+        self.write, self.write_json = self.shared.write, self.shared.write_json
 
     # -- output helpers ------------------------------------------------------------------------
 
-    def write(self, rel, data):
-        p = self.out.joinpath(*rel.split("/"))
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_bytes(data)
-        self.files.append(rel)
+    def class_key(self, item):
+        return self.shared.class_key(self.dbs[item[0].cls[1]], item[0].cls[0])
 
-    def write_json(self, rel, doc):
-        self.write(rel, (json.dumps(doc, indent=2) + "\n").encode("ascii"))
+    @staticmethod
+    def euler(o):
+        return euler_xyz(rotation(o.rot))
+
+    @staticmethod
+    def find_clip(ref, *dbs):
+        for db in dbs:
+            clip = scene.read_clip_name(db, ref)
+            if clip:
+                return clip
+        return None
 
     # -- geometry ------------------------------------------------------------------------------
 
@@ -264,6 +299,8 @@ class Exporter:
         for o, cls, fields, mdb, model in self.items:
             if model is None or cls.rfl not in BAKED | {MOVER} or self.is_breakable(cls, fields):
                 continue
+            if scene.is_machine(self, (o, cls, fields, mdb, model)):
+                continue
             if not o.flags & srsc.OBJ_VISIBLE:
                 self.skipped["hidden statics"] += 1
                 continue
@@ -309,12 +346,12 @@ class Exporter:
         key = (mdb.path, model.id)
         if key not in self.model_files:
             name = name or slug(cls.name)
-            while any(v[0] == "models/%s.glb" % name for v in self.model_files.values()):
+            while "models/%s.glb" % name in self.files:
                 name += "_b"
             foot = min(v[1] for v in model.verts) if model.skinned else 0.0
             glb, weights = Glb(), None
             if animated and model.skinned:
-                who = Character(*animated, mdb, model, cls.rfl == PLAYER)
+                who = Character(*animated, mdb, model, CLIPS.get(cls.rfl, ENEMY_CLIPS))
                 if who.foot is not None:  # stand on the ground in the idle pose, not in the bind pose
                     foot, weights, glb.skin = who.foot, who.weights, who.skin(M_PER_LU)
                 self.characters[name] = {"clips": {k: round(c["duration"], 2) for k, c in who.clips.items()},
@@ -322,11 +359,11 @@ class Exporter:
             self.add_model(glb, lambda mode: name, mdb, model,
                            lambda v: (v[0] * M_PER_LU, (v[1] - foot) * M_PER_LU, v[2] * M_PER_LU), None,
                            weights=weights)
-            held = self.held_weapon(*animated) if glb.skin and cls.rfl != PLAYER and glb.skin["extra"] else None
+            held = self.held_weapon(*animated) if glb.skin and cls.rfl not in (PLAYER, AROKH) and glb.skin["extra"] else None
             if held:
                 self.add_model(glb, lambda mode: HELD, *held, lambda v: tuple(c * M_PER_LU for c in v), None)
-            self.model_files[key] = ("models/%s.glb" % name, foot, glb.triangles())
-            self.write("models/%s.glb" % name, glb.to_bytes())
+            rel = self.shared.write_once("models/%s.glb" % name, glb.to_bytes())
+            self.model_files[key] = (rel, foot, glb.triangles())
         return self.model_files[key][:2]
 
     def outfit(self, db, cls, fields):
@@ -338,7 +375,7 @@ class Exporter:
             return rel if rel in self.files else None
         model = mdb.model(mid)
         base = self.model_files[player[3].path, player[4].id][1]
-        who = Character(self.dbs[player[0].cls[1]], player[1].fields, mdb, model, True)
+        who = Character(self.dbs[player[0].cls[1]], player[1].fields, mdb, model, PLAYER_CLIPS)
         who.foot, who.clips = base, {}
         glb = Glb()
         glb.skin = who.skin(M_PER_LU)
@@ -350,7 +387,8 @@ class Exporter:
     @staticmethod
     def held_weapon(db, fields):
         """-> (model database, model) of the weapon that a character carries, or None."""
-        wdb, wid = db.follow(fields.get("Weapon Object", (0, 0)))
+        ref = fields.get("Weapon Object", (0, 0))
+        wdb, wid = db.follow(ref) if isinstance(ref, tuple) else (None, 0)
         weapon = wdb.classes().get(wid) if wdb and wid else None
         mdb, mid = wdb.follow(weapon.model) if weapon else (None, 0)
         model = mdb.model(mid) if mdb and mid else None
@@ -374,13 +412,13 @@ class Exporter:
     def build_entities(self):
         ents, ids, count = [], {}, Counter()
         lights = [(o.pos, f) for o, c, f, _, _ in self.items if c.rfl == LIGHT]
-        names = {SPIDER: "spider", SCAVENGER: "scavenger"}
+        names = (SPIDER, SCAVENGER)
         keys = {f.get("Lock Code"): slug(c.name) for _, c, f, _, _ in self.items if c.rfl == KEY}
         self.dropped = Counter()
 
         def add(item, kind, params, name=None, use_model=True, rot=True):
             o, cls, _, mdb, model = item
-            animated = (self.dbs[o.cls[1]], cls.fields) if cls.rfl in ENEMIES else None
+            animated = (self.dbs[o.cls[1]], cls.fields) if cls.rfl in ENEMIES or cls.rfl == AROKH else None
             path, foot = self.model_file(cls, mdb, model, name, animated) if use_model else (None, 0.0)
             stem = name or slug(cls.name)
             count[stem] += 1
@@ -394,18 +432,38 @@ class Exporter:
         for item in self.items:
             o, cls, f, mdb, model = item
             visible = bool(o.flags & srsc.OBJ_VISIBLE)
-            if cls.rfl in ENEMIES and not (cls.rfl == ORC and not cls.name.startswith("Orc ")):
+            if is_enemy(cls) and model:
                 hp = f["Initial Health"]
                 p = {"hp": hp, "maxHp": hp, "aggroRadius": m(f["Detect Radius (lu)"]), "patrolRadius": 4.0,
                      "dormant": not visible, "fieldOfViewDeg": f["Field of Vision"],
                      "hearingRadius": m(f["Hearing Distance (lu)"]), "fleeBelowHp": f["Flee Health Limit"]}
                 p.update(self.patrol(o))
-                name = names.get(cls.rfl)
-                if cls.rfl == ORC:
-                    p["variant"] = "plate" if "plate" in cls.name.lower() else "leather"
-                    p["friendlyFire"] = True
-                    name = "wartok_" + p["variant"]
+                drops = self.drops(o, f.get("Death Items Discarded", []))
+                if drops:
+                    p["drops"] = drops
+                name = None
+                if cls.rfl not in names:
+                    p["friendlyFire"] = cls.rfl == ORC
+                    if ENEMIES[cls.rfl] == "enemy_wartok":
+                        p["variant"] = "plate" if re.search("plate|chain|knight", cls.name, re.I) else "leather"
+                    if cls.name.startswith("Orc "):
+                        name = "wartok_" + p["variant"]
+                    else:
+                        p["species"] = slug(cls.name)
+                if cls.rfl in FLYERS:
+                    p.update(flightRadius=m(f["Strafe Radius (lu)"]), flightFloor=m(f["Flight Floor (lu)"]), damage=f["Physical Attack Damage"])
                 add(item, ENEMIES[cls.rfl], p, name)
+            elif cls.rfl == AROKH:
+                add(item, "mount_arokh", {"arokhId": "arokh", "hidden": not visible, "hp": f["Begin Health"],
+                                          "initialMode": f["Initial Mode"], "saddleNode": "j_%02d_saddle" % f["Saddle Channel"], "jawNode": "j_%02d_jaw" % f["Jaw Channel"],
+                                          "riderOffsetY": m(self.rider_foot)}, "arokh")
+            elif cls.rfl == LEVEL_EXIT:
+                target = f["Transition To..."].replace("/", "\\").split("\\")[-1].lower()
+                if target.endswith(".lvl"):
+                    add(item, "zone_portal", {"targetLevel": slug(target[:-4]), "targetSpawn": "player", "onMessageOnly": True,
+                                              "triggeredBy": self.sources(o.index)}, "exit_" + slug(target[:-4]), False)
+            elif scene.is_machine(self, item):
+                add(item, "prop_static", scene.machine_params(self, item))
             elif cls.rfl in (WEAPON, HEALTH, KEY, ARMOR):
                 if not visible:  # revealed by scripts or carried by enemies
                     self.dropped["hidden pickups"] += 1
@@ -424,6 +482,8 @@ class Exporter:
             elif cls.rfl == DOOR:
                 need = [keys.get(self.by_index[i][2].get("Lock Code")) for i in o.links
                         if i in self.by_index and self.by_index[i][1].rfl == LOCK]
+                if model is None:
+                    continue
                 xs = [v[0] for v in model.verts]
                 slides = "iron" in cls.name.lower()
                 if slides:
@@ -472,12 +532,52 @@ class Exporter:
                 e["params"]["targetId"] = doors[0] if doors else targets[0] if targets else None
             elif e["type"] == "trigger" and targets:
                 e["params"]["targets"] = targets
+        placed = {e["params"].get("keyId") for _, e in ents if e["type"] == "pickup_key"}
+        for _, e in ents:
+            if e["params"].get("requiresKey") not in placed | {None}:  # the key is given by a script or another level
+                e["params"]["keyFrom"], e["params"]["requiresKey"] = e["params"]["requiresKey"], None
+                e["params"]["locked"] = True
+            if e["type"] == "lever" and e["params"]["targetId"] is None:  # moves something the contract has no type for
+                e["type"], e["params"] = "trigger", {"radius": 1.5, "event": "switch"}
+            if e["type"] == "zone_portal":
+                e["params"]["triggeredBy"] = [ids[i] for i in e["params"]["triggeredBy"] if i in ids]
+        self.entity_ids = ids
         return [e for _, e in ents]
+
+    def sources(self, index, depth=4):
+        """Detectors that can lead to a node, also through timers and counters; -> their object indices."""
+        out, todo, seen = [], [(index, depth)], set()
+        while todo:
+            i, left = todo.pop()
+            for j in self.incoming[i]:
+                if j not in seen and left:
+                    seen.add(j)
+                    out += [j] if self.by_index[j][1].rfl in (DETECTOR, PLATE) else []
+                    todo.append((j, left - 1))
+        return sorted(out)
+
+    def drops(self, o, refs):
+        """What an enemy leaves behind, in the form that prop_destructible uses."""
+        out, db = [], self.dbs[o.cls[1]]
+        for ref in refs if isinstance(refs, list) else [refs]:
+            target, cid = db.follow(ref)
+            c = target.classes().get(cid) if target else None
+            if c is None:
+                continue
+            kind = {HEALTH: ("pickup_potion", "healAmount", lambda: c.fields["Health Boost"]), KEY: ("pickup_key", "keyId", lambda: slug(c.name)),
+                    WEAPON: ("pickup_weapon", "weaponId", lambda: slug(c.name))}.get(c.rfl)
+            if kind:
+                mdb, mid = target.follow(c.model)
+                model = self.model_file(c, mdb, mdb.model(mid) if mdb else None)[0]
+                out.append({"type": kind[0], "params": {kind[1]: kind[2]()}, "chance": 1, "model": model})
+        return out
 
     def export_key_models(self):
         """Models the engine wants even when no visible instance is placed."""
-        player = next(i for i in self.items if i[1].rfl == PLAYER)
-        self.model_file(player[1], player[3], player[4], "rynn", (self.dbs[player[0].cls[1]], player[1].fields))
+        player = next((i for i in self.items if i[1].rfl == PLAYER), None)
+        self.rider_foot = 0.0
+        if player:
+            self.rider_foot = self.model_file(player[1], player[3], player[4], "rynn", (self.dbs[player[0].cls[1]], player[1].fields))[1]
         for db in {d.path: d for d in self.dbs.values() if d}.values():
             for c in db.classes().values():
                 if c.rfl == WEAPON and c.name in ("Short Sword", "Long Sword", "Battle Axe", "Troll Axe", "club", "Mace"):
@@ -487,108 +587,141 @@ class Exporter:
 
     # -- balance -------------------------------------------------------------------------------
 
-    def balance(self, player):
+    def balance(self, player, doc):
+        """Add this level's weapons and enemies to the shared balance document."""
         def real(v):
             return {"value": round(v, 4), "verified": True}
 
         def guess(v):
             return {"value": v, "verified": False}
         pf = player[2]
-        doc = {
-            "player": {
+        if not doc:
+            doc.update({"player": {
                 "maxHp": real(pf["Begin Health"]), "walkSpeed": real(pf["Walk Speed (lu/s)"] * M_PER_LU),
                 "runSpeed": real(pf["Run Speed (lu/s)"] * M_PER_LU), "swimSpeed": guess(3.4),
                 "oxygenSeconds": real(100.0 / pf["Air Consumption Rate (%/sec)"]), "dodgeSpeed": guess(11.5),
                 "dodgeCooldown": guess(0.65), "jumpVelocity": guess(7.5), "gravity": guess(20.0),
                 "blockDamageReduction": real(pf["Block Damage Reduction %"] / 100.0),
                 "fallDamageSpeed": real(pf["Fall Start Dmg Speed (lu/s)"] * M_PER_LU),
-                "fallDeathSpeed": real(pf["Fall Death Speed (lu/s)"] * M_PER_LU)},
-            "flight": {k: guess(v) for k, v in (("cruiseSpeed", 22.0), ("boostSpeed", 36.0), ("turnRateDeg", 75.0),
-                                                ("hoverClimbSpeed", 9.0), ("breathDamage", 35), ("breathCooldown", 1.2))},
-            "weapons": {}, "enemies": {}}
+                "fallDeathSpeed": real(pf["Fall Death Speed (lu/s)"] * M_PER_LU)}, "flight": self.flight(real, guess), "weapons": {}, "enemies": {}})
         weapons = {}
         for db in {d.path: d for d in self.dbs.values() if d}.values():
             for c in db.classes().values():
                 if c.rfl == WEAPON and c.fields.get("Damage Maximum", 0) > 0 and c.name[:1].isalnum():
                     weapons.setdefault(slug(c.name), c.fields)
         placed = {slug(c.name) for _, c, _, _, _ in self.items if c.rfl == WEAPON} | {"short_sword", "long_sword"}
-        for name in sorted(placed & set(weapons)):
+        for name in sorted(placed & set(weapons) - set(doc["weapons"])):
             f = weapons[name]
             doc["weapons"][name] = {
                 "damage": real(f["Damage Maximum"]), "range": guess([2.2, 2.6, 3.0][min(2, f.get("Weapon Range", 1))]),
                 "attackCooldown": guess(round(0.5 / max(0.2, f.get("Weapon Speed", 1.0)), 2)),
                 "arcDeg": guess(100), "verticalReachLow": guess(1.2)}
         for _, c, _, _, _ in self.items:
-            if c.rfl not in ENEMIES or c.rfl == ORC and not c.name.startswith("Orc "):
+            if not is_enemy(c) or enemy_key(c) in doc["enemies"]:
                 continue
             f = c.fields  # class defaults; placed overrides are in level.json params
-            key = ENEMIES[c.rfl]
-            if c.rfl == ORC:
-                key += "_plate" if "plate" in c.name.lower() else "_leather"
-            doc["enemies"][key] = {
-                "maxHp": real(f["Initial Health"]), "damage": real(f["Damage To Inflict"]),
+            doc["enemies"][enemy_key(c)] = {
+                "maxHp": real(f["Initial Health"]), "damage": real(f.get("Damage To Inflict", f.get("Physical Attack Damage", 0))),
                 "moveSpeed": real(f["Max Speed (lu/s)"] * M_PER_LU), "attackRange": real(f["Attack Radius (lu)"] * M_PER_LU),
-                "attackCooldown": guess(round(1.2 / max(0.2, f["Attack Speed"]), 2)),
+                "attackCooldown": guess(round(1.2 / max(0.2, f.get("Attack Speed", 1)), 2)),
                 "aggroRadius": real(f["Detect Radius (lu)"] * M_PER_LU), "friendlyFire": c.rfl == ORC}
         if "enemy_wartok_leather" in doc["enemies"]:
             doc["enemies"]["enemy_wartok"] = doc["enemies"]["enemy_wartok_leather"]
         doc["notes"] = [
             "verified=true: read from the retail .odb class fields, lengths converted with 1 LU = 4.0 m.",
             "enemy_wartok repeats the leather variant; level.json params carry hp and variant per placed enemy.",
+            "Enemies with params.species use the key enemy_<species>.",
+            "flight: the original has no boost; speeds, acceleration, damping, camera and fireball are Arokh's own class fields.",
             "oxygenSeconds = 100 / 'Air Consumption Rate (%/sec)'.",
             "Attack cooldowns, weapon ranges and arcs are estimates: the original uses animation timing and range enums.",
             "Original 'Swim Forward Speed' is 2.0 without a unit, so swimSpeed stays an estimate."]
-        return doc
+
+    def flight(self, real, guess):
+        db = self.pool.get("common/system/system")
+        f = next(c for c in db.classes().values() if c.rfl == AROKH and c.name == "Dragon").fields
+        wdb, wid = db.follow(f["Default Weapon"])
+        w, lu = wdb.classes()[wid].fields, M_PER_LU
+        return {
+            "cruiseSpeed": real(f["Max Fly Speed (lu/s)"] * lu), "boostSpeed": guess(27.0), "turnRateDeg": guess(75.0),
+            "hoverClimbSpeed": real(f["Up Strafe Speed (lu/s)"] * lu), "breathDamage": real(w["Damage"]),
+            "breathCooldown": real(w["Reloading Time (sec)"]), "maxHp": real(f["Begin Health"]),
+            "reverseSpeed": real(-f["Min Fly Speed (lu/s)"] * lu), "strafeSpeed": real(f["Air Strafe L/R Speed"] * lu),
+            "throttleAccel": real(f["Throttle Accel (lu/s^2)"] * lu), "throttleDecel": real(f["Throttle Decel (lu/s^2)"] * lu),
+            "strafeAccel": real(f["Side Accel (lu/s^2)"] * lu), "climbAccel": real(f["Up Accel (lu/s^2)"] * lu),
+            "pitchSpeedTurns": real(f["Pitch Speed (rot/s)"]), "rollSpeedTurns": real(f["Roll Speed (rot/s)"]),
+            "pitchDamping": real(f["Pitch Damping"]), "rollDamping": real(f["Roll Damping"]), "turnDamping": real(f["Turn Damping"]),
+            "climbFactor": real(f["Climb Factor"]), "diveFactor": real(f["Dive Factor"]), "soarAngle": real(f["Soar Angle (0-1)"]),
+            "hoverAnimSpeed": real(f["Start HoverAnim Speed (lu/s)"] * lu), "flyAnimSpeed": real(f["Start FlyAnim Speed (lu/s)"] * lu),
+            "walkSpeed": real(f["Walk Speed (lu/s)"] * lu), "runSpeed": real(f["Run Speed (lu/s)"] * lu),
+            "cameraDistance": real(f["AirCam Horz Distance"] / 2048 * lu), "cameraHeight": real(f["AirCam Vert Distance"] / 2048 * lu),
+            "biteDamage": real(f["Bite Damage"]), "energyMax": real(w["New Energy Limit"]), "energyCost": real(w["Energy Cost (0-100)"]),
+            "energyRecharge": real(f["Recharge Rate per s"]), "fireballSpeed": real(w["Top Speed (lu/s)"] * lu),
+            "fireballLifetime": real(w["Life Time (sec)"])}
 
     # -- everything ----------------------------------------------------------------------------
 
-    def run(self):
+    def run(self, balance):
+        """Write one level; -> (manifest stats, report)."""
         root = "levels/%s/" % self.level_id
         solid, visual = self.build_world()
-        self.write(root + "world.glb", solid.to_bytes())
-        self.write(root + "world_visual.glb", visual.to_bytes())
+        chunks, bounds = [], []
+        for glb, name, rel, flag in ((solid, "main", root + "world.glb", True), (visual, "visual", root + "world_visual.glb", False)):
+            if not glb.triangles():
+                continue
+            self.write(rel, glb.to_bytes())
+            bounds.append([[round(v, 2) for v in corner] for corner in glb.bounds()])
+            chunks.append({"id": name, "mesh": rel, "collision": flag, "bounds": bounds[-1]})
         player = self.export_key_models()
         entities = self.build_entities()
         boxes, water = water_volumes(self.layers)
         volumes = [{"id": "water_%03d" % (i + 1), "bounds": [[m(b[0]), m(b[1]), m(b[2])], [m(b[3]), m(b[4]), m(b[5])]],
                     "surfaceY": m(b[4])} for i, b in enumerate(sorted(boxes))]
-        o, foot = player[0], self.model_files[player[3].path, player[4].id][1]
+        if player:
+            o, foot = player[0], self.model_files[player[3].path, player[4].id][1]
+        else:  # the intro level has cameras only
+            o, foot = next(i[0] for i in self.items if i[1].rfl == 0x1B), 0.0
         ambient = Counter(l.ambient for l in self.layers if l.kind == srsc.LAYER_FLOOR for _ in l.cells).most_common(1)[0][0]
-        bounds = []
-        for glb in (solid, visual):
-            lo, hi = glb.bounds()
-            bounds.append([[round(v, 2) for v in lo], [round(v, 2) for v in hi]])
-        cut = self.cutscene(o)
-        self.write_json(root + "cutscene.json", cut)
-        yaw = math.radians((o.rot[1] - 90 + 180) % 360 - 180)
-        self.write_json(root + "level.json", {
-            "id": self.level_id, "displayName": self.name, "modesAllowed": ["on_foot"],
-            "lighting": {"timeOfDay": "night", "ambientColor": "#%02x%02x%02x" % tuple(min(255, 2 * c) for c in ambient),
-                         "fogColor": "#0c111a", "fogNear": 30, "fogFar": 180},
-            "intro": {"video": None, "cutscene": root + "cutscene.json"},
-            "chunks": [{"id": "main", "mesh": root + "world.glb", "collision": True, "bounds": bounds[0]},
-                       {"id": "visual", "mesh": root + "world_visual.glb", "collision": False, "bounds": bounds[1]}],
-            "spawns": {"player": {"position": [m(o.pos[0]), round(m(o.pos[1] + foot) + 0.05, 4), m(o.pos[2])],
-                                  "rotationY": round(yaw, 5)}, "arokh": None},
-            "waterVolumes": volumes, "entities": entities})
-        self.write_json("balance.json", self.balance(player))
-        missing = self.export_sounds()
-        lo = [min(b[0][a] for b in bounds) for a in range(3)]
-        hi = [max(b[1][a] for b in bounds) for a in range(3)]
-        self.write_json("manifest.json", {
-            "contractVersion": CONTRACT, "exportVersion": self.version, "defaultLevel": self.level_id, "levels": [self.level_id],
-            "fallbacks": {"animations": "fallback_procedural", "cutscenes": "camera_json"},
-            "stats": {self.level_id: {"triangles": solid.triangles() + visual.triangles(), "entities": len(entities),
-                                      "bboxMin": lo, "bboxMax": hi}},
-            "files": sorted(self.files + ["manifest.json"])})
-        return {
+        self.write_json(root + "cutscene.json", self.cutscene(o))
+        day = min(ambient) >= 0x30 and "night" not in self.level_id and any(i[1].rfl == 0x1A for i in self.items)
+
+        def spawn(obj, lift):
+            return {"position": [m(obj.pos[0]), round(m(obj.pos[1] + lift) + 0.05, 4), m(obj.pos[2])],
+                    "rotationY": round(math.radians((obj.rot[1] - 90 + 180) % 360 - 180), 5)}
+        arokh = next((i for i in self.items if i[1].rfl == AROKH), None)
+        level = {
+            "id": self.level_id, "displayName": self.name, "modesAllowed": ["on_foot", "flight"] if arokh else ["on_foot"],
+            # The game stores no time of day: a level under a sky with bright ambient light counts as day (estimate).
+            "lighting": {"timeOfDay": "day" if day else "night", "ambientColor": "#%02x%02x%02x" % tuple(min(255, 2 * c) for c in ambient),
+                         "fogColor": "#8ba0b4" if day else "#0c111a", "fogNear": 80 if day else 30, "fogFar": 420 if day else 180},
+            "intro": {"video": None, "cutscene": root + "cutscene.json"}, "chunks": chunks,
+            "spawns": {"player": spawn(o, foot),
+                       "arokh": spawn(arokh[0], self.model_files[arokh[3].path, arokh[4].id][1]) if arokh else None},
+            "waterVolumes": volumes, "entities": entities}
+        scenes = []
+        used = {(d.path, i) for o, _, f, _, _ in self.items for v in f.values() for r in (v if isinstance(v, list) else [v])
+                if isinstance(r, srsc.Ref) and r.kind == "sequence" for d, i in [self.dbs[o.cls[1]].follow(r)] if d}
+        for db in {d.path: d for d in self.dbs.values() if d}.values():  # scenes of this level's own database
+            if db.path.startswith(self.folder) and db.archive("ssd"):
+                scenes += [sequences.export(self, db, e.id, self.entity_ids, used) for e in db.archive("ssd").of_type(0x0311)]
+        drafts, scenes = sum(1 for s in scenes if s is None), [s for s in scenes if s]
+        graph, air = scene.logic(self, self.entity_ids), scene.atmosphere(self)
+        self.write_json(root + "logic.json", graph, compact=True)
+        self.write_json(root + "atmosphere.json", air, compact=True)
+        level["extras"] = {"logic": root + "logic.json", "atmosphere": root + "atmosphere.json", "cutscenes": scenes}
+        self.write_json(root + "level.json", level)
+        if player:
+            self.balance(player, balance)
+        stats = {"triangles": solid.triangles() + visual.triangles(), "entities": len(entities),
+                 "bboxMin": [min(b[0][a] for b in bounds) for a in range(3)], "bboxMax": [max(b[1][a] for b in bounds) for a in range(3)]}
+        return stats, {
             "triangles": {"world": solid.triangles(), "visual": visual.triangles()},
             "draw_calls": {"world": solid.draw_calls(), "visual": visual.draw_calls()},
             "entities": dict(Counter(e["type"] for e in entities)), "entity_total": len(entities),
             "dormant_enemies": sum(1 for e in entities if e["params"].get("dormant")),
-            "models": len(self.model_files), "characters": self.characters, "water_volumes": len(volumes), "water": water,
-            "audio": sum(1 for f in self.files if f.startswith("audio/")), "missing_sounds": missing,
-            "skipped": dict(self.skipped), "dropped": dict(self.dropped), "log": self.log[:5]}
+            "water_volumes": len(volumes), "water": water, "skipped": dict(self.skipped), "dropped": dict(self.dropped),
+            "logic_nodes": len(graph["nodes"]), "atmosphere": {k: len(v) for k, v in air.items() if isinstance(v, list)},
+            "cutscenes": ["%s %.0fs" % (c["id"], c["duration"]) for c in scenes], "missing_clips": self.missing_clips,
+            "cutscene_drafts": drafts, "log": self.log[:5]}
 
     def cutscene(self, player):
         spec = CUTSCENES.get(self.level_id)
@@ -614,14 +747,44 @@ class Exporter:
         return missing
 
 
+def export_bundle(game, names, out, version):
+    """Write levels, shared files and the manifest; -> report."""
+    shared, balance, stats, report = scene.Shared(game, out), {}, {}, {"levels": {}}
+    first = None
+    for name in names:
+        ex = Exporter(game, name, out, shared)
+        stats[ex.level_id], report["levels"][ex.level_id] = ex.run(balance)
+        first = first or ex
+        print(ex.level_id, "%d files" % len(shared.files), file=sys.stderr)
+    report["missing_sounds"] = first.export_sounds()
+    report["unfit_cutscene_clips"] = shared.write_actors()
+    report["music"] = music.export(game, shared.write, lambda rel, doc, compact: shared.write_json(rel, doc, compact))
+    report["menu"] = menu.export(shared, M_PER_LU)
+    shared.write_catalogue()
+    if not balance:
+        raise SystemExit("none of these levels has a player; export at least one playable level")
+    shared.write_json("balance.json", balance)
+    shared.write_json("manifest.json", {
+        "contractVersion": CONTRACT, "exportVersion": version, "defaultLevel": first.level_id, "levels": list(stats),
+        "fallbacks": {"animations": "fallback_procedural", "cutscenes": "camera_json"}, "stats": stats,
+        "extras": {"classes": "classes.json", "music": "music/index.json", "menu": "menu/menu.json", "sounds": "audio/original.json"},
+        "files": sorted(shared.files + ["manifest.json"])})
+    report.update(characters=shared.characters, models=len(shared.model_files), actors=len(shared.actors),
+                  classes=len(shared.classes), original_sounds=len(set(shared.sounds.values())), files=len(shared.files))
+    return report
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mdx", required=True, help="retail disc image")
-    ap.add_argument("--level", required=True, help='level file name without extension, e.g. "ruined village"')
+    which = ap.add_mutually_exclusive_group(required=True)
+    which.add_argument("--level", action="append", help='level file name without extension, e.g. "ruined village"; repeatable')
+    which.add_argument("--all", action="store_true", help="all single-player levels, Ruined Village first")
     ap.add_argument("--out-dir", required=True, help="bundle directory (replaced)")
     ap.add_argument("--work-dir", help="optional cache for unpacked game files (pipeline/tmp)")
     ap.add_argument("--export-version", type=int, default=1, help="exportVersion written to manifest.json")
     ap.add_argument("--zip-out", help="validate the bundle and package it here")
+    ap.add_argument("--report", help="write the export report here instead of printing it")
     args = ap.parse_args()
     out = Path(args.out_dir)
     if out.exists():
@@ -629,8 +792,14 @@ def main():
             raise SystemExit("--out-dir is not empty and does not look like an export bundle: %s" % out)
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    stats = Exporter(GameFiles(args.mdx, args.work_dir), args.level, out, args.export_version).run()
-    print(json.dumps(stats, indent=1))
+    game = GameFiles(args.mdx, args.work_dir)
+    levels = args.level or sorted((n.rsplit("/", 1)[1][:-4] for n in game.names() if n.endswith(".lvl") and not n.startswith("multiplayer/")),
+                                  key=lambda n: (n != "ruined village", n))
+    text = json.dumps(export_bundle(game, levels, out, args.export_version), indent=1)
+    if args.report:
+        Path(args.report).write_text(text + "\n", encoding="utf-8")
+    else:
+        print(text)
     if args.zip_out:
         import validate_bundle
         return validate_bundle.run(out, args.zip_out)

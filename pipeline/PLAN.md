@@ -23,12 +23,12 @@ Goal: play the first level from the original intro to the exit into Wartok Canyo
 | 1 | **Animated characters** (pipeline done) | Skinned `.glb` with clips for Rynn, both Wartoks, Scavenger, Spider; weapon joint | Load Rynn, attach the weapon to her hand |
 | 2 | **Correct combat numbers** | Export the values below | Use them |
 | 3 | **Enemies behave** (pipeline done in v5) | `waypoints`, `loopTo`, `fieldOfViewDeg`, `hearingRadius`, `fleeBelowHp`, `dormant`, `targets` | Patrol, wake on trigger, field of view, flee |
-| 4 | **Level can be finished** | Movers, pressure-plate counter, altar lock, timers, collapsing floors, hazards, exit | New entity types, checkpoints |
-| 5 | **Original cutscenes** | Camera, actors, voices and sounds from the `.ssd` files | Play several sequences, animate actors |
-| 6 | **Atmosphere** | 126 placed sounds, music zones, river currents, level lights | 3D sound, currents |
+| 4 | **Level can be finished** (pipeline done in v6) | Movers, pressure-plate counter, altar lock, timers, collapsing floors, hazards, exit | New entity types, checkpoints |
+| 5 | **Original cutscenes** (pipeline done in v6) | Camera, actors, voices and sounds from the `.ssd` files | Play several sequences, animate actors |
+| 6 | **Atmosphere** (pipeline done in v6) | 126 placed sounds, music zones, river currents, level lights | 3D sound, currents |
 
 Steps 1 and 2 come first: they are the most visible, and steps 3 and 5 need the animations.
-Dragon flight (M2) and other levels wait until step 4 is playable.
+Dragon flight (M2) did not wait: our humans wished for Arokh, so `pipeline/patches/arokh_flight_menu.patch` already lets Rynn ride him. All 13 levels are exported.
 
 ## Values to correct (step 2) [M]
 | Value | Original | Now |
@@ -51,6 +51,5 @@ Dragon flight (M2) and other levels wait until step 4 is playable.
 
 ## Open questions
 - How upper- and lower-body clips combine.
-- Sequence rotations: OpenDrakan inverts them; check against a known shot.
 - Whether the awakening cutscene really moves the player to the exit.
 - Frame rate on a real phone, before adding animated crowds.

@@ -148,4 +148,41 @@ Puzzles found, by object index [M]:
 - The book scene is a level of its own: timer 1404 loads `ruined village book.lvl`, with an exit and an entrance sequence.
 - The disc holds 23 levels: 13 single-player including the intro level and the book scene, and 10 multiplayer.
 
-**Not settled:** whether `Rotate Distance (r)` means turns or radians, and the meaning of `Move To When...` and `Move To By...` on waypoints.
+**Rotation movers** [M]: `Rotate Distance (r)` counts turns. Doors, lids and gates use +-0.25. `Type` 0 slides, 1 rotates, 2 to 4 combine both; the order in 2 to 4 is not settled.
+
+**Not settled:** the meaning of `Move To When...` and `Move To By...` on waypoints, and the exact extent of music and sound zones.
+
+## 8. Arokh and enemy dragons
+
+Class type 0x1C, class `Dragon`, 50 joints. Rynn sits on joint 49 (`Saddle Channel`), fire leaves at joint 22 (`Jaw Channel`) [M].
+| Value (1 LU = 4 m) | Original | `balance.json` `flight` |
+| --- | --- | --- |
+| Speed back / forward | 3.25 / 4.5 lu/s | 13 / 18 m/s |
+| Sideways / up | 4.5 / 4.0 lu/s | 18 / 16 m/s |
+| Acceleration throttle / side / up | 2.5 / 15 / 10 lu/s2 | 10 / 60 / 40 m/s2 |
+| Damping pitch / turn / roll | 6 / 8 / 8 | same |
+| Climb / dive factor | 0.5 / 3.0 | same |
+| Camera in the air | 4320 / 1215 wu | 8.44 m behind, 2.37 m above |
+| Health, energy recharge | 200, 10 per s | same |
+| Fire Ball | 15 damage, 0.3 s reload, 5 of 100 energy, 15 lu/s, 6 s life | 60 m/s |
+
+- `boostSpeed` and `turnRateDeg` are estimates (`verified: false`): the class has no such fields.
+- **Mounting** [M]: the root of Rynn's `mount` clip travels from Arokh's left shoulder to (-0.54, +0.63, -1.05) m and turns by 180 degrees. Started at that offset and facing his tail, she ends exactly on the saddle joint, where the static `ride` clip takes over.
+- Dragons of other species are `enemy_dragon` with `params.species`, `flightRadius` and `flightFloor`. How the original steers them is native code and unknown.
+
+## 9. Main menu, maps and texts (`dragon.rrc`)
+
+- 115 textures [M]: main menu, message boxes, options, icons, fonts, loading pictures, and 10 level maps cut into tiles, each with pages for open and finished quests.
+- The main menu is a 512 x 512 picture with seven round holes. A crystal model sits in each hole, glows on hover and hums at its own pitch (0 to -13 semitones).
+- **Texts** [M]: 425 strings, XOR with 0x5FDD390D; the key rotates left by 3 bits per 32-bit word. There are no subtitles in the game.
+
+## 10. Music
+
+DirectMusic segments with DLS instruments, 11 songs [M]. Segment n plays with DLS collection n + 255, 768 ticks per quarter. Song 4 is the menu, 7 the credits. All notes find their instrument. Our renderer (`music.py --preview`) has no reverb or filters, so it sounds drier than the original.
+
+## 11. Cutscene sequences
+
+- The stored quaternion is the inverse of the glTF orientation; checked on 96 keys of placed objects, 83 % within 3 degrees [M]. The camera looks along -Z.
+- Key options: 0x00 cut, 0x10 linear, 0x20 and 0x30 splines (their exact shape is not settled). Field of view is not stored as far as we know: we write 60 (estimate).
+- 21 sequences are leftover drafts whose actors are not placed in the level. They are skipped.
+- References from a placed object resolve through the database of its **class**, not of the level [M].

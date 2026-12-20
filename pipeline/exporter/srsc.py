@@ -73,6 +73,24 @@ class Srsc:
 
 # --- fields -----------------------------------------------------------------------------------
 
+REF_KINDS = {0x03: "class", 0x04: "model", 0x05: "sound", 0x09: "clip", 0x0B: "sequence", 0x0E: "texture"}
+
+
+class Ref(tuple):
+    """(record id, database index) that knows what it points at. It equals a plain tuple."""
+    kind = None
+
+
+class Color(int):
+    """0xAARRGGBB"""
+
+
+def _ref(pair, base):
+    r = Ref(pair)
+    r.kind = REF_KINDS[base]
+    return r
+
+
 def _decode_fields(data, defs):
     """defs: [(dword slot, type, name)] -> {name: value}. Arrays decode to lists of raw dwords."""
     out = {}
@@ -88,15 +106,15 @@ def _decode_fields(data, defs):
             elif base == 0x02:
                 out[name] = list(struct.unpack("<%df" % (len(blob) // 4), blob))
             elif base in (0x03, 0x04, 0x05, 0x09, 0x0B, 0x0E):
-                out[name] = [struct.unpack_from("<HH", blob, i) for i in range(0, len(blob) - 3, 4)]
+                out[name] = [_ref(struct.unpack_from("<HH", blob, i), base) for i in range(0, len(blob) - 3, 4)]
             else:
                 out[name] = list(struct.unpack("<%di" % (len(blob) // 4), blob))
         elif base == 0x02:
             out[name], = struct.unpack("<f", raw)
         elif base in (0x03, 0x04, 0x05, 0x09, 0x0B, 0x0E):
-            out[name] = struct.unpack("<HH", raw)  # (record id, database index)
+            out[name] = _ref(struct.unpack("<HH", raw), base)  # (record id, database index)
         elif base == 0x0F:
-            out[name], = struct.unpack("<I", raw)  # ARGB
+            out[name] = Color(struct.unpack("<I", raw)[0])
         else:
             out[name], = struct.unpack("<i", raw)
     return out
