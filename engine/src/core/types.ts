@@ -1,0 +1,234 @@
+import type * as THREE from 'three';
+
+export type Vec3Tuple = [number, number, number];
+export type BoundsTuple = [Vec3Tuple, Vec3Tuple];
+
+export interface VerifiedNumber {
+  value: number;
+  verified: boolean;
+}
+
+export interface LevelStats {
+  triangles: number;
+  entities: number;
+  bboxMin: Vec3Tuple;
+  bboxMax: Vec3Tuple;
+}
+
+export interface ManifestFallbacks {
+  animations: string;
+  cutscenes: string;
+}
+
+export interface ManifestData {
+  contractVersion: string;
+  exportVersion: number;
+  defaultLevel: string;
+  levels: string[];
+  fallbacks: ManifestFallbacks;
+  stats: Record<string, LevelStats>;
+  files: string[];
+}
+
+export interface PlayerBalance {
+  maxHp: VerifiedNumber;
+  walkSpeed: VerifiedNumber;
+  runSpeed: VerifiedNumber;
+  swimSpeed: VerifiedNumber;
+  oxygenSeconds: VerifiedNumber;
+  dodgeSpeed: VerifiedNumber;
+  dodgeCooldown: VerifiedNumber;
+  jumpVelocity: VerifiedNumber;
+  gravity: VerifiedNumber;
+}
+
+export interface FlightBalance {
+  cruiseSpeed: VerifiedNumber;
+  boostSpeed: VerifiedNumber;
+  turnRateDeg: VerifiedNumber;
+  hoverClimbSpeed: VerifiedNumber;
+  breathDamage: VerifiedNumber;
+  breathCooldown: VerifiedNumber;
+}
+
+export interface WeaponBalance {
+  damage: VerifiedNumber;
+  range: VerifiedNumber;
+  attackCooldown: VerifiedNumber;
+  arcDeg: VerifiedNumber;
+  verticalReachLow: VerifiedNumber;
+}
+
+export interface EnemyBalance {
+  maxHp: VerifiedNumber;
+  damage: VerifiedNumber;
+  moveSpeed: VerifiedNumber;
+  attackRange: VerifiedNumber;
+  attackCooldown: VerifiedNumber;
+  aggroRadius: VerifiedNumber;
+  friendlyFire?: boolean;
+}
+
+export interface BalanceData {
+  player: PlayerBalance;
+  flight: FlightBalance;
+  weapons: Record<string, WeaponBalance>;
+  enemies: Record<string, EnemyBalance>;
+  notes: string[];
+}
+
+export type ControlModeId = 'on_foot' | 'flight';
+
+export interface LevelLighting {
+  timeOfDay: 'night' | 'day';
+  ambientColor: string;
+  fogColor: string;
+  fogNear: number;
+  fogFar: number;
+}
+
+export interface LevelIntro {
+  video: string | null;
+  cutscene: string | null;
+}
+
+export interface ChunkDef {
+  id: string;
+  mesh: string;
+  collision: boolean;
+  bounds: BoundsTuple;
+}
+
+export interface SpawnTransform {
+  position: Vec3Tuple;
+  rotationY: number;
+}
+
+export interface LevelSpawns {
+  player: SpawnTransform;
+  arokh: SpawnTransform | null;
+}
+
+export interface WaterVolumeDef {
+  id: string;
+  bounds: BoundsTuple;
+  surfaceY: number;
+}
+
+export type EntityType =
+  | 'enemy_spider'
+  | 'enemy_scavenger'
+  | 'enemy_wartok'
+  | 'pickup_weapon'
+  | 'pickup_potion'
+  | 'pickup_key'
+  | 'pickup_armor'
+  | 'lever'
+  | 'door'
+  | 'trigger'
+  | 'prop_static'
+  | 'prop_destructible'
+  | 'light_torch'
+  | 'mount_arokh'
+  | 'enemy_ballista'
+  | 'enemy_dragon'
+  | 'zone_portal'
+  | 'checkpoint';
+
+export interface EntityDef {
+  id: string;
+  type: EntityType;
+  className?: string;
+  position: Vec3Tuple;
+  rotation: Vec3Tuple;
+  scale: Vec3Tuple;
+  model: string | null;
+  params: Record<string, unknown>;
+}
+
+export interface LevelData {
+  id: string;
+  displayName: string;
+  modesAllowed: ControlModeId[];
+  lighting: LevelLighting;
+  intro?: LevelIntro;
+  chunks: ChunkDef[];
+  spawns: LevelSpawns;
+  waterVolumes: WaterVolumeDef[];
+  entities: EntityDef[];
+}
+
+export interface CutsceneKeyframe {
+  time: number;
+  position: Vec3Tuple;
+  lookAt: Vec3Tuple;
+  fov: number;
+}
+
+export interface CutsceneData {
+  id: string;
+  duration: number;
+  skippable: boolean;
+  keyframes: CutsceneKeyframe[];
+}
+
+export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra';
+
+export type AssetSourceMode = 'REAL EXPORT' | 'MOCK MODE';
+
+export interface AssetSourceInfo {
+  mode: AssetSourceMode;
+  exportVersion: number;
+  contractVersion: string;
+  label: string;
+}
+
+export type PlayerLocomotionState =
+  | 'ground'
+  | 'air'
+  | 'dodge'
+  | 'swim_surface'
+  | 'swim_underwater';
+
+export interface ModeTransferState {
+  position: THREE.Vector3;
+  yaw: number;
+}
+
+export interface ModeDebugInfo {
+  modeId: ControlModeId;
+  locomotionState: PlayerLocomotionState;
+  grounded: boolean;
+  inWater: boolean;
+  submerged: boolean;
+  x: number;
+  y: number;
+  z: number;
+  oxygen: number;
+  maxOxygen: number;
+  speed: number;
+}
+
+export interface WaterQueryResult {
+  inWater: boolean;
+  submerged: boolean;
+  surfaceY: number;
+  bottomY: number;
+  volumeId: string;
+}
+
+export interface RaycastHit {
+  hit: boolean;
+  distance: number;
+  point: THREE.Vector3;
+  normal: THREE.Vector3;
+}
+
+export interface TorchLightSpec {
+  id: string;
+  position: Vec3Tuple;
+  color: string;
+  intensity: number;
+  distance: number;
+  flicker: boolean;
+}

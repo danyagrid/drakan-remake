@@ -1,4 +1,4 @@
-# Asset Contract (Version 1.1)
+# Asset Contract (Version 1.2)
 
 This document defines the strict interface between `pipeline/` (offline exporter) and `engine/` (browser runtime). Neither side may assume internal details of the other beyond what is specified here.
 
@@ -7,13 +7,13 @@ This document defines the strict interface between `pipeline/` (offline exporter
 ## 1. Universal Rules
 
 - **Coordinate System:** glTF 2.0 right-handed (`+Y` up, `-Z` forward, `+X` right).
-- **Scale:** `1 unit = 1 meter`.
+- **Scale:** `1 unit = 1 meter`. Agreed Riot Engine conversion constant: `1 LU = 4.0 meters` (Rynn ~1.64 m at 0.41 LU); the exporter converts all positions, model vertices, speeds, and radii from LU to meters using this exact factor.
 - **Paths & Filenames:** Strictly lowercase ASCII (`[a-z0-9_/-.]`) with forward slashes (`/`). Never emit backslashes, spaces, or absolute OS paths.
 - **Layered Override Resolution:** At runtime, `engine/` resolves every relative asset path in priority order:
   1. `engine/public/overrides/<path>` (HD/PBR meshes, textures, audio upgrades — gitignored)
   2. `engine/public/export/<path>` (extracted original game assets — gitignored)
   3. `engine/public/export-mock/<path>` (minimal mock fallback bundled in repo)
-- **Graceful Degradation:** Missing optional `.glb`, `.ogg`, `.webm`, or `cutscene.json` files must not crash the engine; the runtime logs a warning and falls back to placeholders or procedural behavior.
+- **Graceful Degradation:** Missing optional `.glb`, `.wav`/`.ogg`, `.webm`, or `cutscene.json` files must not crash the engine; the runtime logs a warning and falls back to placeholders or procedural behavior.
 
 ---
 
@@ -31,10 +31,12 @@ This document defines the strict interface between `pipeline/` (offline exporter
 ├── models/
 │   └── *.glb
 ├── audio/
-│   └── *.ogg
+│   └── *.wav | *.ogg
 └── video/
     └── *.webm
 ```
+
+- `audio/` accepts both `.wav` and `.ogg` (browsers decode PCM `.wav` natively via Web Audio API, removing any `ffmpeg` dependency from the Python stdlib pipeline).
 
 ---
 
@@ -42,7 +44,7 @@ This document defines the strict interface between `pipeline/` (offline exporter
 
 ```json
 {
-  "contractVersion": "1.1",
+  "contractVersion": "1.2",
   "exportVersion": 1,
   "defaultLevel": "ruined_village",
   "levels": ["ruined_village"],
@@ -62,7 +64,7 @@ This document defines the strict interface between `pipeline/` (offline exporter
 }
 ```
 
-- `contractVersion`: Must be `"1.1"`.
+- `contractVersion`: Must be `"1.2"` (runtime remains compatible with `"1.1"` mock bundles).
 - `defaultLevel`: Initial `<level_id>` loaded on boot.
 - `levels`: List of available level IDs (must match `levels/<level_id>/`).
 - `fallbacks`: Signals runtime fallback strategy when animations or cutscenes are missing.
@@ -148,7 +150,7 @@ Each entity has:
 | --- | --- | --- |
 | `enemy_spider` | Low-profile melee enemy | `hp`, `aggroRadius`, `patrolRadius` |
 | `enemy_scavenger` | Standard humanoid/scavenger melee | `hp`, `aggroRadius`, `patrolRadius` |
-| `enemy_wartok` | Heavy melee enemy (supports friendly fire) | `hp`, `aggroRadius`, `friendlyFire` |
+| `enemy_wartok` | Heavy melee enemy (mapped from Riot `Orc`, RFL `0x31`; supports friendly fire) | `hp`, `aggroRadius`, `friendlyFire`, `variant` (`"leather" \| "plate"`) |
 | `pickup_weapon` | Equipable melee/ranged weapon | `weaponId` |
 | `pickup_potion` | Restores HP | `healAmount` |
 | `pickup_key` | Key item for locked doors/levers | `keyId` |
@@ -159,6 +161,8 @@ Each entity has:
 | `prop_static` | Non-interactive decorative mesh | `collidable` |
 | `prop_destructible` | Breakable crate/barrel | `hp`, `drops`: `[{ "type", "params", "chance" }]` |
 | `light_torch` | Cheap dynamic point light for night visibility | `color`, `intensity`, `distance`, `flicker` |
+
+> **Note (`enemy_wartok`):** Maps from Riot Engine `Orc` classes (RFL `0x31`) using `params.variant: "leather" | "plate"` (`Orc Leather` / `Orc Plate`).
 
 #### Reserved Entity Types (M2+)
 | Type | Purpose | Common `params` |

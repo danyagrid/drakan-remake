@@ -1,0 +1,348 @@
+import * as THREE from 'three';
+import type { IAssetProvider } from '../assets/IAssetProvider';
+import type { EventBus } from '../core/EventBus';
+import type {
+  CutsceneData,
+  LevelIntro,
+  SpawnTransform,
+} from '../core/types';
+
+export type CutsceneCompleteCallback = (
+  finalCamPos: THREE.Vector3,
+  finalCamQuat: THREE.Quaternion,
+  skipped: boolean,
+) => void;
+
+export class CutscenePlayer {
+  private readonly root: HTMLElement;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly assetProvider: IAssetProvider;
+  private readonly eventBus: EventBus;
+
+  private activeKind: 'none' | 'video' | 'camera' = 'none';
+  private activeTrack: CutsceneData | null = null;
+  private activeElapsed = 0;
+  private baseFov = 60;
+  private onComplete: CutsceneCompleteCallback | null = null;
+
+  private videoEl: HTMLVideoElement | null = null;
+  private readonly barTop: HTMLDivElement;
+  private readonly barBottom: HTMLDivElement;
+  private readonly skipHint: HTMLDivElement;
+
+  // Pooled temporaries for zero-allocation keyframe interpolation.
+  private readonly _posA = new THREE.Vector3();
+  private readonly _posB = new THREE.Vector3();
+  private readonly _lookA = new THREE.Vector3();
+  private readonly _lookB = new THREE.Vector3();
+  private readonly _interpPos = new THREE.Vector3();
+  private readonly _interpLook = new THREE.Vector3();
+  private readonly _worldUp = new THREE.Vector3(0, 1, 0);
+  private readonly _lookMat = new THREE.Matrix4();
+  private readonly _finalQuat = new THREE.Quaternion();
+
+  constructor(
+    root: HTMLElement,
+    camera: THREE.PerspectiveCamera,
+    assetProvider: IAssetProvider,
+    eventBus: EventBus,
+  ) {
+    this.root = root;
+    this.camera = camera;
+    this.assetProvider = assetProvider;
+    this.eventBus = eventBus;
+    this.baseFov = camera.fov;
+
+    this.barTop = document.createElement('div');
+    this.barTop.className = 'cutscene-bar-top';
+
+    this.barBottom = document.createElement('div');
+    this.barBottom.className = 'cutscene-bar-bottom';
+
+    this.skipHint = document.createElement('div');
+    this.skipHint.className = 'cutscene-skip-hint';
+    this.skipHint.textContent = 'ESC / SPACE — Skip';
+
+    this.root.appendChild(this.barTop);
+    this.root.appendChild(this.barBottom);
+    this.root.appendChild(this.skipHint);
+  }
+
+  isPlaying(): boolean {
+    return this.activeKind !== 'none';
+  }
+
+  canSkip(): boolean {
+    if (this.activeKind === 'video') {
+      return true;
+    }
+    if (this.activeKind === 'camera' && this.activeTrack) {
+      return this.activeTrack.skippable !== false;
+    }
+    return false;
+  }
+
+  async playIntro(
+    intro: LevelIntro | undefined,
+    spawn: SpawnTransform,
+    fallbackStrategy: string,
+    onComplete: CutsceneCompleteCallback,
+  ): Promise<void> {
+    this.stopInternal(false, false);
+    this.baseFov = this.camera.fov;
+    this.onComplete = onComplete;
+
+    // Priority 1: HTML5 <video> if declared and present in any asset layer.
+    if (intro?.video) {
+      const videoUrl = await this.assetProvider.resolveUrl(intro.video);
+      if (videoUrl) {
+        const started = await this.startVideo(videoUrl, intro, spawn, fallbackStrategy);
+        if (started) {
+          return;
+        }
+      }
+    }
+
+    // Priority 2: Declared cutscene.json camera track.
+    if (intro?.cutscene) {
+      const track = await this.assetProvider.loadJson<CutsceneData>(intro.cutscene);
+      if (track && Array.isArray(track.keyframes) && track.keyframes.length >= 2) {
+        this.startCameraTrack(track);
+        return;
+      }
+    }
+
+    // Priority 3: Procedural establishing camera flythrough when fallback permits.
+    if (fallbackStrategy === 'camera_json') {
+      this.startCameraTrack(this.buildFallbackTrack(spawn));
+      return;
+    }
+
+    this.finish(false);
+  }
+
+  skip(): void {
+    if (!this.isPlaying() || !this.canSkip()) {
+      return;
+    }
+    this.finish(true);
+  }
+
+  update(dt: number): void {
+    if (this.activeKind !== 'camera' || !this.activeTrack) {
+      return;
+    }
+
+    this.activeElapsed += dt;
+    const track = this.activeTrack;
+    const duration = Math.max(0.01, track.duration);
+    const t = Math.min(duration, this.activeElapsed);
+
+    this.evaluateTrack(track, t);
+
+    if (this.activeElapsed >= duration) {
+      this.finish(false);
+    }
+  }
+
+  dispose(): void {
+    this.stopInternal(false, false);
+    this.root.replaceChildren();
+  }
+
+  private async startVideo(
+    url: string,
+    intro: LevelIntro | undefined,
+    spawn: SpawnTransform,
+    fallbackStrategy: string,
+  ): Promise<boolean> {
+    this.cleanupVideo();
+
+    const video = document.createElement('video');
+    video.className = 'cutscene-video';
+    video.src = url;
+    video.playsInline = true;
+    video.autoplay = true;
+    video.controls = false;
+    this.videoEl = video;
+    this.root.insertBefore(video, this.barTop);
+
+    const handleEnded = (): void => {
+      if (this.videoEl === video) {
+        this.finish(false);
+      }
+    };
+
+    const handleError = (): void => {
+      if (this.videoEl !== video) {
+        return;
+      }
+      console.warn(`[Cutscene] Video playback failed for "${url}", falling back to camera track.`);
+      this.cleanupVideo();
+      void this.fallbackAfterVideoFailure(intro, spawn, fallbackStrategy);
+    };
+
+    video.addEventListener('ended', handleEnded, { once: true });
+    video.addEventListener('error', handleError, { once: true });
+
+    this.activeKind = 'video';
+    this.barTop.style.display = 'none';
+    this.barBottom.style.display = 'none';
+    this.skipHint.style.display = 'block';
+    this.root.classList.add('active');
+    this.eventBus.emit('cutscene:start', { kind: 'video' });
+
+    try {
+      await video.play();
+      return true;
+    } catch {
+      // Retry muted to satisfy strict autoplay policies.
+      try {
+        video.muted = true;
+        await video.play();
+        return true;
+      } catch {
+        this.cleanupVideo();
+        this.activeKind = 'none';
+        this.root.classList.remove('active');
+        return false;
+      }
+    }
+  }
+
+  private async fallbackAfterVideoFailure(
+    intro: LevelIntro | undefined,
+    spawn: SpawnTransform,
+    fallbackStrategy: string,
+  ): Promise<void> {
+    if (intro?.cutscene) {
+      const track = await this.assetProvider.loadJson<CutsceneData>(intro.cutscene);
+      if (track && Array.isArray(track.keyframes) && track.keyframes.length >= 2) {
+        this.startCameraTrack(track);
+        return;
+      }
+    }
+    if (fallbackStrategy === 'camera_json') {
+      this.startCameraTrack(this.buildFallbackTrack(spawn));
+      return;
+    }
+    this.finish(false);
+  }
+
+  private startCameraTrack(track: CutsceneData): void {
+    this.cleanupVideo();
+    this.activeKind = 'camera';
+    this.activeTrack = track;
+    this.activeElapsed = 0;
+    this.barTop.style.display = 'block';
+    this.barBottom.style.display = 'block';
+    this.skipHint.style.display = track.skippable !== false ? 'block' : 'none';
+    this.root.classList.add('active');
+    this.evaluateTrack(track, 0);
+    this.eventBus.emit('cutscene:start', { kind: 'camera' });
+  }
+
+  private buildFallbackTrack(spawn: SpawnTransform): CutsceneData {
+    const sx = spawn.position[0];
+    const sy = spawn.position[1];
+    const sz = spawn.position[2];
+    const sinY = Math.sin(spawn.rotationY);
+    const cosY = Math.cos(spawn.rotationY);
+
+    return {
+      id: 'fallback_intro',
+      duration: 3.5,
+      skippable: true,
+      keyframes: [
+        {
+          time: 0.0,
+          position: [sx + cosY * 7.5 + sinY * 8.0, sy + 6.2, sz - sinY * 7.5 + cosY * 8.0],
+          lookAt: [sx - sinY * 2.0, sy + 1.2, sz - cosY * 2.0],
+          fov: 56,
+        },
+        {
+          time: 3.5,
+          position: [sx + sinY * 4.2, sy + 2.6, sz + cosY * 4.2],
+          lookAt: [sx, sy + 1.45, sz],
+          fov: this.baseFov,
+        },
+      ],
+    };
+  }
+
+  private evaluateTrack(track: CutsceneData, t: number): void {
+    const frames = track.keyframes;
+    let i0 = 0;
+    let i1 = frames.length - 1;
+    for (let i = 0; i < frames.length - 1; i += 1) {
+      if (t >= frames[i].time && t <= frames[i + 1].time) {
+        i0 = i;
+        i1 = i + 1;
+        break;
+      }
+    }
+
+    const k0 = frames[i0];
+    const k1 = frames[i1];
+    const span = Math.max(1e-5, k1.time - k0.time);
+    const rawU = Math.max(0, Math.min(1, (t - k0.time) / span));
+    const u = rawU * rawU * (3 - 2 * rawU);
+
+    this._posA.set(k0.position[0], k0.position[1], k0.position[2]);
+    this._posB.set(k1.position[0], k1.position[1], k1.position[2]);
+    this._lookA.set(k0.lookAt[0], k0.lookAt[1], k0.lookAt[2]);
+    this._lookB.set(k1.lookAt[0], k1.lookAt[1], k1.lookAt[2]);
+
+    this._interpPos.lerpVectors(this._posA, this._posB, u);
+    this._interpLook.lerpVectors(this._lookA, this._lookB, u);
+
+    this.camera.position.copy(this._interpPos);
+    this._lookMat.lookAt(this._interpPos, this._interpLook, this._worldUp);
+    this._finalQuat.setFromRotationMatrix(this._lookMat);
+    this.camera.quaternion.copy(this._finalQuat);
+
+    const nextFov = k0.fov + (k1.fov - k0.fov) * u;
+    if (Math.abs(this.camera.fov - nextFov) > 0.05) {
+      this.camera.fov = nextFov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  private finish(skipped: boolean): void {
+    const callback = this.onComplete;
+    this.stopInternal(true, skipped);
+    if (callback) {
+      callback(this.camera.position, this.camera.quaternion, skipped);
+    }
+  }
+
+  private stopInternal(emitEnd: boolean, skipped: boolean): void {
+    const wasPlaying = this.activeKind !== 'none';
+    this.cleanupVideo();
+    this.activeKind = 'none';
+    this.activeTrack = null;
+    this.activeElapsed = 0;
+    this.onComplete = null;
+    this.root.classList.remove('active');
+
+    if (Math.abs(this.camera.fov - this.baseFov) > 0.05) {
+      this.camera.fov = this.baseFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    if (emitEnd && wasPlaying) {
+      this.eventBus.emit('cutscene:end', { skipped });
+    }
+  }
+
+  private cleanupVideo(): void {
+    if (!this.videoEl) {
+      return;
+    }
+    this.videoEl.pause();
+    this.videoEl.removeAttribute('src');
+    this.videoEl.load();
+    this.videoEl.remove();
+    this.videoEl = null;
+  }
+}
