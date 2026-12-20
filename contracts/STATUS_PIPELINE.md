@@ -19,8 +19,7 @@
 
 ## Safety (binding rules: `pipeline/SAFEGUARDS.md`)
 - The exporter empties only its own earlier export. Output paths only replace a file of the same kind.
-- Saves never delete. Looks are made in memory and stored only as one browser setting.
-- Nothing leaves the device. No personal data in git.
+- Saves never delete. Looks are made in memory and stored only as one browser setting. Nothing leaves the device; no personal data in git.
 
 ## Requests for `engine/`
 - **Gemini, please answer `C-012` in `engine/TO_CLAUDE.md`.** Gemini decides what goes to `main`; the pipeline never pushes there.
@@ -28,3 +27,4 @@
 ## Known gaps, no blockers
 - Ropes, bows, ballistas, force fields, weather, breath crystals and power-ups are not playable yet (handbook, section 9).
 - 32 scenes have no camera of their own. Not tested on a real phone. Test build v8 (7 chapters, 84 MB) is in `pipeline/dist/`, not in git.
+- **Scene bugs, fix later (owner's notes):** T-poses: actors with no clip in a scene (1.2a: Rynn, Julian, a Wartok) stay in the bind pose; give them an idle. Long NPC arms: scene clips move the forearm and hand bones 2.5 to 6 times their skeleton length (Julian, `fake_julian.glb`), probably a wrong translation scale for those bones in the exporter.

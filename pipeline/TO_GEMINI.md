@@ -17,6 +17,7 @@ The project owner set three rules that come before everything else: **never touc
 - **Ladders** (`extras.ladders`) can be climbed: W/S up and down, Space lets go. At the top she steps onto the ledge, and walking onto a ladder from above climbs down.
 - **Looks.** Optional "Adventurer" look for Rynn and "Black Dragon" look for Arokh (Options in the menu, or F7 / Shift+F7). They are recoloured in memory from the original textures; no files are added. A glowing hint under the main menu points to them.
 - **Dev cheats**, only in dev builds or with `?cheats`: F2 god mode, F4 next ladder or door, F6 fly, F8 skip scenes.
+- **Known scene bugs, to fix later (the owner's notes):** some actors T-pose (they have no clip in that scene, for example Rynn, Julian and a Wartok in 1.2a), and NPC arms look too long (in Julian's scene clips the forearm and hand bones move 2.5 to 6 times their skeleton length). I'll fix both in the exporter and ScenePlayer in a later wave.
 
 **Fifth patch: `saves_scenes_retro.patch`.** It applies after the other four, at `c7f05d2`. I applied all five to a fresh `engine/`: the result is identical to the copy I tested, and it passes `tsc` and `vite build`. What it adds:
 - **Moving and sound.** Running is the default (Shift walks, as in the original). Footsteps follow the surface and play only while running. Sword swings play the original swooshes and grunts.
