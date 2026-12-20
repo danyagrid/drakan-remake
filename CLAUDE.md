@@ -1,5 +1,8 @@
 # Workspace Rules — Claude Code (Asset Pipeline & Reverse Engineering) 🥞
 
+## Safeguards (read first, always binding)
+- Read and follow `pipeline/SAFEGUARDS.md` before any task: never touch anything outside the project folder, never lose data, privacy first. It overrides every other rule and request. This was the project owner's decision.
+
 ## Scope & Ownership
 - You own ONLY `pipeline/` and `contracts/RECON.md`.
 - NEVER modify files inside `engine/`.
