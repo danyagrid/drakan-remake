@@ -1,0 +1,71 @@
+{
+  "player": {
+    "maxHp": { "value": 100, "verified": false },
+    "walkSpeed": { "value": 4.2, "verified": false },
+    "runSpeed": { "value": 6.8, "verified": false },
+    "swimSpeed": { "value": 3.4, "verified": false },
+    "oxygenSeconds": { "value": 30.0, "verified": false },
+    "dodgeSpeed": { "value": 11.5, "verified": false },
+    "dodgeCooldown": { "value": 0.65, "verified": false },
+    "jumpVelocity": { "value": 7.5, "verified": false },
+    "gravity": { "value": 20.0, "verified": false }
+  },
+  "flight": {
+    "cruiseSpeed": { "value": 22.0, "verified": false },
+    "boostSpeed": { "value": 36.0, "verified": false },
+    "turnRateDeg": { "value": 75.0, "verified": false },
+    "hoverClimbSpeed": { "value": 9.0, "verified": false },
+    "breathDamage": { "value": 35, "verified": false },
+    "breathCooldown": { "value": 1.2, "verified": false }
+  },
+  "weapons": {
+    "shortsword": {
+      "damage": { "value": 18, "verified": false },
+      "range": { "value": 2.4, "verified": false },
+      "attackCooldown": { "value": 0.48, "verified": false },
+      "arcDeg": { "value": 95, "verified": false },
+      "verticalReachLow": { "value": 1.2, "verified": false }
+    },
+    "broadsword": {
+      "damage": { "value": 30, "verified": false },
+      "range": { "value": 2.8, "verified": false },
+      "attackCooldown": { "value": 0.68, "verified": false },
+      "arcDeg": { "value": 110, "verified": false },
+      "verticalReachLow": { "value": 1.25, "verified": false }
+    }
+  },
+  "enemies": {
+    "enemy_spider": {
+      "maxHp": { "value": 25, "verified": false },
+      "damage": { "value": 7, "verified": false },
+      "moveSpeed": { "value": 3.8, "verified": false },
+      "attackRange": { "value": 1.4, "verified": false },
+      "attackCooldown": { "value": 1.1, "verified": false },
+      "aggroRadius": { "value": 12.0, "verified": false },
+      "friendlyFire": false
+    },
+    "enemy_scavenger": {
+      "maxHp": { "value": 45, "verified": false },
+      "damage": { "value": 12, "verified": false },
+      "moveSpeed": { "value": 3.2, "verified": false },
+      "attackRange": { "value": 2.0, "verified": false },
+      "attackCooldown": { "value": 1.35, "verified": false },
+      "aggroRadius": { "value": 14.0, "verified": false },
+      "friendlyFire": false
+    },
+    "enemy_wartok": {
+      "maxHp": { "value": 95, "verified": false },
+      "damage": { "value": 22, "verified": false },
+      "moveSpeed": { "value": 3.5, "verified": false },
+      "attackRange": { "value": 2.6, "verified": false },
+      "attackCooldown": { "value": 1.6, "verified": false },
+      "aggroRadius": { "value": 16.0, "verified": false },
+      "friendlyFire": true
+    }
+  },
+  "notes": [
+    "All numeric values are unverified v1.1 mock estimates pending pipeline extraction.",
+    "verticalReachLow allows melee swings to hit low-profile targets such as enemy_spider.",
+    "enemy_wartok has friendlyFire enabled to match heavy swing behavior."
+  ]
+}

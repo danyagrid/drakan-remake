@@ -1,0 +1,126 @@
+{
+  "id": "ruined_village",
+  "displayName": "Ruined Village",
+  "modesAllowed": ["on_foot"],
+  "lighting": {
+    "timeOfDay": "night",
+    "ambientColor": "#1e2738",
+    "fogColor": "#0c111a",
+    "fogNear": 18,
+    "fogFar": 95
+  },
+  "intro": {
+    "video": "video/intro.webm",
+    "cutscene": "levels/ruined_village/cutscene.json"
+  },
+  "chunks": [
+    {
+      "id": "main",
+      "mesh": "levels/ruined_village/world.glb",
+      "collision": true,
+      "bounds": [[-500, -100, -500], [500, 500, 500]]
+    }
+  ],
+  "spawns": {
+    "player": { "position": [0, 1, 0], "rotationY": 0 },
+    "arokh": null
+  },
+  "waterVolumes": [
+    {
+      "id": "water_tunnel_01",
+      "bounds": [[-6, -3, -26], [6, 0.2, -14]],
+      "surfaceY": 0.0
+    }
+  ],
+  "entities": [
+    {
+      "id": "weapon_shortsword_01",
+      "type": "pickup_weapon",
+      "className": "weapon_shortsword",
+      "position": [1.5, 0.5, -2.5],
+      "rotation": [0, 0.4, 0],
+      "scale": [1, 1, 1],
+      "model": "models/shortsword.glb",
+      "params": { "weaponId": "shortsword" }
+    },
+    {
+      "id": "barrel_01",
+      "type": "prop_destructible",
+      "className": "prop_barrel",
+      "position": [-2.5, 0.0, -4.0],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "model": "models/barrel.glb",
+      "params": {
+        "hp": 15,
+        "drops": [
+          {
+            "type": "pickup_potion",
+            "chance": 1.0,
+            "params": { "healAmount": 35 }
+          }
+        ]
+      }
+    },
+    {
+      "id": "lever_01",
+      "type": "lever",
+      "className": "original_riot_class",
+      "position": [10.0, 1.0, -4.0],
+      "rotation": [0, 1.57, 0],
+      "scale": [1, 1, 1],
+      "model": "models/lever.glb",
+      "params": { "targetId": "gate_01", "requiresKey": null }
+    },
+    {
+      "id": "gate_01",
+      "type": "door",
+      "className": "original_riot_door",
+      "position": [10.0, 0.0, -10.0],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "model": "models/gate.glb",
+      "params": { "locked": true, "requiresKey": null, "openOffset": [0, 3.5, 0] }
+    },
+    {
+      "id": "spider_01",
+      "type": "enemy_spider",
+      "className": "monster_spider",
+      "position": [-4.0, 0.0, -9.0],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "model": "models/spider.glb",
+      "params": { "hp": 25, "aggroRadius": 12.0, "patrolRadius": 4.0 }
+    },
+    {
+      "id": "wartok_01",
+      "type": "enemy_wartok",
+      "className": "monster_wartok",
+      "position": [6.0, 0.0, -18.0],
+      "rotation": [0, 3.14, 0],
+      "scale": [1, 1, 1],
+      "model": "models/wartok.glb",
+      "params": { "hp": 95, "aggroRadius": 16.0, "friendlyFire": true }
+    },
+    {
+      "id": "torch_01",
+      "type": "light_torch",
+      "className": "light_torch",
+      "position": [2.0, 2.4, -3.5],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "model": "models/torch.glb",
+      "params": { "color": "#ff9944", "intensity": 2.2, "distance": 14.0, "flicker": true }
+    },
+    {
+      "id": "torch_02",
+      "type": "light_torch",
+      "className": "light_torch",
+      "position": [9.0, 2.4, -5.0],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "model": "models/torch.glb",
+      "params": { "color": "#ff9944", "intensity": 2.2, "distance": 14.0, "flicker": true }
+    }
+  ]
+}

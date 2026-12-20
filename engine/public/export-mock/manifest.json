@@ -1,0 +1,22 @@
+{
+  "contractVersion": "1.1",
+  "exportVersion": 1,
+  "defaultLevel": "ruined_village",
+  "levels": ["ruined_village"],
+  "fallbacks": {
+    "animations": "fallback_procedural",
+    "cutscenes": "camera_json"
+  },
+  "stats": {
+    "ruined_village": {
+      "triangles": 0,
+      "entities": 8,
+      "bboxMin": [-500, -100, -500],
+      "bboxMax": [500, 500, 500]
+    }
+  },
+  "files": [
+    "balance.json",
+    "levels/ruined_village/level.json"
+  ]
+}
