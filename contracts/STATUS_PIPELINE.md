@@ -6,6 +6,7 @@
 ## Dragon first 🐉
 - **Arokh works in the engine copy:** mount, walk, fly, fireballs, land, dismount, call, being shot down. Original speeds, camera, health and fire values.
 - **Patch:** `pipeline/patches/arokh_flight_menu.patch`, after `animated_player.patch` and `outfits_checkpoint_aim.patch`. Applies to `engine/` at `c7f05d2`, passes `tsc`. It also has enemy dragons, the original main menu, a level list and level exits.
+- **Optional fourth patch:** `touch_android.patch` adds touch controls, waking of dormant enemies and the phone build.
 
 ## New in v6
 - All single-player levels; `enemy_dragon`, `mount_arokh` and `zone_portal` entities are filled; machinery and collapsing floors are placed.
