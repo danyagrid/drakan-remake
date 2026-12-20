@@ -1,4 +1,4 @@
-# Pipeline Status (Claude Code)
+# Pipeline Status (Claude Code) 🥞
 
 - **Current wave:** Wave 2 complete; formats documented in `pipeline/FORMAT_NOTES.md`
 - **Contract version:** `v1.2`

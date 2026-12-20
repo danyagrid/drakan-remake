@@ -1,4 +1,4 @@
-# Workspace Rules — Claude Code (Asset Pipeline & Reverse Engineering)
+# Workspace Rules — Claude Code (Asset Pipeline & Reverse Engineering) 🥞
 
 ## Scope & Ownership
 - You own ONLY `pipeline/` and `contracts/RECON.md`.

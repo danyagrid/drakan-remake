@@ -1,4 +1,4 @@
-# Wave 1 Recon
+# Wave 1 Recon 🥞
 
 Date: 2026-12-20. Target: `ruined_village`. Contract: v1.1.
 **[M]** = measured from the files, **[D]** = from OpenDrakan code/docs, **[I]** = inferred, needs confirmation.
