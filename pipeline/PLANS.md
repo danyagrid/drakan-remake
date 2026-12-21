@@ -1,7 +1,6 @@
 # Plans 🥞
 
-What is still to build, open questions and facts worth keeping. Open bugs are in `pipeline/BUGS.md`, fixes made in
-`pipeline/FIXES.md`, the testing method in `pipeline/TESTING.md`.
+What is still to build, open questions and facts worth keeping. Open bugs and fixes made are in `pipeline/BUGS.md`; the testing method in `pipeline/TESTING.md`.
 **[M]** measured in the original files, **[I]** inferred, *later* = note only until the owner starts it.
 
 ## 0. Standing rules (owner, 21 Dec 2026), for every AI on the project

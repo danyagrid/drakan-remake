@@ -20,7 +20,7 @@ Keep it simple. Goal: find what the player would see, before the owner does.
 5. Write each bug in `pipeline/BUGS.md` (bugs only, no fixes): scene, time, actor, what is wrong, seen/measured, cause or
    "unknown", and whether it differs from the original.
 6. Give the owner a numbered list and let them choose what to fix.
-7. After a fix: rerun the same check and look at the same moment again; move the bug to `pipeline/FIXES.md`.
+7. After a fix: rerun the same check and look at the same moment again; move the bug to part B (fixes made) of `pipeline/BUGS.md`.
 
 ## Character behaviour (after every gameplay fix)
 A fix can break the controls around it (Wave 5D: blocking broke after other fixes). After any change to combat,
