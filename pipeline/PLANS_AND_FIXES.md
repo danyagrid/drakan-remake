@@ -26,27 +26,49 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
   Fixed in Step 2A: exact place (last firm ground while in the air), flight and Arokh, seen scenes; old saves still load.
 - **Dark ground, queued by the owner for later.** A lamp bake was written and shelved (`pipeline/tmp/lamp_bake_shelved.diff`,
   not in git): COLOR_0 0.75..1.0 from the 100 static lamps (class 0x84) plus night ambient x2.7 instead of x2. Needs a
-  visual check against the original before it ships. (Julian's yard in Ruined Village): textures and vertex colours are fine; the original bakes its
+  visual check against the original before it ships. Wave 4B: re-applied and looked at (Julian's house and yard, v9b
+  vs bake); not convincing enough to ship (it mostly darkens unlit ground by 25 % and brightens the ambient by 35 %,
+  lamps add at most +25 %; no same-spot side by side was done). Shelved again: `pipeline/tmp/lamp_bake_shelved_v2.diff`.
+  Next try: same camera spot in both bundles, plus a screenshot of the original at night. (Julian's yard in Ruined Village): textures and vertex colours are fine; the original bakes its
   static lamps into the level surfaces [I]. Bake their light into vertex colours of `world.glb`, compare with the original.
 - ~~**Arokh:** fireballs follow the mouse even when his head looks elsewhere; he can fly into water; he appears next to
   Rynn out of nowhere instead of flying in.~~ Fixed in Step 2A: 32° fire cone at his head, held 1.2 m above water,
   5 s fly-in from the sky ahead of Rynn.
 - ~~**Actions work during scenes** (owner): Rynn can walk, attack and grunt while a scene plays (Tuiri in Alwarren).~~
   Fixed in Step 2A and tested (Tuiri's soul crystal scene: no movement, no saving; controls back after).
-- **No fall damage** (owner): the original values (12.4 / 19 m/s) are in `balance.json`, the engine ignores them.
-- **No death animation for Rynn** (owner): she has a `death` clip; play it, then the death screen.
-- **Stairs are unusable right now** (owner, 21 Dec 2026). Later, not in Step 2A. Find where and how (stuck, falls through,
-  bounces); likely step height and ground snapping in `OnFootMode` / `CollisionWorld`.
+- ~~**No fall damage** (owner): the original values (12.4 / 19 m/s) are in `balance.json`, the engine ignores them.~~
+  Done in Wave 3.5 (Gemini): read from `balance.json`, none in water.
+- ~~**No death animation for Rynn** (owner): she has a `death` clip; play it, then the death screen.~~ Done in Wave 3.5.
+- ~~**Stairs are unusable right now** (owner, 21 Dec 2026).~~ Wave 3.5: step height 0.52 m, lifted capsule sweep and
+  tread probe. Wave 4B: all 14 ladders of 5 levels climb up onto their ledge and back down (likely the same fix).
 - ~~**Missing assets:** some swords and some textures do not show.~~ Step 2A audit: no referenced model file missing, no
   untextured material, flat textures only on editor markers and intro logo parts; Wartoks carry their class weapon.
   Fixed: the ladder models were never drawn (now in `world_visual`, no collision). Still open: 3 Ruined Village Wartoks
   override the class weapon per object (one other weapon, two none); weapons stored off-map (390 m up) are the
   enemies' drops ("Death Items Discarded"), not exported yet. Owner: please name any sword or texture still missing.
   Also the ladder models (owner): the climbing strips are there, the visible ladders are not. Check in the exporter.
-- ~~**Closed iron gates let Rynn through** (Mines)~~: Step 2A gives doors a solid box; 5 of 6 test walks stop. Open: one
-  side of Mines `gate_iron_02`.
+  Wave 4B: done. Per-object weapons are exported (`wartok_leather_unarmed`, `troll_hammer`, ... models), and the
+  "Death Items Discarded" (potions, keys) drop when the enemy dies. The weapons stored 390 m up are **not** drops:
+  no enemy refers to them and "Drop Weapon?" is 0 in every class, so the original drops no weapons; what they are for
+  is still open (likely spare copies for scenes or the editor).
+- ~~**Closed iron gates let Rynn through** (Mines)~~: Step 2A gives doors a solid box; 5 of 6 test walks stop. ~~Open: one
+  side of Mines `gate_iron_02`.~~ Wave 4B: not one-sided. The four cell gates (`gate_iron_02..05`, own `Open Direction`
+  3) hang raised over their gateways and slide **down** to open; the exporter lifted them 3 m instead. Now `openOffset`
+  is -3 m for direction 3 and the engine keeps a blocker in the gateway while such a gate is down.
+  They are a trap: trigger 540 starts timers 541-544 (0.5-2 s) that drop them one by one, timer 546 raises them again.
+  Level logic timers are not run by the engine yet, so the trap does not fire (section 2, item 4).
+  They are a trap: trigger 540 starts timers 541-544 (0.5-2 s) that drop them one by one, timer 546 raises them again.
+  Level logic timers are not run by the engine yet, so the trap does not fire (section 2, item 4).
 - ~~**Wartoks face away from Rynn**~~: Step 2A, placed rotations like (180°, y, 180°) turned the model mirrored; fixed.
 - ~~**Mock objectives in the real game** (break a barrel, defeat 30 enemies)~~: only the level's own goals now.
+- **Scene cameras go through walls** (owner, 21 Dec 2026): in cutscenes the camera passes through level geometry and
+  shows the outside of the map. Check how the original keeps its scene camera inside (camera paths of the scene files,
+  any clipping or collision of the camera), then keep the camera inside the map (e.g. pull it in front of the first
+  wall between the look-at point and the camera) while the original camera paths and actor animations stay as they
+  are. Engine side: `engine/src/cutscene/`. Later task, not in Wave 4B.
+- **Enemy health bars look wrong** (owner, 21 Dec 2026): remove or redo the floating bars over enemies (added on the
+  engine side; drawn in `engine/src/gameplay/EnemyAI.ts`). First check what the original shows over enemies (if
+  anything) and match it. Later task.
 - **Values that differ from the original [M]:**
 
   | Value | Original | Remake |
@@ -57,12 +79,16 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
   | Camera distance / height | 2.15 / 0.68 m | not exported |
   | Wartok low attack / Rynn swing | 0.93 s / 0.87-0.93 s | estimated cooldowns |
   | ~~Rynn block~~ | ~~75 % less damage~~ | ~~exported since v3~~ |
-  | Enemy sight | cone `fieldOfViewDeg` (e.g. 100) + shorter `hearingRadius` | `EnemyAI` checks no direction, notices Rynn from behind at 28-70 m |
+  | ~~Chain Mail / Wartok Plate~~ | ~~20 % / 40 %~~ | ~~Wave 3.5: exact `armorValue` %, plate 40 %~~ |
+  | ~~Fall damage~~ | ~~12.4 / 19 m/s~~ | ~~Wave 3.5: read from `balance.json`~~ |
+  | ~~Enemy sight~~ | ~~cone `fieldOfViewDeg` + shorter `hearingRadius`~~ | ~~Wave 4B: cone + line of sight, hearing only when Rynn runs, always within 2.2 m~~ |
+  | Arokh flame energy | unknown | 25 energy/s, an estimate (`RETAIL_FLAME` in `FlightMode.ts`); stream speed, length, tick and damage are the original's |
 
 ## 2. Gameplay still missing (engine order agreed in `G-001`)
 1. **Ruined Village like the original:** ~~`dormant` + trigger `targets` (ambushes: 19 hidden enemies with one
-   waypoint), hinged doors (`openAngle`)~~, armour 0-100 and Wartok Plate 40 %, fall damage, enemy senses, patrols
-   (`waypoints`, `loopTo`), fleeing (`fleeBelowHp`).
+   waypoint), hinged doors (`openAngle`), armour 0-100 and Wartok Plate 40 %, fall damage (Wave 3.5), enemy senses, patrols
+   (`waypoints`, `loopTo`), fleeing (`fleeBelowHp`) (Wave 4B, tested in Ruined Village)~~. Enemies with senses but no
+   path now stand guard (no random wander).
 2. **Rynn:** ~~animated player, outfits (`bodyModel`), checkpoints, attack aim, jump/air/land clips~~, ladders (see section 1).
    Unused clips she has: `strafe_l`, `strafe_r`, `backpedal`, `tread`, `drown`.
 3. ~~**Scenes:** `intro.scene` and `next` chains, trigger `params.cutscenes` with voices and captions.~~ (T-poses: section 1)
@@ -92,7 +118,9 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
 ## 4. Planned features (*later*)
 - ~~Arokh only once the story reaches him (Ruined Village: after his awakening); before that T does nothing.~~ Done in
   Step 2A (T says "Arokh is not with you yet"; cheats still call him).
-- Arokh's flame breath: right mouse button, short-range splash of fire, next to the fireball on the left.
+- ~~Arokh's flame breath: right mouse button, short-range splash of fire, next to the fireball on the left.~~ Wave 4B:
+  hold RMB; the original `flame_breath_stream` (28 m/s, 20 m, a link every 0.05 s) from the jaw, aimed like the
+  fireballs, drains energy, burns enemies, looped sound. Tested: a Wartok at 4 m dies in 2 s, 30 energy used.
 - ~~Empty hands: no weapon at all, next to weapon switching.~~ Step 2A: V cycles weapons then empty hands (no swoosh, no arc).
 - Rynn's flip: a somersault with the mouse while crouching (check the original's keys and clip).
 - Rynn's item animations: drinking a potion, drawing and putting away a sword (check the original's clips).
@@ -100,7 +128,9 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
 - Body physics in combat: hit reactions (knockback, stagger, pushing), ragdoll-like falls for the dead.
 - Breaking barrels and crates: pieces that fly, bounce off ground and walls, and settle (today: spinning debris that
   ignores the level).
-- Loading screen like the original's level picture, with progress.
+- ~~Loading screen like the original's level picture, with progress.~~ Wave 4A (Gemini). Audit: dragon.rrc has only a
+  generic "Loading..." banner (1400) and a placeholder thumbnail (1401); intro, riftworld and ruined_village_book have
+  no map or loading picture of their own.
 - Health bar checked against the original (Rynn's orb, enemy health).
 - Cheats in the normal build (F2 god, F4 next ladder or door, F6 fly, F8 skip scenes), listed under F1.
 - Start-up intro: a short, skippable spinning circle with the Claude logo, drawn by us, following Anthropic's brand rules.

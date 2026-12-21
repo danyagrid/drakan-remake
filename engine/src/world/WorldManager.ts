@@ -162,6 +162,22 @@ export class WorldManager {
     const parts = this.buildDistinctPlaceholder(def, bodyPivot, this.spawnedEntities.length);
     this.rootGroup.add(root);
     this.loadedRoots.push(root);
+    if (def.model) {
+      // A drop with an exported model (an enemy's potion or key): show it once loaded, the placeholder until then.
+      void this.assetProvider.loadGltf(def.model).then((gltf) => {
+        if (!gltf || !root.parent) {
+          return;
+        }
+        bodyPivot.clear();
+        const obj = gltf.scene.clone(true);
+        obj.traverse((child) => {
+          if ((child as THREE.Mesh).isMesh) {
+            child.castShadow = true;
+          }
+        });
+        bodyPivot.add(obj);
+      });
+    }
 
     const spawned: SpawnedEntity = {
       def,

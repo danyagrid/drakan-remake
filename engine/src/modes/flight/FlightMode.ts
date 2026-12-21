@@ -25,7 +25,36 @@ export interface FlightHooks {
   crashed(): void;
   /** The water surface under (x, z), or -Infinity: Arokh stays above it. */
   waterSurfaceAt(x: number, z: number, belowY: number): number;
+  /** One step of the flame breath from his jaw along `direction` (unit): draws the stream and burns what it reaches. */
+  flame(from: THREE.Vector3, direction: THREE.Vector3, dt: number, breath: FlameBreath): void;
 }
+
+/**
+ * The original's "Flame Breath Stream" (classes.json flame_breath_stream and its link): a stream that flies at
+ * topSpeed and reaches `length`, a link every `linkEvery` seconds that does `linkDamage`. Defaults are the retail values
+ * in metres (1 lu = 4 m); energyPerSecond reads the stream's "Energy Cost" per second (an estimate, see PLANS_AND_FIXES).
+ */
+export interface FlameBreath {
+  speed: number;
+  length: number;
+  linkEvery: number;
+  linkDamage: number;
+  energyPerSecond: number;
+  startSound: string | null;
+  loopSound: string | null;
+}
+
+const RETAIL_FLAME: FlameBreath = {
+  speed: 7 * 4,
+  length: 5 * 4,
+  linkEvery: 0.05,
+  linkDamage: 1,
+  energyPerSecond: 25,
+  startSound: 'audio/original/flameon_1.wav',
+  loopSound: 'audio/original/magflameloop_1.wav',
+};
+/** The loop sound is 1.72 s long; replayed a little before its end while he breathes fire. */
+const FLAME_LOOP_EVERY = 1.6;
 
 /** Arokh in a saved game: where he is, whether the story has shown him, and whether Rynn rides him. */
 export interface ArokhSave {
@@ -89,6 +118,9 @@ export class FlightMode implements IControlMode {
   private hp = 200;
   private energy = 100;
   private fireTimer = 0;
+  private flaming = false;
+  private flameSoundTimer = 0;
+  private flameCfg: FlameBreath = { ...RETAIL_FLAME };
   private flapTimer = 0;
   private camDist = 8.4;
   private zoom = 1;
@@ -187,6 +219,7 @@ export class FlightMode implements IControlMode {
 
   private async loadSounds(assets: IAssetProvider): Promise<void> {
     const doc = await assets.loadJson<{ classes: Record<string, { fields: Record<string, unknown> }> }>('classes.json');
+    this.flameCfg = readFlameBreath(doc?.classes);
     for (const [key, value] of Object.entries(doc?.classes.dragon?.fields ?? {})) {
       const list = (Array.isArray(value) ? value : [value]) as Array<{ sound?: string } | null>;
       const files = list.map((v) => v?.sound).filter((v): v is string => typeof v === 'string');
@@ -397,6 +430,7 @@ export class FlightMode implements IControlMode {
   }
 
   exit(out?: ModeTransferState): void {
+    this.flaming = false;
     if (out && this.root) {
       // Beside his left shoulder, or the right one when a wall is there.
       this._right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -513,6 +547,7 @@ export class FlightMode implements IControlMode {
       : 'idle';
     this.anim?.play(clip, 0.25);
     this.breathe();
+    this.flameBreath(dt);
 
     if (this.input.wasKeyPressed('Space')) {
       this.collision.raycast(this._a.copy(this.pos).setY(this.pos.y + 2), this._up, 9, this._hit);
@@ -623,6 +658,7 @@ export class FlightMode implements IControlMode {
       }
     }
     this.breathe();
+    this.flameBreath(dt);
   }
 
   private turnTo(target: number, dt: number, rate: number): void {
@@ -649,7 +685,7 @@ export class FlightMode implements IControlMode {
 
   private breathe(): void {
     const cost = this.stat('energyCost', 5);
-    if (!this.input.isMouseDown(0) || this.fireTimer > 0 || this.energy < cost) {
+    if (!this.input.isMouseDown(0) || this.flaming || this.fireTimer > 0 || this.energy < cost) {
       return;
     }
     this.fireTimer = this.stat('breathCooldown', 0.3);
@@ -674,6 +710,43 @@ export class FlightMode implements IControlMode {
     }
     this.limitToHead(this._b);
     this.hooks.shoot(from, this._b, speed, this.stat('fireballLifetime', 6), this.stat('breathDamage', 15));
+  }
+
+  /** Right mouse: the flame breath, a short stream from his jaw while held, as long as his fire energy lasts. */
+  private flameBreath(dt: number): void {
+    const cfg = this.flameCfg;
+    const want = this.input.isMouseDown(2) && this.energy > cfg.energyPerSecond * dt;
+    if (!want) {
+      this.flaming = false;
+      return;
+    }
+    if (!this.flaming) {
+      this.flameSoundTimer = 0;
+      if (cfg.startSound) {
+        this.audio.playFile(cfg.startSound, 0.6);
+      }
+    }
+    this.flaming = true;
+    this.energy = Math.max(0, this.energy - cfg.energyPerSecond * dt);
+    this.flameSoundTimer -= dt;
+    if (this.flameSoundTimer <= 0 && cfg.loopSound) {
+      this.flameSoundTimer = FLAME_LOOP_EVERY;
+      this.audio.playFile(cfg.loopSound, 0.5);
+    }
+    const from = this._a;
+    if (this.jaw) {
+      this.jaw.getWorldPosition(from);
+    } else {
+      from.copy(this.pos);
+    }
+    // Where the middle of the screen points, within the cone in front of his head, like the fireballs.
+    const cam = this.renderer.camera;
+    cam.getWorldDirection(this._b);
+    this.collision.raycast(cam.position, this._b, 120, this._hit);
+    const reach = this._hit.hit ? Math.max(this._hit.distance, this.camDist + 4) : 120;
+    this._b.multiplyScalar(reach).add(cam.position).sub(from).normalize();
+    this.limitToHead(this._b);
+    this.hooks.flame(from, this._b, dt, cfg);
   }
 
   /** Turns a shot direction back into the cone in front of his head (his yaw and the body's pitch). */
@@ -756,4 +829,22 @@ export class FlightMode implements IControlMode {
     this.detach();
     this.hud.dispose();
   }
+}
+
+/** The flame breath values of classes.json (flame_breath_stream and its link), or the retail defaults. */
+function readFlameBreath(classes: Record<string, { fields: Record<string, unknown> }> | undefined): FlameBreath {
+  const stream = classes?.flame_breath_stream?.fields ?? {};
+  const link = classes?.flame_breath_stream_link?.fields ?? {};
+  const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : fallback);
+  const sound = (v: unknown, fallback: string | null): string | null =>
+    v && typeof v === 'object' && typeof (v as { sound?: unknown }).sound === 'string' ? (v as { sound: string }).sound : fallback;
+  return {
+    speed: num(stream['Top Speed (lu/s)'], 7) * 4,
+    length: num(stream['Stream Length (0=forever)'], 5) * 4,
+    linkEvery: num(link['Reloading Time (sec)'], RETAIL_FLAME.linkEvery),
+    linkDamage: num(link.Damage, RETAIL_FLAME.linkDamage),
+    energyPerSecond: num(stream['Energy Cost (0-100)'], RETAIL_FLAME.energyPerSecond),
+    startSound: sound(link['Launch Sound'], RETAIL_FLAME.startSound),
+    loopSound: sound(stream['Looped Sound'], RETAIL_FLAME.loopSound),
+  };
 }

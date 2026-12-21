@@ -360,16 +360,21 @@ class Exporter:
 
     # -- models --------------------------------------------------------------------------------
 
-    def model_file(self, cls, mdb, model, name=None, animated=None):
+    def model_file(self, cls, mdb, model, name=None, animated=None, weapon=None):
         """Write models/<name>.glb once. Characters are re-based so that y = 0 is at their feet.
 
         animated: (class database, class fields) of a character whose skeleton and clips are exported too.
+        weapon: a placed object's own "Weapon Object" when it differs from its class's (another weapon, or (0, 0) for
+        none); such a character gets its own file, models/<name>_<weapon>.glb or <name>_unarmed.glb.
         """
         if model is None or not model.polys:
             return None, 0.0
-        key = (mdb.path, model.id)
+        key = (mdb.path, model.id) if weapon is None else (mdb.path, model.id, tuple(weapon) if isinstance(weapon, tuple) else weapon)
         if key not in self.model_files:
             name = name or slug(cls.name)
+            if weapon is not None and animated:
+                held_ref = self.held_weapon(animated[0], {"Weapon Object": weapon}, with_class=True)
+                name += "_" + (slug(held_ref[2].name) if held_ref else "unarmed")
             while "models/%s.glb" % name in self.files:
                 name += "_b"
             foot = min(v[1] for v in model.verts) if model.skinned else 0.0
@@ -383,7 +388,8 @@ class Exporter:
             self.add_model(glb, lambda mode: name, mdb, model,
                            lambda v: (v[0] * M_PER_LU, (v[1] - foot) * M_PER_LU, v[2] * M_PER_LU), None,
                            weights=weights)
-            held = self.held_weapon(*animated) if glb.skin and cls.rfl not in (PLAYER, AROKH) and glb.skin["extra"] else None
+            fields = dict(animated[1], **({"Weapon Object": weapon} if weapon is not None else {})) if animated else None
+            held = self.held_weapon(animated[0], fields) if glb.skin and cls.rfl not in (PLAYER, AROKH) and glb.skin["extra"] else None
             if held:
                 self.add_model(glb, lambda mode: HELD, *held, lambda v: tuple(c * M_PER_LU for c in v), None)
             rel = self.shared.write_once("models/%s.glb" % name, glb.to_bytes())
@@ -409,14 +415,16 @@ class Exporter:
         return rel
 
     @staticmethod
-    def held_weapon(db, fields):
-        """-> (model database, model) of the weapon that a character carries, or None."""
+    def held_weapon(db, fields, with_class=False):
+        """-> (model database, model) of the weapon that a character carries, or None. with_class: also its class."""
         ref = fields.get("Weapon Object", (0, 0))
-        wdb, wid = db.follow(ref) if isinstance(ref, tuple) else (None, 0)
+        wdb, wid = db.follow(ref) if isinstance(ref, tuple) and ref[0] else (None, 0)
         weapon = wdb.classes().get(wid) if wdb and wid else None
         mdb, mid = wdb.follow(weapon.model) if weapon else (None, 0)
         model = mdb.model(mid) if mdb and mid else None
-        return (mdb, model) if model and model.polys else None
+        if not (model and model.polys):
+            return None
+        return (mdb, model, weapon) if with_class else (mdb, model)
 
     # -- entities ------------------------------------------------------------------------------
 
@@ -441,9 +449,11 @@ class Exporter:
         self.dropped = Counter()
 
         def add(item, kind, params, name=None, use_model=True, rot=True):
-            o, cls, _, mdb, model = item
+            o, cls, f, mdb, model = item
             animated = (self.dbs[o.cls[1]], cls.fields) if cls.rfl in ENEMIES or cls.rfl == AROKH else None
-            path, foot = self.model_file(cls, mdb, model, name, animated) if use_model else (None, 0.0)
+            # A placed enemy can carry another weapon than its class, or none (Ruined Village's cellar Wartok).
+            weapon = f.get("Weapon Object") if animated and "Weapon Object" in o.fields and o.fields["Weapon Object"] != cls.fields.get("Weapon Object") else None
+            path, foot = self.model_file(cls, mdb, model, name, animated, weapon) if use_model else (None, 0.0)
             stem = name or slug(cls.name)
             count[stem] += 1
             e = {"id": "%s_%02d" % (stem, count[stem]), "type": kind, "className": display(cls.name),
@@ -514,7 +524,10 @@ class Exporter:
                 xs = [v[0] for v in model.verts]
                 slides = "iron" in cls.name.lower()
                 if slides:
-                    offset = [0, m(f["Move Distance (lu)"]), 0]
+                    # "Open Direction" 3 slides down (Mines' cell gates hang raised over their gateways and drop
+                    # when opened); the class default 2 slides up. Read from the placements, not from a manual.
+                    down = f.get("Open Direction") == 3
+                    offset = [0, m(-f["Move Distance (lu)"] if down else f["Move Distance (lu)"]), 0]
                 else:  # contract has no hinge: slide sideways by the door width, real angle in openAngle
                     reach = max(xs) if abs(max(xs)) > abs(min(xs)) else min(xs)
                     offset = [m(-c) for c in apply(rotation(o.rot), (reach, 0, 0))]

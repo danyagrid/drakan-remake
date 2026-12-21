@@ -1,14 +1,15 @@
 # Pipeline Status (Claude Code) 🥞
 
-- **Step 2A (21 Dec 2026), on `main`.** Engine build (tsc + vite) passes, 0 errors. Export v9 rebuilt for all 13 levels and validated.
-- **Saves fixed:** exact place (last firm ground if saved mid-air), facing, on foot or on Arokh (resumes in the saddle), Arokh's place, HP and energy, scenes seen. Old saves still load; nothing is deleted.
-- **Scene input lock:** scenes started inside a level stop movement, attacks, grunts, saving and calling Arokh until they end (tested in Alwarren).
-- **Arokh:** fireballs limited to a 32° cone at his head; stays 1.2 m above water; 5 s fly-in from the sky ahead of Rynn; T works only after his awakening (Ruined Village), where he starts visible, in finished levels, or with cheats.
-- **Ladders:** grab at an angle (12 of 13 at 70°); holding W from the ledge climbs down (13 of 13). Ladder models are now drawn (exporter).
-- **Empty hands:** V cycles weapons, then no weapon; no swoosh or slash arc when unarmed.
-- **Gates:** closed doors and gates block with a solid box (5 of 6 test walks); "Door opened" vs "Gate opened".
-- **Enemy facing:** fixed (mirrored turning from (180°, y, 180°) placements). Real export shows only the level's own objectives.
-- **Open:** scene T-poses (no full T-pose found in 148 s of the opening: need scene, character, time); Mines ladder #3 and Alwarren ladder #1 do not climb up; one side of Mines `gate_iron_02`; per-object enemy weapons and enemy drops.
-- **Queued for later (owner):** dark ground lamp bake (shelved, not in git), stairs unusable, no fall damage, no death animation.
-- **Engine files touched:** only `engine/src/{gameplay,modes,cutscene,world}/` and `engine/src/core/Engine.ts` (save, scene lock, unarmed, door, Arokh wiring).
+- **Wave 4B (21 Dec 2026), on `main`.** Engine build (tsc + vite) passes, 0 errors.
+- **Bundle:** export v9 rebuilt (bundle r9, contract 1.3), all 13 levels: VALID, 2248 files, 543 glb, 0 errors. Local only, never committed.
+- **Exporter:** per-object enemy weapons (models `<class>_<weapon>` / `_unarmed`); `Small (Iron) Gate` with `Open Direction` 3 opens down (`openOffset` [0, -3, 0]).
+- **Mines cell gates** `gate_iron_02..05` were not one-sided: they hang open and trigger 540 drops them by timers (0.5-2 s). The engine blocks the gateway while they are down. Capsule test: 6 closed doors stop 12/12 walks, dropped cell gates 8/8.
+- **Ladders:** all 14 strips (Mines 7, Alwarren 2, Grotto 1, Islands 3, Wartok Canyons 1) climb up onto the ledge and back down; no code change needed.
+- **Enemy AI:** sight cone (`fieldOfViewDeg`) with line of sight; hearing (`hearingRadius`) only when Rynn runs; always noticed within 2.2 m; patrols on `waypoints` with `loopTo`; fleeing below `fleeBelowHp`; guards with no path stand still. Tested in Ruined Village.
+- **Drops:** the original "Death Items Discarded" (potions, keys) appear with their models when an enemy dies. The weapons stored 390 m up are not drops ("Drop Weapon?" is 0 in every class).
+- **Arokh flame breath (RMB):** original `flame_breath_stream` (28 m/s, 20 m, a link every 0.05 s, 1 damage each) from the jaw, held to the head cone, burns enemies, looped sound. Energy 25/s is an estimate.
+- **Lamp bake:** looked at again, not convincing; shelved (`pipeline/tmp/lamp_bake_shelved_v2.diff`, not in git).
+- **Wave 4A audit:** `manifest.json` fallbacks unchanged (engine reads `cutscenes: camera_json`; procedural animation still covers models without clips). dragon.rrc has no map or loading art for intro, riftworld or ruined_village_book: only the generic "Loading..." banner (1400), a placeholder thumbnail (1401) and a map pin (1100).
+- **Engine files touched:** `engine/src/{gameplay,modes,world}/` (not EasterEggs) and `engine/src/core/Engine.ts` (drops and flame wiring).
+- **Open (in PLANS_AND_FIXES):** scene cameras through walls, enemy health bars, scene T-poses, level logic timers (the cell gate trap does not fire yet).
 - **Plans and fixes:** `pipeline/PLANS_AND_FIXES.md`. Safeguards: `pipeline/SAFEGUARDS.md`.

@@ -12,7 +12,7 @@ import type { AnimationSystem } from '../render/AnimationSystem';
 import type { CapsuleResolution, CollisionWorld } from '../world/CollisionWorld';
 import type { SpawnedEntity, WorldManager } from '../world/WorldManager';
 
-export type EnemyState = 'idle' | 'chase' | 'attack' | 'stagger' | 'dead';
+export type EnemyState = 'idle' | 'chase' | 'attack' | 'stagger' | 'flee' | 'dead';
 
 export interface EnemyActor {
   readonly id: string;
@@ -60,6 +60,18 @@ interface EnemyInternal extends EnemyActor {
   losCheckTimer: number;
   patrolAngle: number;
   patrolPauseTimer: number;
+  /** Original senses: cos of half the field of view, and the 360° hearing range (squared, metres). */
+  viewCos: number;
+  hearingRadiusSq: number;
+  /** The original's patrol path (waypoints, loopTo) or null: then wander (old bundles) or stand (wander false). */
+  path: THREE.Vector3[] | null;
+  loopTo: number | null;
+  pathIndex: number;
+  wander: boolean;
+  /** At or below this health it runs away from Rynn ("Flee Health Limit"; 0 = never). */
+  fleeBelowHp: number;
+  /** What it leaves when it dies ("Death Items Discarded"), taken once by takeDrops. */
+  drops: unknown[];
   attackDidStrike: boolean;
   hitFlashTimer: number;
 
@@ -145,6 +157,13 @@ const ARCHETYPE_DEFAULTS: Record<string, EnemyArchetypeDefaults> = {
 };
 
 const ENEMY_GRAVITY = 20.0;
+/** Rynn is heard (inside hearingRadius, from any side) when she moves faster than a walk, or always this close. */
+const NOISY_SPEED = 3.2;
+const ALWAYS_NOTICED = 2.2;
+const WAYPOINT_REACHED = 0.7;
+/** A fleeing enemy stops once Rynn is this far away, and runs again when she comes closer than FLEE_AGAIN. */
+const FLEE_SAFE = 16;
+const FLEE_AGAIN = 9;
 const LOS_CHECK_INTERVAL = 0.25;
 const HP_BAR_WIDTH = 0.95;
 
@@ -156,6 +175,8 @@ function shortestAngleDiff(current: number, target: number): number {
 }
 
 export class EnemyManager {
+  private lastPlayerPos: THREE.Vector3 | null = null;
+  private playerNoisy = false;
   private readonly collisionWorld: CollisionWorld;
   private readonly worldManager: WorldManager;
   private readonly animationSystem: AnimationSystem;
@@ -339,6 +360,19 @@ export class EnemyManager {
             ? bal.friendlyFire
             : defaults.friendlyFire;
 
+      const fov =
+        typeof def.params.fieldOfViewDeg === 'number' && def.params.fieldOfViewDeg > 0 ? def.params.fieldOfViewDeg : 360;
+      const hearing =
+        typeof def.params.hearingRadius === 'number' && def.params.hearingRadius >= 0 ? def.params.hearingRadius : aggroRadius;
+      const rawPath = Array.isArray(def.params.waypoints) ? (def.params.waypoints as unknown[]) : [];
+      const path = rawPath
+        .filter((w): w is [number, number, number] => Array.isArray(w) && w.length === 3 && w.every((n) => Number.isFinite(n)))
+        .map((w) => new THREE.Vector3(w[0], w[1], w[2]));
+      const loopTo =
+        typeof def.params.loopTo === 'number' && def.params.loopTo >= 0 && def.params.loopTo < path.length
+          ? def.params.loopTo
+          : null;
+
       const pos = new THREE.Vector3(def.position[0], def.position[1], def.position[2]);
       this.nudgeOutOfDeepWater(pos, defaults.capsuleRadius, defaults.capsuleHeight);
 
@@ -432,6 +466,15 @@ export class EnemyManager {
         losCheckTimer: Math.random() * LOS_CHECK_INTERVAL,
         patrolAngle: Math.random() * Math.PI * 2,
         patrolPauseTimer: 1.0 + Math.random() * 2.0,
+        viewCos: Math.cos(THREE.MathUtils.degToRad(Math.min(360, fov)) / 2),
+        hearingRadiusSq: hearing * hearing,
+        path: path.length > 0 ? path : null,
+        loopTo,
+        pathIndex: 0,
+        // Exports with senses (v6+) carry the original's paths; an enemy without one stands guard, as in the original.
+        wander: !('fieldOfViewDeg' in def.params),
+        fleeBelowHp: typeof def.params.fleeBelowHp === 'number' ? def.params.fleeBelowHp : 0,
+        drops: Array.isArray(def.params.drops) ? [...(def.params.drops as unknown[])] : [],
         attackDidStrike: false,
         hitFlashTimer: 0,
 
@@ -507,6 +550,15 @@ export class EnemyManager {
     onAttack: EnemyAttackCallback,
   ): void {
     const count = this.enemies.length;
+    // How fast Rynn moves: running, jumping and fighting are heard, walking and standing are not.
+    if (this.lastPlayerPos) {
+      const moved = Math.hypot(playerPos.x - this.lastPlayerPos.x, playerPos.y - this.lastPlayerPos.y, playerPos.z - this.lastPlayerPos.z);
+      const speed = dt > 0 ? moved / dt : 0;
+      this.playerNoisy = speed > NOISY_SPEED && speed < 40; // a teleport (load, ladder) is not a noise
+    } else {
+      this.lastPlayerPos = new THREE.Vector3();
+    }
+    this.lastPlayerPos.copy(playerPos);
     for (let i = 0; i < count; i += 1) {
       const enemy = this.enemies[i];
 
@@ -560,15 +612,17 @@ export class EnemyManager {
       let movingSpeed = 0;
 
       if (enemy.state === 'idle') {
-        if (playerAlive && distSq <= enemy.aggroRadiusSq && enemy.losCheckTimer <= 0) {
+        if (playerAlive && enemy.losCheckTimer <= 0 && this.notices(enemy, distSq, playerPos)) {
+          enemy.state = this.wantsToFlee(enemy) ? (dist < FLEE_AGAIN ? 'flee' : 'idle') : 'chase';
+          enemy.stateTimer = 0;
+        }
+        if (enemy.losCheckTimer <= 0) {
           enemy.losCheckTimer = LOS_CHECK_INTERVAL;
-          if (this.hasLineOfSight(enemy, playerPos)) {
-            enemy.state = 'chase';
-            enemy.stateTimer = 0;
-          }
         }
 
-        if (enemy.state === 'idle' && enemy.patrolRadius > 0.35) {
+        if (enemy.state === 'idle' && enemy.path) {
+          movingSpeed = this.stepPath(enemy, dt);
+        } else if (enemy.state === 'idle' && enemy.wander && enemy.patrolRadius > 0.35) {
           if (enemy.patrolPauseTimer > 0) {
             enemy.patrolPauseTimer -= dt;
             enemy.velocity.x *= 0.8;
@@ -606,7 +660,10 @@ export class EnemyManager {
           enemy.velocity.z *= 0.82;
         }
       } else if (enemy.state === 'chase') {
-        if (!playerAlive || distSq > enemy.leashRadiusSq) {
+        if (playerAlive && this.wantsToFlee(enemy)) {
+          enemy.state = 'flee';
+          enemy.stateTimer = 0;
+        } else if (!playerAlive || distSq > enemy.leashRadiusSq) {
           enemy.state = 'idle';
           enemy.stateTimer = 0;
           enemy.velocity.x = 0;
@@ -663,9 +720,11 @@ export class EnemyManager {
         enemy.velocity.x *= damp;
         enemy.velocity.z *= damp;
         if (enemy.stateTimer >= enemy.staggerDuration) {
-          enemy.state = playerAlive ? 'chase' : 'idle';
+          enemy.state = !playerAlive ? 'idle' : this.wantsToFlee(enemy) ? 'flee' : 'chase';
           enemy.stateTimer = 0;
         }
+      } else if (enemy.state === 'flee') {
+        movingSpeed = this.stepFlee(enemy, i, dist, dt);
       }
 
       enemy.velocity.y -= ENEMY_GRAVITY * dt;
@@ -693,7 +752,7 @@ export class EnemyManager {
 
       const normSpeed = enemy.moveSpeed > 0 ? movingSpeed / enemy.moveSpeed : 0;
       if (movingSpeed > 0.35) {
-        this.animationSystem.setLocomotion(enemy.id, enemy.state === 'chase' ? 'run' : 'walk', normSpeed);
+        this.animationSystem.setLocomotion(enemy.id, enemy.state === 'chase' || enemy.state === 'flee' ? 'run' : 'walk', normSpeed);
       } else {
         this.animationSystem.setLocomotion(enemy.id, 'idle', 0);
       }
@@ -746,6 +805,8 @@ export class EnemyManager {
   }
 
   clear(): void {
+    this.lastPlayerPos = null;
+    this.playerNoisy = false;
     this.dormant.clear();
     this.triggerTargets.clear();
     for (let i = 0; i < this.enemies.length; i += 1) {
@@ -769,6 +830,102 @@ export class EnemyManager {
     this.hpFillGeo.dispose();
     this.hpBgMat.dispose();
     this.hpFillMat.dispose();
+  }
+
+  /** The original's senses: seen inside the field of view and aggroRadius with a clear line, or heard all around. */
+  private notices(enemy: EnemyInternal, distSq: number, playerPos: THREE.Vector3): boolean {
+    if (distSq <= ALWAYS_NOTICED * ALWAYS_NOTICED) {
+      return true;
+    }
+    if (this.playerNoisy && distSq <= enemy.hearingRadiusSq) {
+      return true;
+    }
+    if (distSq > enemy.aggroRadiusSq) {
+      return false;
+    }
+    const dist = Math.sqrt(distSq);
+    const ahead = (-Math.sin(enemy.facingYaw) * (playerPos.x - enemy.position.x) - Math.cos(enemy.facingYaw) * (playerPos.z - enemy.position.z)) / dist;
+    return ahead >= enemy.viewCos && this.hasLineOfSight(enemy, playerPos);
+  }
+
+  private wantsToFlee(enemy: EnemyInternal): boolean {
+    return enemy.fleeBelowHp > 0 && enemy.hp <= enemy.fleeBelowHp;
+  }
+
+  /** Walks the patrol path: next waypoint when near; at the end it continues at loopTo, or stays at the last one. */
+  private stepPath(enemy: EnemyInternal, dt: number): number {
+    const path = enemy.path as THREE.Vector3[];
+    if (enemy.pathIndex >= path.length) {
+      enemy.velocity.x *= 0.8;
+      enemy.velocity.z *= 0.8;
+      return 0;
+    }
+    const target = path[enemy.pathIndex];
+    const pdx = target.x - enemy.position.x;
+    const pdz = target.z - enemy.position.z;
+    const pDist = Math.hypot(pdx, pdz);
+    if (pDist < WAYPOINT_REACHED) {
+      enemy.pathIndex += 1;
+      if (enemy.pathIndex >= path.length && enemy.loopTo !== null) {
+        enemy.pathIndex = enemy.loopTo;
+      }
+      return 0;
+    }
+    const pSpeed = enemy.moveSpeed * 0.42;
+    this._moveDir.set(pdx / pDist, 0, pdz / pDist);
+    if (this.isDeepWaterAhead(enemy.position, this._moveDir, enemy.capsuleRadius + 0.65)) {
+      enemy.pathIndex = enemy.loopTo ?? path.length; // the way is flooded: give up this leg
+      enemy.velocity.x = 0;
+      enemy.velocity.z = 0;
+      return 0;
+    }
+    const blend = Math.min(1, dt * 8.0);
+    enemy.velocity.x += (this._moveDir.x * pSpeed - enemy.velocity.x) * blend;
+    enemy.velocity.z += (this._moveDir.z * pSpeed - enemy.velocity.z) * blend;
+    const yaw = Math.atan2(-this._moveDir.x, -this._moveDir.z);
+    enemy.facingYaw += shortestAngleDiff(enemy.facingYaw, yaw) * Math.min(1, dt * 6.0);
+    return pSpeed;
+  }
+
+  /** Runs straight away from Rynn until she is FLEE_SAFE away; then it stands, watching her. */
+  private stepFlee(enemy: EnemyInternal, selfIndex: number, dist: number, dt: number): number {
+    if (dist >= FLEE_SAFE) {
+      enemy.state = 'idle';
+      enemy.stateTimer = 0;
+      enemy.velocity.x = 0;
+      enemy.velocity.z = 0;
+      enemy.path = null; // it does not go back to its rounds
+      return 0;
+    }
+    this._moveDir.set(-this._toPlayer.x, 0, -this._toPlayer.z);
+    this.addEnemySeparation(enemy, selfIndex, this._moveDir);
+    const mLen = Math.hypot(this._moveDir.x, this._moveDir.z);
+    if (mLen > 1e-4) {
+      this._moveDir.x /= mLen;
+      this._moveDir.z /= mLen;
+    }
+    if (this.isDeepWaterAhead(enemy.position, this._moveDir, enemy.capsuleRadius + 0.55)) {
+      enemy.velocity.x = 0;
+      enemy.velocity.z = 0;
+      return 0;
+    }
+    const blend = Math.min(1, dt * 10.0);
+    enemy.velocity.x += (this._moveDir.x * enemy.moveSpeed - enemy.velocity.x) * blend;
+    enemy.velocity.z += (this._moveDir.z * enemy.moveSpeed - enemy.velocity.z) * blend;
+    const yaw = Math.atan2(-this._moveDir.x, -this._moveDir.z);
+    enemy.facingYaw += shortestAngleDiff(enemy.facingYaw, yaw) * Math.min(1, dt * 9.0);
+    return Math.hypot(enemy.velocity.x, enemy.velocity.z);
+  }
+
+  /** The items a dead enemy leaves (once): spawned by the caller at its body. */
+  takeDrops(enemyId: string): { position: THREE.Vector3; drops: unknown[] } | null {
+    const enemy = this.enemiesById.get(enemyId);
+    if (!enemy || enemy.drops.length === 0) {
+      return null;
+    }
+    const drops = enemy.drops;
+    enemy.drops = [];
+    return { position: enemy.position.clone(), drops };
   }
 
   private hasLineOfSight(enemy: EnemyInternal, playerPos: THREE.Vector3): boolean {

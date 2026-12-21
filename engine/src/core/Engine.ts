@@ -13,6 +13,7 @@ import { formatItemName, Inventory } from '../gameplay/Inventory';
 import { QuestTracker } from '../gameplay/QuestTracker';
 import { ControlModeManager } from '../modes/ControlModeManager';
 import { Fireballs, type FireballOwner } from '../modes/flight/Fireballs';
+import type { FlameBreath } from '../modes/flight/FlightMode';
 import { FlightMode } from '../modes/flight/FlightMode';
 import { OnFootMode } from '../modes/onfoot/OnFootMode';
 import { AnimationSystem } from '../render/AnimationSystem';
@@ -45,6 +46,8 @@ import type {
 
 /** The scene in which Arokh wakes up and joins Rynn (Ruined Village); after it she can call him. */
 const AROKH_AWAKENING_SCENE = '201_arokh_awakening';
+/** Seconds between two damage steps of Arokh's flame breath (the damage per second is the original's). */
+const FLAME_TICK = 0.25;
 
 const DEFAULT_BALANCE: BalanceData = {
   player: {
@@ -280,6 +283,7 @@ export class Engine {
           this.hud.showToast('Arokh was shot down. He needs a moment.', 3);
         },
         waterSurfaceAt: (x, z, belowY) => this.worldManager.waterSurfaceAt(x, z, belowY),
+        flame: (from, dir, dt, breath) => this.flameBreath(from, dir, dt, breath),
       },
       elements.hudRoot,
     );
@@ -826,7 +830,11 @@ export class Engine {
       this.eventBus.on('quest:updated', () => {
         this.hud.setObjectives(this.questTracker.getObjectives());
       }),
-      this.eventBus.on('enemy:killed', ({ killerId }) => {
+      this.eventBus.on('enemy:killed', ({ entityId, killerId }) => {
+        const loot = this.enemyManager.takeDrops(entityId);
+        if (loot) {
+          this.interactableSystem.spawnEnemyDrops(entityId, loot.position, loot.drops);
+        }
         if (killerId !== 'player') {
           this.hud.showToast('Friendly fire kill!');
         }
@@ -1133,6 +1141,54 @@ export class Engine {
 
   /** Enemies set on fire by Arokh's breath: seconds left, seconds to the next damage, damage per second. */
   private readonly burning = new Map<string, { left: number; tick: number; dps: number; flame: number }>();
+  private flameDamageTimer = 0;
+  private readonly _flameEnd = new THREE.Vector3();
+
+  /**
+   * Arokh's flame breath: draws the stream and, every FLAME_TICK seconds, burns what is inside it (a cone that widens
+   * to about 3 m at its end) with the original's link damage per link time, and sets enemies on fire.
+   */
+  private flameBreath(from: THREE.Vector3, dir: THREE.Vector3, dt: number, breath: FlameBreath): void {
+    const reach = this.fireballs.stream(from, dir, dt, breath.speed, breath.length);
+    this.flameDamageTimer -= dt;
+    if (this.flameDamageTimer > 0) {
+      return;
+    }
+    this.flameDamageTimer += FLAME_TICK;
+    const damage = Math.max(1, Math.round((breath.linkDamage * FLAME_TICK) / breath.linkEvery));
+    const burn = this.fireballs.getBurn();
+    for (const e of this.enemyManager.getEnemies()) {
+      if (e.state === 'dead') {
+        continue;
+      }
+      // Closest point of the stream to the enemy's middle.
+      this._flame.set(e.position.x, e.position.y + e.hitHeight * 0.5, e.position.z).sub(from);
+      const along = THREE.MathUtils.clamp(this._flame.dot(dir), 0, reach);
+      this._flameEnd.copy(from).addScaledVector(dir, along);
+      const width = 0.4 + along * 0.075 + e.hitRadius;
+      if (this._flameEnd.distanceTo(this._flame.add(from)) > width) {
+        continue;
+      }
+      this.enemyManager.applyDamage(e.id, damage, 'player', dir.x * 0.3, dir.z * 0.3);
+      if (burn && e.hp > 0 && !this.burning.has(e.id)) {
+        this.burning.set(e.id, { left: burn.seconds, tick: 1, dps: burn.damagePerSecond, flame: 0 });
+        if (burn.sound) {
+          this.audioManager.playFile(burn.sound, 0.35);
+        }
+      }
+    }
+    const burnt = new Set<string>();
+    for (let d = 2; d <= reach; d += 4) {
+      this._flameEnd.copy(from).addScaledVector(dir, d);
+      this.enemyDragons.damageAround(this._flameEnd, 0.4 + d * 0.075, damage);
+      for (const box of this.interactableSystem.getDestructibles()) {
+        if (box.alive && !burnt.has(box.id) && box.position.distanceTo(this._flameEnd) < 0.8 + d * 0.075) {
+          burnt.add(box.id);
+          this.interactableSystem.damageDestructible(box.id, damage);
+        }
+      }
+    }
+  }
   private readonly _flame = new THREE.Vector3();
 
   private updateBurning(dt: number): void {

@@ -65,6 +65,9 @@ interface DoorRecord {
   locked: boolean;
   requiresKey: string | null;
   collisionActive: boolean;
+  /** A gate that slides down when opened (Mines' cell gates) blocks the gateway in its open place instead. */
+  openBlocker: THREE.Object3D | null;
+  openCollisionActive: boolean;
   collisionChunkId: string;
   /** Invisible box that blocks the closed door (never drawn, not in the scene). */
   blocker: THREE.Object3D;
@@ -262,6 +265,8 @@ export class InteractableSystem {
             locked,
             requiresKey,
             collisionActive: true,
+            openBlocker: openPos.y < closedPos.y - 0.5 ? movedCopy(blocker, openPos.clone().sub(closedPos)) : null,
+            openCollisionActive: false,
             collisionChunkId,
             blocker,
             halfWidth: 1.75,
@@ -573,6 +578,18 @@ export class InteractableSystem {
         const u = door.animProgress;
         const smooth = u * u * (3 - 2 * u);
         this.poseDoor(door, smooth);
+      }
+
+      if (door.openBlocker) {
+        const down = door.open && door.animProgress >= 0.95;
+        if (down !== door.openCollisionActive) {
+          if (down) {
+            this.collisionWorld.addChunk(`${door.collisionChunkId}_open`, door.openBlocker);
+          } else {
+            this.collisionWorld.removeChunk(`${door.collisionChunkId}_open`);
+          }
+          door.openCollisionActive = down;
+        }
       }
 
       if (!door.open && door.animProgress <= 0.05 && !door.collisionActive) {
@@ -901,6 +918,30 @@ export class InteractableSystem {
     }
   }
 
+  /** Items a killed enemy leaves (exporter: params.drops, the original's "Death Items Discarded"), at its body. */
+  spawnEnemyDrops(enemyId: string, at: THREE.Vector3, rawDrops: readonly unknown[]): void {
+    for (let i = 0; i < rawDrops.length; i += 1) {
+      const d = rawDrops[i] as { type?: unknown; params?: unknown; chance?: unknown; model?: unknown } | null;
+      if (!d || typeof d.type !== 'string' || (typeof d.chance === 'number' && Math.random() > d.chance)) {
+        continue;
+      }
+      this.dynamicDropCounter += 1;
+      const angle = (i / Math.max(1, rawDrops.length)) * Math.PI * 2;
+      const spread = rawDrops.length > 1 ? 0.45 : 0;
+      const dropDef: EntityDef = {
+        id: `${enemyId}_drop_${this.dynamicDropCounter}`,
+        type: d.type as EntityType,
+        position: [at.x + Math.cos(angle) * spread, at.y + 0.08, at.z + Math.sin(angle) * spread],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        model: typeof d.model === 'string' ? d.model : null,
+        params: d.params && typeof d.params === 'object' ? { ...(d.params as Record<string, unknown>) } : {},
+      };
+      const spawned = this.worldManager.spawnDynamicEntity(dropDef);
+      this.registerPickup(spawned, this.pickups.length);
+    }
+  }
+
   private spawnDrops(source: DestructibleRecord): void {
     for (let i = 0; i < source.drops.length; i += 1) {
       const drop = source.drops[i];
@@ -972,6 +1013,14 @@ function doorLeafSide(root: THREE.Object3D): number {
  * A box around the door's meshes in the door's own frame, at least 0.3 m thick, placed like the closed door.
  * Used as its collision instead of the model's triangles.
  */
+/** The blocker moved by `offset` (world metres): where a gate that slides down ends up blocking. */
+function movedCopy(blocker: THREE.Object3D, offset: THREE.Vector3): THREE.Object3D {
+  const copy = blocker.clone(true);
+  copy.position.add(offset);
+  copy.updateMatrixWorld(true);
+  return copy;
+}
+
 function doorBlocker(root: THREE.Object3D): THREE.Object3D {
   root.updateMatrixWorld(true);
   const toLocal = new THREE.Matrix4().copy(root.matrixWorld).invert();

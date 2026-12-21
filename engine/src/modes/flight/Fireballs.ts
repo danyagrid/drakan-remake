@@ -77,6 +77,8 @@ interface Puff {
   fade: number;
   growTo: number;
   spin: number;
+  /** Scale per second set by the caller (flame stream), or 0: the sheet's own growth rate. */
+  growRate: number;
 }
 
 interface Ball {
@@ -98,6 +100,8 @@ interface Ball {
 const BALL_POOL = 32;
 const PUFF_POOL = 320;
 const BURST_SECONDS = 0.45;
+/** Seconds between two puffs of the flame stream. */
+const STREAM_PUFF_EVERY = 0.02;
 
 function glowTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -139,6 +143,7 @@ export class Fireballs {
   private fx: NonNullable<FxDoc['fireball']> | null = null;
   private lightPower = 60;
   private camera: THREE.Camera | null = null;
+  private streamGap = 0;
   private playSound: ((path: string, volume: number, rate: number) => void) | null = null;
 
   constructor(
@@ -222,7 +227,7 @@ export class Fireballs {
     for (let i = 0; i < PUFF_POOL; i += 1) {
       this.puffs.push({
         sprite: null, mesh: null, sheet: null, velocity: new THREE.Vector3(), age: 0, span: 0, size: 1, scale: 1,
-        fade: 0, growTo: 0, spin: 0,
+        fade: 0, growTo: 0, spin: 0, growRate: 0,
       });
     }
   }
@@ -246,6 +251,46 @@ export class Fireballs {
         puff.sprite.material.rotation = Math.random() * Math.PI * 2;
       }
     }
+  }
+
+  /**
+   * One step of a flame stream (Arokh's breath): fire puffs leave `from` along `direction` at `speed` and burn out
+   * after `length` metres or at the first wall. Returns how far the stream reaches this step.
+   */
+  stream(from: THREE.Vector3, direction: THREE.Vector3, dt: number, speed: number, length: number): number {
+    this.collision.raycast(from, direction, length, this._hit);
+    const reach = this._hit.hit ? Math.max(0.5, this._hit.distance) : length;
+    const sheet = this.sheets.get('trail') ?? this.sheets.get('fire_explosion'); // the trail's flame lick reads as a stream
+    this.streamGap -= dt;
+    if (!sheet) {
+      return reach;
+    }
+    const life = reach / speed;
+    for (; this.streamGap <= 0; this.streamGap += STREAM_PUFF_EVERY) {
+      // Start a little ahead of the jaw (spread over this step so the stream has no gaps), then fly and widen.
+      this._p.copy(from).addScaledVector(direction, 0.4 + Math.random() * speed * dt);
+      const puff = this.spawn(sheet, this._p, 1, life);
+      if (!puff) {
+        break;
+      }
+      const spread = speed * 0.06;
+      puff.velocity.copy(direction).multiplyScalar(speed);
+      puff.velocity.x += (Math.random() * 2 - 1) * spread;
+      puff.velocity.y += (Math.random() * 2 - 1) * spread + 0.6;
+      puff.velocity.z += (Math.random() * 2 - 1) * spread;
+      puff.size = 1.6;
+      puff.scale = 0.3;
+      puff.growTo = 0.3 + reach * 0.1; // about 3.7 m wide at the end of a full 20 m stream
+      puff.growRate = (puff.growTo - puff.scale) / Math.max(0.05, life);
+      puff.fade = life * 0.35;
+      puff.spin = (Math.random() * 2 - 1) * 4;
+      if (puff.sprite) {
+        puff.sprite.material.rotation = Math.random() * Math.PI * 2;
+      }
+    }
+    this.light.position.copy(from).addScaledVector(direction, reach * 0.5);
+    this.light.intensity = Math.max(this.light.intensity, this.lightPower * 0.6);
+    return reach;
   }
 
   launch(from: THREE.Vector3, direction: THREE.Vector3, speed: number, life: number, damage: number, owner: FireballOwner): void {
@@ -446,6 +491,7 @@ export class Fireballs {
     puff.growTo = 1;
     puff.fade = 0;
     puff.spin = 0;
+    puff.growRate = 0;
     this.applyLook(puff, flat);
     return puff;
   }
@@ -496,7 +542,7 @@ export class Fireballs {
         continue;
       }
       const part = puff.sheet.part;
-      const rate = part.growthRate ?? (puff.growTo - puff.scale) / Math.max(0.001, puff.span - puff.age + dt);
+      const rate = puff.growRate || (part.growthRate ?? (puff.growTo - puff.scale) / Math.max(0.001, puff.span - puff.age + dt));
       puff.scale = Math.min(puff.growTo, puff.scale + rate * dt);
       if (puff.sprite && puff.sprite.visible) {
         puff.sprite.position.addScaledVector(puff.velocity, dt);
