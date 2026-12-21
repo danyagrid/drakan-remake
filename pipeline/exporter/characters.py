@@ -55,11 +55,12 @@ def read_clip(db, aid):
     if r is None:
         return None
     name, duration = r.text(), r.one("f")
+    _original_frames, _frames, flags = r.get("III")  # flag bit 0: the clip plays once and holds (else it loops)
     r = a.record(0x0502, aid)
     keys = [r.get("f12f") for _ in range(r.one("H"))]
     r = a.record(0x0503, aid)
     look = [r.get("II") for _ in range(r.one("H"))]
-    return {"name": name, "duration": duration, "tracks": [[(k[0], k[1:]) for k in keys[f:f + n]] for f, n in look]}
+    return {"name": name, "duration": duration, "loop": not flags & 1, "tracks": [[(k[0], k[1:]) for k in keys[f:f + n]] for f, n in look]}
 
 
 def find_clip(db, name):

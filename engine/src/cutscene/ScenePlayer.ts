@@ -16,6 +16,12 @@ interface SceneClip {
   clip: string;
   duration: number;
   speed: number;
+  /** The original's blend into this clip, in seconds (0: a hard switch). */
+  blend?: number;
+  /** The original animation's own flag: false plays once and holds the last frame (attacks, deaths). */
+  loop?: boolean;
+  /** The original's animation channel: 0 the body, higher ones lie over it. */
+  channel?: number;
 }
 
 interface SceneSound {
@@ -37,6 +43,8 @@ interface SceneEvent {
 interface SceneActorData {
   name: string;
   actorId?: number;
+  /** The level object the actor stands for (one Julian, whatever scene shows him). */
+  object?: number;
   class: string;
   model?: string;
   keys?: SceneKey[];
@@ -73,7 +81,15 @@ interface LiveActor {
   /** The actor that holds this one, and what this one holds per channel. */
   heldBy: LiveActor | null;
   holding: Map<number, LiveActor>;
+  /** The channel each started clip plays on (the original layers them: 0 the body, higher ones over it). */
+  channelOf: Map<THREE.AnimationAction, number>;
 }
+
+/**
+ * A clip on a higher channel (Rynn's "1_1rynntalk": head and hair only) lies over the body clip of channel 0 and
+ * wins on the bones it moves. three.js averages by weight, so the overlay weighs much more than the body.
+ */
+const OVERLAY_WEIGHT = 40;
 
 interface Caption {
   from: number;
@@ -132,6 +148,16 @@ export class ScenePlayer {
   async load(assets: IAssetProvider, data: SceneData): Promise<void> {
     this.data = data;
     this.group.name = `scene:${data.id}`;
+    // Someone an earlier scene left standing who is in this scene too: this scene's own copy takes over (the original
+    // has one object per person).
+    if (this.keepIn) {
+      const objects = new Set(data.actors.map((a) => a.object).filter((o): o is number => typeof o === 'number'));
+      for (const kept of [...this.keepIn.children]) {
+        if (objects.has(kept.userData.sceneObject as number)) {
+          this.keepIn.remove(kept);
+        }
+      }
+    }
     for (const actor of data.actors) {
       let root: THREE.Object3D | null = null;
       let mixer: THREE.AnimationMixer | null = null;
@@ -164,7 +190,7 @@ export class ScenePlayer {
       // Seen from the start unless the scene shows the actor later (its first visibility event is "visible").
       const firstShow = (actor.events ?? []).find((e) => typeof e.visible === 'boolean');
       const visible = !firstShow || firstShow.visible === false || firstShow.time <= 0;
-      this.actors.push({ data: actor, root, mixer, actions, nextClip: 0, nextEvent: 0, visible, rest, heldBy: null, holding: new Map() });
+      this.actors.push({ data: actor, root, mixer, actions, nextClip: 0, nextEvent: 0, visible, rest, heldBy: null, holding: new Map(), channelOf: new Map() });
       for (const s of actor.sounds ?? []) {
         this.sounds.push({ at: s.time, file: s.file, volume: s.volume });
         const text = SILENT.test(actor.name) || !/^\d/.test(s.file.split('/').pop() ?? '') ? '' : captionFromFile(s.file);
@@ -244,26 +270,50 @@ export class ScenePlayer {
       const c = clips[a.nextClip++];
       const next = a.actions.get(c.clip);
       if (next) {
+        const channel = c.channel ?? 0;
+        // The original's own blend time; a bit of fade stays on a hard switch out of the held rest pose only.
+        const fade = Math.max(0, Math.min(2, c.blend ?? 0.2));
+        const weight = channel > 0 ? OVERLAY_WEIGHT : 1;
         // Never blend with the bind pose (the T-pose): a fade-in needs another clip to fade from.
-        if (next.isRunning() && next !== a.rest && next.getEffectiveWeight() > 0.5) {
-          next.time = 0; // the clip it already plays starts again: rewind it, no fade from zero
+        if (next.isRunning() && next !== a.rest && next.getEffectiveWeight() > 0.5 && a.channelOf.get(next) === channel) {
+          // Asked again while it plays: a hard switch (blend 0) starts it over, a blended one just carries on (a
+          // rewind there is the stutter of a walk or a talk starting over mid-step).
+          if (!(c.blend && c.blend > 0)) next.time = 0;
           next.setEffectiveTimeScale(c.speed || 1);
           continue;
         }
+        // Only the clip on the same channel gives way; the other channels keep playing (the body under a talking head).
         let fading = false;
         for (const other of a.actions.values()) {
-          if (other !== next && other !== a.rest && other.isRunning() && other.getEffectiveWeight() > 0) {
-            other.fadeOut(0.2);
+          if (other !== next && other !== a.rest && other.isRunning() && other.getEffectiveWeight() > 0 && (a.channelOf.get(other) ?? 0) === channel) {
+            if (fade > 0) other.fadeOut(fade);
+            else other.stop();
             fading = true;
           }
         }
-        next.reset().setEffectiveTimeScale(c.speed || 1).setEffectiveWeight(1).play();
+        // The clip already plays on another channel (Rynn's walk asked again on channel 2 while it is her body):
+        // three.js has one action per clip, so it stays where it is instead of leaving the body empty.
+        if (next.isRunning() && next !== a.rest && next.getEffectiveWeight() > 0.5) {
+          continue;
+        }
+        a.channelOf.set(next, channel);
+        // The original animation's loop flag; one action per clip is shared by the channels, so it is set every time.
+        const once = c.loop === false;
+        next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
+        next.clampWhenFinished = once; // a one-off holds its last frame instead of starting over
+        next.reset().setEffectiveTimeScale(c.speed || 1).setEffectiveWeight(weight).play();
+        if (channel > 0) {
+          // A one-off overlay lets the body clip under it show again when it ends.
+          next.clampWhenFinished = false;
+          continue; // the held rest pose or the body clip stays under it
+        }
         if (a.rest && a.rest !== next) {
           // Blend out of the held rest pose instead of out of the bind pose.
           a.rest.paused = false;
-          a.rest.crossFadeTo(next, 0.2, false);
+          if (fade > 0) a.rest.crossFadeTo(next, fade, false);
+          else a.rest.stop();
         } else if (fading) {
-          next.fadeIn(0.2);
+          if (fade > 0) next.fadeIn(fade);
         }
         a.rest = null;
       }
@@ -313,6 +363,8 @@ export class ScenePlayer {
           last.time = last.getClip().duration * 0.999;
           a.mixer.update(0);
         }
+        a.root.userData.sceneObject = a.data.object;
+        a.root.userData.keptPose = true;
         this.keepIn.attach(a.root);
       }
     }
@@ -321,7 +373,8 @@ export class ScenePlayer {
     }
     this.stops.length = 0;
     for (const a of this.actors) {
-      a.mixer?.stopAllAction();
+      // Stopping an action puts the bones back in the bind pose (the T-pose): who stays keeps their last pose.
+      if (!a.root?.userData.keptPose) a.mixer?.stopAllAction();
     }
     this.scene.remove(this.group);
     this.captionEl.textContent = '';

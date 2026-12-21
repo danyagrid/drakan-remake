@@ -112,6 +112,7 @@ def export(ex, db, rid, ids, used):
                 end = max(end, t + (clip["duration"] - begin) / (speed or 1))
                 entry["clips"].append({"time": round(t, 3), "clip": ex.slug(clip["name"]), "duration": round(clip["duration"], 3),
                                        "channel": channel, "startAt": round(begin, 3), "blend": round(blend, 3), "speed": round(speed, 3),
+                                       "loop": clip.get("loop", True),
                                        "rootMotion": [ANIM_MODES[flags >> b & 3] for b in (0, 2, 4)]})
             elif kind == 3:
                 rel = ex.shared.sound(db, v[:2])

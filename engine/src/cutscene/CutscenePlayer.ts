@@ -42,6 +42,49 @@ export class CutscenePlayer {
   private readonly _interpPos = new THREE.Vector3();
   private readonly _interpLook = new THREE.Vector3();
   private readonly _worldUp = new THREE.Vector3(0, 1, 0);
+  /** Collision ray (from, unit direction, max distance) → distance to the first wall, or Infinity. */
+  private wallProbe: ((from: THREE.Vector3, dir: THREE.Vector3, max: number) => number) | null = null;
+  private camPull = Infinity;
+  private readonly _camDir = new THREE.Vector3();
+
+  /** Lets scene cameras stay in front of walls (the original's paths were made for its own clipping). */
+  setWallProbe(probe: (from: THREE.Vector3, dir: THREE.Vector3, max: number) => number): void {
+    this.wallProbe = probe;
+  }
+
+  /**
+   * The camera keeps its original path and target, but where a wall lies between the target and the camera it moves
+   * in along that line to just in front of the wall; it eases back out once the way is clear.
+   */
+  private keepCameraOutOfWalls(dt: number): void {
+    if (!this.wallProbe) {
+      return;
+    }
+    this._camDir.subVectors(this._interpPos, this._interpLook);
+    const full = this._camDir.length();
+    if (full < 0.6) {
+      return;
+    }
+    this._camDir.divideScalar(full);
+    const MARGIN = 0.35;
+    const START = 0.5; // a target inside a wall or a model's collision must not pull the camera onto it
+    this._camOrigin.copy(this._interpLook).addScaledVector(this._camDir, START);
+    const hit = this.wallProbe(this._camOrigin, this._camDir, full - START);
+    // A surface within a metre past that is the subject's own ground or wall: pulling onto it would be a jump cut.
+    const allowed = Number.isFinite(hit) && hit > 1 ? START + hit - MARGIN : Infinity;
+    if (allowed < this.camPull) {
+      this.camPull = allowed; // in at once: never show the inside of a wall
+    } else if (Number.isFinite(this.camPull)) {
+      this.camPull = Math.min(allowed, this.camPull + Math.max(1, this.camPull) * 3 * dt);
+    }
+    if (this.camPull < full) {
+      this._interpPos.copy(this._interpLook).addScaledVector(this._camDir, this.camPull);
+    } else {
+      this.camPull = Infinity;
+    }
+  }
+
+  private readonly _camOrigin = new THREE.Vector3();
   private readonly _lookMat = new THREE.Matrix4();
   private readonly _finalQuat = new THREE.Quaternion();
 
@@ -157,7 +200,7 @@ export class CutscenePlayer {
     const t = Math.min(duration, this.activeElapsed);
 
     if (track.keyframes.length >= 2) {
-      this.evaluateTrack(track, t);
+      this.evaluateTrack(track, t, dt);
     }
     this.actors?.update(t, dt);
 
@@ -260,7 +303,8 @@ export class CutscenePlayer {
     this.skipHint.style.display = track.skippable !== false ? 'block' : 'none';
     this.root.classList.add('active');
     if (track.keyframes.length >= 2) {
-      this.evaluateTrack(track, 0);
+      this.camPull = Infinity;
+      this.evaluateTrack(track, 0, 0);
     }
     this.eventBus.emit('cutscene:start', { kind: 'camera' });
   }
@@ -293,7 +337,7 @@ export class CutscenePlayer {
     };
   }
 
-  private evaluateTrack(track: CutsceneData, t: number): void {
+  private evaluateTrack(track: CutsceneData, t: number, dt: number): void {
     const frames = track.keyframes;
     let i0 = 0;
     let i1 = frames.length - 1;
@@ -319,6 +363,7 @@ export class CutscenePlayer {
     this._interpPos.lerpVectors(this._posA, this._posB, u);
     this._interpLook.lerpVectors(this._lookA, this._lookB, u);
 
+    this.keepCameraOutOfWalls(dt);
     this.camera.position.copy(this._interpPos);
     this._lookMat.lookAt(this._interpPos, this._interpLook, this._worldUp);
     this._finalQuat.setFromRotationMatrix(this._lookMat);

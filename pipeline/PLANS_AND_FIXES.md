@@ -8,7 +8,25 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
 **[M]** measured in the original files, **[I]** inferred, *later* = note only until the owner starts it.
 ~~Struck through~~ = reached; kept visible so the history stays readable.
 
+## 0. Standing rule (owner, 21 Dec 2026), for every AI on the project
+- The game must look and play like the original, not like a cheap browser game. The best references, in order: the
+  **original game files** (scene, animation, class and level data, read through our exporter), then **OpenDrakan**
+  as documentation of how the original engine behaves (read only, GPL-3.0, never copy its code). Estimates only where
+  neither says anything, marked as estimates. Gemini: please follow it for rendering, lighting, UI and audio too.
+
 ## 1. Fix first (bugs from the owner's testing)
+- ~~**Scene T-poses**~~ Wave 5D, from the original scene data: the original plays clips on **channels** (0 the body,
+  higher ones over it, e.g. Rynn's `1_1rynntalk` moves only head and hair). The player replaced the body clip with the
+  overlay, so the rest of the body fell to the bind pose (Rynn from 15 s in `381_1_1`). Now overlays lie over the body
+  clip and play once; a clip asked on a second channel while it is the body stays the body; body clips loop again
+  after an overlay used them (Julian's `1_3u`). Clips blend with the original's own blend times (0 = hard switch)
+  instead of a fixed 0.2 s, and a blended re-request no longer rewinds a playing clip (a stutter). Checked by script in
+  1.1 and 1.3: no actor drops to the bind pose; Julian ends in his `1_3t` death pose. Each clip now carries the
+  original animation's own loop flag (header bit 0, as documented by OpenDrakan): attacks, deaths, `walk2ready` and
+  `mount` play once and hold; the rest loop as in the original. Owner saw two Julians: 1.2a left one standing and its
+  mixer stop put him in the bind pose (sitting, arms out) beside 1.3's Julian; now kept people keep their pose and a
+  later scene's copy of the same level object replaces them. Still to compare by eye with the
+  original where the owner has pictures. Old notes:
 - **Scene T-poses, still open** (owner, again on 21 Dec). Step 2A: scene clips no longer fade in from the bind pose (49
   restarts in 24 scenes did); the data check finds every skinned actor posed (`pipeline/tmp/diag/tpose_scan.py`), and a
   detector saw no full bind pose in 148 s of the Ruined Village opening. So the remaining ones are partial (some
@@ -61,6 +79,10 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
   Level logic timers are not run by the engine yet, so the trap does not fire (section 2, item 4).
 - ~~**Wartoks face away from Rynn**~~: Step 2A, placed rotations like (180°, y, 180°) turned the model mirrored; fixed.
 - ~~**Mock objectives in the real game** (break a barrel, defeat 30 enemies)~~: only the level's own goals now.
+- ~~**Scene cameras go through walls**~~ Wave 5D: scene cameras keep their original path and target, but move in along
+  the line to just in front of the first collision wall between target and camera (surfaces within 1 m of the target
+  are ignored) and ease back out. The Ruined Village openings never cross collision; it matters in other levels and
+  around moving props. Old note:
 - **Scene cameras go through walls** (owner, 21 Dec 2026): in cutscenes the camera passes through level geometry and
   shows the outside of the map. Check how the original keeps its scene camera inside (camera paths of the scene files,
   any clipping or collision of the camera), then keep the camera inside the map (e.g. pull it in front of the first
@@ -117,7 +139,8 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
    original message graph with class defaults from `classes.json`: detectors (switched on and off), timers, counters
    (as the original Count Down To Zero), movers (slide, rotate, loops with pauses, carrying Rynn), ropes swinging
    blades, damage, visibility togglers, item locks, pickups' links, pressure plates, collapsing floors, scene players.
-   Still missing: `death_trigger` zones (exported as `fire` nodes without a size; Ruined Village's pit bottom), push
+   ~~`death_trigger` zones~~ (Wave 5D: exported with their model's box, scaled; on unless Initial State 0, hidden ones
+   wait for a message; 10000 hp/s kills; the lift's guard zone goes off with the Soul Crystal's timer). Still missing: push
    blocks, the hidden temple stairs (5 movers not exported while hidden), level openings after a level switch (only
    the book's plays), the original's checkpoint objects. Plate toggling (`When Triggered` 2, off messages) is read
    from the fields; its exact original meaning is an estimate. Other levels are not re-exported yet (plate positions,
@@ -209,3 +232,14 @@ walk-through):
 - **Estimate to check:** Wartok Canyons and Islands are exported as `timeOfDay: "day"`; the game stores no time of day.
 - **Patch files** were kept LF by `pipeline/.gitattributes` (Windows checkouts broke `git apply`).
 - **Pancakes:** the recipe and the robotic snack menu are in `git show 9eb3d13:pipeline/PANCAKES.md`. The 🥞 stays.
+
+## Feedback for Gemini (from Claude, Wave 5D; pass on through the owner)
+- `render/AnimationSystem.ts` has no upper-body layer: the original's running and strafing attacks (`R`, `UB` clips)
+  swing the arms over running legs. Claude now keeps Rynn moving at walking pace during a moving swing; a layer would
+  make it look right.
+- The F1 key list (`ui/`) still shows the old keys: the mouse wheel and `[` / `]` change weapons on foot now (V too);
+  camera zoom on foot moved to Page Up / Page Down and numpad + / -.
+- Floating enemy bars are off; each enemy still has `hp` / `maxHp` for a HUD target bar if wanted.
+- Scene and world lighting: Rynn looks orange-red under the village lights compared with the owner's original
+  screenshot (cool, dim greens and browns, skin close to natural). Part of the darker, creepier lighting pass.
+

@@ -31,7 +31,7 @@ import { KeyLegendOverlay } from '../ui/KeyLegend';
 import { parseLadders } from '../gameplay/Ladders';
 import { CHEAT_KEYS, Cheats, cheatsAllowed } from '../dev/Cheats';
 import { loadSkinChoice, nextSkin, saveSkinChoice, SKINS, type SkinTarget } from '../render/Skins';
-import type { SpawnTransform } from './types';
+import type { RaycastHit, SpawnTransform } from './types';
 import { EventBus } from './EventBus';
 import { LevelLogicSystem, type LogicState } from '../world/LevelLogicSystem';
 import { FixedLoop } from './FixedLoop';
@@ -330,6 +330,11 @@ export class Engine {
       this.assetProvider,
       this.eventBus,
     );
+    const camHit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
+    this.cutscenePlayer.setWallProbe((from, dir, max) => {
+      this.collisionWorld.raycast(from, dir, max, camHit);
+      return camHit.hit ? camHit.distance : Infinity;
+    });
     this.hud = new HudManager(elements.hudRoot);
     this.keyLegend = new KeyLegendOverlay(
       elements.hudRoot,

@@ -40,6 +40,18 @@ interface LogicNode {
   hidden?: boolean;
   fields?: Record<string, unknown>;
   mover?: MoverDef;
+  /** A damaging zone (the death triggers): its model's box, local to the node, scaled, in metres. */
+  box?: { min: [number, number, number]; max: [number, number, number] };
+}
+
+/** A "fire" with damage and a box: the original's death triggers under pits and drops. */
+interface Hazard {
+  node: LogicNode;
+  damage: number;
+  inverse: THREE.Quaternion;
+  min: THREE.Vector3;
+  max: THREE.Vector3;
+  cooldown: number;
 }
 
 type Fields = Record<string, unknown>;
@@ -139,6 +151,7 @@ export class LevelLogicSystem {
   private timers = new Map<number, Timer>();
   private counters = new Map<number, number>();
   private plates: Plate[] = [];
+  private hazards: Hazard[] = [];
   private floors = new Map<string, Floor>();
   private enabled = new Map<number, boolean>(); // detectors, locks
   private done = new Set<number>(); // detectors that fire once, used locks, collected keys
@@ -201,6 +214,20 @@ export class LevelLogicSystem {
         case 'mover':
           this.addMover(node);
           break;
+        case 'fire': {
+          const damage = this.num(node, 'Damage (hp/s)', 0);
+          if (node.box && damage > 0) {
+            const r = node.rotation ?? [0, 0, 0];
+            this.hazards.push({
+              node, damage, cooldown: 0,
+              inverse: new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0], r[1], r[2], 'XYZ')).invert(),
+              min: new THREE.Vector3(...node.box.min), max: new THREE.Vector3(...node.box.max),
+            });
+            // On unless its Initial State says off; one placed hidden waits for a message to switch it on.
+            this.enabled.set(node.id, this.num(node, 'Initial State', 1) !== 0 && !node.hidden);
+          }
+          break;
+        }
         default:
           break;
       }
@@ -234,6 +261,7 @@ export class LevelLogicSystem {
     this.timers.clear();
     this.counters.clear();
     this.plates.length = 0;
+    this.hazards.length = 0;
     this.floors.clear();
     this.enabled.clear();
     this.done.clear();
@@ -297,6 +325,7 @@ export class LevelLogicSystem {
     if (player) {
       this.updateLocks(player);
       this.updatePlates(player, grounded);
+      this.updateHazards(dt, player);
     }
     for (const m of this.movers.values()) {
       this.stepMover(m, dt, player, grounded);
@@ -373,6 +402,9 @@ export class LevelLogicSystem {
       return;
     }
     switch (node.kind) {
+      case 'fire':
+        if (this.enabled.has(id)) this.enabled.set(id, msg !== MSG_OFF); // a death zone switched off or on
+        break;
       case 'detector':
         this.enabled.set(id, msg !== MSG_OFF);
         if (msg !== MSG_OFF) this.done.delete(id);
@@ -577,6 +609,28 @@ export class LevelLogicSystem {
       player.z > this._box.min.z - 0.3 && player.z < this._box.max.z + 0.3 &&
       player.y > this._box.max.y - 0.7 && player.y < this._box.max.y + 0.45
     );
+  }
+
+  /** Rynn's body (feet to chest) inside an active death zone's box: it hurts at its rate (10000 hp/s kills). */
+  private updateHazards(dt: number, player: THREE.Vector3): void {
+    for (const h of this.hazards) {
+      h.cooldown = Math.max(0, h.cooldown - dt);
+      if (h.cooldown > 0 || !this.enabled.get(h.node.id)) continue;
+      const p = h.node.position;
+      let inside = false;
+      for (const up of [0.1, 0.9, 1.5]) {
+        this._v.set(player.x - p[0], player.y + up - p[1], player.z - p[2]).applyQuaternion(h.inverse);
+        if (this._v.x >= h.min.x && this._v.x <= h.max.x && this._v.y >= h.min.y && this._v.y <= h.max.y &&
+            this._v.z >= h.min.z && this._v.z <= h.max.z) {
+          inside = true;
+          break;
+        }
+      }
+      if (inside) {
+        h.cooldown = 0.5;
+        this.hooks.hurtPlayer(Math.max(1, Math.round(h.damage * 0.5)), h.node.class);
+      }
+    }
   }
 
   private hurtIfTouching(m: Mover, player: THREE.Vector3): void {

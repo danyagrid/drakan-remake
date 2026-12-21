@@ -265,6 +265,10 @@ def logic(ex, ids):
             n["fields"] = own
         if cls.rfl == 0x23:
             n["mover"] = mover(ex, f, bool(ex.incoming[o.index]))
+        if cls.rfl == 0x2B and (f.get("Damage (hp/s)") or 0) > 0 and model and model.verts:
+            # A damaging "fire" (the death triggers) hurts inside its model's box: local, scaled, in metres.
+            n["box"] = {"min": [ex.m(min(v[a] for v in model.verts) * o.scale[a]) for a in range(3)],
+                        "max": [ex.m(max(v[a] for v in model.verts) * o.scale[a]) for a in range(3)]}
         nodes.append(n)
     return {"note": "Placed objects with behaviour. 'links' are the ids that receive this node's messages. 'fields' override classes.json.",
             "nodes": nodes}
