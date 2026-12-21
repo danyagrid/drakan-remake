@@ -36,11 +36,23 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
   - After Rynn is hit, her animation stops completely (frozen pose).
   - A man moves cargo: the cargo moves on its own, the man does not animate (object path and actor clip not in step).
   - After the orc kills the man, the man is in the wrong place (death pose or position not where the original puts it).
-- **Testing method for scenes (Claude, from this report):** play every opening scene end to end and, per actor and per
-  shot, log: visible from the scene start or not, feet height against the ground under them, clip running and its time
-  advancing (frozen = time stuck), pose change per frame (jitter = large back-and-forth deltas, swing = whole-body
-  rotation oscillating), objects moving while their carrier stands still, and final positions against the original
-  keys. Then watch at real speed with screenshots at the moments the log flags.
+- **Scene checker (Claude, planned tool; method agreed 21 Dec 2026).** Goal: catch visual motion bugs by script,
+  cheaply, in every scene of every level, before the owner sees them.
+  1. *Expected* (pipeline, Python): from the original scene data write per scene, per actor and time: present or not,
+     position keys, clip with loop/blend/channel, linked objects, cuts. Files in `pipeline/tmp/scenecheck/`.
+  2. *Observed* (engine, browser): step each scene at a fixed 30 fps with `update(1/30)`, faster than real time and
+     without drawing; per frame log root position, ground height under the feet (ray), visibility, active clips and
+     their times, a few bone rotations (hips, spine, head, hands), linked objects, camera and who is in frame.
+  3. *Detectors* (thresholds, flag time and actor): bind/T-pose; frozen (clip time stuck or no pose change while a clip
+     should move); jitter (fast back-and-forth bone deltas); whole-body swing (hips rotation oscillating with no key);
+     pop or snap (position jump outside a cut); sunk or floating (feet off the ground by more than 0.15 m); late or
+     missing (hidden while the original says present); loop seam jump; duplicate actor for one object; object moving
+     while its carrier does not animate; end position away from the original key; camera inside walls or subject out
+     of frame.
+  4. *Report*: one JSON plus screenshots only at flagged moments (contact sheet), then Claude watches those moments at
+     real speed. Results kept as a baseline so the next run shows only what changed.
+  Limits: it checks motion, placement and timing, not looks (lighting, textures, skins are Gemini's areas and need
+  side-by-side screenshots of the original); thresholds can miss subtle cases, so owner reports become new detectors.
 - **Owner's retest after Wave 5D (21 Dec 2026), fixed the same day:**
   - ~~Block still broken~~: the logic held, the picture did not. The original's `block02` is a play-once clip (its
     header flag) that holds its last frame; the engine looped it, waving the guard up and down every 0.64 s. The
