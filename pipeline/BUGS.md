@@ -11,28 +11,38 @@ A cause not found yet says **unknown**.
 Owner's report: Rynn swings in the first scene; Delon appears late; Rynn jitters after taking the sword; some
 characters stand too deep in the ground; after Rynn is hit her animation stops completely; a man moves cargo, the cargo
 moves but the man does not; after the orc kills the man he is in the wrong place. The scene checker
-(`pipeline/tools/scenecheck/`) found these:
+(`pipeline/tools/scenecheck/`) found these. Original checked against a gameplay video (Gemini, 21 Dec 2026,
+video: Ruined Village Pt. 1/4, https://www.youtube.com/watch?v=jOsNUij8-Cg; sampled at 1 frame per second; its forest is grass and pines at night, not snow):
 
 1. **Rynn swings while walking** (1.1, 0-18 s). Owner saw it; the checker did not flag it. Cause (confirmed): the
    talk overlay `1_1rynntalk` also has tracks for the root bone `j_00_wrynn` and plays at weight 40, so it replaces the
    walk's body movement.
+   Original (video 01:06-01:18, seen clearly): Rynn walks upright in a normal stride, no sway. Differs.
 2. **Delon appears late** (1.1). Measured: not visible at 0.1 s, Rynn is. Cause (confirmed): his first event is
-   "show" at 6.29 s and the engine hides him until then. Not checked: whether the original shows him from the start.
+   "show" at 6.29 s and the engine hides him until then. Original (video 01:06, seen clearly): Delon is visible
+   from the first moment, walking beside Rynn. Differs.
 3. **The cart man does not move with the cart** (1.2a). Measured: 5.4-8.7 s cart and wheels move about 0.6 m/s, his
    pose does not change. Seen: at 37 s he is in a running pose at a fixed spot. Cause (confirmed in data): his
    position keys are all cuts; his clips are in the original's "accumulate" mode (the clip moves the actor), which the
-   engine ignores. 173 of 1164 scene clips in all levels use it. Not checked: where he ends up after the orc kills him.
+   engine ignores. 173 of 1164 scene clips in all levels use it. Original (video 02:10-02:13, seen clearly): the villager
+   holds the cart's handles and walks with it, pulling it. A villager killed by a Wartok falls where he stood
+   (02:41-02:42); another, kneeling, is lifted on a spear (02:49). Differs. Not checked in ours: where he ends up.
 4. **Characters stand completely still for long stretches.** Measured (no pose change for over 1 s while the data's
    clip repeats): guards in 1.1 (about 3-48 s), Delon 21-23 s, Rynn 32-39 s, villagers and the Crimson Knight in 1.2a,
    Rynn in 1.3 at 2.5-6 s. Cause (confirmed): 1136 of 1164 scene clips are marked repeating in the original; the
    engine plays most once and holds the last frame (the name rule added after the owner said they repeated too much).
-   Not watched on screen.
+   Not watched on screen. Original (video 01:24-02:52, seen clearly): background Wartoks and villagers keep moving
+   (shifting, nodding, gestures); only brief 2-3 s stretches of a bystander barely moving. Differs.
 5. **Pose jumps of 10-40 degrees in one frame** (measured): Rynn 22.8 s (taking the sword) and 25.8 s in 1.1, where
    the data switches clips instantly (blend 0); Delon 17.7 s; villagers 18.3 s; Heuge Y4 21 s in 1.2a, inside one clip.
-   Cause: only Rynn's two are tied to an instant switch; the rest unknown. Not watched on screen.
+   Cause: only Rynn's two are tied to an instant switch; the rest unknown. Not watched on screen. Original (video
+   01:33-01:36, partly visible): she bends, draws the sword, swings it up into a two-handed ready stance; the video is
+   sampled at 1 frame per second, so jerks can't be judged.
 6. **Sunk into the ground or floor.** Seen: Rynn crouching in 1.1 at 43 s, legs partly in the ground; Heuge P5 at
    35 s in 1.2a inside a house, legs through the wooden floor, running on the spot. Measured only: Heuge P4, Y3, Y1
    about 0.45 m under from about 29 s; Heuge Y4 1.2 m under at 8.8-9.7 s; Mvillager 2 0.5 m under. Cause unknown.
+   Original (video 01:46-01:50, seen clearly): crouching Rynn's front boot flat on the grass, back toe on top, back knee
+   slightly above. Differs.
 7. **Floating** (measured only; the ground check can be fooled by roofs and carts): Mining slave 3.5 m up for most of
    1.2a, Heuge Y3 8.5 m at 15-17 s, Fvillager1 0.8 m at 30-52 s, two Wartoks 0.6 m.
 8. **Body jumps 0.5-1.3 m in one frame while the actor stays put** (measured only): Rynn 19.6 s in 1.1 and 19.5 s in
@@ -42,7 +52,8 @@ moves but the man does not; after the orc kills the man he is in the wrong place
    unknown.
 10. **Sound-effect file names shown as subtitles.** Seen: "Huege Y1: 06asc1 1..." (1.1, 43 s), "Mining slave: Z3..."
     (1.2a, 37 s), "Fvillager1: 01sc1 2..." (1.2a, 35 s). Cause (confirmed): a subtitle is made from any sound file
-    whose name starts with a digit; these effect files match.
+    whose name starts with a digit; these effect files match. Original (video 01:06-04:28, seen clearly): no
+    subtitles at all in the three opening scenes. Ours add subtitles for speech (an addition) and also for effects.
 
 Checker noise, not bugs: weapons swinging in a hand; a second Julian only after replaying scenes in one session.
 
@@ -52,14 +63,18 @@ Working (measured): the block stays up the whole hold, arm still (0 degrees chan
 while switching weapons; standing attack keeps her in place; wheel, `[` / `]` and V switch weapons; jump rises 1.34 m.
 1. **Slides while blocking and walking.** Measured: 1.0-0.9 m/s forward with only the `block` clip playing (no leg
    movement). Original (confirmed in class data): Rynn has `block02` and `crchblock`, and no walking-block clip; whether
-   she can move while blocking in the original is unknown.
+   she can move while blocking in the original is unknown (video: blocking
+   never used, not visible).
 2. **Attack while moving.** Measured: 3.2 m/s during the swing; clips `attack_1` + `run`, then `attack_1` alone, so for
    part of the swing the legs do not run while she moves. Original (confirmed in class data): run 1.1 lu/s (4.4 m/s),
    walk 0.4 lu/s (1.6 m/s), and separate upper-body strafe attacks (`strafeLattackUB`, `strafeRattackUB`).
-3. **Attack during a block drops the guard** for the swing, then the block comes back (measured). Whether the original
-   does the same is unknown.
+   Original (video 05:11, 14:02, 16:03, 17:30, 20:47, partly visible): after running up, she attacks in a full-body
+   lunge or planted stance and stops at the target, no running leg cycle. Differs.
+3. **Attack during a block drops the guard** for the swing, then the block comes back (measured). Original unknown
+   (video: not visible).
 4. **Weapon switch while blocking** swaps the weapon at once with the guard up, no draw or sheathe clip (measured).
-   Original behaviour unknown.
+   Original (video 11:24, 12:39-12:46, partly visible): switching in the inventory swaps the weapon in her hand
+   instantly, arms in the same idle pose; matches ours. Switching while blocking: not shown.
 
 ## 3. Other open bugs
 - **Ladders:** Mines ladder #3 and Alwarren ladder #1 grab but do not climb up (3 of 3 tries, Step 2A).

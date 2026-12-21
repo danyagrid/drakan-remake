@@ -1,6 +1,6 @@
 # Testing guidelines (Claude; owner-approved method, 21 Dec 2026)
 
-Keep it simple. Goal: find what the player would see, before the owner does.
+Keep it simple. What to notice in characters: `pipeline/BEHAVIOUR_CHECKS.md`. Goal: find what the player would see, before the owner does.
 
 ## Rules
 1. **Original first.** The original game files are the reference; OpenDrakan is read-only documentation. Before
