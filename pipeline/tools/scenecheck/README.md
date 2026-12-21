@@ -13,3 +13,10 @@ end positions and duplicates. It reads the game only and writes nothing.
 
 Known limits: thresholds are rough; the ground ray starts at head height, so actors under low roofs can still read as
 sunk; replaying a scene in the same session can leave kept actors and show a false duplicate.
+
+Other tools here (same loading: copy into the bundle folder, `eval` the fetched text, remove afterwards):
+- `runall.js`: runs `probe.js` over a list of scenes of the loaded level (`__runAll(level, ids)`).
+- `behaviour.js`: Rynn's controls with real input (`__behav()`).
+- `enemy.js`: one enemy's behaviour next to Rynn (`__enemyTest(i)`).
+- `collide.js`: walks Rynn at doors and solid props (`__collideTest(n)`).
+- `overlaps.py` (Python): `--bundle <dir>` lists large level objects inside each other in every level.

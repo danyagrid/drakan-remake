@@ -28,6 +28,10 @@ Add new checks here whenever a bug slips through.
 - The camera stays inside the level and keeps the character in view.
 - Pushed objects (push blocks, barrels) move as the original allows, not through walls.
 
+- Level objects don't sit inside each other unless the data places them that way on purpose (effect layers);
+  a scene's copy of a level object (`entity` link) must not show next to the level's own object.
+- Enemies don't overlap Rynn or each other, and don't run into or through walls.
+
 ### 3. Animations
 - The clip fits the state (idle, walk, attack, block, hit, death) and the original's choice for that state.
 - Repeats are seamless and in place: no stutter at the loop point, no snapping back to where the clip started.

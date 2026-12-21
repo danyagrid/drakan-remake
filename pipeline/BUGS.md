@@ -76,7 +76,46 @@ while switching weapons; standing attack keeps her in place; wheel, `[` / `]` an
    Original (video 11:24, 12:39-12:46, partly visible): switching in the inventory swaps the weapon in her hand
    instantly, arms in the same idle pose; matches ours. Switching while blocking: not shown.
 
-## 3. Other open bugs
+## 3. All levels, second pass (21 Dec 2026): scenes, level objects, enemies
+Scene checker over the 53 scenes with a camera in all 13 levels, object overlap scan (`overlaps.py`), enemy test
+(`enemy.js`) in Ruined Village. Measured unless marked; original side unknown unless stated.
+1. **Scene copies of level objects show twice (ship inside a ship).** Owner saw a ship inside another. Cause
+   (confirmed in data and code): scene actors carry an `entity` link to the level object they are (Succubus Lair 8.1
+   "Boat" = level `ship2_01`, same place); the engine never reads it, so the level object stays while the scene's copy
+   appears and moves. 21 such actors at the same place as a visible level object, in 55 scene files with links: doors
+   (Wartok Canyons farmer scenes), lever (Mines), weapons (Ruined Village clubs and sword, Rift World runeblade), death
+   mages (Rift World 10.1a, Volcano 9.1), lift and platform (Succubus Lair, Volcano), Alwarren bell hammer and crystal.
+2. **Rynn sunk to her head in "The Book"** (Ruined Village `680_the_book`, about 4-7 s). Seen at 5.5 s: only her head
+   above the temple floor. Data (confirmed): her `stairsdown` clip has root motion "ignore" while her keys go down the
+   stairs (39.4 → 34.4 m). Cause likely: the engine plays the clip's own downward movement on top of the keys.
+3. **More sunk actors** (measured): Rynn 1.76 m under in Alwarren `49_bowling_for_crystals` (0.5-7 s), 1.88 m in Mines
+   `148_hider` (10-12 s), 0.48 m in `23_interrogation` (4-36 s); Rynn in Volcano 1.68 m in `116_9_3` (89-118 s) and
+   0.92 m in `1_9_1` (41-83 s); Tuiri 1.6 m in Alwarren 6.2 (2.5-3.2 s).
+4. **Rynn missing at the start of scenes** until her first key: Wartok Canyons farmer scenes (1.9-2.9 s), The Book
+   (3.9 s), Mines (0.2 s); the player model is hidden for the scene, so nobody stands there. Same rule as Delon
+   (section 1, item 2), where the original shows him from the start.
+5. **Frozen characters in every level** (same cause as section 1, item 4): e.g. Arokh still for 130 s in Alwarren
+   `1_6_2_meeting_tuiri`, Rynn 9-19 s there, about 13 actors in Volcano `116_9_3`.
+6. **Caged Arokh does not move with his cage** (Succubus Lair 8.1, 92-100 s): cage and restraints move up to 3.6 m/s,
+   Arokh's pose does not change.
+7. **Body jumps 1-1.9 m in one frame** while the actor stays: Rynn Rift World 10.1a 0.9 s (walk clip), Ruined Village
+   book 1b 14.3 s, Volcano 9.2 10 s; Delon Rift World 10.2a 3.8 s.
+8. **Actors ending far from their last key:** death mages 48.9 m (Rift World 10.1a), Rynn 14.2 m (10.2a), Wrynn 3.4 m
+   (Islands 5.1). Cause unknown (root motion or attachment).
+9. **Root jumps:** Succubus 25 m at 157 s (Volcano 9.3), Arokh 3.6 m at 9.6 s (Islands 242), Tuiri 1.6 m at 3.3 s.
+10. **Enemies (Ruined Village):** a Wartok (`wartok_leather_06`) chases and attacks, but between attacks plays its run
+    clip standing still 2.1-2.7 m away. A Scavenger (`scavenger_10`) came to 0 m from Rynn (inside her), moved up to
+    12.7 m/s, moved without a moving clip on 12 of 120 samples and rose up to 1.05 m off the ground. A second Wartok
+    (`wartok_leather_07`) stayed idle 6.3 m in front of Rynn for 12 s (it may be a sleeping ambush enemy; not checked).
+    Original attack timing and reach not compared yet.
+11. **Collisions, walk-into test** (Ruined Village, real W key, `collide.js`): Rynn stopped at all 9 doors tried
+    (`door_01`, `door_02`, `locked_door_01`, `outhousedoor_01`, outer and inner temple doors, `priests_01`), never
+    inside; 3 objects skipped (no floor beside them: two iron gates, the pillar mechanism). Not tested yet: enemies
+    against walls, doors and props; Rynn against walls and props in other levels.
+Checked and not bugs: overlapping rift layers, whirlpools, waterfall on rocks and crusher arms are effects placed that
+way in the data; floating riders, flyers and Tuiri (a floating spirit) are expected.
+
+## 4. Other open bugs
 - **Ladders:** Mines ladder #3 and Alwarren ladder #1 grab but do not climb up (3 of 3 tries, Step 2A).
 - **Scene T-poses elsewhere:** none found in the Ruined Village opening after Wave 5D; other levels' scenes not checked
   yet.
@@ -92,7 +131,7 @@ while switching weapons; standing attack keeps her in place; wheel, `[` / `]` an
   | Wartok low attack / Rynn swing | 0.93 s / 0.87-0.93 s | estimated cooldowns |
   | Arokh flame energy | unknown | 25 energy/s, an estimate (`RETAIL_FLAME` in `FlightMode.ts`) |
 
-## 4. In Gemini's area (for the owner to pass on; Claude does not fix these)
+## 5. In Gemini's area (for the owner to pass on; Claude does not fix these)
 - The F1 key list (`ui/`) shows old keys: mouse wheel and `[` / `]` change weapons on foot (V too); camera zoom on
   foot is Page Up / Page Down and numpad + / -.
 - Lighting: Rynn looks orange-red under the village lights compared with the owner's original screenshot (cool, dim

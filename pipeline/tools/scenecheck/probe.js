@@ -78,7 +78,9 @@
       const hasModel = !!data.model;
       const firstShow = (data.events || []).find((ev) => typeof ev.visible === 'boolean');
       const shownByEvent = firstShow && firstShow.visible === true ? firstShow.time : null;
-      if (hasModel && firstVisible > 0) {
+      // A hide event at the start is the original's own choice, not a late actor.
+      const hiddenByData = firstShow && firstShow.visible === false && firstShow.time <= 0.05;
+      if (hasModel && firstVisible > 0 && !hiddenByData) {
         const tv = frames[firstVisible].t;
         if (shownByEvent === null || Math.abs(shownByEvent - tv) > 0.1) {
           add(name, 'late', 0, tv, `hidden until ${tv.toFixed(2)} s (first key ${data.keys?.[0]?.time ?? '-'}, show event ${shownByEvent ?? 'none'})`);
@@ -104,7 +106,7 @@
         if (f.low !== null && f.ground !== null && data.class !== 'camera') {
           const gap = f.low - f.ground;
           if (gap < -0.2) open('sunk', t, `lowest bone ${(-gap).toFixed(2)} m under ground`); else close('sunk', 8);
-          if (gap > 0.6) open('float', t, `lowest bone ${gap.toFixed(2)} m above ground`); else close('float', 15);
+          if (gap > 0.6 && !f.held) open('float', t, `lowest bone ${gap.toFixed(2)} m above ground`); else close('float', 15);
         }
         // Frozen: no pose change for 1 s while the data says a repeating clip plays.
         const d = poseDelta(f.quats, g.quats);
@@ -148,7 +150,7 @@
       }
       // End position against the last key.
       const lastKey = (data.keys || []).at(-1); const lf = frames.at(-1).s;
-      if (lastKey && lf.pos && lf.vis) {
+      if (lastKey && lf.pos && lf.vis && !lf.held) {
         const d = Math.hypot(lf.pos.x - lastKey.position[0], lf.pos.y - lastKey.position[1], lf.pos.z - lastKey.position[2]);
         if (d > 0.3) add(name, 'endpos', frames.at(-1).t, frames.at(-1).t, `ends ${d.toFixed(2)} m from its last key`);
         if (lf.hips && lf.pos) {

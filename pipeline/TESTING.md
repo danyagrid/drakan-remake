@@ -37,6 +37,28 @@ Record each as pass or fail with the measured values (bone angles over the hold,
   `Strafe Attack L UB`); a move the original has no clip for is a question for the owner, not a guess.
 - Script: `pipeline/tools/scenecheck/behaviour.js`.
 
+## Find new methods yourself (owner, 21 Dec 2026)
+Don't wait for the owner to point out a kind of bug. For every bug found, ask what general check would catch all bugs
+like it, build that check, run it over all levels, and add it here and to `pipeline/BEHAVIOUR_CHECKS.md`.
+Before each test pass, go through the gaps list below and pick what is not covered yet.
+
+**Tools** (`pipeline/tools/scenecheck/`, see its README): `probe.js` + `runall.js` scenes; `behaviour.js` Rynn's
+controls; `enemy.js` enemy behaviour; `collide.js` walk-into collisions; `overlaps.py` objects inside each other.
+
+**Methods found so far (and the bug that taught them):**
+- Scene checker per frame (T-poses, swing, frozen, sunk, carrier): owner's scene report.
+- Control test with real input and pose over time: block broke after fixes.
+- Compare speeds and clips with the original class fields: sliding block and attack.
+- Object overlap scan of placed level objects: owner's ship inside a ship.
+- Scene actor vs level object link (`entity`): the same ship; any scene copy of a level object can show twice.
+- Walk-into test: Rynn against doors and solid props.
+- Enemy test: running on the spot, overlapping Rynn, sliding, floating.
+
+**Gaps (not covered yet):** enemies against walls, doors and props; enemy attack timing and reach vs class data;
+physics objects (barrels, push blocks, debris); save and load in the middle of logic (movers, timers); level
+switches; water, swimming and drowning; flight and Arokh collisions; ladders after the latest fixes; touch controls;
+timing at low frame rates (phone); scenes without their own camera (32, all 12 in `rift_crystal`).
+
 ## When the data is not enough
 Another AI can watch gameplay videos of the original on YouTube. Ask the owner for this only when the original's
 look or behaviour can't be read from the files (for example, how a scene looks), one precise question at a time
