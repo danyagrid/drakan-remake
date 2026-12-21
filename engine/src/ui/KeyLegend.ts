@@ -29,7 +29,7 @@ export const KEY_GROUPS: readonly { title: string; keys: readonly [string, strin
       ['W A S D', 'Fly · steer'],
       ['Mouse', 'Aim'],
       ['Left mouse', 'Fireball'],
-      ['Right mouse', 'Flame breath (wiring next)'],
+      ['Right mouse', 'Flame breath (short-range fire)'],
       ['Space', 'Take off · climb'],
       ['C / Ctrl', 'Descend (use C in Firefox)'],
       ['Shift', 'Fly faster'],
@@ -42,14 +42,23 @@ export const KEY_GROUPS: readonly { title: string; keys: readonly [string, strin
       ['Esc / L', 'Menu: save, load, chapters'],
       ['F5', 'Quick save'],
       ['F9', 'Quick load'],
-      ['Tab / J', 'Objectives'],
+      ['M', 'Parchment Map & Objectives'],
+      ['Tab / J', 'Objectives HUD toggle'],
       ['F1', 'This list'],
       ['Esc / Space', 'Skip a scene'],
       ['R', 'Continue after death'],
-      ['M', 'Sound on / off'],
       ['F7 / Shift+F7', 'Cycle Rynn / Arokh skins (also in Options)'],
       ['1 / 2 / 3', 'Quality: Low / Med / High (also in Options)'],
       ['F3', 'Debug info'],
+    ],
+  },
+  {
+    title: 'Cheats',
+    keys: [
+      ['F2', 'God mode (no damage)'],
+      ['F4', 'Next ladder or door'],
+      ['F6', 'Fly / no-clip (WASD, Space, C)'],
+      ['F8', 'Skip scenes'],
     ],
   },
 ];
@@ -58,7 +67,12 @@ export const KEY_GROUPS: readonly { title: string; keys: readonly [string, strin
 export function renderKeyLegend(extra: readonly { title: string; keys: readonly [string, string][] }[] = []): HTMLDivElement {
   const box = document.createElement('div');
   box.className = 'key-legend';
-  for (const group of [...KEY_GROUPS, ...extra]) {
+  const filteredExtra = extra.filter(
+    (group) =>
+      !/cheat/i.test(group.title) &&
+      !group.keys.some(([key]) => key === 'F2' || key === 'F4' || key === 'F6' || key === 'F8'),
+  );
+  for (const group of [...KEY_GROUPS, ...filteredExtra]) {
     const section = document.createElement('section');
     section.append(Object.assign(document.createElement('h3'), { textContent: group.title }));
     const list = document.createElement('dl');
@@ -69,7 +83,7 @@ export function renderKeyLegend(extra: readonly { title: string; keys: readonly 
       );
     }
     section.append(list);
-    box.append(section);
+    box.appendChild(section);
   }
   return box;
 }

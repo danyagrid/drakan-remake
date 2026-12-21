@@ -1,14 +1,16 @@
 # Engine Status (Antigravity — Architect / Creative & Visual Lead)
 
-- **Wave 4C (21 Dec 2026), `v0.1.0-pre-alpha` on `main`.** `npm --prefix engine run build` (`tsc --noEmit && vite build`) passes, 0 errors.
-- **Strict Boundaries & Audit:** Edited only `engine/src/ui/**`, `engine/src/render/**`, `engine/src/style.css`, `docs/ROADMAP.md`, `contracts/STATUS_ENGINE.md`. Zero `innerHTML`/`outerHTML`/`insertAdjacentHTML` in code; zero per-frame allocations in `DebrisFx` hot paths.
-- **HUD & Orb Polish (`HudManager.ts`, `FlightHud.ts`, `style.css`, `retro.css`, `dragon.css`):** Obsidian-gold base palette, gilded health orb bezel + meniscus + tabular HP digits, `ARM %` pill, `V` unarmed keycap badge, labeled `FlightHud` HP/FIRE rows with low-HP pulse, responsive breakpoints, and `.touch body.retro` cascade fix so mobile never overlaps.
-- **Enemy Target / Boss HP Bar (`HudManager.ts`):** Zero-churn smooth interpolated bar + delayed amber drain trail. All existing `HudManager` signatures preserved.
-  - API: `hud.setEnemyTarget(target: EnemyTargetHealth | null, holdSec?)`, `hud.clearEnemyTarget()`, or optional 14th arg in `hud.update(..., enemyTarget?)`.
-- **Options & Controls (`MainMenu.ts`, `KeyLegend.ts`, `QualityManager.ts`, `dragon.css`):** Updated `KeyLegend` (`V` weapon/unarmed, `F7`/`Shift+F7` skins, Arokh `RMB` flame breath wiring next). Cohesive Options panel with `Low`/`Med`/`High` quality selector, 4-col/2-col skin swatch grid, and framed legend.
-  - API: `menu.onQuality = (preset) => engine.setQuality(preset)`, `menu.getQuality = () => qualityManager.getPreset()` (falls back to `Digit1`/`Digit2`/`Digit3` dispatch + `getCurrentQualityPreset()` until Wave 5 wires).
-- **Destructible Debris (`engine/src/render/DebrisFx.ts`, Wave 5 ready):** Pooled Three.js staves, splinters, lid boards & iron hoops (default pool 72, gravity, air drag, restitution/spin damping, ground settle & cubic fade).
-  - API: `createDebrisFx(scene, options?)` -> `{ group, activeCount, spawnBurst(origin, kind: 'barrel' | 'crate', count?), update(dt, resolveBounce?), clear(), dispose() }` where `resolveBounce(prevPos, nextPos, outHit)` sets `outHit.hit/point/normal` (or returns `true`).
-- **Checkpoint Respawn (`engine/src/ui/RespawnOverlay.ts`, Wave 5 ready):** Non-blocking (`pointer-events: none`) Dark Souls–style dark vignette & medieval serif animations with `prefers-reduced-motion` support.
-  - API: `createRespawnOverlay(parent)` -> `{ element, phase, playFallen(durationMs?), playRise(checkpointLabel?), hide(), dispose() }`.
-- **Roadmap:** `docs/ROADMAP.md` marks Wave 4A loading screen `[x]` and records Wave 4C modules ready for Wave 5 wiring.
+- **Wave 5B (21 Dec 2026), `v0.1.0-pre-alpha` on `main`.** `npm --prefix engine run build` (`tsc --noEmit && vite build`) passes, 0 errors.
+- **Boundaries & Hygiene:** Edited only `engine/src/{audio,render,ui}/**`, `engine/src/style.css`, `docs/ROADMAP.md`, `contracts/STATUS_ENGINE.md`. Zero `innerHTML`/`outerHTML`/`insertAdjacentHTML`, zero hot-path `new THREE.*` allocations, zero personal data; skins untouched.
+- **On-Demand Level Architecture:** `MusicPlayer`, `AtmospherePlayer`, and `MapOverlay` load strictly per active level via `IAssetProvider` and clear buffers/blob URLs on `unloadLevel()`; silent no-op in mock/`--no-audio` bundles. `docs/ROADMAP.md` records planned folder-based release architecture.
+- **Wave 5C Wiring APIs (all ready on `main`):**
+  - `AudioManager.getContext(): AudioContext | null` (optional shared context for music + atmosphere).
+  - `createMusicPlayer(assets, { getContext?, initialVolume?, muted? })` -> `{ currentSongId, isPlaying, playSong(id, fadeIn?, fadeOut?), stop(fadeOut?), unloadLevel(), update(dt), setVolume(v), getVolume(), setMuted(m), isMuted(), dispose() }`.
+  - `createAtmospherePlayer(assets, { getContext?, musicPlayer?, onMusicZoneChange?, initialVolume?, muted? })` -> `{ levelId, loaded, loadLevel(id), unloadLevel(), update(dt, pos, fwd?, up?), triggerSoundNode(nodeId), sampleCurrentAt(pos, outVel), getActiveMusicZone(), setVolume(v), getVolume(), setMuted(m), isMuted(), dispose() }`.
+  - `createMapOverlay(parent, assets)` -> `{ element, isOpen(), open(), close(), toggle(), setLevel(id, name?), unloadLevel(), setObjectives(list), updatePlayerPos(x, z, bounds, yaw?), dispose() }`.
+  - `createHazardFx(scene)` -> `{ group, auraCount, glintCount, addAltarAura(pos, colorOrOpts?), addBladeGlint(target, opts?), update(dt), clear(), dispose() }`.
+  - `createDebrisFx(scene, opts?)` -> `{ group, activeCount, spawnBurst(origin, 'barrel'|'crate', count?), update(dt, resolveBounce?), clear(), dispose() }`.
+  - `createRespawnOverlay(parent)` -> `{ element, phase, playFallen(ms?), playRise(label?), hide(), dispose() }`.
+  - `HudManager`: `hud.setEnemyTarget(target | null, holdSec?)`, `hud.clearEnemyTarget()`, or 14th arg in `hud.update(..., enemyTarget?)`.
+  - `MainMenu`: `menu.onQuality = (p) => engine.setQuality(p)`, `menu.getQuality = () => qualityManager.getPreset()`.
+- **KeyNote (`KeyLegend.ts`):** Documents `M` (Parchment Map & Objectives), live Arokh `RMB` flame breath, and `F2`/`F4`/`F6`/`F8` cheats (deduplicated against `CHEAT_KEYS`). Wave 5C should reconcile `KeyM` (currently mute in `Engine.ts`) when wiring `MapOverlay`.

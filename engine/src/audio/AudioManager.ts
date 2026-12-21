@@ -74,6 +74,11 @@ export class AudioManager {
     return this.muted;
   }
 
+  /** Returns the shared AudioContext (creating it lazily if allowed), or null if disposed/unavailable. */
+  getContext(): AudioContext | null {
+    return this.disposed ? null : this.ensureContext();
+  }
+
   play(id: SfxId, volume = 0.8, pitchJitter = 0.06): void {
     if (this.disposed || this.muted) {
       return;

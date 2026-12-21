@@ -39,6 +39,7 @@ Game builds and exported asset bundles are versioned separately so players never
 - [x] **Wave 3.5 — Stairs climbing & descent fix:** raised `MAX_STEP_HEIGHT` to `0.52 m`, widened walkable slope normal to `0.60` (~53°), replaced broken step-up check with 3-stage lifted capsule sweep + 3-point tread probe, and matched downward snap distance to `MAX_STEP_HEIGHT`.
 - [x] **Wave 4A — Real-art level loading screen:** zero-`innerHTML` `engine/src/ui/LoadingScreen.ts` displays `menu/maps/<level_id>.png` -> `menu/loading/1400.png` -> dark fallback with chapter title, rotating tip, `v0.1.0-pre-alpha`, and `0%->100%` progress bar.
 - [x] **Wave 4C — HUD/options polish & standalone FX/respawn modules:** polished obsidian-gold health orb, `ARM %` pill, `V` unarmed badge, `FlightHud`, responsive/touch non-overlap rules, `HudManager` target/boss HP bar (`setEnemyTarget`, Wave 5 wiring), `MainMenu` Options quality selector (`Low`/`Med`/`High`) & skin swatch grid, updated `KeyLegend` (`V`, `F7`/`Shift+F7`, Arokh `RMB` flame breath), plus built standalone `engine/src/render/DebrisFx.ts` and `engine/src/ui/RespawnOverlay.ts` ready for Wave 5 wiring.
+- [x] **Wave 5B — Ruined Village immersion modules (on-demand per level, Wave 5C ready):** added lazy `engine/src/audio/MusicPlayer.ts` (DirectMusic/DLS note + sample crossfade sequencer, silent no-op in mock/`--no-audio`), lazy `engine/src/audio/AtmospherePlayer.ts` (3D positional loops/one-shots, ambient transitions, water currents, music zones), `AudioManager.getContext()`, zero-`innerHTML` `engine/src/ui/MapOverlay.ts` (lazy `menu/maps/<level_id>.png` + parchment fallback, pulsing player marker, crossed-out objectives), updated `KeyLegend.ts` (`M` map, live Arokh `RMB` flame breath, `F2`/`F4`/`F6`/`F8` cheats with deduplication), and zero-allocation `engine/src/render/HazardFx.ts` (hexagonal golden-amber altar/reliquary aura + rising ember motes + metallic blade glints).
 
 ## Broken / Fix First
 - [ ] Remaining partial cutscene actor T-poses (no full bind pose found in 148 s of Ruined Village opening; awaiting specific scene, character, and timestamp).
@@ -49,12 +50,11 @@ Game builds and exported asset bundles are versioned separately so players never
 - [ ] Remaining balance parity items: camera distance/height (`2.15 / 0.68 m`), exact Wartok/Rynn attack cooldowns (`0.93 s / 0.87–0.93 s`), enemy sight cone (`fieldOfViewDeg`) & `hearingRadius`.
 
 ## Planned
-- [ ] Arokh flame breath (RMB short-range fire splash).
 - [ ] Rynn flip/somersault while crouching and item animations (drinking potions, draw/sheathe).
 - [ ] Campaign mechanics: `logic.json` movers/counters/timers/pressure plates/collapsing floors/hazards, patrols (`waypoints`), fleeing (`fleeBelowHp`).
 - [ ] Complete cutscenes (32 scenes lacking cameras).
 - [ ] Ropes, bows, ballistas, force fields, weather, breath crystals, and power-ups.
-- [ ] Web Audio player for `music/` (11 songs) and `atmosphere.json` (3D sounds, currents, music zones).
-- [ ] Wave 5 wiring for enemy target bar (`HudManager.setEnemyTarget`), `MainMenu.onQuality`/`getQuality`, colliding barrel/crate debris (`engine/src/render/DebrisFx.ts`), and Dark Souls–style checkpoint respawn transition (`engine/src/ui/RespawnOverlay.ts`).
+- [ ] Wave 5C wiring into `Engine.ts`: `DebrisFx`, `RespawnOverlay`, `MapOverlay` (`M` key — reconcile with mute key), `MusicPlayer`, `AtmospherePlayer`, `HazardFx`, `HudManager.setEnemyTarget`, and `MainMenu.onQuality`/`getQuality`.
+- [ ] On-demand folder release architecture (replacing the 158 MB single-file HTML bundle with `index.html` + `assets/` + lazy per-level `export/levels/<id>/...` for PC and Android WebView).
 - [ ] Combat hit physics (knockback/stagger/corpse fall).
 - [ ] Optional PBR `/overrides/` HD texture/mesh pipeline, volumetric atmosphere, and real-device Android polish.
