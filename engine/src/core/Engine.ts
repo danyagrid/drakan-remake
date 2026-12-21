@@ -618,7 +618,7 @@ export class Engine {
           last ? this.sceneNpcs : null,
           (x, y, z) => {
             groundFrom.set(x, y, z);
-            this.collisionWorld.raycast(groundFrom, DOWN, 3, groundHit);
+            this.collisionWorld.raycast(groundFrom, DOWN, 15, groundHit);
             return groundHit.hit ? groundHit.point.y : null;
           },
         );

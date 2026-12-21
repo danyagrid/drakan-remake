@@ -97,6 +97,8 @@ interface LiveActor {
   lastTime: number;
   drift: THREE.Vector3;
   keyIndex: number;
+  /** How often the body clip has started over. */
+  cycles: number;
   /** How far the feet hang below the actor's origin when standing (0: not a person kept on the ground). */
   standFoot: number;
   lift: number;
@@ -108,9 +110,6 @@ interface LiveActor {
  * wins on the bones it moves. three.js averages by weight, so the overlay weighs much more than the body.
  */
 const OVERLAY_WEIGHT = 40;
-
-/** Resting and travelling clips that repeat wherever the original marks them as looping. */
-const REPEATING = /idle|hover|float|fly|flight|glide|swim|tread|breath|walk|run/i;
 
 
 interface Caption {
@@ -218,7 +217,7 @@ export class ScenePlayer {
       this.actors.push({
         data: actor, root, mixer, actions, nextClip: 0, nextEvent: 0, visible, rest, heldBy: null, holding: new Map(), channelOf: new Map(),
         rootBone: root ? findRootBone(root) : null, body: null, modesOf: new Map(), lastBody: null,
-        lastRoot: new THREE.Vector3(), lastTime: 0, drift: new THREE.Vector3(), keyIndex: -1, standFoot, lift: 0, liftSet: false,
+        lastRoot: new THREE.Vector3(), lastTime: 0, drift: new THREE.Vector3(), keyIndex: -1, cycles: 0, standFoot, lift: 0, liftSet: false,
       });
       for (const s of actor.sounds ?? []) {
         this.sounds.push({ at: s.time, file: s.file, volume: s.volume });
@@ -309,14 +308,23 @@ export class ScenePlayer {
    */
   private keepOnGround(a: LiveActor, dt: number): void {
     let want = 0;
-    if (this.groundAt && a.root && a.standFoot > 0 && !a.heldBy && a.body && GROUNDED.test(a.body.getClip().name)) {
+    // Travelling by its own root motion since the last key (a villager running off for 15 s in 1.2a): the feet follow
+    // the ground up and down, as people walk on the terrain in the original (inferred).
+    const travel = a.drift.x * a.drift.x + a.drift.z * a.drift.z > 0.25;
+    if (this.groundAt && a.root && a.standFoot > 0 && !a.heldBy && a.body) {
       const p = a.root.position;
-      const ground = this.groundAt(p.x, p.y + 0.3, p.z);
-      const lift = ground === null ? 0 : ground - (p.y - a.standFoot);
-      want = lift > 0.03 && lift < MAX_LIFT ? lift : 0;
+      if (travel) {
+        const ground = this.groundAt(p.x, p.y + 2, p.z);
+        want = ground === null ? a.lift : ground - (p.y - a.standFoot);
+      } else if (GROUNDED.test(a.body.getClip().name)) {
+        const ground = this.groundAt(p.x, p.y + 0.3, p.z);
+        const lift = ground === null ? 0 : ground - (p.y - a.standFoot);
+        want = lift > 0.03 && lift < MAX_LIFT ? lift : 0;
+      }
     }
     // The first frame takes the lift at once; later changes ease in, so a clip change never pops the body up or down.
-    a.lift = a.liftSet ? a.lift + Math.max(-LIFT_SPEED * dt, Math.min(LIFT_SPEED * dt, want - a.lift)) : want;
+    const step = (travel ? 4 * LIFT_SPEED : LIFT_SPEED) * dt;
+    a.lift = a.liftSet ? a.lift + Math.max(-step, Math.min(step, want - a.lift)) : want;
     a.liftSet = true;
     if (a.root) a.root.position.y += a.lift;
   }
@@ -325,9 +333,9 @@ export class ScenePlayer {
     const clips = a.data.clips ?? [];
     while (a.mixer && a.nextClip < clips.length && clips[a.nextClip].time <= t) {
       const c = clips[a.nextClip++];
-      const next = a.actions.get(c.clip);
+      const channel = c.channel ?? 0;
+      const next = channel > 0 ? this.channelAction(a, c.clip, channel) : a.actions.get(c.clip);
       if (next) {
-        const channel = c.channel ?? 0;
         // The original's own blend time; a bit of fade stays on a hard switch out of the held rest pose only.
         const fade = Math.max(0, Math.min(2, c.blend ?? 0.2));
         const weight = channel > 0 ? OVERLAY_WEIGHT : 1;
@@ -393,7 +401,7 @@ export class ScenePlayer {
     const bone = a.rootBone;
     const body = a.body;
     const modes = body ? a.modesOf.get(body) ?? [] : [];
-    if (!bone || !body || !a.root || !modes.some((m, k) => m === 'ignore' || (m === 'accumulate' && k !== 1))) {
+    if (!bone || !body || !a.root || !modes.some((m) => m === 'ignore' || m === 'accumulate')) {
       a.lastBody = body;
       if (body) {
         a.lastTime = body.time;
@@ -403,10 +411,14 @@ export class ScenePlayer {
     }
     const now = sampleRoot(body, bone, body.time, _v0);
     _v1.set(0, 0, 0);
+    if (a.lastBody !== body) {
+      a.cycles = 0;
+    }
     if (a.lastBody === body) {
       if (body.time >= a.lastTime - 1e-6) {
         _v1.subVectors(now, a.lastRoot);
       } else {
+        a.cycles += 1;
         // The clip started over: travel to its end, then from its start (a walk keeps going instead of jumping back).
         const length = body.getClip().duration;
         _v1.subVectors(sampleRoot(body, bone, length, _v2), a.lastRoot).add(now).sub(sampleRoot(body, bone, 0, _v2));
@@ -424,18 +436,49 @@ export class ScenePlayer {
       if (mode !== 'accumulate') _v1[axes[k]] = 0;
       if (mode === 'accumulate' || mode === 'ignore') bone.position[axes[k]] = 0; // the root bone rests at the origin
     }
+    if (modes[1] === 'accumulate' && a.cycles > 0) {
+      // A repeating clip with vertical "accumulate" (Heuge Y4 getting up and running off in 1.2a): the height it reached
+      // in its first cycle stays, instead of dropping back 0.5 m at every repeat.
+      bone.position.y = sampleRoot(body, bone, body.getClip().duration, _v2).y;
+    }
     if (_v1.lengthSq() > 0 && (a.data.keys?.length ?? 0) > 0 && !a.heldBy) {
       a.drift.add(_v1.applyQuaternion(a.root.quaternion));
     }
   }
 
   /**
-   * Whether a clip repeats through its time in the scene. A scene gives each clip its own slot; a gesture repeated
-   * through it (a talk, a sword swing) looks wrong (owner's testing), so it plays once and holds its last frame. Clips
-   * the original marks as looping still repeat where repeating is what they are for: walks, runs, idles, hovering.
+   * The action that plays a clip on a higher channel: the original plays it only on the bones from that channel's
+   * joint down (OpenDrakan documents the same), so Rynn's "talking3" on channel 2 (her neck) moves her head while she
+   * sits, and "1_1rynntalk" no longer moves her whole body from the root. Made once per clip and channel; a model
+   * without channel nodes plays the whole clip as before.
+   */
+  private channelAction(a: LiveActor, name: string, channel: number): THREE.AnimationAction | undefined {
+    const key = `${name}#${channel}`;
+    const known = a.actions.get(key);
+    if (known || !a.mixer || !a.root) return known ?? a.actions.get(name);
+    const whole = a.actions.get(name);
+    const joint = a.root.getObjectByName(`channel_${channel}`)?.parent;
+    if (!whole || !joint || !(joint as THREE.Bone).isBone) return whole;
+    const bones = new Set<string>();
+    joint.traverse((o) => {
+      if ((o as THREE.Bone).isBone) bones.add(o.name);
+    });
+    const clip = whole.getClip();
+    const tracks = clip.tracks.filter((t) => bones.has(THREE.PropertyBinding.parseTrackName(t.name).nodeName ?? ''));
+    const action = a.mixer.clipAction(new THREE.AnimationClip(key, clip.duration, tracks));
+    a.actions.set(key, action);
+    return action;
+  }
+
+  /**
+   * Whether a clip repeats until the next clip on its channel replaces it: the original's own flag (the animation's
+   * header, bit 0 "play once"; OpenDrakan reads it the same way). Scene authors start the next clip right when a
+   * one-off move ends (the Heuges' death fall 2.60 s, their lying clip 2.60 s later), so gestures do not repeat; long
+   * slots repeat, which keeps the background moving (guards, villagers, the cart man), as in the gameplay video. In
+   * place: travel in "accumulate" clips carries on (see applyRootMotion) instead of snapping back.
    */
   private repeats(c: SceneClip): boolean {
-    return c.loop !== false && REPEATING.test(c.clip);
+    return c.loop !== false;
   }
 
   /** The original's "attach" action: `holder` takes another actor into a node of its model, or lets go (0). */
