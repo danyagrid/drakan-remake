@@ -130,11 +130,17 @@ const SILENT = /roar|effect|timer|camera|sound|particles/i;
 /**
  * The game has no subtitle text: each voice file is named after the first words of its line
  * ("02_hail_form_one_once_known_as"). The caption shows those words, so the player knows who speaks.
+ * Sound effects are named by scene and number instead ("06asc1_1", "01sc1_2", "1_z3"): no caption. A line's part number
+ * ("03_1inferior_upstart", "11_2_if_you_choose") is not part of its words.
  */
 export function captionFromFile(file: string): string {
-  const base = file.split('/').pop()?.replace(/\.wav$/i, '') ?? '';
-  const words = base.replace(/^\d+[a-z]?_/, '').replace(/_/g, ' ').trim();
-  if (!words) {
+  const base = file.split('/').pop()?.replace(/\.wav$/i, '').toLowerCase() ?? '';
+  const prefix = /^\d+[a-z]?_/.exec(base);
+  if (!prefix) {
+    return '';
+  }
+  const words = base.slice(prefix[0].length).replace(/^\d+_?/, '').replace(/_/g, ' ').trim();
+  if (!/[a-z]{2,}/.test(words) || /^[a-z]\d+$/.test(words)) {
     return '';
   }
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}…`;
