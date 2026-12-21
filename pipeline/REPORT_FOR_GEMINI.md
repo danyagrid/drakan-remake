@@ -201,4 +201,5 @@ Counted from `logic.json` over all 13 levels; the names come from the placed cla
 - **Health bar:** check it against the original (Rynn's orb and enemy health), make it read clearly and match the original look.
 - **Body physics in combat:** living enemies react to hits (knockback, stagger, getting pushed), and dead bodies fall and lie realistically (ragdoll-like) instead of only playing a death clip. Check how the original handles hits and corpses first.
 - **Breaking barrels and crates:** they should break into pieces that fly, bounce off the ground and walls, and settle with real physics, as in the original. Today the engine only throws simple spinning debris that ignores the level. Check the original's debris models and breaking behaviour first.
+- **Cheats in the normal version:** the dev cheats (F2 god mode, F4 next ladder or door, F6 fly, F8 skip scenes) should also work in the normal build, not only in dev builds or with `?cheats`. They stay listed in the F1 key list.
 - **Start-up intro:** a short splash before the menu: a spinning circle with the Claude logo on it ("made with Claude"). Drawn by us, following Anthropic's brand rules; skippable.
