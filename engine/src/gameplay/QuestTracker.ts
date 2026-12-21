@@ -35,7 +35,11 @@ export class QuestTracker {
     );
   }
 
-  initFromLevel(level: LevelData): void {
+  /**
+   * generic: also the made-up goals of the mock arena (equip, break a barrel, defeat all enemies, explore water). The
+   * real export passes false: then only the level's own labelled goals are listed.
+   */
+  initFromLevel(level: LevelData, generic = true): void {
     this.objectives.length = 0;
 
     let hasWeapon = false;
@@ -78,6 +82,10 @@ export class QuestTracker {
       }
     }
 
+    if (!generic) {
+      hasWeapon = hasDestructible = hasKey = hasDoor = hasLever = false;
+      enemyCount = 0;
+    }
     if (hasWeapon) {
       this.objectives.push({ id: 'equip_weapon', label: 'Equip a weapon', completed: false });
     }
@@ -103,7 +111,7 @@ export class QuestTracker {
         target: enemyCount,
       });
     }
-    if (level.waterVolumes.length > 0) {
+    if (generic && level.waterVolumes.length > 0) {
       this.objectives.push({
         id: 'explore_water',
         label: 'Explore the flooded passage',

@@ -41,6 +41,9 @@ import type {
   QualityPreset,
 } from './types';
 
+/** The scene in which Arokh wakes up and joins Rynn (Ruined Village); after it she can call him. */
+const AROKH_AWAKENING_SCENE = '201_arokh_awakening';
+
 const DEFAULT_BALANCE: BalanceData = {
   player: {
     maxHp: { value: 100, verified: false },
@@ -267,6 +270,7 @@ export class Engine {
           this.flightMode.heal();
           this.hud.showToast('Arokh was shot down. He needs a moment.', 3);
         },
+        waterSurfaceAt: (x, z, belowY) => this.worldManager.waterSurfaceAt(x, z, belowY),
       },
       elements.hudRoot,
     );
@@ -423,6 +427,8 @@ export class Engine {
   }
 
   private readonly checkpoint = { valid: false, position: [0, 0, 0] as [number, number, number], rotationY: 0 };
+  /** The last place Rynn stood on firm ground, every step: what a save made in mid-air or on Arokh falls back to. */
+  private readonly _lastGround = { valid: false, position: [0, 0, 0] as [number, number, number], rotationY: 0 };
   private checkpointTimer = 0;
 
   /** Remember a place to continue from: on solid ground, with no living enemy close by. */
@@ -479,11 +485,13 @@ export class Engine {
   }
 
   private levelIds: readonly string[] = [];
+  /** Scenes playing now (a chain counts once); input stays off while it is above 0. */
+  private sceneDepth = 0;
 
   /** Play levels/<level>/cutscenes/<id>.json with its actors and voices (meeting Tuiri, the slaves...). */
   /** A scene started by a trigger in the level (meeting Tuiri, Arokh's awakening...): each plays once per level. */
   private async playScene(id: string): Promise<void> {
-    if (this.scenesSeen.has(id) || this.cutscenePlayer.isPlaying() || !this.activeLevelId) {
+    if (this.scenesSeen.has(id) || this.cutscenePlayer.isPlaying() || this.sceneDepth > 0 || !this.activeLevelId) {
       return;
     }
     await this.playSceneChain(`levels/${this.activeLevelId}/cutscenes/${id}.json`);
@@ -496,6 +504,11 @@ export class Engine {
   private async playSceneChain(first: string): Promise<SpawnTransform | null> {
     let path: string | null = first;
     let rynn: SpawnTransform | null = null;
+    // No walking, attacking, grunting or calling Arokh while a scene plays: the game waits, as in the original.
+    const controlsWereOn = this.controlModes.isEnabled();
+    this.controlModes.setEnabled(false);
+    this.input.setPointerLockEnabled(false);
+    this.sceneDepth += 1;
     this.onFootMode.setHidden(true);
     this.flightMode.setHidden(true);
     document.body.classList.add('in-scene');
@@ -523,9 +536,15 @@ export class Engine {
         path = data.next ? `levels/${this.activeLevelId}/cutscenes/${data.next}.json` : null;
       }
     } finally {
+      this.sceneDepth -= 1;
       this.onFootMode.setHidden(false);
       this.flightMode.setHidden(false);
       document.body.classList.remove('in-scene');
+      if (controlsWereOn && !this.disposed) {
+        this.input.consumeStepEdges(); // clicks and keys pressed during the scene do nothing afterwards
+        this.controlModes.setEnabled(true);
+        this.input.setPointerLockEnabled(true);
+      }
     }
     return rynn;
   }
@@ -559,16 +578,22 @@ export class Engine {
 
   /** Writes the running game into a slot; false when there is nothing to save or the browser refused. */
   saveGame(slot: SaveSlotId): boolean {
-    if (!this.activeLevelId || this.combatSystem.isDead() || this.restarting || this.cutscenePlayer.isPlaying()) {
+    if (!this.activeLevelId || this.combatSystem.isDead() || this.restarting || this.cutscenePlayer.isPlaying() || this.sceneDepth > 0) {
       return false;
     }
-    // On Arokh or in the air the last safe ground is saved: a loaded game starts Rynn on foot.
+    // Rynn's own place: where she stands now, or, while she jumps, falls or rides Arokh, the last ground she stood on
+    // (updated every step, not the slower death checkpoint, which can be far behind). A flight is resumed from Arokh.
     const flying = this.flightMode.isActive();
-    const safe = flying || !this.onFootMode.isSafeGround();
+    const feet = this._lastGround;
+    const standing = !flying && this.onFootMode.isSafeGround();
+    if (!flying) {
+      this.onFootMode.getFeetPosition(this._playerPos);
+    }
     const position: [number, number, number] =
-      safe && this.checkpoint.valid
-        ? [...this.checkpoint.position]
-        : [this._playerPos.x, this._playerPos.y + 0.05, this._playerPos.z];
+      standing || !feet.valid
+        ? [this._playerPos.x, this._playerPos.y + 0.05, this._playerPos.z]
+        : [...feet.position];
+    const arokh = this.flightMode.getSaveState();
     const game: SaveGame = {
       version: SAVE_VERSION,
       levelId: this.activeLevelId,
@@ -576,12 +601,18 @@ export class Engine {
       playSeconds: Math.round(this.elapsedSec - this.levelStartedAt),
       player: {
         position,
-        rotationY: safe && this.checkpoint.valid ? this.checkpoint.rotationY : this.onFootMode.getFacingYaw(),
+        rotationY: standing || !feet.valid ? this.onFootMode.getFacingYaw() : feet.rotationY,
         hp: this.combatSystem.getHp(),
         bodyModel: this.bodyModel,
+        mode: flying && arokh?.riding ? 'flight' : 'on_foot',
       },
+      ...(arokh ? { arokh } : {}),
       inventory: this.inventory.getState(),
-      world: { ...this.interactableSystem.getState(), defeatedEnemies: this.enemyManager.getDefeatedIds() },
+      world: {
+        ...this.interactableSystem.getState(),
+        defeatedEnemies: this.enemyManager.getDefeatedIds(),
+        scenesSeen: [...this.scenesSeen],
+      },
       quests: this.questTracker.getState(),
     };
     return this.saves.write(slot, game);
@@ -611,7 +642,19 @@ export class Engine {
     this.hud.setObjectives(this.questTracker.getObjectives());
     this.hud.setInventory(this.inventory.getSnapshot());
     this.combatSystem.setHp(game.player.hp);
-    this.onFootMode.placeAtSpawn({ position: game.player.position, rotationY: game.player.rotationY });
+    for (const id of Array.isArray(game.world.scenesSeen) ? game.world.scenesSeen : []) {
+      if (typeof id === 'string') {
+        this.scenesSeen.add(id);
+      }
+    }
+    this.onFootMode.placeAtSpawn({
+      position: game.player.position,
+      rotationY: Number.isFinite(game.player.rotationY) ? game.player.rotationY : 0,
+    });
+    this._lastGround.valid = false;
+    if (game.arokh && this.flightMode.hasArokh()) {
+      this.flightMode.applySaveState(game.arokh);
+    }
     this.onFootMode.setEquippedWeaponVisual(this.inventory.getSnapshot().equippedWeaponId);
     this.bodyModel = game.player.bodyModel;
     if (game.player.bodyModel) {
@@ -750,8 +793,8 @@ export class Engine {
           this.hud.showToast('Locked — find a lever to open', 2.0);
         }
       }),
-      this.eventBus.on('door:opened', () => {
-        this.hud.showToast('Gate opened');
+      this.eventBus.on('door:opened', ({ doorId }) => {
+        this.hud.showToast(this.interactableSystem.isGate(doorId) ? 'Gate opened' : 'Door opened');
       }),
       this.eventBus.on('lever:toggled', ({ active }) => {
         this.hud.showToast(active ? 'Lever activated' : 'Lever reset');
@@ -789,6 +832,7 @@ export class Engine {
     this.scenesSeen.clear();
     this.sceneNpcs.clear();
     this.checkpoint.valid = false;
+    this._lastGround.valid = false;
     this.interactableSystem.clear();
     this.enemyManager.clear();
     this.animationSystem.clear();
@@ -813,7 +857,7 @@ export class Engine {
 
     this.interactableSystem.registerFromEntities(world.spawnedEntities);
     this.enemyManager.spawnFromEntities(world.spawnedEntities, this.activeBalance.enemies);
-    this.questTracker.initFromLevel(world.level);
+    this.questTracker.initFromLevel(world.level, this.assetProvider.getSourceInfo().mode !== 'REAL EXPORT');
     this.hud.setObjectives(this.questTracker.getObjectives());
     this.hud.setInventory(this.inventory.getSnapshot());
     this.hud.setMuted(this.audioManager.isMuted());
@@ -857,6 +901,9 @@ export class Engine {
       ? 'on_foot'
       : world.level.modesAllowed[0] ?? 'on_foot';
     this.controlModes.setMode(initialMode);
+    if (save?.player.mode === 'flight' && save.arokh?.riding && this.flightMode.hasArokh()) {
+      this.controlModes.setMode('flight'); // back in the saddle where the game was saved
+    }
 
     const source = this.assetProvider.getSourceInfo();
     this.hud.setSourceInfo(source, world.level.displayName);
@@ -948,6 +995,14 @@ export class Engine {
         this.onFootMode.getForward(this._playerForward);
 
         if (!this.combatSystem.isDead()) {
+          if (this.onFootMode.isSafeGround()) {
+            const g = this._lastGround;
+            g.valid = true;
+            g.position[0] = this._playerPos.x;
+            g.position[1] = this._playerPos.y + 0.05;
+            g.position[2] = this._playerPos.z;
+            g.rotationY = this.onFootMode.getFacingYaw();
+          }
           this.updateCheckpoint(dt);
           this.combatSystem.fixedUpdate(dt, this._playerPos, this._playerForward);
           this.interactableSystem.fixedUpdate(dt, this._playerPos, this._playerForward, this.input);
@@ -978,6 +1033,19 @@ export class Engine {
     }
 
     this.input.consumeStepEdges();
+  }
+
+  /**
+   * Rynn can call Arokh once the story has given him to her: in a level that starts with him in sight, after his
+   * awakening scene (Ruined Village), in a level she has finished, or always with the dev cheats.
+   */
+  private canCallArokh(): boolean {
+    return (
+      this.cheats !== null ||
+      this.flightMode.isKnown() ||
+      this.scenesSeen.has(AROKH_AWAKENING_SCENE) ||
+      (this.activeLevelId !== null && this.saves.getProgress().finished.includes(this.activeLevelId))
+    );
   }
 
   private readonly hitArokhBound = (attacker: EnemyActor): void => this.flightMode.damage(attacker.damage);
@@ -1211,7 +1279,7 @@ export class Engine {
       case 'KeyV': {
         const cycled = this.inventory.cycleWeapon();
         if (cycled) {
-          this.hud.showToast(`Equipped ${cycled.displayName}`);
+          this.hud.showToast(cycled.id === 'unarmed' ? 'Empty hands' : `Equipped ${cycled.displayName}`);
         }
         break;
       }
@@ -1230,8 +1298,12 @@ export class Engine {
         }
         break;
       case 'KeyT':
-        if (this.controlModes.isEnabled() && !this.combatSystem.isDead()) {
-          this.flightMode.call(this._playerPos, this.onFootMode.getFacingYaw());
+        if (this.controlModes.isEnabled() && !this.combatSystem.isDead() && this.flightMode.hasArokh()) {
+          if (this.canCallArokh()) {
+            this.flightMode.call(this._playerPos, this.onFootMode.getFacingYaw());
+          } else {
+            this.hud.showToast('Arokh is not with you yet', 2);
+          }
         }
         break;
       case 'KeyR':

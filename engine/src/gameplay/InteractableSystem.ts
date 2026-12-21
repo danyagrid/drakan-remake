@@ -66,6 +66,8 @@ interface DoorRecord {
   requiresKey: string | null;
   collisionActive: boolean;
   collisionChunkId: string;
+  /** Invisible box that blocks the closed door (never drawn, not in the scene). */
+  blocker: THREE.Object3D;
   halfWidth: number;
   halfDepth: number;
   height: number;
@@ -232,7 +234,10 @@ export class InteractableSystem {
           const collisionChunkId = `door_${def.id}`;
 
           spawned.root.updateMatrixWorld(true);
-          this.collisionWorld.addChunk(collisionChunkId, spawned.root);
+          // A solid box around the closed door or gate, not its own triangles: iron bars and see-through gate planes
+          // are too thin and gappy for the capsule, so Rynn slipped through closed gates.
+          const blocker = doorBlocker(spawned.root);
+          this.collisionWorld.addChunk(collisionChunkId, blocker);
 
           const door: DoorRecord = {
             id: def.id,
@@ -249,6 +254,7 @@ export class InteractableSystem {
             requiresKey,
             collisionActive: true,
             collisionChunkId,
+            blocker,
             halfWidth: 1.75,
             halfDepth: 0.65,
             height: 3.5,
@@ -563,7 +569,7 @@ export class InteractableSystem {
           playerPos.y + 1.7 > door.closedPos.y;
         if (!blockedByPlayer) {
           door.root.updateMatrixWorld(true);
-          this.collisionWorld.addChunk(door.collisionChunkId, door.root);
+          this.collisionWorld.addChunk(door.collisionChunkId, door.blocker);
           door.collisionActive = true;
         }
       }
@@ -677,13 +683,13 @@ export class InteractableSystem {
         bestKind = 'door';
         bestIndex = i;
         if (d.open) {
-          bestText = 'Close Gate';
+          bestText = d.swingAngle === null ? 'Close Gate' : 'Close Door';
         } else if (d.requiresKey && !this.inventory.hasKey(d.requiresKey)) {
           bestText = `Locked (${formatItemName(d.requiresKey)} required)`;
         } else if (d.locked) {
-          bestText = 'Locked Gate';
+          bestText = d.swingAngle === null ? 'Locked Gate' : 'Locked Door';
         } else {
-          bestText = 'Open Gate';
+          bestText = d.swingAngle === null ? 'Open Gate' : 'Open Door';
         }
         bestTargetId = d.id;
       }
@@ -828,6 +834,11 @@ export class InteractableSystem {
     }));
   }
 
+  /** True for iron gates and portcullises (they slide), false for wooden doors on hinges. */
+  isGate(doorId: string): boolean {
+    return this.doorsById.get(doorId)?.swingAngle === null;
+  }
+
   private setDoorOpen(doorId: string, open: boolean, unlock: boolean): void {
     const door = this.doorsById.get(doorId);
     if (!door) {
@@ -923,4 +934,44 @@ function doorLeafSide(root: THREE.Object3D): number {
     }
   });
   return max >= -min ? 1 : -1;
+}
+
+/**
+ * A box around the door's meshes in the door's own frame, at least 0.3 m thick, placed like the closed door.
+ * Used as its collision instead of the model's triangles.
+ */
+function doorBlocker(root: THREE.Object3D): THREE.Object3D {
+  root.updateMatrixWorld(true);
+  const toLocal = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const box = new THREE.Box3();
+  const part = new THREE.Box3();
+  const m = new THREE.Matrix4();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh && mesh.visible && mesh.geometry) {
+      if (!mesh.geometry.boundingBox) {
+        mesh.geometry.computeBoundingBox();
+      }
+      part.copy(mesh.geometry.boundingBox as THREE.Box3).applyMatrix4(m.multiplyMatrices(toLocal, mesh.matrixWorld));
+      box.union(part);
+    }
+  });
+  const holder = new THREE.Group();
+  if (box.isEmpty()) {
+    return holder; // nothing to block with
+  }
+  const size = box.getSize(new THREE.Vector3());
+  const thin = Math.min(size.x, size.y, size.z);
+  if (thin < 0.3) {
+    // the plane of the bars or planks: make it 0.3 m thick around its middle
+    if (thin === size.x) size.x = 0.3;
+    else if (thin === size.z) size.z = 0.3;
+    else size.y = 0.3;
+  }
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z));
+  box.getCenter(mesh.position);
+  holder.add(mesh);
+  holder.applyMatrix4(root.matrixWorld);
+  holder.updateMatrixWorld(true);
+  return holder;
 }

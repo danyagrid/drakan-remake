@@ -174,6 +174,21 @@ export class WorldManager {
     this.rootGroup.remove(obj);
   }
 
+  /**
+   * The highest water surface under (x, z) that is not far above `belowY` (so a lake on a ledge above a cave does not
+   * count). -Infinity where there is no water.
+   */
+  waterSurfaceAt(x: number, z: number, belowY: number): number {
+    let surface = -Infinity;
+    for (const vol of this.activeLevel?.waterVolumes ?? []) {
+      const b = vol.bounds;
+      if (x >= b[0][0] && x <= b[1][0] && z >= b[0][2] && z <= b[1][2] && vol.surfaceY < belowY + 6 && vol.surfaceY > surface) {
+        surface = vol.surfaceY;
+      }
+    }
+    return surface;
+  }
+
   queryWater(
     x: number,
     feetY: number,

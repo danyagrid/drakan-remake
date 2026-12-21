@@ -354,8 +354,12 @@ export class EnemyManager {
       );
 
       spawned.root.position.copy(pos);
-      const facingYaw = def.rotation[1];
-      spawned.root.rotation.y = facingYaw;
+      // The placed rotation can be a pure turn written as (180°, y, 180°). Keep only the yaw it means: setting just
+      // rotation.y on such an Euler turns the model mirrored (it faced away from Rynn while the AI faced her).
+      spawned.root.rotation.set(def.rotation[0], def.rotation[1], def.rotation[2]);
+      const ahead = new THREE.Vector3(0, 0, -1).applyEuler(spawned.root.rotation);
+      const facingYaw = Math.atan2(-ahead.x, -ahead.z);
+      spawned.root.rotation.set(0, facingYaw, 0);
 
       const hpBarGroup = new THREE.Group();
       hpBarGroup.position.set(0, defaults.hpBarY, 0);
@@ -685,7 +689,7 @@ export class EnemyManager {
       }
 
       enemy.root.position.copy(enemy.position);
-      enemy.root.rotation.y = enemy.facingYaw;
+      enemy.root.rotation.set(0, enemy.facingYaw, 0);
 
       const normSpeed = enemy.moveSpeed > 0 ? movingSpeed / enemy.moveSpeed : 0;
       if (movingSpeed > 0.35) {

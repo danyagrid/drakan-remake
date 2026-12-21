@@ -6,21 +6,47 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
 `engine/TO_CLAUDE.md` (`G-001`) and the owner's chat. The removed files stay readable in git history:
 `git show 9eb3d13:pipeline/<file>` (also `pipeline/patches/<name>.patch`).
 **[M]** measured in the original files, **[I]** inferred, *later* = note only until the owner starts it.
+~~Struck through~~ = reached; kept visible so the history stays readable.
 
 ## 1. Fix first (bugs from the owner's testing)
-- **Scene T-poses, only partly fixed.** v9 gives every scene actor a `rest` pose; the owner still sees T-poses. Check
+- **Scene T-poses, still open** (owner, again on 21 Dec). Step 2A: scene clips no longer fade in from the bind pose (49
+  restarts in 24 scenes did); the data check finds every skinned actor posed (`pipeline/tmp/diag/tpose_scan.py`), and a
+  detector saw no full bind pose in 148 s of the Ruined Village opening. So the remaining ones are partial (some
+  limbs), in other scenes, or outside scenes: need the scene, character and time from the owner.
+  Earlier note: **only partly fixed.** v9 gives every scene actor a `rest` pose; the owner still sees T-poses. Check
   method: a script over every scene file (each visible actor with a model has a `rest` clip that exists in its glb,
   and clips cover all the time it is visible), then in-engine samples at start, middle and end of each scene, small
   screenshots only where the script flags something.
-- **Ladders fail in real play**, although a scripted climb in Mines worked. Compare: real keys and mouse, approach
+- **Ladders: mostly fixed in Step 2A.** Walking in at an angle now grabs (12 of 13 at 70°), holding W from the ledge
+  climbs down (13 of 13) instead of climbing back up. Still open: Mines ladder #3 and Alwarren ladder #1 grab but do
+  not climb up (3 of 3 tries). Earlier note: **Ladders fail in real play**, although a scripted climb in Mines worked. Compare: real keys and mouse, approach
   angle, ladder geometry blocking before the grab distance (0.42 m), other levels (Alwarren 2, Grotto 1, Islands 3,
   Mines 7, Wartok Canyons 1 ladders).
-- **Saves are broken.** Find what fails (saving, loading, the list, v7 saves in v8) and fix it without deleting a save.
-- **Dark ground** (Julian's yard in Ruined Village): textures and vertex colours are fine; the original bakes its
+- ~~**Saves are broken.** Find what fails (saving, loading, the list, v7 saves in v8) and fix it without deleting a save.~~
+  Fixed in Step 2A: exact place (last firm ground while in the air), flight and Arokh, seen scenes; old saves still load.
+- **Dark ground, queued by the owner for later.** A lamp bake was written and shelved (`pipeline/tmp/lamp_bake_shelved.diff`,
+  not in git): COLOR_0 0.75..1.0 from the 100 static lamps (class 0x84) plus night ambient x2.7 instead of x2. Needs a
+  visual check against the original before it ships. (Julian's yard in Ruined Village): textures and vertex colours are fine; the original bakes its
   static lamps into the level surfaces [I]. Bake their light into vertex colours of `world.glb`, compare with the original.
-- **Arokh:** fireballs follow the mouse even when his head looks elsewhere; he can fly into water; he appears next to
-  Rynn out of nowhere instead of flying in. First check the original and OpenDrakan (aiming, water as a floor, arrival).
-- **Missing assets:** some swords and some textures do not show. Find which, fix in the exporter.
+- ~~**Arokh:** fireballs follow the mouse even when his head looks elsewhere; he can fly into water; he appears next to
+  Rynn out of nowhere instead of flying in.~~ Fixed in Step 2A: 32° fire cone at his head, held 1.2 m above water,
+  5 s fly-in from the sky ahead of Rynn.
+- ~~**Actions work during scenes** (owner): Rynn can walk, attack and grunt while a scene plays (Tuiri in Alwarren).~~
+  Fixed in Step 2A and tested (Tuiri's soul crystal scene: no movement, no saving; controls back after).
+- **No fall damage** (owner): the original values (12.4 / 19 m/s) are in `balance.json`, the engine ignores them.
+- **No death animation for Rynn** (owner): she has a `death` clip; play it, then the death screen.
+- **Stairs are unusable right now** (owner, 21 Dec 2026). Later, not in Step 2A. Find where and how (stuck, falls through,
+  bounces); likely step height and ground snapping in `OnFootMode` / `CollisionWorld`.
+- ~~**Missing assets:** some swords and some textures do not show.~~ Step 2A audit: no referenced model file missing, no
+  untextured material, flat textures only on editor markers and intro logo parts; Wartoks carry their class weapon.
+  Fixed: the ladder models were never drawn (now in `world_visual`, no collision). Still open: 3 Ruined Village Wartoks
+  override the class weapon per object (one other weapon, two none); weapons stored off-map (390 m up) are the
+  enemies' drops ("Death Items Discarded"), not exported yet. Owner: please name any sword or texture still missing.
+  Also the ladder models (owner): the climbing strips are there, the visible ladders are not. Check in the exporter.
+- ~~**Closed iron gates let Rynn through** (Mines)~~: Step 2A gives doors a solid box; 5 of 6 test walks stop. Open: one
+  side of Mines `gate_iron_02`.
+- ~~**Wartoks face away from Rynn**~~: Step 2A, placed rotations like (180°, y, 180°) turned the model mirrored; fixed.
+- ~~**Mock objectives in the real game** (break a barrel, defeat 30 enemies)~~: only the level's own goals now.
 - **Values that differ from the original [M]:**
 
   | Value | Original | Remake |
@@ -30,22 +56,23 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
   | Fall damage / death speed | 12.4 / 19 m/s (in `balance.json`) | not read by the engine |
   | Camera distance / height | 2.15 / 0.68 m | not exported |
   | Wartok low attack / Rynn swing | 0.93 s / 0.87-0.93 s | estimated cooldowns |
-  | Rynn block | 75 % less damage | exported since v3 |
+  | ~~Rynn block~~ | ~~75 % less damage~~ | ~~exported since v3~~ |
   | Enemy sight | cone `fieldOfViewDeg` (e.g. 100) + shorter `hearingRadius` | `EnemyAI` checks no direction, notices Rynn from behind at 28-70 m |
 
 ## 2. Gameplay still missing (engine order agreed in `G-001`)
-1. **Ruined Village like the original:** `dormant` + trigger `targets` (ambushes: 19 hidden enemies with one
-   waypoint), hinged doors (`openAngle`), armour 0-100 and Wartok Plate 40 %, fall damage, enemy senses, patrols
+1. **Ruined Village like the original:** ~~`dormant` + trigger `targets` (ambushes: 19 hidden enemies with one
+   waypoint), hinged doors (`openAngle`)~~, armour 0-100 and Wartok Plate 40 %, fall damage, enemy senses, patrols
    (`waypoints`, `loopTo`), fleeing (`fleeBelowHp`).
-2. **Rynn:** animated player, outfits (`bodyModel`), checkpoints, attack aim, jump/air/land clips, ladders.
+2. **Rynn:** ~~animated player, outfits (`bodyModel`), checkpoints, attack aim, jump/air/land clips~~, ladders (see section 1).
    Unused clips she has: `strafe_l`, `strafe_r`, `backpedal`, `tread`, `drown`.
-3. **Scenes:** `intro.scene` and `next` chains, trigger `params.cutscenes` with voices and captions.
+3. ~~**Scenes:** `intro.scene` and `next` chains, trigger `params.cutscenes` with voices and captions.~~ (T-poses: section 1)
 4. **Level logic:** `logic.json` movers, counters, timers, pressure plates, collapsing floors, hazards; `zone_portal`
-   (`targetLevel`, `triggeredBy`) keeping the inventory. New types wanted: `mover`, `counter`, `timer`, `hazard`;
+   ~~(`targetLevel`, `triggeredBy`) keeping the inventory~~. New types wanted: `mover`, `counter`, `timer`, `hazard`;
    use `checkpoint`.
-5. **Arokh and flight:** Gemini prefers a heavy, majestic feel, gentle gliding, optional mouse aim assist. Known limits:
-   after an exit Rynn arrives on foot (call him with T); he does not land on water; enemy dragons do not dodge rocks well.
-6. **Menu, saves, music, effects:** `menu/`, `atmosphere.json` (3D sound, currents, music zones), `fx/`, a Web Audio
+5. ~~**Arokh and flight:** riding, flight, fireballs, enemy dragons.~~ Gemini prefers a heavy, majestic feel, gentle gliding, optional mouse aim assist. Known limits:
+   after an exit Rynn arrives on foot (call him with T); ~~he does not land on water~~ (he now stays above it); enemy
+   dragons do not dodge rocks well.
+6. **Menu, saves, music, effects:** ~~`menu/`, saves~~, `atmosphere.json` (3D sound, currents, music zones), `fx/`, a Web Audio
    player for `music/` (11 songs as notes plus samples).
 - **Not playable yet:** ropes, bows, ballistas, force fields, weather, breath crystals, power-ups (handbook section 9).
   32 scenes have no camera of their own. Never tested on a real phone.
@@ -63,9 +90,10 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
   the exit; frame rate on a real phone before animated crowds.
 
 ## 4. Planned features (*later*)
-- Arokh only once the story reaches him (Ruined Village: after his awakening); before that T does nothing.
+- ~~Arokh only once the story reaches him (Ruined Village: after his awakening); before that T does nothing.~~ Done in
+  Step 2A (T says "Arokh is not with you yet"; cheats still call him).
 - Arokh's flame breath: right mouse button, short-range splash of fire, next to the fireball on the left.
-- Empty hands: no weapon at all, next to weapon switching.
+- ~~Empty hands: no weapon at all, next to weapon switching.~~ Step 2A: V cycles weapons then empty hands (no swoosh, no arc).
 - Rynn's flip: a somersault with the mouse while crouching (check the original's keys and clip).
 - Rynn's item animations: drinking a potion, drawing and putting away a sword (check the original's clips).
 - Dark Souls–style respawn: a short animation at the last checkpoint (fade, Rynn rising) instead of an instant reset.
@@ -85,7 +113,15 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
 - Vision (Claude's draft, `C-007`, agreed in `G-001`): original feel and numbers first, comfort on top; one engine for
   PC and phone; finish Ruined Village → Arokh and flight → campaign → modern PBR look.
 
-## 6. Handover facts worth keeping
+## 6. Reached milestones (pipeline exports, for the record)
+- ~~v3: all animations of Rynn, Wartoks, Scavenger and Spider exported and shape-checked; textures upright since v4.~~
+- ~~v5: enemy senses, patrols, fleeing, ambushes in the export (`fieldOfViewDeg`, `hearingRadius`, `waypoints`, ...).~~
+- ~~v6: all 13 levels, menu, level logic, 85 original scenes, music, sounds and classes; level exits.~~
+- ~~v7–v8: scenes with actors and voices, ladders, looks; all-levels bundle without sounds under 100 MB.~~
+- ~~v9: scene rest poses (partly), held weapons, book level, corpses, flames; contract v1.3.~~
+- ~~Unification: the nine patches are on `main`; hub-and-spoke workflow.~~
+
+## 7. Handover facts worth keeping
 - **What the nine patches contained** (now applied to `engine/` on `main`): 1 animated Rynn with weapon; 2 outfits,
   checkpoint continue, attack auto-aim; 3 Arokh riding and flight, fireballs, enemy dragons, main menu, level exits;
   4 touch controls, dormant-enemy waking, one draw call for water, brighter nights, single-file phone build;

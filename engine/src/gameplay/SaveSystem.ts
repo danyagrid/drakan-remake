@@ -5,7 +5,9 @@
  * Progress: levels reached and levels finished through one of their exits. Nothing leaves the device.
  */
 
-export const SAVE_VERSION = 1;
+import type { ArokhSave } from '../modes/flight/FlightMode';
+
+export const SAVE_VERSION = 1; // new fields are optional, so version 1 saves stay readable
 const SAVES_KEY = 'drakan-remake.saves.v1';
 const PROGRESS_KEY = 'drakan-remake.progress.v1';
 
@@ -29,6 +31,8 @@ export interface WorldState {
   activeLevers: string[];
   firedTriggers: string[];
   defeatedEnemies: string[];
+  /** Scenes already shown in this level (not shown again; Arokh's awakening lets Rynn call him). Optional. */
+  scenesSeen?: string[];
 }
 
 export interface QuestState {
@@ -41,7 +45,16 @@ export interface SaveGame {
   savedAt: string;
   /** Seconds played in this level when saved. */
   playSeconds: number;
-  player: { position: [number, number, number]; rotationY: number; hp: number; bodyModel: string | null };
+  player: {
+    position: [number, number, number];
+    rotationY: number;
+    hp: number;
+    bodyModel: string | null;
+    /** 'flight' when saved on Arokh. Optional: older saves load on foot. */
+    mode?: 'on_foot' | 'flight';
+  };
+  /** Arokh's place and state, when the level has him. Optional. */
+  arokh?: ArokhSave;
   inventory: InventoryState;
   world: WorldState;
   quests: QuestState;

@@ -127,13 +127,14 @@ export class Inventory {
     this.emitChanged();
   }
 
+  /** Next owned weapon, then empty hands (no weapon), then the first weapon again. Null when she owns none. */
   cycleWeapon(): ResolvedWeaponStats | null {
-    if (this.ownedWeapons.length <= 1) {
+    if (this.ownedWeapons.length === 0) {
       return null;
     }
-    const currentIdx = this.equippedWeaponId ? this.ownedWeapons.indexOf(this.equippedWeaponId) : -1;
-    const nextIdx = (currentIdx + 1) % this.ownedWeapons.length;
-    this.equippedWeaponId = this.ownedWeapons[nextIdx];
+    const slots: Array<string | null> = [...this.ownedWeapons, null];
+    const currentIdx = slots.indexOf(this.equippedWeaponId);
+    this.equippedWeaponId = slots[(currentIdx + 1) % slots.length];
     this.emitChanged();
     return this.getEquippedWeapon();
   }

@@ -22,6 +22,18 @@ export interface FlightHooks {
   aimHelp(origin: THREE.Vector3, sight: THREE.Vector3, from: THREE.Vector3, speed: number): THREE.Vector3 | null;
   dismounted(): void;
   crashed(): void;
+  /** The water surface under (x, z), or -Infinity: Arokh stays above it. */
+  waterSurfaceAt(x: number, z: number, belowY: number): number;
+}
+
+/** Arokh in a saved game: where he is, whether the story has shown him, and whether Rynn rides him. */
+export interface ArokhSave {
+  position: [number, number, number];
+  yaw: number;
+  known: boolean;
+  hp: number;
+  energy: number;
+  riding: 'ground' | 'air' | null;
 }
 
 const RADIUS = 1.4;
@@ -31,6 +43,10 @@ const MOUSE = 0.0022;
 const MAX_PITCH = 1.15;
 const MOUNT_RANGE = 7;
 const MOUNT_SPEED = 1.6; // the original clips are played a little faster
+const WATER_CLEARANCE = 1.2; // his feet stay this far above water; he cannot fly into it or under it
+/** Fireballs leave his jaws inside this cone around where his head points, never sideways or backwards. */
+const FIRE_CONE = THREE.MathUtils.degToRad(32);
+const CALL_TIME = 5; // seconds from the sky to the ground when Rynn calls him
 // Where Rynn's mount clip starts, relative to Arokh: at his left shoulder, facing his tail. The clip ends in the saddle.
 const MOUNT_START = new THREE.Vector3(-0.54, BODY_Y - 0.07, -1.1);
 
@@ -53,6 +69,7 @@ export class FlightMode implements IControlMode {
   private state: State = 'waiting';
   private timer = 0;
   private known = false; // false while the story still hides him
+  private resume: 'ground' | 'air' | null = null; // a loaded game puts Rynn straight into the saddle
   private active = false;
   private readonly prev = new THREE.Vector3();
   private readonly pos = new THREE.Vector3();
@@ -199,6 +216,37 @@ export class FlightMode implements IControlMode {
     return this.root !== null;
   }
 
+  /** True once the story has shown him (or the level starts with him), so Rynn can call him. */
+  isKnown(): boolean {
+    return this.root !== null && this.known;
+  }
+
+  getSaveState(): ArokhSave | null {
+    if (!this.root) {
+      return null;
+    }
+    const riding = this.active ? (this.state === 'ground' || this.state === 'mounting' ? 'ground' : 'air') : null;
+    return { position: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw, known: this.known, hp: this.hp, energy: this.energy, riding };
+  }
+
+  /** After attachLevel: put him where the save had him. With `riding`, the next enter() seats Rynn at once. */
+  applySaveState(save: ArokhSave): void {
+    if (!this.root || !save.position.every(Number.isFinite)) {
+      return;
+    }
+    this.pos.set(save.position[0], save.position[1], save.position[2]);
+    this.prev.copy(this.pos);
+    this.yaw = this.prevYaw = Number.isFinite(save.yaw) ? save.yaw : this.yaw;
+    this.known = save.known === true || this.known;
+    this.root.visible = this.known;
+    this.root.position.copy(this.pos);
+    this.root.rotation.set(0, this.yaw, 0);
+    this.hp = Number.isFinite(save.hp) && save.hp > 0 ? save.hp : this.hp;
+    this.energy = Number.isFinite(save.energy) ? save.energy : this.energy;
+    this.state = 'waiting';
+    this.resume = save.riding === 'ground' || save.riding === 'air' ? save.riding : null;
+  }
+
   isActive(): boolean {
     return this.active;
   }
@@ -241,7 +289,8 @@ export class FlightMode implements IControlMode {
     this.root.visible = true;
     this.state = 'called';
     this.timer = 0;
-    this.yaw = this.prevYaw = playerYaw;
+    // He comes from the sky ahead of Rynn, where the camera looks, and lands facing her.
+    this.yaw = this.prevYaw = playerYaw + Math.PI;
     this.say('Call Response Sounds');
     this.hooks.toast('Arokh is coming');
   }
@@ -271,12 +320,15 @@ export class FlightMode implements IControlMode {
     if (!this.active) {
       if (this.state === 'called') {
         this.timer += dt;
-        const u = Math.min(1, this.timer / 3.2);
+        const u = Math.min(1, this.timer / CALL_TIME);
         const left = (1 - u) * (1 - u);
         this._fwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-        this.pos.copy(this.callTarget).addScaledVector(this._fwd, -46 * left);
-        this.pos.y += 26 * left;
-        this.anim.play(u < 0.55 ? 'soar' : 'hover', 0.4);
+        this._right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+        // A gentle curve down from about 70 m away and 30 m up.
+        this.pos.copy(this.callTarget).addScaledVector(this._fwd, -70 * left).addScaledVector(this._right, 14 * left * (1 - left) * 4);
+        this.pos.y += 30 * left;
+        this.pos.y = Math.max(this.pos.y, this.hooks.waterSurfaceAt(this.pos.x, this.pos.z, this.pos.y) + WATER_CLEARANCE);
+        this.anim.play(u < 0.6 ? 'soar' : 'hover', 0.4);
         this.flap(dt);
         if (u >= 1) {
           this.state = 'waiting';
@@ -332,6 +384,14 @@ export class FlightMode implements IControlMode {
     this.riderGroup.position.copy(MOUNT_START);
     this.riderGroup.rotation.set(0, Math.PI, 0);
     this.root.add(this.riderGroup);
+    if (this.resume) {
+      // A loaded game: in the saddle at once, on the ground or in the air as saved.
+      this.state = this.resume;
+      this.resume = null;
+      this.sit();
+      this.anim.play(this.state === 'air' ? 'hover' : 'idle', 0);
+      return;
+    }
     this.riderAnim?.play('mount', 0, true, MOUNT_SPEED);
     this.anim.play('mount', 0.2, true, MOUNT_SPEED);
   }
@@ -584,6 +644,12 @@ export class FlightMode implements IControlMode {
     this.pos.y = THREE.MathUtils.clamp(this.pos.y, min.y, max.y + 45);
     this.pos.z = THREE.MathUtils.clamp(this.pos.z, min.z + 3, max.z - 3);
     this.collision.resolveCapsule(this.pos, this.velocity, RADIUS, HEIGHT, walking ? 0.9 : 0, walking, this._solve);
+    const water = this.hooks.waterSurfaceAt(this.pos.x, this.pos.z, this.pos.y) + WATER_CLEARANCE;
+    if (this.pos.y < water) {
+      this.pos.y = water;
+      this.velocity.y = Math.max(0, this.velocity.y);
+      this.climb = Math.max(0, this.climb);
+    }
   }
 
   private breathe(): void {
@@ -611,7 +677,25 @@ export class FlightMode implements IControlMode {
     } else {
       this._b.multiplyScalar(reach).add(cam.position).sub(from).normalize();
     }
+    this.limitToHead(this._b);
     this.hooks.shoot(from, this._b, speed, this.stat('fireballLifetime', 6), this.stat('breathDamage', 15));
+  }
+
+  /** Turns a shot direction back into the cone in front of his head (his yaw and the body's pitch). */
+  private limitToHead(dir: THREE.Vector3): void {
+    const cp = Math.cos(this.pitch);
+    const head = this._fwd.set(-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp).normalize();
+    const cos = dir.dot(head);
+    if (cos >= Math.cos(FIRE_CONE)) {
+      return;
+    }
+    const side = dir.addScaledVector(head, -cos); // the part of the direction across his head
+    if (side.lengthSq() < 1e-6) {
+      dir.copy(head); // straight backwards: shoot ahead
+      return;
+    }
+    side.normalize().multiplyScalar(Math.sin(FIRE_CONE));
+    dir.addScaledVector(head, Math.cos(FIRE_CONE)).normalize();
   }
 
   // -- camera ---------------------------------------------------------------

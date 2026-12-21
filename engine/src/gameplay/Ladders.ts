@@ -68,7 +68,8 @@ export function findLadder(
     }
     const side = across >= 0 ? 1 : -1;
     const towards = -(moveX * nx + moveZ * nz) * side; // > 0: moving at the strip
-    if (towards > 0.5 || (falling && up > 0.3)) {
+    // Walking at it within about 78 degrees grabs it: players rarely line up exactly with the rungs.
+    if (towards > 0.2 || (falling && up > 0.3)) {
       return { ladder, up: Math.max(0, up), side };
     }
   }

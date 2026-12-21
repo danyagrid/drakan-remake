@@ -98,6 +98,11 @@ export class OnFootMode implements IControlMode {
   noClip = false;
   /** The ladder she is on, or null. */
   private climb: LadderContact | null = null;
+  /**
+   * True after she stepped onto a ladder from the ledge above while walking forward: as long as forward stays held it
+   * takes her down (she turned round to face the rungs, so "forward" would otherwise send her straight back up).
+   */
+  private climbDownLatch = false;
   /** -1..1: how fast she climbs (for the clip speed). */
   private climbRate = 0;
   /** Time off the ground, and whether that began with a jump (for the jump, in-air and landing clips). */
@@ -564,9 +569,11 @@ export class OnFootMode implements IControlMode {
         this.ladders, this.feetPos.x, this.feetPos.y, this.feetPos.z,
         this._moveInput.x, this._moveInput.z, !this.grounded && this.velocity.y < -1,
       );
+      this.climbDownLatch = false;
       if (this.climb && this.grounded && this.climb.up > 0.8) {
         // Walking onto it from the ledge above: hang on the rung face and climb down.
         this.climb.side = -this.climb.side;
+        this.climbDownLatch = wantForward > 0;
       }
     }
     if (this.climb && !this.dead) {
@@ -787,7 +794,10 @@ export class OnFootMode implements IControlMode {
   private stepClimbing(dt: number, wantForward: number): void {
     const c = this.climb as LadderContact;
     const { bottom, normal, height } = c.ladder;
-    const rate = Math.max(-1, Math.min(1, wantForward));
+    if (this.climbDownLatch && wantForward <= 0) {
+      this.climbDownLatch = false; // forward released: normal controls (forward up, back down)
+    }
+    const rate = Math.max(-1, Math.min(1, this.climbDownLatch ? -wantForward : wantForward));
     this.climbRate = rate;
     c.up += rate * CLIMB_SPEED * dt;
     const nx = normal[0] * c.side;

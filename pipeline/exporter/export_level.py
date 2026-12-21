@@ -40,7 +40,7 @@ PLAYER, SPIDER, SCAVENGER, ORC, FIRE, BREAK_FLOOR, ARMOR, DETECTOR, PLATE, LIGHT
 WAYPOINT = 0x70
 CUTSCENE_PLAYER = 0x33
 TIMER = 0x3E
-LADDER = 0x0F  # an invisible climbing strip laid over a ladder of the level geometry
+LADDER = 0x0F  # a ladder: its model is the visible ladder (drawn, no collision) and the climbing strip (extras.ladders)
 BAKED = {BUILDING, PUSHABLE, LOCK, PLATE, CRYSTAL, BREAK_FLOOR}
 AROKH, FLYER, GIANT, KNIGHT, MAGE, GOBLIN, SUCCUBUS, QUEEN, LEVEL_EXIT = 0x1C, 0x1E, 0x3B, 0x44, 0x52, 0x58, 0x64, 0x65, 0x37
 # The contract has no types for the later creatures: walkers use enemy_wartok, flyers enemy_dragon; params.species tells them apart.
@@ -316,7 +316,7 @@ class Exporter:
                 self.add_layer(solid, "terrain_ceiling" if layer.kind == srsc.LAYER_CEILING else "terrain_floor", layer)
         self.skipped = Counter()
         for o, cls, fields, mdb, model in self.items:
-            if model is None or cls.rfl not in BAKED | {MOVER} or self.is_breakable(cls, fields):
+            if model is None or cls.rfl not in BAKED | {MOVER, LADDER} or self.is_breakable(cls, fields):
                 continue
             if scene.is_machine(self, (o, cls, fields, mdb, model)):
                 continue
@@ -327,7 +327,7 @@ class Exporter:
                 self.skipped["posed cutscene actors" if model.skinned else "editor markers"] += 1
                 continue
             place, spin, flip = self.placement(o)
-            solid_ok = cls.rfl != MOVER
+            solid_ok = cls.rfl not in (MOVER, LADDER)  # Rynn climbs the strip, so the rungs must not push her away
             probe = Glb()
             self.add_model(probe, lambda mode: "objects" if mode == "OPAQUE" and solid_ok else "decor_no_collision",
                            mdb, model, place, spin, flip)
@@ -596,8 +596,9 @@ class Exporter:
                     e["params"]["cutscenes"] += [n for n in names if n not in e["params"]["cutscenes"]]
 
     def ladders(self):
-        """Climbing strips of the level: [{bottom (m), height, width, normal}]. The model of a ladder object is a flat
-        strip (local x = width, y = up); Rynn can climb it from either face."""
+        """Climbing strips of the level: [{bottom (m), height, width, normal}]. The model of a ladder object is the flat
+        ladder itself (local x = width, y = up, about 8 cm deep); it is also drawn in world_visual. Rynn climbs it from
+        either face."""
         out = []
         for o, cls, f, mdb, model in self.items:
             if cls.rfl != LADDER or model is None or not model.verts:

@@ -7,7 +7,7 @@ import type { OnFootMode } from '../modes/onfoot/OnFootMode';
 import type { ActionAnimState, AnimationSystem } from '../render/AnimationSystem';
 import type { EnemyActor, EnemyManager } from './EnemyAI';
 import type { InteractableSystem } from './InteractableSystem';
-import type { Inventory } from './Inventory';
+import { UNARMED_WEAPON_STATS, type Inventory } from './Inventory';
 
 const DEG_TO_RAD = Math.PI / 180;
 /** Share of swings with a grunt: an estimate, the original picks per attack animation. */
@@ -203,8 +203,12 @@ export class CombatSystem {
       this.swingHitIds.clear();
 
       this.animationSystem.playAction('player', COMBO_ANIMS[this.comboStep], this.swingDuration);
+      // Empty hands: no blade, so no swoosh and no slash arc (the swing still hits, with the unarmed numbers).
+      const armed = weapon.id !== UNARMED_WEAPON_STATS.id;
       const swooshes = this.originalSounds.swooshes[weapon.id];
-      if (swooshes?.length) {
+      if (!armed) {
+        // nothing: a punch makes no blade sound
+      } else if (swooshes?.length) {
         this.audioManager.playFile(swooshes[Math.floor(Math.random() * swooshes.length)], 0.75, 0.95 + Math.random() * 0.1);
       } else {
         this.audioManager.play('sword_swing', 0.85, 0.08);
@@ -217,7 +221,7 @@ export class CombatSystem {
       const scaleFactor = weapon.range / 2.2;
       this.slashMesh.scale.set(scaleFactor, 1, scaleFactor);
       this.slashMesh.rotation.z = this.comboStep === 0 ? -0.18 : this.comboStep === 1 ? 0.22 : 0.78;
-      this.slashMesh.visible = true;
+      this.slashMesh.visible = armed;
     }
 
     if (this.swingTimer > 0) {

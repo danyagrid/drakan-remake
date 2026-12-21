@@ -244,17 +244,25 @@ export class ScenePlayer {
       const c = clips[a.nextClip++];
       const next = a.actions.get(c.clip);
       if (next) {
+        // Never blend with the bind pose (the T-pose): a fade-in needs another clip to fade from.
+        if (next.isRunning() && next !== a.rest && next.getEffectiveWeight() > 0.5) {
+          next.time = 0; // the clip it already plays starts again: rewind it, no fade from zero
+          next.setEffectiveTimeScale(c.speed || 1);
+          continue;
+        }
+        let fading = false;
         for (const other of a.actions.values()) {
-          if (other !== next && other !== a.rest && other.isRunning()) {
+          if (other !== next && other !== a.rest && other.isRunning() && other.getEffectiveWeight() > 0) {
             other.fadeOut(0.2);
+            fading = true;
           }
         }
-        next.reset().setEffectiveTimeScale(c.speed || 1).play();
+        next.reset().setEffectiveTimeScale(c.speed || 1).setEffectiveWeight(1).play();
         if (a.rest && a.rest !== next) {
           // Blend out of the held rest pose instead of out of the bind pose.
           a.rest.paused = false;
           a.rest.crossFadeTo(next, 0.2, false);
-        } else {
+        } else if (fading) {
           next.fadeIn(0.2);
         }
         a.rest = null;
