@@ -92,6 +92,8 @@ for Gemini to decide. The owner gives the go-ahead (hub and spoke); Gemini's vie
 - Start-up intro: a short, skippable spinning circle with the Claude logo, following Anthropic's brand rules.
 - Optional looks ("Adventurer" Rynn, "Black Dragon" Arokh, F7 / Shift+F7); colours from the owner's references only.
 - ~~Release without the one big page~~: done 21 Dec 2026 (Part 3, top).
+- **Backlog (approved 22 Dec 2026, not started):** on a level switch, clear the per-level `gltfCache` entries the new
+  level does not use (heap reached 440-500 MB after three levels; also lets the 2-pack LRU drop packs truthfully).
 
 ## 4. Documentation and code (*later*)
 - Mechanics, original and remake side by side, in plain words; part of the handbook.
@@ -250,6 +252,15 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
   greens and browns); the original is darker and creepier.
 
 # Part 3. Fixes made (newest first)
+
+## Ruined Village pass (22 Dec 2026; scope: Level 1 only; details in `HANDOFF_TO_GEMINI.md`)
+- 1df6a53 scene root motion modes (mesh / accumulate / ignore per axis), people lifted onto the floor when keyed under it.
+- b7c2abd clips repeat by the original header flag; higher-channel clips play only on that channel's joint subtree;
+  people travelling by root motion follow the ground.
+- 6b4edc6 a scene actor linked to a level object hides the level's copy while the scene plays.
+- 1510c5b enemies hold at 85 % of attack radius, class acceleration; Rynn planted in standing swings and blocks.
+- 93f1b81 no captions for sound effects; no part numbers in voice-line captions.
+- Fix 4 (Delon and book-Rynn visibility, `1_1rynntalk` root track) needed no new code: verified; covered by b7c2abd.
 
 ## Multi-file release (21 Dec 2026, 4305f7e)
 - `drakan.py release` makes `index.html` + `assets/` + `data/` packs (shared 45 MB, one pack per level 3-21 MB,
