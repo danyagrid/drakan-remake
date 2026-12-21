@@ -36,7 +36,32 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
   - After Rynn is hit, her animation stops completely (frozen pose).
   - A man moves cargo: the cargo moves on its own, the man does not animate (object path and actor clip not in step).
   - After the orc kills the man, the man is in the wrong place (death pose or position not where the original puts it).
-- **Scene checker (Claude, planned tool; method agreed 21 Dec 2026).** Goal: catch visual motion bugs by script,
+- **Scene checker findings, Ruined Village opening 1.1 / 1.2a / 1.3 (21 Dec 2026), open, awaiting owner's pick:**
+  1. Rynn swings in 1.1 (0-18 s). Cause (confirmed): the overlay talk clip `1_1rynntalk` also has tracks for the root
+     bone `j_00_wrynn` (position and rotation) and plays at weight 40, so it overrides the walk's body motion.
+  2. Delon pops in at 6.3 s in 1.1. Cause (confirmed): our rule hides an actor whose first visibility event is "show";
+     Delon's is at 6.29 s. Still to check: his initial visibility in the original level data.
+  3. Root motion ignored. 173 of 1164 scene clips (22 actors in Ruined Village) carry the original's "accumulate"
+     mode: the clip moves the actor and the keys are cuts. We keep the actor at the key, so the cart man stands while
+     the cart moves (1.2a 5-9 s), runs on the spot after the orc attack (1.2a 34-46 s) and ends in the wrong place.
+  4. Original repeat flags ignored: 1136 of 1164 clips repeat in the original; our name rule plays most once and holds
+     the last frame, so people freeze: guards in 1.1 (3-48 s), Delon (21-23 s), Rynn with the sword ready (32-39 s),
+     villagers and the Crimson Knight in 1.2a, Rynn in 1.3 (2.5-6 s). Fix together with 3 so repeats stay in place.
+  5. Jitter at clip switches: 10-40 degree pose jumps in one frame where the data has blend 0 (hard switch): Rynn
+     22.8 s (taking the sword) and 25.8 s in 1.1, Delon 17.7 s, villagers 18.3 s and Heuge Y4 21 s in 1.2a. Cause
+     likely: our hard switch; how the original treats blend 0 is still to check.
+  6. Sunk into the ground: Rynn crouching in 1.1 (40-50 s, 0.4 m, seen on screen); guards in 1.2a from ~29 s
+     (0.45 m), Heuge Y4 8.8-9.7 s (1.2 m), Mvillager 2 (0.5 m). Cause guessed: missing vertical root motion (3).
+  7. Floating (not yet seen on screen; may stand on roofs or carts): Mining slave 3.5 m most of 1.2a, Heuge Y3 8.5 m
+     at 15-17 s, Fvillager1 0.8 m at 30-52 s, two Wartoks 0.6 m.
+  8. Body snaps back 0.5-1.3 m at clip ends: Rynn 19.6 s (1.1), Mining slave 33.8 s and villagers 33.7 s (1.2a),
+     Rynn 19.5 s (1.3). Cause likely the same as 3.
+  9. Very fast root moves outside cuts in 1.2a: Heuge Y4 from 8.6 s and Heuge Y3 from 14.4 s (16-23 m/s for
+     several seconds), Heuge P4 5 m jumps at 26 s. Cause unknown; to watch.
+  10. Sound effects shown as subtitles: "Huege Y1: 06asc1 1..." (1.1, 43 s), "Mining slave: Z3..." (1.2a, 37 s).
+     Cause: captions are made from sound file names that start with a digit; effects match too.
+  Checker noise, not bugs: weapons swinging in a hand; a duplicate Julian only after replaying scenes in one session.
+- **Scene checker (Claude, tool in `pipeline/tools/scenecheck/`; method agreed 21 Dec 2026).** Goal: catch visual motion bugs by script,
   cheaply, in every scene of every level, before the owner sees them.
   1. *Expected* (pipeline, Python): from the original scene data write per scene, per actor and time: present or not,
      position keys, clip with loop/blend/channel, linked objects, cuts. Files in `pipeline/tmp/scenecheck/`.
