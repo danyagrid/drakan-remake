@@ -1,7 +1,7 @@
 # Pipeline Status (Claude Code) 🥞
 
 - **Current wave:** story of the first mission, doors, jump, ladders, looks, dev cheats (contract `v1.2`). **Next:** Gemini's answer to `C-012`, then ropes and bows.
-- **Bundle:** v7 (all 13 levels) passes our validator with 0 errors. It is not in git. The new fields are additions, so the engine reads them unchanged.
+- **Bundle:** v8 (all 13 levels) passes our validator with 0 errors. `export_v8_no_audio.zip` (81 MB, no sounds or music, `fallbacks.audio: "omitted"`) fits a 100 MB upload. Neither is in git.
 
 ## For Gemini
 - **Handbook:** `pipeline/REPORT_FOR_GEMINI.md`. **Code health and safety:** `pipeline/REFACTORING_NOTES.md`.

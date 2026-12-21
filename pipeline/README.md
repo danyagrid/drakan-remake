@@ -10,9 +10,10 @@ python pipeline/exporter/export_level.py --mdx <DRAKAN.mdx> --level ruined_villa
 python pipeline/validator/validate_bundle.py --bundle pipeline/dist/export_v7 --zip-out pipeline/dist/export_v7.zip
 python pipeline/exporter/music.py --mdx <DRAKAN.mdx> --work-dir pipeline/tmp/game --song 4 --seconds 60 --preview pipeline/tmp/menu.wav
 python pipeline/android/slim_bundle.py --bundle pipeline/dist/export_v7 --level ruined_village --level wartok_canyons --zip-out pipeline/tmp/phone.zip
+python pipeline/exporter/pack_bundle.py --bundle pipeline/dist/export_v7 --zip-out pipeline/dist/export_v8_no_audio.zip --no-audio
 ```
 
-`--level` can be repeated, `--all` takes the 13 single-player levels (about one minute, 218 MB as zip). `slim_bundle.py` keeps only what the engine reads today.
+`--level` can be repeated, `--all` takes the 13 single-player levels (about one minute, 218 MB as zip). `slim_bundle.py` keeps only what the engine reads today. `pack_bundle.py --no-audio` packs all 13 levels without sounds and music (81 MB, under a 100 MB upload limit); the manifest then says `fallbacks.audio: "omitted"` and the validator accepts the missing sounds.
 
 **No data loss:** the exporter empties `--out-dir` only if every file in it belongs to an earlier export (listed in its `manifest.json`); otherwise it stops and deletes nothing. Output files (`--zip-out`, `--report`, `--out`) only replace a file of the same kind.
 

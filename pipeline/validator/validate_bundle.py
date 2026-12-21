@@ -119,6 +119,12 @@ class Validator:
         self.root, self.errors, self.tris = Path(root), [], {}
         self.clips = {}
         self.files = {p.relative_to(self.root).as_posix() for p in self.root.rglob("*") if p.is_file()}
+        # A bundle packed without sounds (pack_bundle.py --no-audio) says so in manifest.fallbacks.audio.
+        try:
+            fallbacks = json.loads((self.root / "manifest.json").read_text(encoding="ascii")).get("fallbacks", {})
+        except (OSError, ValueError, AttributeError):
+            fallbacks = {}
+        self.no_audio = isinstance(fallbacks, dict) and fallbacks.get("audio") == "omitted"
 
     def need(self, ok, text):
         if not ok:
@@ -127,7 +133,8 @@ class Validator:
 
     def path(self, rel, where, suffix=None):
         if self.need(isinstance(rel, str) and PATH_OK.fullmatch(rel), "%s: illegal path %r" % (where, rel)):
-            self.need(rel in self.files, "%s: missing file %s" % (where, rel))
+            omitted = self.no_audio and rel.endswith((".wav", ".ogg"))
+            self.need(rel in self.files or omitted, "%s: missing file %s" % (where, rel))
             self.need(suffix is None or rel.endswith(suffix), "%s: %s is not a %s" % (where, rel, suffix))
 
     def load(self, rel):
