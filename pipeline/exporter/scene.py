@@ -224,8 +224,11 @@ def mover(ex, f, linked):
 def is_machine(ex, item):
     """Placed parts that move or collapse. They are exported as entities of their own instead of baked scenery."""
     o, cls, f, _, model = item
-    if model is None or model.skinned or not model.polys or not o.flags & srsc.OBJ_VISIBLE:
+    if model is None or model.skinned or not model.polys:
         return False
+    if not o.flags & srsc.OBJ_VISIBLE:
+        # Hidden until a script shows it (the temple stairs the Soul Crystal reveals and lowers): only scripted movers.
+        return cls.rfl == 0x23 and bool(ex.incoming[o.index])
     if cls.rfl == 0x2C:
         return True
     return cls.rfl == 0x23 and (bool(f.get("Looping?")) or bool(ex.incoming[o.index]) or bool(o.links))
@@ -235,7 +238,10 @@ def machine_params(ex, item):
     o, cls, f, _, _ = item
     if cls.rfl == 0x2C:
         return {"collidable": True, "breakFloor": {"onMessageOnly": bool(f.get("Break Away on Trigger Only")), "delay": round(f.get("Pause", 0), 3)}}
-    return {"collidable": f["Damage"] == 0 and not NOT_SOLID.search(cls.name), "mover": mover(ex, f, bool(ex.incoming[o.index]))}
+    p = {"collidable": f["Damage"] == 0 and not NOT_SOLID.search(cls.name), "mover": mover(ex, f, bool(ex.incoming[o.index]))}
+    if not o.flags & srsc.OBJ_VISIBLE:
+        p["hidden"] = True  # shown by a visibility toggler
+    return p
 
 
 # -- level documents ---------------------------------------------------------------------------------------------------------

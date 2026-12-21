@@ -52,8 +52,8 @@ for Gemini to decide. The owner gives the go-ahead (hub and spoke); Gemini's vie
   the loop point) and in place (no snapping back, no sliding).
 
 ## 1. Gameplay still missing (engine order agreed in `G-001`)
-- **Level logic:** push blocks; the hidden temple stairs (5 movers not exported while hidden; done on the local branch
-  `local/plans-fixes`, commit 269c2ad, not merged); level openings after a level switch (only the book's plays); the
+- **Level logic:** push blocks; ~~the hidden temple stairs~~ (merged into main 22 Dec 2026: hidden scripted movers
+  exported as hidden entities, shown by their toggler, lowered by their timer; needs the Wave 6 re-export); level openings after a level switch (only the book's plays); the
   original's checkpoint objects. Plate toggling (`When Triggered` 2) is read from the fields; its exact meaning is an
   estimate. Other levels are not re-exported for plate positions and crystal pickups.
 - **Rynn:** unused clips `strafe_l`, `strafe_r`, `backpedal`, `tread`, `drown`; running, strafing and special attack

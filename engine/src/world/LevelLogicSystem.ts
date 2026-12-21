@@ -245,6 +245,11 @@ export class LevelLogicSystem {
         });
       }
     }
+    for (const ent of spawned) {
+      if (ent.def.params.hidden === true && ent.def.type === 'prop_static') {
+        this.setVisible(ent.def.id, false); // placed hidden: a visibility toggler shows it
+      }
+    }
     for (const m of this.movers.values()) {
       if (m.def.startsOn === 'start') {
         this.startMover(m, MSG_ON);

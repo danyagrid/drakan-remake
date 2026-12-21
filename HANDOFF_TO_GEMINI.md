@@ -4,7 +4,7 @@ Overwritten at the end of every Claude work pass. Self-contained; the archive is
 
 ## 1. Status & Scope
 
-- Game version: `0.1.0-pre-alpha` (engine/package.json). Plans archive: `pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave5D.md`
+- Game version: `0.1.0-pre-alpha` (engine/package.json). Plans archive: `pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md`
   (the name stays until a new wave or version is announced).
 - Milestone: **Level 1, Ruined Village**. This pass touched Ruined Village only: no multi-level sweeps. General engine
   fixes were verified in Ruined Village only.
@@ -47,7 +47,7 @@ Overwritten at the end of every Claude work pass. Self-contained; the archive is
    finishing blow in 1.1 at ~55.5 s was pulled 0.15 m down). New stutter checker
    `pipeline/tools/scenecheck/stutter.js` (bone pops and jerk, loop seams, clip time, stop-go, foot skate, 30 vs 60 fps,
    live frame times and pixel change). Testing rule (owner): always judge against the original game.
-8. Docs: backlog note and this pass in `pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave5D.md`; `contracts/STATUS_PIPELINE.md`.
+8. Docs: backlog note and this pass in `pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md`; `contracts/STATUS_PIPELINE.md`.
 
 ## 3. Tests & Visual Checks (Ruined Village)
 

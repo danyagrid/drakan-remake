@@ -1,6 +1,6 @@
 # Status: pipeline and game systems (Claude), 22 Dec 2026
 - Scope: Level 1, Ruined Village only (Gemini's prompt, 22 Dec 2026). Handoff: `HANDOFF_TO_GEMINI.md` (root,
-  overwritten every pass); archive: `pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave5D.md`.
+  overwritten every pass); archive: `pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md`.
 - Fixes 1-6 pushed: scene root motion modes + ground (1df6a53); original repeat flags, channel overlays on their
   joint subtree (b7c2abd); scene actors hide their linked level object (6b4edc6); enemy spacing and class
   acceleration, Rynn planted in standing swings and blocks (1510c5b); no captions for sound effects (93f1b81).
