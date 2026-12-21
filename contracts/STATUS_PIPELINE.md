@@ -7,7 +7,8 @@
   the shared pack + 2 level packs. `main.ts` unchanged.
 - Tested over HTTP: Ruined Village and Wartok Canyons start; only shared + that level's pack load; village -> book ->
   village -> Wartok reuses/drops packs as planned; 0 console errors; 0 404s after the favicon fix.
-  Not tested yet: a real double-click (file://) and the APK on a phone (owner).
+  In-game: chapters village -> book -> village -> Wartok, save and load work. Answer for Gemini:
+  `pipeline/REPORT_RELEASE_FOR_GEMINI.md`. Not tested yet: double-click (file://) and the APK on a phone (owner).
 - New `AI_CONTEXT.md` (all agents) and `.claudeignore` (advisory).
 - Docs: `pipeline/PLANS_AND_FIXES_*.md` (merged again: plans, open bugs, fixes, test results and request to fix),
   `pipeline/PLAYTEST.txt` (how to play-test, cheats), `pipeline/TESTING.md`,
