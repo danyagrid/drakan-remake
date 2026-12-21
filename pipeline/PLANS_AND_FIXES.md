@@ -107,6 +107,14 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
 - Optional looks exist ("Adventurer" Rynn, "Black Dragon" Arokh, F7 / Shift+F7); colours tuned from the owner's
   reference images only.
 
+- **Release without the one big page** (owner, 21 Dec 2026: putting everything in one HTML file is not good practice).
+  Today `drakan.py release` embeds the engine and all data as base64 in one page (158 MB, about a third bigger than
+  the data; the whole game sits in memory at once, hard on phones). Better: a release folder with `index.html`, the
+  built engine (`assets/`) and the export as separate files (`export/levels/<id>/...`), loaded per level on demand;
+  the Android app ships the same folder in its assets (a WebView path loader instead of one `index.html`). Open
+  questions: double-click on PC (browsers block `file://` fetches, so a small bundled local server, or a PWA with
+  a service worker cache), and the engine side's part (`engine/standalone.mjs`, asset loading in `engine/src/assets/`).
+
 ## 5. Documentation and code (*later*)
 - Mechanics, original and remake side by side, for each mechanic, in plain words; part of the handbook.
 - Readable code: refactor exporter and engine (see `pipeline/REFACTORING_NOTES.md`).
