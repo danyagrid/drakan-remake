@@ -69,6 +69,18 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
 - **Enemy health bars look wrong** (owner, 21 Dec 2026): remove or redo the floating bars over enemies (added on the
   engine side; drawn in `engine/src/gameplay/EnemyAI.ts`). First check what the original shows over enemies (if
   anything) and match it. Later task.
+- **Scene T-poses still there** (owner, 21 Dec 2026, after Wave 4B). One case seen in testing: Julian stands with his
+  arms stretched out at the end of scene 1.3 (Ruined Village, his last clip `1_3t` held, rest clip `1_3u`). Need the
+  owner's scene, character and time for the others. Owner, same day: Rynn is in a T-pose in the very first scene
+  (`381_1_1`), and Julian's arms stay stretched out. Later task (owner): fix them from the original game's own scene and
+  animation files (which clip and frame each actor holds at those moments), not by estimate.
+- **Owner's bug notes (21 Dec 2026), check each against the original game first:**
+  - Blocking with the right mouse button held does not block the whole time, only now and then.
+  - Attacking while moving does not follow the original's rules (which attacks, whether Rynn stops or keeps moving).
+  - More keys to change weapons, including the mouse wheel.
+  - Lower damage with no weapon (bare hands).
+  - Lighting as dark and creepy as the original's. Rendering is Gemini's area (`engine/src/render/`): for the owner to
+    hand on; the pipeline side is the shelved lamp bake above.
 - **Values that differ from the original [M]:**
 
   | Value | Original | Remake |
@@ -92,9 +104,16 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
 2. **Rynn:** ~~animated player, outfits (`bodyModel`), checkpoints, attack aim, jump/air/land clips~~, ladders (see section 1).
    Unused clips she has: `strafe_l`, `strafe_r`, `backpedal`, `tread`, `drown`.
 3. ~~**Scenes:** `intro.scene` and `next` chains, trigger `params.cutscenes` with voices and captions.~~ (T-poses: section 1)
-4. **Level logic:** `logic.json` movers, counters, timers, pressure plates, collapsing floors, hazards; `zone_portal`
-   ~~(`targetLevel`, `triggeredBy`) keeping the inventory~~. New types wanted: `mover`, `counter`, `timer`, `hazard`;
-   use `checkpoint`.
+4. **Level logic:** ~~`logic.json` movers, counters, timers, pressure plates, collapsing floors, hazards; `zone_portal`
+   (`targetLevel`, `triggeredBy`) keeping the inventory~~. Wave 5A: `engine/src/world/LevelLogicSystem.ts` runs the
+   original message graph with class defaults from `classes.json`: detectors (switched on and off), timers, counters
+   (as the original Count Down To Zero), movers (slide, rotate, loops with pauses, carrying Rynn), ropes swinging
+   blades, damage, visibility togglers, item locks, pickups' links, pressure plates, collapsing floors, scene players.
+   Still missing: `death_trigger` zones (exported as `fire` nodes without a size; Ruined Village's pit bottom), push
+   blocks, the hidden temple stairs (5 movers not exported while hidden), level openings after a level switch (only
+   the book's plays), the original's checkpoint objects. Plate toggling (`When Triggered` 2, off messages) is read
+   from the fields; its exact original meaning is an estimate. Other levels are not re-exported yet (plate positions,
+   crystal pickups).
 5. ~~**Arokh and flight:** riding, flight, fireballs, enemy dragons.~~ Gemini prefers a heavy, majestic feel, gentle gliding, optional mouse aim assist. Known limits:
    after an exit Rynn arrives on foot (call him with T); ~~he does not land on water~~ (he now stays above it); enemy
    dragons do not dodge rocks well.
@@ -104,16 +123,25 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
   32 scenes have no camera of their own. Never tested on a real phone.
 
 ## 3. How Ruined Village runs in the original [M]
-1. Scenes `1.1` (61 s) → `1.2a` (53 s) → `1.3` (91 s) at the player start.
-2. Village, iron gates, Priests Key (402, 28, 333), Priests door.
-3. `flamebook` (551, 38, 458) opens `altarlock` (546, 40, 296): temple floor and cogs move, the book level loads
-   (backstory, then back).
-4. Temple: three pressure plates (toggling each other) and a push block feed counter 441, which raises the floor
-   ring 12 m. A lift goes up 37.7 m. Blades, collapsing floors and death zones guard the way.
-5. Detector (952, 46, 392) starts `arokh awakening` (149 s); last camera at (278, 50, 408).
-6. Detector (294, 50, 414) loads Wartok Canyons. [I] The scene carries the player there.
-- **Open questions:** how upper- and lower-body clips combine; whether the awakening scene really moves the player to
-  the exit; frame rate on a real phone before animated crowds.
+Wave 5A made all six steps playable and tested them in the engine (cheats used to move between steps, not a
+walk-through):
+1. ~~Scenes `1.1` (61 s) → `1.2a` (53 s) → `1.3` (91 s) at the player start.~~ Control comes back after them.
+2. ~~Village, iron gates, Priests Key (402, 28, 333), Priests door.~~ The silverlock opens the door when Rynn brings
+   the key; the flamebook is picked up.
+3. ~~`flamebook` (551, 38, 458) opens `altarlock` (546, 40, 296): temple floor and cogs move, the book level loads
+   (backstory, then back).~~ The book level always plays its opening (it was skipped on a level switch, a soft-lock)
+   and returns Rynn by the altar with the level as she left it (floor open, items, doors).
+4. ~~Temple: three pressure plates (toggling each other) and a push block feed counter 441, which raises the floor
+   ring 12 m. A lift goes up 37.7 m. Blades, collapsing floors and death zones guard the way.~~ Plates now sit where
+   their models are (569/392, 547/392, 558/403); the Heron's Soul Crystal is a pickup; taking it hides the ring and
+   starts the lift (4 s pause, then 7.4 → 45.1 m carrying Rynn). Blades hurt; floors by Arokh collapse; the pillar
+   lowers 20 m. Death zones: see section 2, item 4.
+5. ~~Detector (952, 46, 392) starts `arokh awakening` (149 s); last camera at (278, 50, 408).~~
+6. ~~Detector (294, 50, 414) loads Wartok Canyons.~~ Answered from the scene file: Rynn's keys end at Arokh, Arokh's
+   end 1.3 m from the exit detector, so the original flies her out. The remake ends the scene with Rynn riding Arokh
+   there, and the exit loads Wartok Canyons with Arokh unlocked.
+- **Open questions:** how upper- and lower-body clips combine; frame rate on a real phone before animated crowds;
+  a full walk-through by hand (the test moved Rynn between the steps).
 
 ## 4. Planned features (*later*)
 - ~~Arokh only once the story reaches him (Ruined Village: after his awakening); before that T does nothing.~~ Done in

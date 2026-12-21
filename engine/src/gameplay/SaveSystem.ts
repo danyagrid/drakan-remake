@@ -33,6 +33,8 @@ export interface WorldState {
   defeatedEnemies: string[];
   /** Scenes already shown in this level (not shown again; Arokh's awakening lets Rynn call him). Optional. */
   scenesSeen?: string[];
+  /** The level's scripting (LevelLogicSystem.getState): movers, counters, switched detectors. Optional. */
+  logic?: unknown;
 }
 
 export interface QuestState {

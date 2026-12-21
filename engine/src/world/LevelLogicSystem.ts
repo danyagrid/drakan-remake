@@ -1,0 +1,690 @@
+import * as THREE from 'three';
+import type { CollisionWorld } from './CollisionWorld';
+import type { SpawnedEntity } from './WorldManager';
+
+/**
+ * The level's own scripting, from levels/<id>/logic.json: the original's placed objects and the messages they send
+ * each other along their links (detector -> timer -> mover ...). Every behaviour and default comes from the original
+ * classes (classes.json); a placed object's own `fields` override its class. Messages are the original's numbers
+ * (0 off, 1 on, 4, 5 ...).
+ */
+
+interface MotionDef {
+  axis: string;
+  seconds: number;
+  accelerate: number;
+  decelerate: number;
+  distance?: number;
+  turns?: number;
+}
+
+interface MoverDef {
+  type: string;
+  loop: boolean;
+  pauseForward: number;
+  pauseBackward: number;
+  damage: number;
+  startsOn: string;
+  slide?: MotionDef;
+  rotate?: MotionDef;
+}
+
+interface LogicNode {
+  id: number;
+  kind: string;
+  class: string;
+  position: [number, number, number];
+  rotation?: [number, number, number];
+  links?: number[];
+  entity?: string;
+  hidden?: boolean;
+  fields?: Record<string, unknown>;
+  mover?: MoverDef;
+}
+
+type Fields = Record<string, unknown>;
+
+interface Mover {
+  node: LogicNode;
+  def: MoverDef;
+  ent: SpawnedEntity;
+  basePos: THREE.Vector3;
+  baseQuat: THREE.Quaternion;
+  slideDir: THREE.Vector3;
+  rotAxis: THREE.Vector3;
+  progress: number; // 0..1 along the move
+  dir: 0 | 1 | -1; // running forward, back, or stopped
+  pause: number;
+  running: boolean; // a looping mover keeps going
+  collidable: boolean;
+  hurtCooldown: number;
+}
+
+interface Pendulum {
+  rope: LogicNode;
+  blades: Mover[];
+  pivot: THREE.Vector3;
+  axis: THREE.Vector3;
+  period: number;
+  amplitude: number;
+}
+
+interface Timer {
+  node: LogicNode;
+  left: number;
+  running: boolean;
+  disabled: boolean;
+  done: boolean;
+  toggle: boolean; // "Toggle (Message / Off)": every second firing sends Off
+  flip: boolean;
+}
+
+interface Plate {
+  node: LogicNode;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  down: boolean;
+}
+
+interface Floor {
+  ent: SpawnedEntity;
+  delay: number;
+  onMessageOnly: boolean;
+  timer: number; // > 0: breaking
+  fall: number; // seconds falling
+  broken: boolean;
+}
+
+export interface LogicHooks {
+  playScene(id: string): void;
+  setDoorOpen(entityId: string, open: boolean): void;
+  hurtPlayer(amount: number, source: string): void;
+  carryPlayer(delta: THREE.Vector3): void;
+  hasKeyForLock(lockCode: number): string | null;
+  toast(message: string): void;
+  playSound(file: string): void;
+}
+
+/** Saved with the game and kept while Rynn visits another level (the book) and comes back. */
+export interface LogicState {
+  enabled: number[];
+  disabled: number[];
+  done: number[];
+  counters: Record<string, number>;
+  movers: Record<string, [number, number, number]>; // progress, dir, running
+  shown: string[];
+  hidden: string[];
+  platesDown: number[];
+  floorsBroken: string[];
+}
+
+const MSG_OFF = 0;
+const MSG_ON = 1;
+const MAX_DEPTH = 24; // plates and timers can link in circles
+const AXES: Record<string, THREE.Vector3> = {
+  x: new THREE.Vector3(1, 0, 0),
+  y: new THREE.Vector3(0, 1, 0),
+  z: new THREE.Vector3(0, 0, 1),
+};
+
+export class LevelLogicSystem {
+  private nodes = new Map<number, LogicNode>();
+  private byEntity = new Map<string, LogicNode>();
+  private entities = new Map<string, SpawnedEntity>();
+  private classes: Record<string, { fields?: Fields }> = {};
+  private movers = new Map<number, Mover>();
+  private pendulums: Pendulum[] = [];
+  private timers = new Map<number, Timer>();
+  private counters = new Map<number, number>();
+  private plates: Plate[] = [];
+  private floors = new Map<string, Floor>();
+  private enabled = new Map<number, boolean>(); // detectors, locks
+  private done = new Set<number>(); // detectors that fire once, used locks, collected keys
+  private shown = new Set<string>();
+  private hiddenIds = new Set<string>();
+  private time = 0;
+  private readonly _box = new THREE.Box3();
+  private readonly _v = new THREE.Vector3();
+  private readonly _prev = new THREE.Vector3();
+  private readonly _q = new THREE.Quaternion();
+
+  constructor(
+    private readonly collisionWorld: CollisionWorld,
+    private readonly hooks: LogicHooks,
+  ) {}
+
+  setClasses(classes: Record<string, { fields?: Fields }>): void {
+    this.classes = classes;
+  }
+
+  /** The level's logic.json (null: a level without one) and its spawned entities. */
+  load(doc: { nodes?: LogicNode[] } | null, spawned: readonly SpawnedEntity[]): void {
+    this.clear();
+    for (const ent of spawned) {
+      this.entities.set(ent.def.id, ent);
+    }
+    for (const node of doc?.nodes ?? []) {
+      this.nodes.set(node.id, node);
+      if (node.entity) {
+        this.byEntity.set(node.entity, node);
+      }
+    }
+    for (const node of this.nodes.values()) {
+      switch (node.kind) {
+        case 'detector':
+          this.enabled.set(node.id, this.num(node, 'Initial State', 0) === 0);
+          break;
+        case 'lock':
+          this.enabled.set(node.id, true);
+          break;
+        case 'counter':
+          this.counters.set(node.id, this.num(node, 'Initial Counter Value', 1));
+          break;
+        case 'timer': {
+          const t: Timer = {
+            node, left: this.num(node, 'Time Until Trigger', 5), running: false, disabled: false, done: false,
+            toggle: this.num(node, 'Toggle (Message / Off)', 0) === 1, flip: false,
+          };
+          t.running = this.num(node, 'Start Mode', 1) === 0; // 0: runs from the start of the level
+          this.timers.set(node.id, t);
+          break;
+        }
+        case 'pressure_plate': {
+          const ent = node.entity ? this.entities.get(node.entity) : undefined;
+          const at = ent?.def.position ?? node.position;
+          const r = typeof ent?.def.params.radius === 'number' ? ent.def.params.radius : 0.8;
+          this.plates.push({ node, x: at[0], y: at[1], z: at[2], radius: r, down: false });
+          break;
+        }
+        case 'mover':
+          this.addMover(node);
+          break;
+        default:
+          break;
+      }
+    }
+    for (const node of this.nodes.values()) {
+      if (node.kind === 'rope') {
+        this.addPendulum(node);
+      }
+    }
+    for (const ent of spawned) {
+      const brk = ent.def.params.breakFloor as { onMessageOnly?: boolean; delay?: number } | undefined;
+      if (ent.def.type === 'prop_static' && brk) {
+        this.floors.set(ent.def.id, {
+          ent, delay: Math.max(0.15, brk.delay ?? 0.5), onMessageOnly: !!brk.onMessageOnly, timer: 0, fall: 0, broken: false,
+        });
+      }
+    }
+    for (const m of this.movers.values()) {
+      if (m.def.startsOn === 'start') {
+        this.startMover(m, MSG_ON);
+      }
+    }
+  }
+
+  clear(): void {
+    this.nodes.clear();
+    this.byEntity.clear();
+    this.entities.clear();
+    this.movers.clear();
+    this.pendulums.length = 0;
+    this.timers.clear();
+    this.counters.clear();
+    this.plates.length = 0;
+    this.floors.clear();
+    this.enabled.clear();
+    this.done.clear();
+    this.shown.clear();
+    this.hiddenIds.clear();
+  }
+
+  /** InteractableSystem asks before a trigger fires: a detector the scripts have switched off does not. */
+  isTriggerEnabled(entityId: string): boolean {
+    const node = this.byEntity.get(entityId);
+    if (!node || node.kind !== 'detector') {
+      return node?.kind !== 'pressure_plate'; // plates are pressed here, not by the plain trigger
+    }
+    return this.enabled.get(node.id) === true && !this.done.has(node.id);
+  }
+
+  onTriggerEntered(entityId: string): void {
+    const node = this.byEntity.get(entityId);
+    if (!node || node.kind !== 'detector' || !this.isTriggerEnabled(entityId)) {
+      return;
+    }
+    if (this.num(node, 'Detect Only Once?', 1) === 1) {
+      this.done.add(node.id);
+    }
+    this.sendLinks(node, this.num(node, 'Trigger Message', MSG_ON), 0);
+  }
+
+  /** A key, crystal or other item Rynn picked up: the original sends its links an On. */
+  onPickup(entityId: string): void {
+    const node = this.byEntity.get(entityId);
+    if (node && !this.done.has(node.id)) {
+      this.done.add(node.id);
+      this.sendLinks(node, MSG_ON, 0);
+    }
+  }
+
+  fixedUpdate(dt: number, player: THREE.Vector3 | null, grounded: boolean): void {
+    this.time += dt;
+    for (const t of this.timers.values()) {
+      if (!t.running || t.disabled || t.done) {
+        continue;
+      }
+      t.left -= dt;
+      if (t.left > 0) {
+        continue;
+      }
+      let msg = this.num(t.node, 'Trigger Message', MSG_ON);
+      if (t.toggle) {
+        msg = t.flip ? MSG_OFF : msg;
+        t.flip = !t.flip;
+      }
+      if (this.num(t.node, 'Repeat', 0) === 1) {
+        t.left += Math.max(0.05, this.num(t.node, 'Time Until Trigger', 5));
+      } else {
+        t.running = false;
+        t.left = this.num(t.node, 'Time Until Trigger', 5);
+        t.done = this.num(t.node, 'Destroy After Timeout?', 1) === 1;
+      }
+      this.sendLinks(t.node, msg, 0);
+    }
+    if (player) {
+      this.updateLocks(player);
+      this.updatePlates(player, grounded);
+    }
+    for (const m of this.movers.values()) {
+      this.stepMover(m, dt, player, grounded);
+    }
+    for (const p of this.pendulums) {
+      this.stepPendulum(p, player);
+    }
+    this.updateFloors(dt, player, grounded);
+  }
+
+  getState(): LogicState {
+    const movers: Record<string, [number, number, number]> = {};
+    for (const [id, m] of this.movers) {
+      movers[id] = [m.progress, m.dir, m.running ? 1 : 0];
+    }
+    const counters: Record<string, number> = {};
+    for (const [id, v] of this.counters) {
+      counters[id] = v;
+    }
+    return {
+      enabled: [...this.enabled].filter(([, on]) => on).map(([id]) => id),
+      disabled: [...this.enabled].filter(([, on]) => !on).map(([id]) => id),
+      done: [...this.done],
+      counters,
+      movers,
+      shown: [...this.shown],
+      hidden: [...this.hiddenIds],
+      platesDown: this.plates.filter((p) => p.down).map((p) => p.node.id),
+      floorsBroken: [...this.floors.values()].filter((f) => f.broken || f.timer > 0).map((f) => f.ent.def.id),
+    };
+  }
+
+  applyState(state: Partial<LogicState> | undefined): void {
+    if (!state) {
+      return;
+    }
+    for (const id of state.enabled ?? []) this.enabled.set(id, true);
+    for (const id of state.disabled ?? []) this.enabled.set(id, false);
+    for (const id of state.done ?? []) {
+      this.done.add(id);
+      const t = this.timers.get(id);
+      if (t) t.done = true;
+    }
+    for (const [id, v] of Object.entries(state.counters ?? {})) this.counters.set(Number(id), v);
+    for (const [id, [progress, dir, running]] of Object.entries(state.movers ?? {})) {
+      const m = this.movers.get(Number(id));
+      if (!m) continue;
+      m.progress = progress;
+      m.dir = (dir === 1 || dir === -1 ? dir : 0) as 0 | 1 | -1;
+      m.running = running === 1;
+      this.poseMover(m);
+      this.refreshCollision(m);
+    }
+    for (const id of state.hidden ?? []) this.setVisible(id, false);
+    for (const id of state.shown ?? []) this.setVisible(id, true);
+    for (const p of this.plates) p.down = (state.platesDown ?? []).includes(p.node.id);
+    for (const id of state.floorsBroken ?? []) {
+      const f = this.floors.get(id);
+      if (f) this.breakNow(f);
+    }
+  }
+
+  // -- messages ---------------------------------------------------------------------------------------------------------
+
+  private sendLinks(from: LogicNode, msg: number, depth: number): void {
+    for (const id of from.links ?? []) {
+      this.receive(id, msg, depth + 1);
+    }
+  }
+
+  private receive(id: number, msg: number, depth: number): void {
+    const node = this.nodes.get(id);
+    if (!node || depth > MAX_DEPTH) {
+      return;
+    }
+    switch (node.kind) {
+      case 'detector':
+        this.enabled.set(id, msg !== MSG_OFF);
+        if (msg !== MSG_OFF) this.done.delete(id);
+        break;
+      case 'timer': {
+        const t = this.timers.get(id);
+        if (!t || t.done) break;
+        const disableMsg = this.num(node, 'Disable/Re-Enable Message', 0);
+        if (disableMsg !== 0 && msg === disableMsg) {
+          t.disabled = !t.disabled;
+        } else {
+          t.running = true;
+          t.left = this.num(node, 'Time Until Trigger', 5);
+        }
+        break;
+      }
+      case 'counter': {
+        // The original's Count Down To Zero: +1, -1 or reset by message; fires once on reaching zero.
+        const before = this.counters.get(id) ?? 0;
+        let after = before;
+        if (msg === this.num(node, 'Increment (+1) Message', MSG_OFF)) after = before + 1;
+        else if (msg === this.num(node, 'Decrement (-1) Message', MSG_ON)) after = Math.max(0, before - 1);
+        else if (msg === this.num(node, 'Reset Message', 5)) after = this.num(node, 'Initial Counter Value', 1);
+        this.counters.set(id, after);
+        if (before !== 0 && after === 0) {
+          this.sendLinks(node, this.num(node, 'Message To Send', MSG_ON), depth);
+        }
+        break;
+      }
+      case 'mover': {
+        const m = this.movers.get(id);
+        if (m) this.startMover(m, msg);
+        break;
+      }
+      case 'door':
+        if (node.entity) this.hooks.setDoorOpen(node.entity, msg !== MSG_OFF);
+        break;
+      case 'visibility_toggler': {
+        const show = this.num(node, 'Show Message', 0);
+        const hide = this.num(node, 'Hide Message', 0);
+        for (const target of node.links ?? []) {
+          const ent = this.nodes.get(target)?.entity;
+          if (!ent) continue;
+          const visible = show === hide ? this.hiddenIds.has(ent) : msg === show ? true : msg === hide ? false : null;
+          if (visible !== null) this.setVisible(ent, visible);
+        }
+        break;
+      }
+      case 'cutscene_player': {
+        const list = this.field(node, 'Sequence List');
+        const first = Array.isArray(list) ? (list[0] as { sequence?: string } | undefined)?.sequence : undefined;
+        if (msg !== MSG_OFF && first) this.hooks.playScene(first);
+        break;
+      }
+      case 'pressure_plate': {
+        // "When Triggered" 2: a message from another plate lifts this one back up ("Send Off Message ...": with its Off).
+        const plate = this.plates.find((p) => p.node === node);
+        if (plate && plate.down && this.num(node, 'When Triggered', 0) === 2) {
+          plate.down = false;
+          if (this.num(node, 'Send Off Message When Triggered?', 0) === 1) {
+            this.sendLinks(node, this.num(node, 'Message To Send At Top', MSG_OFF), depth);
+          }
+        }
+        break;
+      }
+      case 'breakable_floor': {
+        const f = node.entity ? this.floors.get(node.entity) : undefined;
+        if (f && !f.broken && f.timer <= 0) f.timer = f.delay;
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  // -- locks and plates -------------------------------------------------------------------------------------------------
+
+  /** An item lock (the altar: the flamebook) opens when Rynn comes to it carrying the key with its Lock Code. */
+  private updateLocks(player: THREE.Vector3): void {
+    for (const node of this.nodes.values()) {
+      if (node.kind !== 'lock' || this.done.has(node.id)) continue;
+      const r = 4 * this.num(node, 'Activation Radius (lu)', 0.6);
+      const dx = player.x - node.position[0];
+      const dz = player.z - node.position[2];
+      if (dx * dx + dz * dz > r * r || Math.abs(player.y - node.position[1]) > 2.5) continue;
+      const key = this.hooks.hasKeyForLock(this.num(node, 'Lock Code', -1));
+      if (!key) continue;
+      this.done.add(node.id);
+      this.hooks.toast(`Used ${key}`);
+      this.sendLinks(node, this.num(node, 'Trigger To Send', MSG_ON), 0);
+    }
+  }
+
+  private updatePlates(player: THREE.Vector3, grounded: boolean): void {
+    for (const p of this.plates) {
+      if (p.down || !grounded) continue;
+      const dx = player.x - p.x;
+      const dz = player.z - p.z;
+      if (dx * dx + dz * dz > p.radius * p.radius || Math.abs(player.y - p.y) > 0.8) continue;
+      p.down = true; // "Stay Down When Pressed?" is 1 for every plate of the game's levels we ship
+      this.playClassSound(p.node, 'Sink Sound');
+      // "Send Message When": 0 at the top, 1 at the bottom, 2 both.
+      if (this.num(p.node, 'Send Message When', 2) !== 0) {
+        this.sendLinks(p.node, this.num(p.node, 'Message To Send At Bottom', MSG_ON), 0);
+      }
+    }
+  }
+
+  // -- movers -----------------------------------------------------------------------------------------------------------
+
+  private addMover(node: LogicNode): void {
+    const ent = node.entity ? this.entities.get(node.entity) : undefined;
+    const def = node.mover ?? (ent?.def.params.mover as MoverDef | undefined);
+    if (!ent || !def) return;
+    const root = ent.root;
+    const baseQuat = root.quaternion.clone();
+    const m: Mover = {
+      node, def, ent,
+      basePos: root.position.clone(),
+      baseQuat,
+      slideDir: (AXES[def.slide?.axis ?? 'y'] ?? AXES.y).clone().applyQuaternion(baseQuat),
+      rotAxis: (AXES[def.rotate?.axis ?? 'y'] ?? AXES.y).clone(),
+      progress: 0, dir: 0, pause: 0, running: false,
+      collidable: ent.def.params.collidable === true,
+      hurtCooldown: 0,
+    };
+    this.movers.set(node.id, m);
+  }
+
+  private startMover(m: Mover, msg: number): void {
+    if (m.def.loop) {
+      const was = m.running;
+      m.running = msg !== MSG_OFF;
+      if (m.running && !was && m.dir === 0) {
+        // From rest it waits its end's pause first (the temple lift: 4 s to step on).
+        m.dir = m.progress >= 1 ? -1 : 1;
+        m.pause = m.progress >= 1 ? m.def.pauseForward : m.def.pauseBackward;
+      }
+      return;
+    }
+    m.dir = msg === MSG_OFF ? -1 : 1;
+  }
+
+  private duration(m: Mover): number {
+    return Math.max(m.def.slide?.seconds ?? 0, m.def.rotate?.seconds ?? 0, 0.05);
+  }
+
+  private stepMover(m: Mover, dt: number, player: THREE.Vector3 | null, grounded: boolean): void {
+    m.hurtCooldown = Math.max(0, m.hurtCooldown - dt);
+    if (m.dir === 0) {
+      if (m.running && m.def.loop) m.dir = 1;
+      else return;
+    }
+    if (m.pause > 0) {
+      m.pause -= dt;
+      return;
+    }
+    const riding = player && grounded && m.collidable && this.standsOn(m, player);
+    if (riding) this._prev.copy(m.ent.root.position);
+    m.progress += (m.dir * dt) / this.duration(m);
+    if (m.progress >= 1 || m.progress <= 0) {
+      const end = m.progress >= 1;
+      m.progress = end ? 1 : 0;
+      if (m.def.loop && m.running) {
+        m.dir = end ? -1 : 1;
+        m.pause = end ? m.def.pauseForward : m.def.pauseBackward;
+      } else {
+        m.dir = 0;
+      }
+    }
+    this.poseMover(m);
+    this.refreshCollision(m);
+    if (riding) this.hooks.carryPlayer(this._v.copy(m.ent.root.position).sub(this._prev));
+    if (player && m.def.damage > 0) this.hurtIfTouching(m, player);
+  }
+
+  private poseMover(m: Mover): void {
+    const smooth = (t: number, d?: MotionDef) => (d && (d.accelerate > 0 || d.decelerate > 0) ? t * t * (3 - 2 * t) : t);
+    const root = m.ent.root;
+    root.position.copy(m.basePos);
+    root.quaternion.copy(m.baseQuat);
+    if (m.def.slide) {
+      root.position.addScaledVector(m.slideDir, (m.def.slide.distance ?? 0) * smooth(m.progress, m.def.slide));
+    }
+    if (m.def.rotate) {
+      const angle = (m.def.rotate.turns ?? 0) * Math.PI * 2 * smooth(m.progress, m.def.rotate);
+      root.quaternion.multiply(this._q.setFromAxisAngle(m.rotAxis, angle));
+    }
+    root.updateMatrixWorld(true);
+  }
+
+  private refreshCollision(m: Mover): void {
+    if (m.collidable && !this.hiddenIds.has(m.ent.def.id)) {
+      this.collisionWorld.addChunk(`prop_${m.ent.def.id}`, m.ent.root);
+    }
+  }
+
+  private standsOn(m: Mover, player: THREE.Vector3): boolean {
+    this._box.setFromObject(m.ent.root);
+    return (
+      player.x > this._box.min.x - 0.3 && player.x < this._box.max.x + 0.3 &&
+      player.z > this._box.min.z - 0.3 && player.z < this._box.max.z + 0.3 &&
+      player.y > this._box.max.y - 0.7 && player.y < this._box.max.y + 0.45
+    );
+  }
+
+  private hurtIfTouching(m: Mover, player: THREE.Vector3): void {
+    if (m.hurtCooldown > 0 || player.distanceToSquared(m.ent.root.position) > 64) return;
+    this._box.setFromObject(m.ent.root).expandByScalar(0.3);
+    const hit = this._box.containsPoint(this._v.set(player.x, player.y + 0.9, player.z));
+    if (hit) {
+      m.hurtCooldown = 1;
+      this.hooks.hurtPlayer(m.def.damage, m.ent.def.id);
+    }
+  }
+
+  /** A rope swings the blade hanging on it: "Swing Period (s)", "Maximum Swing (0-1)" of a quarter turn. */
+  private addPendulum(rope: LogicNode): void {
+    const blades = (rope.links ?? []).map((id) => this.movers.get(id)).filter((m): m is Mover => !!m);
+    if (!blades.length) return;
+    const r = rope.rotation ?? [0, 0, 0];
+    const axis = new THREE.Vector3(1, 0, 0).applyEuler(new THREE.Euler(r[0], r[1], r[2], 'XYZ'));
+    axis.y = 0;
+    if (axis.lengthSq() < 1e-6) axis.set(1, 0, 0);
+    this.pendulums.push({
+      rope, blades,
+      pivot: new THREE.Vector3(...rope.position),
+      axis: axis.normalize(),
+      period: Math.max(0.2, this.num(rope, 'Swing Period (s)', 1)),
+      amplitude: this.num(rope, 'Maximum Swing (0-1)', 0.5) * Math.PI * 0.5,
+    });
+    for (const b of blades) b.dir = 0; // swung here, not slid
+  }
+
+  private stepPendulum(p: Pendulum, player: THREE.Vector3 | null): void {
+    const angle = p.amplitude * Math.sin((this.time * Math.PI * 2) / p.period);
+    this._q.setFromAxisAngle(p.axis, angle);
+    for (const b of p.blades) {
+      const root = b.ent.root;
+      root.position.copy(b.basePos).sub(p.pivot).applyQuaternion(this._q).add(p.pivot);
+      root.quaternion.copy(this._q).multiply(b.baseQuat);
+      root.updateMatrixWorld(true);
+      if (player && b.def.damage > 0) this.hurtIfTouching(b, player);
+    }
+  }
+
+  // -- floors and visibility --------------------------------------------------------------------------------------------
+
+  private updateFloors(dt: number, player: THREE.Vector3 | null, grounded: boolean): void {
+    for (const f of this.floors.values()) {
+      if (f.broken) {
+        if (f.fall < 1.2) {
+          f.fall += dt;
+          f.ent.root.position.y -= 9.8 * f.fall * dt;
+          if (f.fall >= 1.2) f.ent.root.visible = false;
+        }
+        continue;
+      }
+      if (f.timer > 0) {
+        f.timer -= dt;
+        if (f.timer <= 0) this.breakNow(f);
+        continue;
+      }
+      if (!f.onMessageOnly && player && grounded && player.distanceToSquared(f.ent.root.position) < 36) {
+        this._box.setFromObject(f.ent.root);
+        if (
+          player.x > this._box.min.x && player.x < this._box.max.x &&
+          player.z > this._box.min.z && player.z < this._box.max.z &&
+          Math.abs(player.y - this._box.max.y) < 0.6
+        ) {
+          f.timer = f.delay;
+        }
+      }
+    }
+  }
+
+  private breakNow(f: Floor): void {
+    f.broken = true;
+    f.timer = 0;
+    this.collisionWorld.removeChunk(`prop_${f.ent.def.id}`);
+  }
+
+  private setVisible(entityId: string, visible: boolean): void {
+    const ent = this.entities.get(entityId);
+    if (!ent) return;
+    ent.root.visible = visible;
+    if (visible) {
+      this.hiddenIds.delete(entityId);
+      this.shown.add(entityId);
+      if (ent.def.params.collidable === true) this.collisionWorld.addChunk(`prop_${entityId}`, ent.root);
+    } else {
+      this.hiddenIds.add(entityId);
+      this.shown.delete(entityId);
+      this.collisionWorld.removeChunk(`prop_${entityId}`);
+    }
+  }
+
+  // -- fields -----------------------------------------------------------------------------------------------------------
+
+  /** A placed object's field, else its class default (classes.json). */
+  private field(node: LogicNode, name: string): unknown {
+    if (node.fields && name in node.fields) return node.fields[name];
+    return this.classes[node.class]?.fields?.[name];
+  }
+
+  private num(node: LogicNode, name: string, fallback: number): number {
+    const v = this.field(node, name);
+    return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+  }
+
+  private playClassSound(node: LogicNode, name: string): void {
+    const v = this.field(node, name) as { sound?: string } | undefined;
+    if (v?.sound) this.hooks.playSound(v.sound);
+  }
+}

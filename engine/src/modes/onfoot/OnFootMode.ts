@@ -409,6 +409,16 @@ export class OnFootMode implements IControlMode {
     this.blendActive = true;
   }
 
+  isGrounded(): boolean {
+    return this.grounded;
+  }
+
+  /** Moved by what she stands on (a lift, a rising floor): the platform's own movement this step. */
+  carry(delta: THREE.Vector3): void {
+    this.feetPos.add(delta);
+    this.prevFeetPos.add(delta);
+  }
+
   getFeetPosition(out: THREE.Vector3): void {
     out.copy(this.feetPos);
   }

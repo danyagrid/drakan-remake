@@ -320,6 +320,8 @@ class Exporter:
                 continue
             if scene.is_machine(self, (o, cls, fields, mdb, model)):
                 continue
+            if cls.rfl == CRYSTAL and (o.links or self.incoming[o.index]):
+                continue  # picked up: an entity of its own
             if not o.flags & srsc.OBJ_VISIBLE:
                 self.skipped["hidden statics"] += 1
                 continue
@@ -501,6 +503,10 @@ class Exporter:
                                               "triggeredBy": self.sources(o.index)}, "exit_" + slug(target[:-4]), False)
             elif scene.is_machine(self, item):
                 add(item, "prop_static", scene.machine_params(self, item))
+            elif cls.rfl == CRYSTAL and visible and model and (o.links or self.incoming[o.index]):
+                # A crystal that scripts react to (the temple's Heron's Soul Crystal: taking it drops the ring floor and
+                # starts the lift) is picked up, not baked into the scenery.
+                add(item, "pickup_key", {"keyId": slug(cls.name), "label": display(f.get("DisplayName") or cls.name)})
             elif cls.rfl in (WEAPON, HEALTH, KEY, ARMOR):
                 if not visible:  # revealed by scripts or carried by enemies
                     self.dropped["hidden pickups"] += 1
@@ -543,6 +549,15 @@ class Exporter:
                 if cls.rfl == PLATE:
                     size = 0.2
                 add(item, "trigger", {"radius": m(size), "event": slug(cls.name)}, "trigger_" + slug(cls.name), False)
+                if cls.rfl == PLATE and model and model.verts:
+                    # The three temple plates share one origin (the pit's centre); each plate is drawn off it. Detect it
+                    # where its own model is, and as wide as the plate.
+                    lo = [min(v[a] for v in model.verts) for a in range(3)]
+                    hi = [max(v[a] for v in model.verts) for a in range(3)]
+                    mid = apply(rotation(o.rot), tuple((lo[a] + hi[a]) / 2 * o.scale[a] for a in range(3)))
+                    e = ents[-1][1]
+                    e["position"] = [m(o.pos[0] + mid[0]), m(o.pos[1] + hi[1] * o.scale[1]), m(o.pos[2] + mid[2])]
+                    e["params"]["radius"] = m(max(0.2, min((hi[0] - lo[0]) * o.scale[0], (hi[2] - lo[2]) * o.scale[2]) / 2))
             elif self.is_breakable(cls, f):
                 if visible:
                     p = {"hp": f["Initial Health"], "drops": []}

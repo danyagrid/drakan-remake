@@ -134,6 +134,7 @@ export class InteractableSystem {
   private readonly doorsById = new Map<string, DoorRecord>();
   private readonly destructibles: DestructibleRecord[] = [];
   private readonly triggers: TriggerRecord[] = [];
+  private triggerGate: ((triggerId: string) => boolean) | null = null;
   private readonly customInteractables: CustomInteractable[] = [];
 
   private readonly debrisGroup = new THREE.Group();
@@ -649,6 +650,18 @@ export class InteractableSystem {
     }
   }
 
+  /** Asked before a trigger fires (LevelLogicSystem: a detector its scripts switched off stays quiet). */
+  setTriggerGate(gate: ((triggerId: string) => boolean) | null): void {
+    this.triggerGate = gate;
+  }
+
+  /** Opened or closed by the level's scripts (a lock, a detector), unlocking it. */
+  setDoorOpenById(doorId: string, open: boolean): void {
+    if (this.doorsById.has(doorId)) {
+      this.setDoorOpen(doorId, open, true);
+    }
+  }
+
   evaluateTriggers(playerPos: THREE.Vector3): void {
     for (let i = 0; i < this.triggers.length; i += 1) {
       const tr = this.triggers[i];
@@ -661,6 +674,9 @@ export class InteractableSystem {
       const distSq = dx * dx + dz * dz;
       const isInside = distSq <= tr.radiusSq && Math.abs(dy) <= 3.0;
       if (isInside && !tr.inside) {
+        if (this.triggerGate && !this.triggerGate(tr.id)) {
+          continue; // not yet: fires once its detector is switched on, even if Rynn is still standing in it
+        }
         tr.inside = true;
         tr.fired = true;
         this.eventBus.emit('trigger:entered', { triggerId: tr.id, event: tr.event });

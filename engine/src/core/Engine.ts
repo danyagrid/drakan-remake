@@ -33,6 +33,7 @@ import { CHEAT_KEYS, Cheats, cheatsAllowed } from '../dev/Cheats';
 import { loadSkinChoice, nextSkin, saveSkinChoice, SKINS, type SkinTarget } from '../render/Skins';
 import type { SpawnTransform } from './types';
 import { EventBus } from './EventBus';
+import { LevelLogicSystem, type LogicState } from '../world/LevelLogicSystem';
 import { FixedLoop } from './FixedLoop';
 import { InputManager } from './InputManager';
 import type {
@@ -145,6 +146,12 @@ export class Engine {
   private readonly inventory: Inventory;
   private readonly enemyManager: EnemyManager;
   private readonly interactableSystem: InteractableSystem;
+  /** The level's own scripting (logic.json): movers, timers, counters, plates, locks, collapsing floors. */
+  private readonly levelLogic: LevelLogicSystem;
+  /** Lock Code of each key class (classes.json), so a lock knows its key. */
+  private keyLockCodes = new Map<string, number>();
+  /** A level Rynn left for a short visit (Ruined Village -> the book) and comes back to as she left it. */
+  private readonly levelStash = new Map<string, SaveGame>();
   private readonly controlModes: ControlModeManager;
   private readonly onFootMode: OnFootMode;
   private readonly flightMode: FlightMode;
@@ -247,6 +254,19 @@ export class Engine {
       this.audioManager,
       this.eventBus,
     );
+    this.levelLogic = new LevelLogicSystem(this.collisionWorld, {
+      playScene: (id) => void this.playScene(id),
+      setDoorOpen: (id, open) => this.interactableSystem.setDoorOpenById(id, open),
+      hurtPlayer: (amount, source) => this.combatSystem.hurt(amount, source),
+      carryPlayer: (delta) => this.onFootMode.carry(delta),
+      hasKeyForLock: (code) => {
+        const key = this.inventory.getState().keys.find((k) => this.keyLockCodes.get(k.id) === code);
+        return key ? key.label : null;
+      },
+      toast: (message) => this.hud.showToast(message, 2.5),
+      playSound: (file) => this.audioManager.playVoice(file, 0.8),
+    });
+    this.interactableSystem.setTriggerGate((id) => this.levelLogic.isTriggerEnabled(id));
 
     this.controlModes = new ControlModeManager(this.eventBus, new THREE.Vector3());
     this.onFootMode = new OnFootMode(
@@ -443,6 +463,13 @@ export class Engine {
       }
     }
     this.combatSystem.setOriginalSounds(files(classes.rynn?.fields['Attack Grunts']), swooshes);
+    this.levelLogic.setClasses(classes as Record<string, { fields?: Record<string, unknown> }>);
+    for (const [id, cls] of Object.entries(classes)) {
+      const code = (cls.fields as Record<string, unknown>)['Lock Code'];
+      if (typeof code === 'number') {
+        this.keyLockCodes.set(id, code);
+      }
+    }
   }
 
   private readonly checkpoint = { valid: false, position: [0, 0, 0] as [number, number, number], rotationY: 0 };
@@ -514,8 +541,21 @@ export class Engine {
     if (this.scenesSeen.has(id) || this.cutscenePlayer.isPlaying() || this.sceneDepth > 0 || !this.activeLevelId) {
       return;
     }
+    this.sceneArokhEnd = null;
     await this.playSceneChain(`levels/${this.activeLevelId}/cutscenes/${id}.json`);
+    const end = this.sceneArokhEnd as { position: [number, number, number]; rotation: [number, number, number, number] } | null;
+    if (id === AROKH_AWAKENING_SCENE && end && this.flightMode.hasArokh() && !this.disposed) {
+      // The original ends the awakening with Rynn on Arokh, flown to the level's exit (his last key is on the exit
+      // detector): carry on from there in the saddle, so the exit takes them to Wartok Canyons.
+      const yaw = new THREE.Euler().setFromQuaternion(new THREE.Quaternion(...end.rotation), 'YXZ').y;
+      const a = this.flightMode.getSaveState();
+      this.flightMode.applySaveState({ position: end.position, yaw, known: true, hp: a?.hp ?? 200, energy: a?.energy ?? 100, riding: 'air' });
+      this.controlModes.setMode('flight');
+    }
   }
+
+  /** Arokh's last place in the scene that just played (null: he is not in it). */
+  private sceneArokhEnd: unknown = null;
 
   /**
    * Play a scene and every scene it starts ("next"), like the opening of Ruined Village: 1_1 -> 1_2a -> 1_3.
@@ -548,6 +588,7 @@ export class Engine {
         );
         await actors.load(this.assetProvider, data);
         await new Promise<void>((resolve) => this.cutscenePlayer.playScene(data, actors, () => resolve()));
+        this.sceneArokhEnd = ScenePlayer.finalPose(data, 'dragon');
         const pose = ScenePlayer.finalPose(data, 'rynn');
         if (pose) {
           const q = new THREE.Quaternion(...pose.rotation);
@@ -567,6 +608,11 @@ export class Engine {
       }
     }
     return rynn;
+  }
+
+  /** True when the level `target` only plays its opening and leaves back to the level Rynn is in (the book). */
+  private levelReturnsHere(target: string): boolean {
+    return this.activeLevelId === 'ruined_village' && target === 'ruined_village_book';
   }
 
   private async openMenu(): Promise<void> {
@@ -601,6 +647,15 @@ export class Engine {
     if (!this.activeLevelId || this.combatSystem.isDead() || this.restarting || this.cutscenePlayer.isPlaying() || this.sceneDepth > 0) {
       return false;
     }
+    const game = this.snapshotGame();
+    return game ? this.saves.write(slot, game) : false;
+  }
+
+  /** The game as it is now, as a save (also kept in memory when Rynn visits another level and comes back). */
+  private snapshotGame(): SaveGame | null {
+    if (!this.activeLevelId) {
+      return null;
+    }
     // Rynn's own place: where she stands now, or, while she jumps, falls or rides Arokh, the last ground she stood on
     // (updated every step, not the slower death checkpoint, which can be far behind). A flight is resumed from Arokh.
     const flying = this.flightMode.isActive();
@@ -632,10 +687,11 @@ export class Engine {
         ...this.interactableSystem.getState(),
         defeatedEnemies: this.enemyManager.getDefeatedIds(),
         scenesSeen: [...this.scenesSeen],
+        logic: this.levelLogic.getState(),
       },
       quests: this.questTracker.getState(),
     };
-    return this.saves.write(slot, game);
+    return game;
   }
 
   /** Loads the level of a save and puts it into the saved state; false when the slot is empty or unknown. */
@@ -659,6 +715,7 @@ export class Engine {
     this.interactableSystem.applyState(game.world);
     this.enemyManager.applyState(game.world.firedTriggers, game.world.defeatedEnemies);
     this.questTracker.applyState(game.quests);
+    this.levelLogic.applyState(game.world.logic as Partial<LogicState> | undefined);
     this.hud.setObjectives(this.questTracker.getObjectives());
     this.hud.setInventory(this.inventory.getSnapshot());
     this.combatSystem.setHp(game.player.hp);
@@ -770,6 +827,7 @@ export class Engine {
       }),
       this.eventBus.on('pickup:collected', ({ label, entityId, type }) => {
         this.hud.showToast(`Picked up ${label}`);
+        this.levelLogic.onPickup(entityId);
         if (type === 'pickup_armor') {
           void this.wearArmor(entityId);
         }
@@ -778,6 +836,7 @@ export class Engine {
         this.hud.flashDamage(blocked);
       }),
       this.eventBus.on('trigger:entered', ({ triggerId }) => {
+        this.levelLogic.onTriggerEntered(triggerId);
         const trigger = this.worldManager.getSpawnedEntities().find(({ def }) => def.id === triggerId)?.def;
         const scenes = trigger?.params.cutscenes;
         if (Array.isArray(scenes) && scenes.length) {
@@ -791,7 +850,14 @@ export class Engine {
               return;
             }
             this.hud.showToast(`Entering ${formatItemName(String(targetLevel))}`, 3);
-            if (this.activeLevelId) {
+            const back = this.levelReturnsHere(String(targetLevel));
+            if (this.activeLevelId && back) {
+              // A short visit (Ruined Village's book): keep this level as it is, to come back to it.
+              const game = this.snapshotGame();
+              if (game) {
+                this.levelStash.set(this.activeLevelId, game);
+              }
+            } else if (this.activeLevelId) {
               this.saves.markFinished(this.activeLevelId);
             }
             // After this simulation step: the level must not change while its entities are being updated.
@@ -866,6 +932,7 @@ export class Engine {
     this.deathOverlayTimer = -1;
     this.easterEggs.clear();
     this.interactableSystem.clear();
+    this.levelLogic.clear();
     this.enemyManager.clear();
     this.animationSystem.clear();
     if (this.controlModes.getActiveModeId() === 'flight') {
@@ -895,6 +962,16 @@ export class Engine {
       this.rendererManager.updateDistanceCulling(this.rendererManager.camera.position);
 
       this.interactableSystem.registerFromEntities(world.spawnedEntities);
+      this.levelLogic.load(
+        await this.assetProvider.loadJson<{ nodes?: [] }>(`levels/${levelId}/logic.json`),
+        world.spawnedEntities,
+      );
+      // Back from a short visit (the book): the level as Rynn left it, with what she carries now.
+      const stashed = keepInventory && !save ? this.levelStash.get(levelId) : undefined;
+      if (stashed) {
+        this.levelStash.delete(levelId);
+        save = { ...stashed, inventory: this.inventory.getState(), player: { ...stashed.player, hp: this.combatSystem.getHp() } };
+      }
       this.enemyManager.spawnFromEntities(world.spawnedEntities, this.activeBalance.enemies);
       this.questTracker.initFromLevel(world.level, this.assetProvider.getSourceInfo().mode !== 'REAL EXPORT');
       this.hud.setObjectives(this.questTracker.getObjectives());
@@ -975,8 +1052,10 @@ export class Engine {
     }
 
     // The story opening plays once: not again when coming back to a finished level.
-    const story = this.saves.getProgress().finished.includes(levelId) ? undefined : world.level.intro?.scene;
-    if (playIntro && story) {
+    // A level that is only its opening and an exit back (the book) always plays it: it is the only way out.
+    const onlyStory = world.level.entities.some((e) => e.type === 'zone_portal' && e.params.afterIntro === true);
+    const story = this.saves.getProgress().finished.includes(levelId) && !onlyStory ? undefined : world.level.intro?.scene;
+    if ((playIntro || onlyStory) && story) {
       // The original opening of the level (Ruined Village: Rynn and Delon, the Wartok attack, Julian and the book).
       this.controlModes.setEnabled(false);
       this.input.setPointerLockEnabled(false);
@@ -1032,6 +1111,14 @@ export class Engine {
       this.cutscenePlayer.skip(); // dev cheat
     }
     this.elapsedSec += dt;
+    {
+      // Level machinery runs during scenes too (the temple floor opens while the book scene plays).
+      const onFoot = this.controlModes.isEnabled() && this.controlModes.getActiveModeId() === 'on_foot' && !this.combatSystem.isDead();
+      if (onFoot) {
+        this.onFootMode.getFeetPosition(this._playerPos);
+      }
+      this.levelLogic.fixedUpdate(dt, onFoot ? this._playerPos : null, onFoot && this.onFootMode.isGrounded());
+    }
     this.worldManager.update(this.elapsedSec);
     this.rendererManager.updateTorches(this.elapsedSec);
 
