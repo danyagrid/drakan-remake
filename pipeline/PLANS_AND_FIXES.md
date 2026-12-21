@@ -20,6 +20,11 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
   screenshots. Anything strange (stuttering, repeating, swinging, snapping, T-poses, inconsistent poses, a camera
   showing scenery instead of the subject): note it here, ask the owner when unsure, and fix it in your own area.
   Scripted checks alone missed bugs in Wave 5D.
+- **Repeating animations** (owner, 21 Dec 2026): animations may repeat where it fits (walks, idles and the like), but
+  a repeat must be seamless (no stutter or jump at the loop point) and the character must stay in place: no snapping
+  back to where the clip started, no sliding. Open check (Claude): which clips carry root movement that jumps back when
+  they loop, and where the loop seams of the original clips don't match; ask the owner for the scene and moment when
+  unsure.
 
 ## 1. Fix first (bugs from the owner's testing)
 - **Owner's retest after Wave 5D (21 Dec 2026), fixed the same day:**
