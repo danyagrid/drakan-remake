@@ -141,7 +141,7 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
    blades, damage, visibility togglers, item locks, pickups' links, pressure plates, collapsing floors, scene players.
    ~~`death_trigger` zones~~ (Wave 5D: exported with their model's box, scaled; on unless Initial State 0, hidden ones
    wait for a message; 10000 hp/s kills; the lift's guard zone goes off with the Soul Crystal's timer). Still missing: push
-   blocks, the hidden temple stairs (5 movers not exported while hidden), level openings after a level switch (only
+   blocks, ~~the hidden temple stairs~~ (local branch `local/plans-fixes`: hidden scripted movers exported as hidden entities, shown by their toggler, lowered by their timer), level openings after a level switch (only
    the book's plays), the original's checkpoint objects. Plate toggling (`When Triggered` 2, off messages) is read
    from the fields; its exact original meaning is an estimate. Other levels are not re-exported yet (plate positions,
    crystal pickups).
