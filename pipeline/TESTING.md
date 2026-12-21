@@ -31,6 +31,11 @@ canvas, not direct calls), and watch her pose over time:
 - move, run, jump, crouch, ladders; switch weapons (wheel, `[` / `]`, V);
 - combinations: block then attack, attack while turning, switch weapon while blocking.
 Record each as pass or fail with the measured values (bone angles over the hold, speed, state flags).
+- **Natural movement:** compare her speed with the clip that plays and with the original class fields (walk 0.4,
+  run 1.1, strafe 0.5 lu/s; 1 lu = 4 m). Moving with no leg clip, or faster than the clip's legs, is sliding.
+- **Compare with the original:** list the original clips for the action (class fields such as `Block`, `Walk2Ready`,
+  `Strafe Attack L UB`); a move the original has no clip for is a question for the owner, not a guess.
+- Script: `pipeline/tools/scenecheck/behaviour.js`.
 
 ## When the data is not enough
 Another AI can watch gameplay videos of the original on YouTube. Ask the owner for this only when the original's

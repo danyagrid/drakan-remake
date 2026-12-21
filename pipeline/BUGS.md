@@ -46,7 +46,22 @@ moves but the man does not; after the orc kills the man he is in the wrong place
 
 Checker noise, not bugs: weapons swinging in a hand; a second Julian only after replaying scenes in one session.
 
-## 2. Other open bugs
+## 2. Rynn's controls (Ruined Village and Mines, 21 Dec 2026)
+Real mouse and key events on the canvas (`pipeline/tools/scenecheck/behaviour.js`), same results in both levels.
+Working (measured): the block stays up the whole hold, arm still (0 degrees change over 2.6 s), also while walking and
+while switching weapons; standing attack keeps her in place; wheel, `[` / `]` and V switch weapons; jump rises 1.34 m.
+1. **Slides while blocking and walking.** Measured: 1.0-0.9 m/s forward with only the `block` clip playing (no leg
+   movement). Original (confirmed in class data): Rynn has `block02` and `crchblock`, and no walking-block clip; whether
+   she can move while blocking in the original is unknown.
+2. **Attack while moving.** Measured: 3.2 m/s during the swing; clips `attack_1` + `run`, then `attack_1` alone, so for
+   part of the swing the legs do not run while she moves. Original (confirmed in class data): run 1.1 lu/s (4.4 m/s),
+   walk 0.4 lu/s (1.6 m/s), and separate upper-body strafe attacks (`strafeLattackUB`, `strafeRattackUB`).
+3. **Attack during a block drops the guard** for the swing, then the block comes back (measured). Whether the original
+   does the same is unknown.
+4. **Weapon switch while blocking** swaps the weapon at once with the guard up, no draw or sheathe clip (measured).
+   Original behaviour unknown.
+
+## 3. Other open bugs
 - **Ladders:** Mines ladder #3 and Alwarren ladder #1 grab but do not climb up (3 of 3 tries, Step 2A).
 - **Scene T-poses elsewhere:** none found in the Ruined Village opening after Wave 5D; other levels' scenes not checked
   yet.
@@ -62,7 +77,7 @@ Checker noise, not bugs: weapons swinging in a hand; a second Julian only after 
   | Wartok low attack / Rynn swing | 0.93 s / 0.87-0.93 s | estimated cooldowns |
   | Arokh flame energy | unknown | 25 energy/s, an estimate (`RETAIL_FLAME` in `FlightMode.ts`) |
 
-## 3. In Gemini's area (for the owner to pass on; Claude does not fix these)
+## 4. In Gemini's area (for the owner to pass on; Claude does not fix these)
 - The F1 key list (`ui/`) shows old keys: mouse wheel and `[` / `]` change weapons on foot (V too); camera zoom on
   foot is Page Up / Page Down and numpad + / -.
 - Lighting: Rynn looks orange-red under the village lights compared with the owner's original screenshot (cool, dim
