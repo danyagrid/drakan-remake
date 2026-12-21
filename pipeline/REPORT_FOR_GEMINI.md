@@ -194,4 +194,7 @@ Counted from `logic.json` over all 13 levels; the names come from the placed cla
 - **Rynn's flip:** a somersault done with the mouse while crouching, as in the original. Check the original's keys and clip first.
 - **Arokh's flame breath:** the right mouse button sprays a short-range splash of fire (the flame thrower), next to the fireball on the left button.
 - **Rynn's item animations:** drinking a potion and drawing or putting away a sword. First check which clips the original files have for these (Rynn's animation list in the game database) and how they are timed, then export and play them.
+- **Loading screen:** like the original's level loading picture, with progress, instead of the plain "LOADING" text.
+- **Health bar:** check it against the original (Rynn's orb and enemy health), make it read clearly and match the original look.
+- **Body physics in combat:** living enemies react to hits (knockback, stagger, getting pushed), and dead bodies fall and lie realistically (ragdoll-like) instead of only playing a death clip. Check how the original handles hits and corpses first.
 - **Start-up intro:** a short splash before the menu: a spinning circle with the Claude logo on it ("made with Claude"). Drawn by us, following Anthropic's brand rules; skippable.
