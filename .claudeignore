@@ -1,0 +1,29 @@
+# Paths AI agents must not read or index: game data, exports, builds, bundles (large, copyrighted or generated).
+# Advisory list for all agents (see AI_CONTEXT.md). Claude Code itself does not read this file; it follows
+# CLAUDE.md and pipeline/SAFEGUARDS.md, and deny rules in .claude/settings.json would enforce it.
+engine/public/export/
+engine/public/overrides/
+engine/dist/
+engine/node_modules/
+node_modules/
+pipeline/dist/
+pipeline/tmp/
+release/
+Drakan/
+opendrakan-master/
+*.zip
+*.apk
+*.mdx
+drakan-data-*.js
+drakan-web.html
+drakan_remake_*.html
+*.lvl
+*.mod
+*.txd
+*.odb
+*.adb
+*.sdb
+*.ssd
+*.rrc
+*.rfl
+*.bik

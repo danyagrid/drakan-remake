@@ -9,6 +9,8 @@
     python pipeline/drakan.py serve             run the engine on http://127.0.0.1:5191 with the newest bundle
     python pipeline/drakan.py all               export + check + engine build
     python pipeline/drakan.py release           ready-to-play game for PC and Android -> pipeline/dist/drakan_remake_v<version>/
+                                                (index.html + assets/ + data/ packs, one per level, loaded on demand)
+    python pipeline/drakan.py release --single-page   the older form: the whole game in one big .html page
     python pipeline/drakan.py release --game-version 0.2.0 --no-export   the same, named as another version
 
 The game disc image is found in this order: --mdx, the environment variable DRAKAN_MDX, then Drakan/DRAKAN.mdx in the
@@ -185,7 +187,7 @@ def free_folder(base):
     return path
 
 
-README = """DRAKAN REMAKE {version} (export v{export}) - PC AND ANDROID
+README_PAGE = """DRAKAN REMAKE {version} (export v{export}) - PC AND ANDROID
 
 Contains original game files. Keep it private: do not upload or share it publicly.
 
@@ -209,6 +211,61 @@ LEVELS
   {levels}
   Saves stay in the browser or app that made them. Test cheats: add ?cheats to the page address.
 """
+
+
+README_SITE = """DRAKAN REMAKE {version} (export v{export}) - PC AND ANDROID
+
+Contains original game files. Keep it private: do not upload or share it publicly.
+
+FILES
+  index.html   start the game here (PC, any modern browser; also phones)
+  assets/      the game engine
+  data/        the game data: shared.js plus one pack per level, loaded only when that level is played
+  {apk}    the same game as an Android app (Android 7.0 or newer)
+
+PLAY ON PC (Windows, Linux, macOS)
+  Keep the folder together and open index.html with Chrome, Edge or Firefox (double-click it).
+  No internet, no installation and no server needed. Click to start; F1 lists the keys.
+  Or serve the folder:  python -m http.server 8000   then open http://127.0.0.1:8000/   (Ctrl+C stops)
+
+PLAY ON ANDROID
+  Copy {apk} to the phone and tap it to install (allow "install unknown apps" for your Files app once).
+  Turn the phone sideways and tap to play. Updates install over an older Drakan Remake app and keep its saves.
+
+SIZE
+  Data {data_mb} MB in all; at a time the game holds the shared pack ({shared_mb} MB) and at most two levels.
+
+LEVELS
+  {levels}
+  Saves stay in the browser or app that made them. Test cheats: add ?cheats to the page address.
+"""
+
+
+def make_site(out, levels, bundle):
+    """The release folder: the built engine (engine/dist) with its page set up for file://, and the data packs."""
+    dist = ROOT / "engine" / "dist"
+    page = (dist / "index.html").read_text(encoding="utf-8")
+    scripts = re.findall(r'<script type="module" crossorigin src="\./(assets/[^"]+\.js)"></script>', page)
+    if len(scripts) != 1:
+        sys.exit("engine/dist/index.html: expected one module script, found %d" % len(scripts))
+    js = (dist / scripts[0]).read_text(encoding="utf-8")
+    if re.search(r"import\.meta|^\s*(import|export)\s", js, re.M):
+        sys.exit("the built engine uses ES module syntax: it cannot run as a classic script from file://")
+    (out / "assets").mkdir(parents=True)
+    # Pages opened from file:// may not load module scripts or crossorigin files; classic scripts are fine.
+    (out / scripts[0]).write_text('"use strict";\n' + re.sub(r"//# sourceMappingURL=.*$", "", js, flags=re.M),
+                                   encoding="utf-8", newline="\n")
+    for css in sorted((dist / "assets").glob("*.css")):
+        shutil.copyfile(css, out / "assets" / css.name)
+    page = page.replace('<script type="module" crossorigin src="./%s"></script>' % scripts[0],
+                        '<script src="./data/index.js"></script>\n    <script defer src="./%s"></script>' % scripts[0])
+    page = page.replace(' crossorigin href=', ' href=')
+    page = page.replace('</head>', '  <link rel="icon" href="data:,">\n  </head>', 1)  # no favicon.ico request (404)
+    (out / "index.html").write_text(page, encoding="utf-8", newline="\n")
+    cmd = [sys.executable, PIPELINE / "android" / "make_packs.py", "--bundle", bundle, "--out-dir", out / "data"]
+    for level in levels:
+        cmd += ["--level", level]
+    return run(cmd)
 
 
 def cmd_release(a):
@@ -238,6 +295,8 @@ def cmd_release(a):
     code = a.version_code or major * 1000000 + minor * 10000 + patch * 100 + min(export, 99)
     out = free_folder(inside(a.release_dir, "--release-dir") / ("drakan_remake_v" + version))
     name = out.name
+    if not a.single_page:
+        return release_site(a, out, name, version, export, code, levels, bundle)
     html, apk = out / (name + ".html"), out / (name + ".apk")
     data = free_zip(PIPELINE / "tmp" / (name + "_data.zip"))  # this run's own work file, removed at the end
 
@@ -253,7 +312,7 @@ def cmd_release(a):
     if run([sys.executable, PIPELINE / "android" / "build_apk.py", "--html", html, "--key", inside(a.key, "--key"),
             "--out", apk, "--version-code", code, "--version-name", version]):
         return 1
-    (out / "README.txt").write_text(README.format(
+    (out / "README.txt").write_text(README_PAGE.format(
         version=version, export=export, html=html.name, apk=apk.name, mb=round(html.stat().st_size / 1e6),
         levels=", ".join(levels)), encoding="utf-8", newline="\r\n")
     data.unlink()
@@ -266,6 +325,34 @@ def cmd_release(a):
         print("shareable zip:", target.relative_to(ROOT))
     print("\nready: %s\n  %s  (PC and phones)\n  %s  (Android app)\n  README.txt" % (
         out.relative_to(ROOT), html.name, apk.name))
+    return 0
+
+
+def release_site(a, out, name, version, export, code, levels, bundle):
+    """index.html + assets/ + data/ packs (loaded per level) + Android app + README in a new versioned folder."""
+    print("\nrelease %s (export v%d, Android code %d): %d levels, one data pack per level" % (version, export, code, len(levels)))
+    if make_site(out, levels, bundle):
+        return 1
+    apk = out / (name + ".apk")
+    if run([sys.executable, PIPELINE / "android" / "build_apk.py", "--site", out, "--key", inside(a.key, "--key"),
+            "--out", apk, "--version-code", code, "--version-name", version]):
+        return 1
+    index = json.loads((out / "data" / "index.js").read_text(encoding="utf-8").split("=", 1)[1].rstrip(";\n"))
+    sizes = {k: v["bytes"] * 4 / 3 / 1e6 for k, v in index["packs"].items()}  # base64 text on disk
+    (out / "README.txt").write_text(README_SITE.format(
+        version=version, export=export, apk=apk.name, data_mb=round(sum(sizes.values())),
+        shared_mb=round(sizes["shared"]), levels=", ".join(levels)), encoding="utf-8", newline="\r\n")
+    if a.zip:
+        target = free_zip(out.with_name(name + ".zip"))  # not with_suffix: 0.1.0-pre-alpha has dots
+        import zipfile
+        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in sorted(out.rglob("*")):
+                if f.is_file():
+                    z.write(f, "%s/%s" % (name, f.relative_to(out).as_posix()),
+                            zipfile.ZIP_STORED if f.suffix == ".apk" else zipfile.ZIP_DEFLATED)
+        print("shareable zip:", target.relative_to(ROOT))
+    print("\nready: %s\n  index.html  (PC and phones: double-click)\n  %s  (Android app)\n  README.txt" % (
+        out.relative_to(ROOT), apk.name))
     return 0
 
 
@@ -318,6 +405,7 @@ def main():
     p.add_argument("--game-version", default="current",
                    help="game version of the release: 'current' (default, from engine/package.json) or e.g. 0.2.0")
     p.add_argument("--no-export", action="store_true", help="reuse an existing bundle (--bundle, default the newest)")
+    p.add_argument("--single-page", action="store_true", help="the older form: one big .html page with all data inside")
     p.add_argument("--bundle", help="with --no-export: the bundle to use")
     p.add_argument("--release-dir", default=str(DIST), help="where the release folder goes (default pipeline/dist)")
     p.add_argument("--key", default=str(PIPELINE / "tmp" / "apk_signing_key.json"),

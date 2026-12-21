@@ -24,6 +24,25 @@ def strings(value):
             yield from strings(v)
 
 
+def base_files(files, load):
+    """Files the engine reads whatever the level (also used by make_packs.py for the shared pack)."""
+    menu = load("menu/menu.json")
+    keep = {"balance.json", "classes.json", "menu/menu.json", menu["picture"], "models/rynn.glb", "audio/original/newfireball_8.wav",
+            "audio/original/fire_ball_explosion.wav"}
+    keep |= {f for f in files if re.fullmatch(r"audio/[^/]+", f)}
+    classes = load("classes.json")["classes"]
+    keep |= set(strings(menu["sounds"])) | set(strings(classes["dragon"]["fields"]))
+    # Sword swooshes of every weapon and Rynn's attack grunts (engine: Engine.loadOriginalSounds).
+    keep |= {v for c in classes.values() for k in ("Swoosh Sounds", "Attack Grunts") for v in strings(c["fields"].get(k, []))}
+    # Fireball sprites and values, and the footstep sounds of every surface.
+    if "fx/fx.json" in files:
+        keep |= {"fx/fx.json"} | set(strings(load("fx/fx.json")))
+    # Spinning menu crystals and the retro HUD pictures (engine: MenuCrystals, RetroHud).
+    keep |= {v for v in strings({k: menu.get(k) for k in ("innerRing", "outerRing", "buttons")}) if v.endswith(".glb")}
+    keep |= {"menu/icons/1021.png", "menu/icons/1015.png"}
+    return keep
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bundle", required=True)
@@ -44,19 +63,7 @@ def main():
     if unknown:
         ap.error("not in the bundle: " + ", ".join(unknown))
 
-    keep = {"balance.json", "classes.json", "menu/menu.json", menu["picture"], "models/rynn.glb", "audio/original/newfireball_8.wav",
-            "audio/original/fire_ball_explosion.wav"}
-    keep |= {f for f in files if re.fullmatch(r"audio/[^/]+", f)}
-    classes = load("classes.json")["classes"]
-    keep |= set(strings(menu["sounds"])) | set(strings(classes["dragon"]["fields"]))
-    # Sword swooshes of every weapon and Rynn's attack grunts (engine: Engine.loadOriginalSounds).
-    keep |= {v for c in classes.values() for k in ("Swoosh Sounds", "Attack Grunts") for v in strings(c["fields"].get(k, []))}
-    # Fireball sprites and values, and the footstep sounds of every surface.
-    if "fx/fx.json" in files:
-        keep |= {"fx/fx.json"} | set(strings(load("fx/fx.json")))
-    # Spinning menu crystals and the retro HUD pictures (engine: MenuCrystals, RetroHud).
-    keep |= {v for v in strings({k: menu.get(k) for k in ("innerRing", "outerRing", "buttons")}) if v.endswith(".glb")}
-    keep |= {"menu/icons/1021.png", "menu/icons/1015.png"}
+    keep = base_files(files, load)
     words = set()
     for level in args.level:
         doc = load("levels/%s/level.json" % level)

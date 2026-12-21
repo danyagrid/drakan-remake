@@ -1,6 +1,8 @@
 """Wrap a single-file HTML build in an installable Android app. Needs only Python: no Java, no Android SDK.
 
 python build_apk.py --html drakan-android.html --key ../tmp/apk_signing_key.json --out ../dist/drakan.apk [--version-code 4]
+python build_apk.py --site <release folder with index.html> --key ../tmp/apk_signing_key.json --out ../dist/drakan.apk
+  --site puts the whole folder (index.html, assets/, data/ packs) into the app's assets; .apk and .txt files are left out.
 
 The app is one full-screen, landscape WebView that loads the page from its own assets. It asks for no
 permissions, not even internet. This script writes the binary manifest, classes.dex and APK Signature
@@ -391,7 +393,9 @@ def sign(apk, key):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--html", type=Path, required=True)
+    page = ap.add_mutually_exclusive_group(required=True)
+    page.add_argument("--html", type=Path, help="a single-page build")
+    page.add_argument("--site", type=Path, help="a release folder: index.html plus the files it loads")
     ap.add_argument("--key", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--package", default="org.drakanremake.game")
@@ -406,8 +410,15 @@ def main():
     files = [
         ("AndroidManifest.xml", make_manifest(a.package, activity, a.label, a.version_code, a.version_name or str(a.version_code))),
         ("classes.dex", make_dex("L%s;" % activity.replace(".", "/"))),
-        ("assets/index.html", a.html.read_bytes()),
     ]
+    if a.html:
+        files.append(("assets/index.html", a.html.read_bytes()))
+    else:
+        if not (a.site / "index.html").is_file():
+            raise SystemExit("--site must be a folder with index.html")
+        for f in sorted(a.site.rglob("*")):
+            if f.is_file() and f.suffix.lower() not in (".apk", ".txt", ".zip", ".map"):
+                files.append(("assets/" + f.relative_to(a.site).as_posix(), f.read_bytes()))
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for name, body in files:

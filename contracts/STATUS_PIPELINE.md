@@ -1,10 +1,13 @@
 # Status: pipeline and game systems (Claude), 21 Dec 2026
-- Wave 5D done and pushed: block, attacks while moving, weapon keys, bare hands, no floating bars, scene T-poses,
-  one Julian, original scene cameras, New Game fresh start, pit death zones.
-- Docs split: `pipeline/BUGS.md` (A open bugs, B fixes made), `pipeline/PLANS.md` (rules, plans),
-  `pipeline/TESTING.md` (testing method); `pipeline/PLANS_AND_FIXES.md` is now an index.
-- New tools: `pipeline/tools/scenecheck/` scene checker (`probe.js`) and control test (`behaviour.js`).
-- Tested: Ruined Village opening scenes (10 open bugs, causes where found) and Rynn's controls in Ruined Village and
-  Mines (4 open items). Nothing fixed yet; the owner picks.
+- Multi-file release done: `python pipeline/drakan.py release` now makes `index.html` + `assets/` + `data/` packs
+  (shared + one per level, loaded on demand) + APK + README. `--single-page` keeps the old one-page form.
+- New `pipeline/android/make_packs.py`; `slim_bundle.py` shares its base file list; `build_apk.py --site <folder>`.
+- Engine: `engine/src/assets/EmbeddedBundle.ts` loads packs by script tag (works from file://, APK, HTTP), keeps
+  the shared pack + 2 level packs. `main.ts`, `standalone.mjs` unchanged; nothing removed.
+- Tested over HTTP: Ruined Village and Wartok Canyons start; only shared + that level's pack load; village -> book ->
+  village -> Wartok reuses/drops packs as planned; 0 console errors; 0 404s after the favicon fix.
+  Not tested yet: a real double-click (file://) and the APK on a phone (owner).
+- New `AI_CONTEXT.md` (all agents) and `.claudeignore` (advisory).
+- Docs: `pipeline/BUGS.md` (A open bugs, B fixes), `pipeline/PLANS.md`, `pipeline/TESTING.md`,
+  `pipeline/BEHAVIOUR_CHECKS.md`; test tools in `pipeline/tools/scenecheck/`. Bugs found, none fixed yet.
 - Local branch `local/plans-fixes` (hidden temple stairs) not merged.
-- Other levels' scenes not checked yet.
