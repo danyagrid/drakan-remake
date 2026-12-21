@@ -15,6 +15,23 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
   neither says anything, marked as estimates. Gemini: please follow it for rendering, lighting, UI and audio too.
 
 ## 1. Fix first (bugs from the owner's testing)
+- **Owner's retest after Wave 5D (21 Dec 2026), fixed the same day:**
+  - ~~Block still broken~~: the logic held, the picture did not. The original's `block02` is a play-once clip (its
+    header flag) that holds its last frame; the engine looped it, waving the guard up and down every 0.64 s. The
+    exporter now writes Rynn's `block` as that held frame (`HOLD_LAST` in `characters.py`). Needs a re-export of
+    every level to reach the bundles.
+  - ~~Scene camera broken~~: our player eased every key segment in and out (the camera stopped at each of its keys)
+    and rebuilt the view from a look-at point with a forced upright view. It now plays the original keys: linear or
+    spline (Catmull-Rom) as each key says, cuts, and the original rotation. The wall pull-in only applies to the
+    made-up flights. Checked: rotation matches the original at every key; people in frame in 57 of 61 sampled seconds.
+  - ~~Made-up flyover before the opening~~: the exporter's camera flight (not from the original) no longer plays in a
+    level that has its own opening scene.
+  - ~~Repeating animations~~: scene gestures (talks, swings, scene-specific clips) play once and hold their last frame;
+    only walks, runs, idles and hovering repeat. Checked by counting clip restarts in 1.1 and 1.3.
+  - ~~New Game loads the old game~~: New Game is a fresh start (no stash, no scenes seen, opening plays even when an
+    earlier game finished the level); saved slots stay.
+  - Testing lesson: scripted checks must measure what the player sees (pose over time, clip restarts, who is in
+    frame), plus screenshots at real speed; replays need `scenesSeen` cleared.
 - ~~**Scene T-poses**~~ Wave 5D, from the original scene data: the original plays clips on **channels** (0 the body,
   higher ones over it, e.g. Rynn's `1_1rynntalk` moves only head and hair). The player replaced the body clip with the
   overlay, so the rest of the body fell to the bind pose (Rynn from 15 s in `381_1_1`). Now overlays lie over the body

@@ -12,3 +12,4 @@
 - **Tested how:** scripted runs in the engine with cheats, plus screenshots of 1.3's end.
 - **Remaining:** push blocks, hidden temple stairs, other levels not re-exported, upper-body attack layer and lighting (Gemini, see PLANS).
 - **Standing rule:** original game files first, OpenDrakan as engine documentation (read only). Plans: `pipeline/PLANS_AND_FIXES.md`. Safeguards: `pipeline/SAFEGUARDS.md`.
+- **Retest fixes (same day):** steady block pose (original play-once `block02` held), scene camera plays the original keys (linear/spline/cut, own rotation), no made-up flyover before an opening, scene gestures play once, New Game starts fresh. Block needs a re-export of all levels.

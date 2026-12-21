@@ -48,12 +48,12 @@ def camera_keyframes(keys, duration, fov):
     """[(time, position m, quaternion, curve)] -> contract keyframes; a cut becomes two keys 1 ms apart."""
     out = []
 
-    def put(t, pos, q):
+    def put(t, pos, q, curve="linear"):
         t = max(round(t, 3), round(out[-1]["time"] + 0.001, 3) if out else 0.0)
         f = forward(q)
         out.append({"time": t, "position": [round(c, 4) + 0.0 for c in pos],
                     "lookAt": [round(p + 4 * d, 4) + 0.0 for p, d in zip(pos, f)], "fov": fov,
-                    "rotation": [round(c, 5) + 0.0 for c in q]})
+                    "rotation": [round(c, 5) + 0.0 for c in q], "curve": curve})  # how the camera reaches this key
     last = None
     for t, pos, q, curve in keys:
         if last is None:
@@ -63,7 +63,7 @@ def camera_keyframes(keys, duration, fov):
                 continue
         elif curve == "cut" and (pos, q) != last:
             put(t - 0.001, *last)
-        put(t, pos, q)
+        put(t, pos, q, "linear" if curve == "cut" else curve)
         last = (pos, q)
     if last and out[-1]["time"] < duration - 0.002:
         put(duration, *last)

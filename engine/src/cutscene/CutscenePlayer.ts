@@ -349,25 +349,41 @@ export class CutscenePlayer {
       }
     }
 
-    const k0 = frames[i0];
-    const k1 = frames[i1];
+    const k0 = frames[i0] as SceneCameraKey;
+    const k1 = frames[i1] as SceneCameraKey;
     const span = Math.max(1e-5, k1.time - k0.time);
     const rawU = Math.max(0, Math.min(1, (t - k0.time) / span));
-    const u = rawU * rawU * (3 - 2 * rawU);
+    // An original scene camera (keys with the original rotation) moves as its keys say: linear, or a spline through its
+    // neighbours; cuts are two keys 1 ms apart. Only the made-up level intro flights ease in and out.
+    const original = !!k0.rotation && !!k1.rotation;
+    const u = original ? rawU : rawU * rawU * (3 - 2 * rawU);
 
     this._posA.set(k0.position[0], k0.position[1], k0.position[2]);
     this._posB.set(k1.position[0], k1.position[1], k1.position[2]);
-    this._lookA.set(k0.lookAt[0], k0.lookAt[1], k0.lookAt[2]);
-    this._lookB.set(k1.lookAt[0], k1.lookAt[1], k1.lookAt[2]);
-
-    this._interpPos.lerpVectors(this._posA, this._posB, u);
-    this._interpLook.lerpVectors(this._lookA, this._lookB, u);
-
-    this.keepCameraOutOfWalls(dt);
+    if (original && (k1.curve === 'spline' || k1.curve === 'spline_in')) {
+      const p0 = (frames[Math.max(0, i0 - 1)] as SceneCameraKey).position;
+      const p3 = (frames[Math.min(frames.length - 1, i1 + 1)] as SceneCameraKey).position;
+      catmullRom(this._interpPos, p0, k0.position, k1.position, p3, u);
+    } else {
+      this._interpPos.lerpVectors(this._posA, this._posB, u);
+    }
     this.camera.position.copy(this._interpPos);
-    this._lookMat.lookAt(this._interpPos, this._interpLook, this._worldUp);
-    this._finalQuat.setFromRotationMatrix(this._lookMat);
-    this.camera.quaternion.copy(this._finalQuat);
+
+    if (original) {
+      // The original's own camera rotation (with its roll), not a look-at point with a forced upright view.
+      _qa.set(...k0.rotation!);
+      _qb.set(...k1.rotation!);
+      this.camera.quaternion.slerpQuaternions(_qa, _qb, u);
+    } else {
+      this._lookA.set(k0.lookAt[0], k0.lookAt[1], k0.lookAt[2]);
+      this._lookB.set(k1.lookAt[0], k1.lookAt[1], k1.lookAt[2]);
+      this._interpLook.lerpVectors(this._lookA, this._lookB, u);
+      this.keepCameraOutOfWalls(dt); // made-up flights only: the original's paths were placed inside the map
+      this.camera.position.copy(this._interpPos);
+      this._lookMat.lookAt(this._interpPos, this._interpLook, this._worldUp);
+      this._finalQuat.setFromRotationMatrix(this._lookMat);
+      this.camera.quaternion.copy(this._finalQuat);
+    }
 
     const nextFov = k0.fov + (k1.fov - k0.fov) * u;
     if (Math.abs(this.camera.fov - nextFov) > 0.05) {
@@ -415,4 +431,30 @@ export class CutscenePlayer {
     this.videoEl.remove();
     this.videoEl = null;
   }
+}
+
+/** A scene camera key as exported from the original: its rotation and how the camera reaches it. */
+type SceneCameraKey = CutsceneData['keyframes'][number] & {
+  rotation?: [number, number, number, number];
+  curve?: 'linear' | 'spline' | 'spline_in';
+};
+
+const _qa = new THREE.Quaternion();
+const _qb = new THREE.Quaternion();
+
+/** Centripetal-free uniform Catmull-Rom between b and c (a and d the neighbours), u in 0..1. */
+function catmullRom(
+  out: THREE.Vector3,
+  a: readonly number[],
+  b: readonly number[],
+  c: readonly number[],
+  d: readonly number[],
+  u: number,
+): void {
+  const u2 = u * u;
+  const u3 = u2 * u;
+  const v = [0, 1, 2].map(
+    (i) => 0.5 * (2 * b[i] + (-a[i] + c[i]) * u + (2 * a[i] - 5 * b[i] + 4 * c[i] - d[i]) * u2 + (-a[i] + 3 * b[i] - 3 * c[i] + d[i]) * u3),
+  );
+  out.set(v[0], v[1], v[2]);
 }

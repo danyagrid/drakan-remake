@@ -12,6 +12,8 @@ import re
 
 # Clip name -> class field, or "=name" for a clip that no field refers to. Engines match these names by substring, so extra clips must avoid the words
 # idle, walk, run, swim, block, attack, dodge, roll, hit, lunge and death.
+# States the engine holds for as long as a button is down: a play-once original clip is exported as its last frame.
+HOLD_LAST = ("block",)
 PLAYER_CLIPS = {
     "idle": "Ready", "walk": "Walk", "run": "Run", "swim": "Swim", "block": "Block",
     "attack_1": "OneHand RM1", "attack_2": "OneHand RH", "attack_3": "OneHand RL",
@@ -245,6 +247,12 @@ class Character:
                 self.clips[name] = clip
             elif n == 0:
                 self.missing.append("%s (%s)" % (name, field))
+        for name in HOLD_LAST:
+            clip = self.clips.get(name)
+            if clip and not clip.get("loop", True):
+                # The original plays it once and holds the last frame while the button is held; the engine loops this
+                # state, so the exported clip is that held frame (looping the whole clip waved the guard up and down).
+                self.clips[name] = dict(clip, duration=0.5, tracks=[[(0.0, tr[-1][1]), (0.5, tr[-1][1])] for tr in clip["tracks"]])
         drawn = drawn_vertices(model)
         verts, weights = [model.verts[i] for i in drawn], [self.weights[i] for i in drawn]
         self.low = {name: [lowest_point(self.joints, verts, weights, clip, t) for t in self.times(clip)]

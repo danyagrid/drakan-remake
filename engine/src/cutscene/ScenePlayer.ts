@@ -91,6 +91,10 @@ interface LiveActor {
  */
 const OVERLAY_WEIGHT = 40;
 
+/** Resting and travelling clips that repeat wherever the original marks them as looping. */
+const REPEATING = /idle|hover|float|fly|flight|glide|swim|tread|breath|walk|run/i;
+
+
 interface Caption {
   from: number;
   to: number;
@@ -298,7 +302,7 @@ export class ScenePlayer {
         }
         a.channelOf.set(next, channel);
         // The original animation's loop flag; one action per clip is shared by the channels, so it is set every time.
-        const once = c.loop === false;
+        const once = !this.repeats(c);
         next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
         next.clampWhenFinished = once; // a one-off holds its last frame instead of starting over
         next.reset().setEffectiveTimeScale(c.speed || 1).setEffectiveWeight(weight).play();
@@ -319,6 +323,15 @@ export class ScenePlayer {
       }
     }
     a.mixer?.update(dt);
+  }
+
+  /**
+   * Whether a clip repeats through its time in the scene. A scene gives each clip its own slot; a gesture repeated
+   * through it (a talk, a sword swing) looks wrong (owner's testing), so it plays once and holds its last frame. Clips
+   * the original marks as looping still repeat where repeating is what they are for: walks, runs, idles, hovering.
+   */
+  private repeats(c: SceneClip): boolean {
+    return c.loop !== false && REPEATING.test(c.clip);
   }
 
   /** The original's "attach" action: `holder` takes another actor into a node of its model, or lets go (0). */

@@ -440,6 +440,7 @@ export class Engine {
     }
     if (choice && 'level' in choice) {
       first = choice.level;
+      this.freshStart = true; // New Game: the opening plays even if an earlier game finished the level
     }
     await this.loadActiveLevel(first ?? manifest.defaultLevel, true);
     this.loop.start();
@@ -524,6 +525,28 @@ export class Engine {
   }
 
   /** Leave the running level through one of its exits, or by choosing another one in the menu. */
+  /**
+   * New Game: a fresh game from the first level, as in the original. Nothing of the running game is carried over (no
+   * autosave, no level visited earlier, no scene already seen), and the level's opening plays again. Saved slots stay.
+   */
+  private async startNewGame(levelId: string): Promise<void> {
+    if (this.restarting || this.disposed) {
+      return;
+    }
+    this.levelStash.clear();
+    this.scenesSeen.clear();
+    this.freshStart = true;
+    this.restarting = true;
+    try {
+      await this.loadActiveLevel(levelId, true, false);
+    } finally {
+      this.restarting = false;
+    }
+  }
+
+  /** Set by New Game: the next level load plays its opening even if an earlier game finished that level. */
+  private freshStart = false;
+
   async switchLevel(levelId: string, keepInventory: boolean): Promise<void> {
     if (this.restarting || this.disposed) {
       return;
@@ -638,7 +661,7 @@ export class Engine {
     this.input.setPointerLockEnabled(false);
     const choice = await this.menu.open((slot) => this.saveGame(slot));
     if (choice && 'level' in choice) {
-      await this.switchLevel(choice.level, false);
+      await this.startNewGame(choice.level);
     } else if (choice && 'load' in choice) {
       if (!(await this.loadGame(choice.load))) {
         this.hud.showToast('That save could not be loaded', 3);
@@ -1069,7 +1092,9 @@ export class Engine {
     // The story opening plays once: not again when coming back to a finished level.
     // A level that is only its opening and an exit back (the book) always plays it: it is the only way out.
     const onlyStory = world.level.entities.some((e) => e.type === 'zone_portal' && e.params.afterIntro === true);
-    const story = this.saves.getProgress().finished.includes(levelId) && !onlyStory ? undefined : world.level.intro?.scene;
+    const fresh = this.freshStart;
+    this.freshStart = false;
+    const story = this.saves.getProgress().finished.includes(levelId) && !onlyStory && !fresh ? undefined : world.level.intro?.scene;
     if ((playIntro || onlyStory) && story) {
       // The original opening of the level (Ruined Village: Rynn and Delon, the Wartok attack, Julian and the book).
       this.controlModes.setEnabled(false);
@@ -1095,7 +1120,9 @@ export class Engine {
         this.controlModes.setEnabled(true);
         this.input.setPointerLockEnabled(true);
       });
-    } else if (playIntro) {
+    } else if (playIntro && !world.level.intro?.scene) {
+      // The camera flight is made up by the exporter, not from the original: only for a level without an opening of
+      // its own; a finished level with one starts straight in play.
       this.controlModes.setEnabled(false);
       this.input.setPointerLockEnabled(false);
       await this.cutscenePlayer.playIntro(
