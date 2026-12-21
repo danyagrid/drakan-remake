@@ -422,7 +422,7 @@ export class EnemyManager {
         patrolRadius,
         capsuleRadius: defaults.capsuleRadius,
         capsuleHeight: defaults.capsuleHeight,
-        armorMultiplier: isPlateWartok ? 0.85 : 1.0,
+        armorMultiplier: variant === 'plate' ? 0.6 : 1.0,
         attackWindup: defaults.windup,
         attackDuration: defaults.duration,
         staggerDuration: defaults.stagger,

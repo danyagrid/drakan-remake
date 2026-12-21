@@ -27,7 +27,7 @@ const CAPSULE_HEIGHT = 1.75;
 const HEAD_HEIGHT = 1.62;
 const SWIM_ENTER_DEPTH = 1.05;
 const SWIM_EXIT_HEIGHT = 0.95;
-const MAX_STEP_HEIGHT = 0.42;
+const MAX_STEP_HEIGHT = 0.52;
 const PIVOT_HEIGHT = 1.45;
 const DODGE_DURATION = 0.3;
 const COYOTE_TIME = 0.1;
@@ -108,6 +108,7 @@ export class OnFootMode implements IControlMode {
   /** Time off the ground, and whether that began with a jump (for the jump, in-air and landing clips). */
   private airTime = 0;
   private jumped = false;
+  private pendingFallImpactSpeed = 0;
   private blocking = false;
   private dead = false;
   private locomotionState: PlayerLocomotionState = 'ground';
@@ -374,6 +375,7 @@ export class OnFootMode implements IControlMode {
     this.climb = null;
     this.airTime = 0;
     this.jumped = false;
+    this.pendingFallImpactSpeed = 0;
     this.facingYaw = spawn.rotationY;
     this.prevFacingYaw = spawn.rotationY;
     this.cameraYaw = spawn.rotationY;
@@ -451,6 +453,12 @@ export class OnFootMode implements IControlMode {
     return this.oxygen;
   }
 
+  consumeFallImpactSpeed(): number {
+    const speed = this.pendingFallImpactSpeed;
+    this.pendingFallImpactSpeed = 0;
+    return speed;
+  }
+
   setBlocking(blocking: boolean): void {
     this.blocking = blocking;
   }
@@ -460,6 +468,8 @@ export class OnFootMode implements IControlMode {
     if (dead) {
       this.blocking = false;
       this.dodgeTimer = 0;
+      this.climb = null;
+      this.pendingFallImpactSpeed = 0;
       this.velocity.x = 0;
       this.velocity.z = 0;
     }
@@ -471,6 +481,7 @@ export class OnFootMode implements IControlMode {
   }
 
   enter(transfer?: ModeTransferState): void {
+    this.pendingFallImpactSpeed = 0;
     if (transfer) {
       this.feetPos.copy(transfer.position);
       this.prevFeetPos.copy(transfer.position);
@@ -558,6 +569,7 @@ export class OnFootMode implements IControlMode {
       this.feetPos.y += up * speed * dt;
       this.velocity.set(0, 0, 0);
       this.climb = null;
+      this.pendingFallImpactSpeed = 0;
       this.grounded = true;
       if (inputLenSq > 1e-5) {
         this.facingYaw = Math.atan2(-this._moveInput.x, -this._moveInput.z);
@@ -753,6 +765,7 @@ export class OnFootMode implements IControlMode {
     this.velocity.y -= gravity * dt;
 
     const wasGrounded = this.grounded;
+    const stairGrounded = wasGrounded || (!this.jumped && this.coyoteTimer > 0 && this.velocity.y <= 0.1);
     const fallSpeed = -this.velocity.y;
     this.feetPos.addScaledVector(this.velocity, dt);
     this.collisionWorld.resolveCapsule(
@@ -761,13 +774,21 @@ export class OnFootMode implements IControlMode {
       CAPSULE_RADIUS,
       CAPSULE_HEIGHT,
       MAX_STEP_HEIGHT,
-      wasGrounded,
+      stairGrounded,
       this._capsuleResult,
     );
     this.grounded = this._capsuleResult.grounded;
     if (this.grounded) {
-      if (!wasGrounded && (this.jumped || this.airTime > AIR_POSE_DELAY) && fallSpeed > 2) {
-        this.animationSystem.playAction('player', 'land', 0.3); // knees bend as she lands
+      if (!wasGrounded) {
+        const landedInWater =
+          this.inWater ||
+          this.worldManager.isPointUnderwater(this.feetPos.x, this.feetPos.y + 0.1, this.feetPos.z);
+        if (!landedInWater && !this.dead && fallSpeed > 0) {
+          this.pendingFallImpactSpeed = Math.max(this.pendingFallImpactSpeed, fallSpeed);
+        }
+        if ((this.jumped || this.airTime > AIR_POSE_DELAY) && fallSpeed > 2) {
+          this.animationSystem.playAction('player', 'land', 0.3); // knees bend as she lands
+        }
       }
       this.airTime = 0;
       this.jumped = false;
@@ -806,6 +827,7 @@ export class OnFootMode implements IControlMode {
     this.grounded = false;
     this.airTime = 0;
     this.jumped = false;
+    this.pendingFallImpactSpeed = 0;
     this.coyoteTimer = 0;
     this.facingYaw = Math.atan2(nx, nz); // facing the rungs
 
@@ -839,6 +861,7 @@ export class OnFootMode implements IControlMode {
 
   private stepSwimming(dt: number, hasMoveInput: boolean): void {
     this.dodgeTimer = 0;
+    this.pendingFallImpactSpeed = 0;
     const swimSpeed = this.balance.swimSpeed.value;
     const ascend = !this.dead && this.input.isKeyDown('Space');
     const dive =

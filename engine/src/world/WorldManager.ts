@@ -41,6 +41,8 @@ interface PlaceholderParts {
 
 export class WorldManager {
   public readonly rootGroup = new THREE.Group();
+  public readonly decorativePropsGroup = new THREE.Group();
+  public readonly torchVisualsGroup = new THREE.Group();
 
   private readonly scene: THREE.Scene;
   private readonly assetProvider: IAssetProvider;
@@ -65,6 +67,10 @@ export class WorldManager {
     this.assetProvider = assetProvider;
     this.collisionWorld = collisionWorld;
     this.rootGroup.name = 'world_root';
+    this.decorativePropsGroup.name = 'world_decorative_props';
+    this.torchVisualsGroup.name = 'world_torch_visuals';
+    this.rootGroup.add(this.decorativePropsGroup);
+    this.rootGroup.add(this.torchVisualsGroup);
     this.scene.add(this.rootGroup);
   }
 
@@ -171,7 +177,7 @@ export class WorldManager {
   }
 
   removeDynamicObject(obj: THREE.Object3D): void {
-    this.rootGroup.remove(obj);
+    obj.removeFromParent();
   }
 
   /**
@@ -255,6 +261,9 @@ export class WorldManager {
   update(elapsedSec: number): void {
     for (let i = 0; i < this.animatedFlames.length; i += 1) {
       const flame = this.animatedFlames[i];
+      if ((flame.mesh.layers.mask & 1) === 0) {
+        continue;
+      }
       const s = 1.0 + Math.sin(elapsedSec * 9.5 + flame.phase) * 0.16;
       flame.mesh.scale.set(1, flame.baseScaleY * s, 1);
       flame.mesh.position.y = flame.baseY + (s - 1.0) * 0.08;
@@ -277,7 +286,7 @@ export class WorldManager {
     }
 
     for (let i = 0; i < this.loadedRoots.length; i += 1) {
-      this.rootGroup.remove(this.loadedRoots[i]);
+      this.loadedRoots[i].removeFromParent();
     }
     this.loadedRoots.length = 0;
 
@@ -410,7 +419,13 @@ export class WorldManager {
         parts = this.buildDistinctPlaceholder(entity, bodyPivot, i);
       }
 
-      this.rootGroup.add(root);
+      if (entity.type === 'prop_static') {
+        this.decorativePropsGroup.add(root);
+      } else if (entity.type === 'light_torch') {
+        this.torchVisualsGroup.add(root);
+      } else {
+        this.rootGroup.add(root);
+      }
       this.loadedRoots.push(root);
 
       if (entity.type === 'prop_static' && entity.params.collidable === true) {

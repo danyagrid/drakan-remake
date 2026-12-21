@@ -9,6 +9,7 @@ import type { RendererManager } from '../../render/RendererManager';
 import type { CapsuleResolution, CollisionWorld } from '../../world/CollisionWorld';
 import type { SpawnedEntity } from '../../world/WorldManager';
 import type { IControlMode } from '../ControlModeManager';
+import { createFlightHud, type FlightHudHandle } from '../../ui/FlightHud';
 import '../../ui/dragon.css';
 import { ClipPlayer } from './ClipPlayer';
 
@@ -94,9 +95,7 @@ export class FlightMode implements IControlMode {
   private camBlend = 0;
   private readonly bounds = new THREE.Box3();
   private sounds: Record<string, string[]> = {};
-  private readonly hud: HTMLDivElement;
-  private readonly hpBar: HTMLElement;
-  private readonly energyBar: HTMLElement;
+  private readonly hud: FlightHudHandle;
 
   private readonly _mouse: MouseDelta = { x: 0, y: 0 };
   private readonly _fwd = new THREE.Vector3();
@@ -123,13 +122,7 @@ export class FlightMode implements IControlMode {
     private readonly hooks: FlightHooks,
     hudRoot: HTMLElement,
   ) {
-    this.hud = document.createElement('div');
-    this.hud.className = 'arokh-hud';
-    this.hud.innerHTML = '<b>Arokh</b><i class="hp"><s></s></i><i class="fire"><s></s></i><span>Space up · C down · Shift faster · LMB fire · E land / dismount</span>';
-    this.hpBar = this.hud.querySelector('.hp s') as HTMLElement;
-    this.energyBar = this.hud.querySelector('.fire s') as HTMLElement;
-    this.hud.style.display = 'none';
-    hudRoot.appendChild(this.hud);
+    this.hud = createFlightHud(hudRoot);
     this.rotor.rotation.order = 'YXZ';
   }
 
@@ -209,7 +202,7 @@ export class FlightMode implements IControlMode {
     this.anim = null;
     this.root = null;
     this.active = false;
-    this.hud.style.display = 'none';
+    this.hud.setVisible(false);
   }
 
   hasArokh(): boolean {
@@ -367,7 +360,7 @@ export class FlightMode implements IControlMode {
     this.aimYaw = this.yaw;
     this.aimPitch = 0.05;
     this.camBlend = 0;
-    this.hud.style.display = '';
+    this.hud.setVisible(true);
 
     const rider = this.hooks.rider();
     this.riderGroup.clear();
@@ -422,7 +415,7 @@ export class FlightMode implements IControlMode {
     this.active = false;
     this.state = 'waiting';
     this.anim?.play('idle', 0.3);
-    this.hud.style.display = 'none';
+    this.hud.setVisible(false);
   }
 
   damage(amount: number): void {
@@ -482,8 +475,10 @@ export class FlightMode implements IControlMode {
       this.stepAir(dt);
     }
 
-    this.hpBar.style.width = `${(100 * this.hp) / this.stat('maxHp', 200)}%`;
-    this.energyBar.style.width = `${(100 * this.energy) / this.stat('energyMax', 100)}%`;
+    this.hud.setValues(
+      (100 * this.hp) / this.stat('maxHp', 200),
+      (100 * this.energy) / this.stat('energyMax', 100),
+    );
   }
 
   private axis(plus: string, plus2: string, minus: string, minus2: string, touch: number): number {
@@ -759,6 +754,6 @@ export class FlightMode implements IControlMode {
 
   dispose(): void {
     this.detach();
-    this.hud.remove();
+    this.hud.dispose();
   }
 }

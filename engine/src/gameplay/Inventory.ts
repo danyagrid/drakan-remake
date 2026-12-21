@@ -231,7 +231,8 @@ export class Inventory {
   }
 
   getArmorDamageMultiplier(): number {
-    return 1 - Math.min(0.55, this.armorValue * 0.0055);
+    const mitigation = Math.min(0.9, Math.max(0, this.armorValue / 100));
+    return 1 - mitigation;
   }
 
   getSnapshot(): InventorySnapshot {

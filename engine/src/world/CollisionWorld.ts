@@ -21,7 +21,7 @@ interface CollisionChunk {
 }
 
 const MAX_SOLVE_ITERATIONS = 3;
-const WALKABLE_NORMAL_Y = 0.67; // ~48 degrees
+const WALKABLE_NORMAL_Y = 0.6; // ~53 degrees (beveled medieval stone stairs)
 const CEILING_NORMAL_Y = -0.5;
 const SLOPE_SNAP_DISTANCE = 0.3;
 const EPSILON = 1e-6;
@@ -41,14 +41,31 @@ export class CollisionWorld {
   private readonly _pushDir = new THREE.Vector3();
   private readonly _ray = new THREE.Ray();
   private readonly _downRay = new THREE.Ray();
-  private readonly _stepSegment = new THREE.Line3();
-  private readonly _stepBox = new THREE.Box3();
+  private readonly _upRay = new THREE.Ray();
   private readonly _origFeet = new THREE.Vector3();
   private readonly _candidateFeet = new THREE.Vector3();
   private readonly _moveDelta = new THREE.Vector3();
-  private readonly _horizPush = new THREE.Vector3();
-  private readonly _stepGroundNormal = new THREE.Vector3();
+  private readonly _stepVel = new THREE.Vector3();
+  private readonly _bestProbeNormal = new THREE.Vector3(0, 1, 0);
+  private readonly _stepSolveResult: CapsuleResolution = {
+    grounded: false,
+    hitWall: false,
+    hitCeiling: false,
+    groundNormal: new THREE.Vector3(0, 1, 0),
+  };
+  private readonly _upHit: RaycastHit = {
+    hit: false,
+    distance: 0,
+    point: new THREE.Vector3(),
+    normal: new THREE.Vector3(0, -1, 0),
+  };
   private readonly _downHit: RaycastHit = {
+    hit: false,
+    distance: 0,
+    point: new THREE.Vector3(),
+    normal: new THREE.Vector3(0, 1, 0),
+  };
+  private readonly _probeHit: RaycastHit = {
     hit: false,
     distance: 0,
     point: new THREE.Vector3(),
@@ -60,7 +77,6 @@ export class CollisionWorld {
   private _activeBox: THREE.Box3 = this._tempBox;
   private _activeSeg: THREE.Line3 = this._tempSegment;
   private _activeAccumFeet: THREE.Vector3 = this._candidateFeet;
-  private _activeBlocked = false;
   private _iterGroundHit = false;
   private _iterWallHit = false;
   private _iterCeilingHit = false;
@@ -70,9 +86,6 @@ export class CollisionWorld {
   private _activeCeilingNormal = new THREE.Vector3();
 
   private readonly _depenerateCallbacks: ShapecastCallbacks & {
-    intersectsTriangle: (tri: ExtendedTriangle) => boolean | void;
-  };
-  private readonly _overlapCallbacks: ShapecastCallbacks & {
     intersectsTriangle: (tri: ExtendedTriangle) => boolean | void;
   };
 
@@ -113,18 +126,6 @@ export class CollisionWorld {
             this._activeWallNormal.copy(this._pushDir);
           }
         }
-      },
-    };
-
-    this._overlapCallbacks = {
-      intersectsBounds: (box) => box.intersectsBox(this._activeBox),
-      intersectsTriangle: (tri) => {
-        const dist = tri.closestPointToSegment(this._activeSeg, this._triPoint, this._capPoint);
-        if (dist < this._activeRadius - 0.025) {
-          this._activeBlocked = true;
-          return true;
-        }
-        return false;
       },
     };
   }
@@ -256,95 +257,101 @@ export class CollisionWorld {
     const preHorizZ = velocity.z;
     const horizSpeedSq = preHorizX * preHorizX + preHorizZ * preHorizZ;
 
-    this._activeRadius = radius;
-    this._activeBestGroundY = -1;
-    this._activeGroundNormal.set(0, 1, 0);
-    this._activeWallNormal.set(0, 0, 0);
-    this._activeCeilingNormal.set(0, -1, 0);
+    this.depenetrateCapsule(feetPos, velocity, radius, height, MAX_SOLVE_ITERATIONS, outResult);
 
-    for (let iter = 0; iter < MAX_SOLVE_ITERATIONS; iter += 1) {
-      this.setCapsuleBounds(feetPos, radius, height, this._tempSegment, this._tempBox);
-      this._activeBox = this._tempBox;
-      this._activeSeg = this._tempSegment;
-      this._activeAccumFeet = feetPos;
-
-      this._iterGroundHit = false;
-      this._iterWallHit = false;
-      this._iterCeilingHit = false;
-
-      for (let c = 0; c < this.chunkList.length; c += 1) {
-        this.chunkList[c].bvh.shapecast(this._depenerateCallbacks);
-      }
-
-      if (this._iterGroundHit) {
-        outResult.grounded = true;
-        outResult.groundNormal.copy(this._activeGroundNormal);
-      }
-      if (this._iterWallHit) {
-        outResult.hitWall = true;
-        const dot = velocity.dot(this._activeWallNormal);
-        if (dot < 0) {
-          velocity.addScaledVector(this._activeWallNormal, -dot);
-        }
-      }
-      if (this._iterCeilingHit) {
-        outResult.hitCeiling = true;
-        const dot = velocity.dot(this._activeCeilingNormal);
-        if (dot < 0) {
-          velocity.addScaledVector(this._activeCeilingNormal, -dot);
-        }
-      }
-      if (!this._iterGroundHit && !this._iterWallHit && !this._iterCeilingHit) {
-        break;
-      }
-    }
-
-    // Attempt stair step-up when grounded and blocked horizontally by a low riser.
+    // 3-stage Quake/Source-style capsule stair sweep when grounded and blocked by a riser.
     if (wasGrounded && outResult.hitWall && maxStepHeight > 0 && horizSpeedSq > 0.01) {
       const horizLen = Math.sqrt(horizSpeedSq);
-      const stepDist = Math.min(0.18, Math.max(0.05, horizLen * (1 / 60) + 0.04));
-      this._horizPush.set(preHorizX / horizLen, 0, preHorizZ / horizLen).multiplyScalar(stepDist);
+      const dirX = preHorizX / horizLen;
+      const dirZ = preHorizZ / horizLen;
 
-      this._candidateFeet.copy(this._origFeet);
-      this._candidateFeet.y += maxStepHeight;
-      this._candidateFeet.add(this._horizPush);
+      // Stage A: check ceiling headroom before lifting the capsule.
+      this._upRay.origin.set(feetPos.x, feetPos.y + Math.max(radius, height - radius), feetPos.z);
+      this._upRay.direction.set(0, 1, 0);
+      this.raycastInternal(this._upRay, maxStepHeight + 0.06, this._upHit);
+      const actualLift = Math.min(
+        maxStepHeight,
+        this._upHit.hit ? Math.max(0, this._upHit.distance - 0.05) : maxStepHeight,
+      );
 
-      if (!this.isCapsuleBlocked(this._candidateFeet, radius, height)) {
-        const rayStartY = this._candidateFeet.y;
-        const maxDrop = maxStepHeight + 0.05;
-        this._downRay.origin.set(this._candidateFeet.x, rayStartY, this._candidateFeet.z);
+      if (actualLift >= 0.04) {
+        // Stage B: lift capsule, advance forward, and depenetrate (allows grazing handrails/risers).
+        const probeMove = Math.min(0.24, Math.max(0.08, horizLen * (1 / 60) + 0.03));
+        this._candidateFeet.set(feetPos.x + dirX * probeMove, feetPos.y + actualLift, feetPos.z + dirZ * probeMove);
+        this._stepVel.set(preHorizX, 0, preHorizZ);
+        this.depenetrateCapsule(
+          this._candidateFeet,
+          this._stepVel,
+          radius,
+          height,
+          MAX_SOLVE_ITERATIONS,
+          this._stepSolveResult,
+        );
+
+        // Stage C: 3-point downward foot probe (center, mid-front, leading edge) onto stair tread.
+        let foundStep = false;
+        let bestStepY = -Infinity;
         this._downRay.direction.set(0, -1, 0);
-        this.raycastInternal(this._downRay, maxDrop, this._downHit);
+        const probeDist = actualLift + 0.12;
+        const minValidY = feetPos.y + 0.015;
+        const maxValidY = feetPos.y + actualLift + 0.03;
 
-        if (
-          this._downHit.hit &&
-          this._downHit.normal.y >= WALKABLE_NORMAL_Y &&
-          this._downHit.point.y >= this._origFeet.y + 0.02 &&
-          this._downHit.point.y <= this._origFeet.y + maxStepHeight + 0.01
-        ) {
-          feetPos.set(this._candidateFeet.x, this._downHit.point.y, this._candidateFeet.z);
-          this._stepGroundNormal.copy(this._downHit.normal);
-          outResult.grounded = true;
-          outResult.hitWall = false;
-          outResult.groundNormal.copy(this._stepGroundNormal);
-          if (velocity.y < 0) {
-            velocity.y = 0;
+        for (let p = 0; p < 3; p += 1) {
+          const offset = p === 0 ? 0 : p === 1 ? radius * 0.5 : radius * 0.9;
+          this._downRay.origin.set(
+            this._candidateFeet.x + dirX * offset,
+            this._candidateFeet.y + 0.04,
+            this._candidateFeet.z + dirZ * offset,
+          );
+          this.raycastInternal(this._downRay, probeDist, this._probeHit);
+          if (
+            this._probeHit.hit &&
+            this._probeHit.normal.y >= WALKABLE_NORMAL_Y &&
+            this._probeHit.point.y >= minValidY &&
+            this._probeHit.point.y <= maxValidY &&
+            this._probeHit.point.y > bestStepY
+          ) {
+            bestStepY = this._probeHit.point.y;
+            this._bestProbeNormal.copy(this._probeHit.normal);
+            foundStep = true;
           }
-          // Restore forward speed that wall-sliding stripped during the failed lower hit.
-          velocity.x = preHorizX;
-          velocity.z = preHorizZ;
+        }
+
+        // Stage D: settle on tread, run one depenetration pass, and verify valid forward climb.
+        if (foundStep) {
+          this._candidateFeet.y = bestStepY;
+          this.depenetrateCapsule(this._candidateFeet, null, radius, height, 1, this._stepSolveResult);
+          const forwardProgress =
+            (this._candidateFeet.x - feetPos.x) * dirX + (this._candidateFeet.z - feetPos.z) * dirZ;
+          if (
+            !this._stepSolveResult.hitCeiling &&
+            this._candidateFeet.y > feetPos.y + 0.01 &&
+            this._candidateFeet.y <= this._origFeet.y + maxStepHeight + 0.05 &&
+            forwardProgress > 0.005
+          ) {
+            feetPos.copy(this._candidateFeet);
+            outResult.grounded = true;
+            outResult.hitWall = false;
+            outResult.groundNormal.copy(this._bestProbeNormal);
+            velocity.x = this._stepVel.x;
+            velocity.z = this._stepVel.z;
+            if (velocity.y < 0) {
+              velocity.y = 0;
+            }
+          }
         }
       }
     }
 
-    // Snap smoothly down slopes/stairs when walking off a gentle descent.
+    // Snap smoothly down slopes and stair treads without bouncing.
     if (wasGrounded && !outResult.grounded && velocity.y <= 0) {
+      const snapDist = Math.max(SLOPE_SNAP_DISTANCE, maxStepHeight > 0 ? maxStepHeight + 0.08 : SLOPE_SNAP_DISTANCE);
       this._downRay.origin.set(feetPos.x, feetPos.y + 0.15, feetPos.z);
       this._downRay.direction.set(0, -1, 0);
-      this.raycastInternal(this._downRay, SLOPE_SNAP_DISTANCE + 0.15, this._downHit);
+      this.raycastInternal(this._downRay, snapDist + 0.15, this._downHit);
       if (this._downHit.hit && this._downHit.normal.y >= WALKABLE_NORMAL_Y) {
         const drop = feetPos.y - this._downHit.point.y;
-        if (drop >= -0.02 && drop <= SLOPE_SNAP_DISTANCE) {
+        if (drop >= -0.02 && drop <= snapDist) {
           feetPos.y = this._downHit.point.y;
           outResult.grounded = true;
           outResult.groundNormal.copy(this._downHit.normal);
@@ -371,6 +378,67 @@ export class CollisionWorld {
     this._ray.origin.copy(origin);
     this._ray.direction.copy(direction);
     this.raycastInternal(this._ray, maxDistance, outHit);
+  }
+
+  private depenetrateCapsule(
+    feetPos: THREE.Vector3,
+    velocity: THREE.Vector3 | null,
+    radius: number,
+    height: number,
+    maxIterations: number,
+    outResult: CapsuleResolution,
+  ): void {
+    outResult.grounded = false;
+    outResult.hitWall = false;
+    outResult.hitCeiling = false;
+    outResult.groundNormal.set(0, 1, 0);
+
+    this._activeRadius = radius;
+    this._activeBestGroundY = -1;
+    this._activeGroundNormal.set(0, 1, 0);
+    this._activeWallNormal.set(0, 0, 0);
+    this._activeCeilingNormal.set(0, -1, 0);
+
+    for (let iter = 0; iter < maxIterations; iter += 1) {
+      this.setCapsuleBounds(feetPos, radius, height, this._tempSegment, this._tempBox);
+      this._activeBox = this._tempBox;
+      this._activeSeg = this._tempSegment;
+      this._activeAccumFeet = feetPos;
+
+      this._iterGroundHit = false;
+      this._iterWallHit = false;
+      this._iterCeilingHit = false;
+
+      for (let c = 0; c < this.chunkList.length; c += 1) {
+        this.chunkList[c].bvh.shapecast(this._depenerateCallbacks);
+      }
+
+      if (this._iterGroundHit) {
+        outResult.grounded = true;
+        outResult.groundNormal.copy(this._activeGroundNormal);
+      }
+      if (this._iterWallHit) {
+        outResult.hitWall = true;
+        if (velocity) {
+          const dot = velocity.dot(this._activeWallNormal);
+          if (dot < 0) {
+            velocity.addScaledVector(this._activeWallNormal, -dot);
+          }
+        }
+      }
+      if (this._iterCeilingHit) {
+        outResult.hitCeiling = true;
+        if (velocity) {
+          const dot = velocity.dot(this._activeCeilingNormal);
+          if (dot < 0) {
+            velocity.addScaledVector(this._activeCeilingNormal, -dot);
+          }
+        }
+      }
+      if (!this._iterGroundHit && !this._iterWallHit && !this._iterCeilingHit) {
+        break;
+      }
+    }
   }
 
   private raycastInternal(ray: THREE.Ray, maxDistance: number, outHit: RaycastHit): void {
@@ -406,22 +474,6 @@ export class CollisionWorld {
       return '';
     }
     return this.surfaceNames[chunk.surfaceOf[Math.floor(index.getX(faceIndex * 3) / 3)]] ?? '';
-  }
-
-  private isCapsuleBlocked(feetPos: THREE.Vector3, radius: number, height: number): boolean {
-    this.setCapsuleBounds(feetPos, radius, height, this._stepSegment, this._stepBox);
-    this._activeRadius = radius;
-    this._activeSeg = this._stepSegment;
-    this._activeBox = this._stepBox;
-    this._activeBlocked = false;
-
-    for (let i = 0; i < this.chunkList.length; i += 1) {
-      this.chunkList[i].bvh.shapecast(this._overlapCallbacks);
-      if (this._activeBlocked) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private setCapsuleBounds(

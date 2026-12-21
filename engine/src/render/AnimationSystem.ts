@@ -86,7 +86,7 @@ function mapClipsToActions(
       mapped.fall = action;
     } else if (name === 'climb') {
       mapped.climb = action;
-    } else if (name.includes('death') || name.includes('die')) {
+    } else if (name === 'death' || (!mapped.death && (name.includes('death') || name.includes('die')))) {
       action.setLoop(THREE.LoopOnce, 1);
       action.clampWhenFinished = true;
       mapped.death = action;
@@ -222,6 +222,12 @@ export class AnimationSystem {
       return;
     }
     entry.guarding = guarding;
+  }
+
+  getClipDuration(id: string, state: AnimState): number | null {
+    const entry = this.actors.get(id);
+    const action = entry?.clipActions[state];
+    return action ? action.getClip().duration : null;
   }
 
   playAction(id: string, action: ActionAnimState, durationSec = 0.4): void {

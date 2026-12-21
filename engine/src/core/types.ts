@@ -41,6 +41,8 @@ export interface PlayerBalance {
   jumpVelocity: VerifiedNumber;
   gravity: VerifiedNumber;
   blockDamageReduction?: VerifiedNumber;
+  fallDamageSpeed?: VerifiedNumber;
+  fallDeathSpeed?: VerifiedNumber;
 }
 
 export interface FlightBalance {

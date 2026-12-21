@@ -1,6 +1,6 @@
 # Project Roadmap & Progress Tracker
 
-Factual tracker for `drakan-remake`. Open technical root causes and measurements live in `pipeline/PLANS_AND_FIXES.md`; visual/creative specs live in `docs/CREATIVE_VISION.md`.
+Factual tracker for `drakan-remake`, synced with `pipeline/PLANS_AND_FIXES.md` (Step 2A + Wave 3.5). Open technical root causes and measurements live in `pipeline/PLANS_AND_FIXES.md`; visual/creative specs live in `docs/CREATIVE_VISION.md`.
 
 ## Versioning Policy
 
@@ -12,9 +12,9 @@ Game builds and exported asset bundles are versioned separately so players never
 ### Milestones
 | Game Version | Target | Summary |
 | --- | --- | --- |
-| `0.1.0-pre-alpha` (current) | Prototype baseline | Unified engine on `main`, playable vertical slice, retro menu, skin catalog, repo cleanup. |
-| `0.2.0-alpha` | Ruined Village polished | Fix-first bugs resolved, original lighting/balance parity, `low`-preset culling budget, modern-retro HUD & loading screen. |
-| `0.3.0-alpha` | Campaign mechanics | `logic.json` movers/counters/timers/plates/hazards, cutscene chains, story-gated Arokh, flame breath, Rynn flip/crouch, music & atmosphere. |
+| `0.1.0-pre-alpha` (current) | Prototype baseline | Unified engine on `main`, Step 2A + Wave 3.5 fixes, wired Geralt bunny, skin catalog, brief script. |
+| `0.2.0-alpha` | Ruined Village polished | Remaining ladders/gate/T-pose bugs resolved, lamp bake checked, balance parity, modern-retro loading screen. |
+| `0.3.0-alpha` | Campaign mechanics | `logic.json` movers/counters/timers/plates/hazards, cutscene chains, Arokh flame breath, Rynn flip/crouch, music & atmosphere. |
 | `0.5.0-beta` | Full campaign & mobile | All 13 levels playable end-to-end, bows/ropes/ballistas/weather, Android device performance tuning. |
 | `1.0.0` | Complete remake | Polished PC & mobile release plus optional PBR `/overrides/` HD visual pipeline. |
 
@@ -23,35 +23,36 @@ Game builds and exported asset bundles are versioned separately so players never
 ## Working
 - [x] Unified `engine/` on `main` (`60 Hz` fixed loop, layered `/overrides/` -> `/export/` -> `/export-mock/` asset provider, `three-mesh-bvh` collision).
 - [x] Asset exporter `bundle r9` (contract `v1.3`, 13 levels) validating with 0 errors (bundles stay gitignored).
-- [x] On-foot Rynn movement (walk/run, jump, dodge, swim/dive/oxygen), melee combo, block, pickups, armor `bodyModel` swaps, checkpoints, ladders (prototype).
-- [x] Arokh riding and flight, fireballs, enemy dragons, and level exits (`zone_portal`).
-- [x] Retro main menu with 3D spinning crystals, level/chapter cards, 6-slot save UI, `F5`/`F9` quick save/load, autosave, browser-safe `Quit` overlay.
-- [x] `F1` key legend (with Firefox-safe `Alt`/`C` dodge notes), honest `v0.1.0-pre-alpha` UI badge & `bundle r<N>` `F3` label, touch controls, single-file phone build pipeline.
-- [x] Runtime zero-binary skin recolouring catalog (`engine/src/render/SkinCatalog.ts` + `Skins.ts`): 4 Rynn looks and 4 Arokh looks.
-- [x] Standalone procedural Easter egg module (`engine/src/render/GeraltBunny.ts`): Geralt the White Bunny with idle & happy-hop `pet()` animation.
-- [x] Quality presets (`low`/`medium`/`high`/`ultra`) with zero-allocation distance-culling thresholds and hooks (`QualityManager.ts`, `RendererManager.ts`).
-- [x] Zero-`innerHTML` Flight HUD builder helper (`engine/src/ui/FlightHud.ts`) ready for `FlightMode.ts` integration.
+- [x] **Step 2A — Saves fixed:** exact position (last firm ground when airborne), facing, on-foot or riding Arokh (resumes in saddle), Arokh state, seen scenes; old saves still load and are never deleted.
+- [x] **Step 2A — Scene input lock:** in-level cutscenes block movement, attacks, grunts, saving, and calling Arokh until finished (tested in Alwarren).
+- [x] **Step 2A — Arokh parity:** 32° head-relative fireball cone, stays 1.2 m above water, 5 s sky fly-in arrival, story-gated `T` (only after awakening, where visible, finished levels, or cheats).
+- [x] **Step 2A — Empty hands (`V`), closed doors/gates solid boxes (5/6 walks), enemy facing fix (`(180°, y, 180°)` placements), real-export level-only objectives, drawn ladder models, angled ladder grab (12/13) & ledge climb-down (13/13).**
+- [x] Honest `v0.1.0-pre-alpha` HUD badge & main menu watermark, `bundle r<N>` + culled-mesh stats in `F3`, browser-safe `Quit` overlay, `F1` key legend (Firefox-safe `Alt`/`C` dodge notes), touch controls, single-file phone build pipeline.
+- [x] Zero-`innerHTML` Flight HUD (`engine/src/ui/FlightHud.ts`) wired into `FlightMode.ts` (sharing `FLIGHT_HUD_HINT`).
+- [x] Runtime zero-binary skin recolouring catalog (`engine/src/render/SkinCatalog.ts` + `Skins.ts`): 4 Rynn looks and 4 Arokh looks with Options swatch cards.
+- [x] Distance culling (`QualityManager.ts`, `RendererManager.ts`) wired to `WorldManager` decorative props and torch visuals for `low`/`medium` presets (skips animating culled flames).
+- [x] **Geralt the White Bunny Easter egg** (`GeraltBunny.ts` + `world/EasterEggs.ts`) placed safely on Ruined Village courtyard ground via raycast: `[E] Pet Geralt` chime, witty toast, one-time full heal per level load, invulnerable to melee/fireballs.
+- [x] One-click architect brief script (`npm --prefix engine run brief` -> gitignored `engine/dist/BRIEF.txt`).
+- [x] **Wave 3.5 — Fall damage:** reads `balance.json` `fallDamageSpeed` (`12.4 m/s`) and `fallDeathSpeed` (`19.0 m/s`), scaled damage to lethal impact, skipped when landing in water.
+- [x] **Wave 3.5 — Rynn death animation:** plays `death` clip first and delays the death/respawn overlay by clip duration (~1.5 s fallback) instead of snapping immediately.
+- [x] **Wave 3.5 — Armor parity:** `Inventory.getArmorDamageMultiplier()` applies exact `armorValue` % (20 -> 20% blocked, clamped 0–90%); `EnemyAI` plate armor uses original 40% (`0.60`).
+- [x] **Wave 3.5 — Stairs climbing & descent fix:** raised `MAX_STEP_HEIGHT` to `0.52 m`, widened walkable slope normal to `0.60` (~53°), replaced broken step-up check with 3-stage lifted capsule sweep + 3-point tread probe, and matched downward snap distance to `MAX_STEP_HEIGHT`.
 
 ## Broken / Fix First
-- [ ] Cutscene actor T-poses remaining after `bundle r9` rest poses (needs full clip coverage audit across all scenes).
-- [ ] Ladders failing in real play despite scripted test success (approach angle & grab distance).
-- [ ] Save/load regressions (saving, loading, list display, older save compatibility without losing data).
-- [ ] Dark ground in Ruined Village (Julian's yard) — static lamps not yet baked into `world.glb` vertex colours.
-- [ ] Arokh issues: fireballs following mouse regardless of head orientation, flying into water, spawning abruptly instead of flying in.
-- [ ] Missing exported swords and textures in several levels.
-- [ ] Original balance parity: Chain Mail (20% vs 11%), Wartok Plate (40% vs fixed 0.85), fall damage/death speeds, camera offsets, attack cooldowns, enemy sight cone (`fieldOfViewDeg`) & hearing radius.
-- [ ] Dense-scene draw-call budget (450+ draw calls) on integrated GPUs — wire `RendererManager` distance-culling roots and tune geometry batching.
-- [ ] Legacy `innerHTML` usage remaining in `engine/src/modes/flight/FlightMode.ts` (switch to `createFlightHud()` from `engine/src/ui/FlightHud.ts`).
+- [ ] Remaining partial cutscene actor T-poses (no full bind pose found in 148 s of Ruined Village opening; awaiting specific scene, character, and timestamp).
+- [ ] Remaining 2 ladders that grab but fail to climb up: Mines ladder #3 and Alwarren ladder #1.
+- [ ] Mines `gate_iron_02` solid collision still passes on one side.
+- [ ] Dark ground in Ruined Village (Julian's yard) — static lamp bake shelved (`pipeline/tmp/lamp_bake_shelved.diff`) pending visual check against original.
+- [ ] Per-object enemy weapon overrides (3 Ruined Village Wartoks) and off-map enemy death-drop weapons not yet exported; confirm any user-reported missing swords or textures.
+- [ ] Remaining balance parity items: camera distance/height (`2.15 / 0.68 m`), exact Wartok/Rynn attack cooldowns (`0.93 s / 0.87–0.93 s`), enemy sight cone (`fieldOfViewDeg`) & `hearingRadius`.
 
 ## Planned
-- [ ] Arokh flame breath (RMB short-range fire splash) and story-gated awakening before `T` calls him.
-- [ ] Rynn flip/somersault while crouching, empty-hands state, and item animations (drinking potions, draw/sheathe).
-- [ ] Geralt the White Bunny Easter egg wired into Ruined Village with interactive `[E] Pet` hook.
-- [ ] Custom skins visual tuning against reference palettes and expanded Options preview polish.
-- [ ] Modern-retro HUD refinement (enemy target bar, cleaner status layout) & level loading screen using original level artwork + progress bar.
-- [ ] Campaign mechanics: `logic.json` movers/counters/timers/pressure plates/collapsing floors/hazards, `dormant` ambushes & `targets[]`, hinged doors (`openAngle`), patrols (`waypoints`), fleeing (`fleeBelowHp`).
-- [ ] Complete cutscenes (`intro.scene` -> `next` chains, trigger cutscenes with voices/captions, 32 scenes lacking cameras).
+- [ ] Arokh flame breath (RMB short-range fire splash).
+- [ ] Rynn flip/somersault while crouching and item animations (drinking potions, draw/sheathe).
+- [ ] Campaign mechanics: `logic.json` movers/counters/timers/pressure plates/collapsing floors/hazards, patrols (`waypoints`), fleeing (`fleeBelowHp`).
+- [ ] Complete cutscenes (32 scenes lacking cameras).
 - [ ] Ropes, bows, ballistas, force fields, weather, breath crystals, and power-ups.
 - [ ] Web Audio player for `music/` (11 songs) and `atmosphere.json` (3D sounds, currents, music zones).
-- [ ] Combat hit physics (knockback/stagger/corpse fall), colliding barrel/crate debris, and short checkpoint respawn animation.
+- [ ] Modern-retro HUD refinement (enemy target bar) & level loading screen using original level artwork + progress bar.
+- [ ] Combat hit physics (knockback/stagger/corpse fall), colliding barrel/crate debris, and Dark Souls–style checkpoint respawn animation.
 - [ ] Optional PBR `/overrides/` HD texture/mesh pipeline, volumetric atmosphere, and real-device Android polish.

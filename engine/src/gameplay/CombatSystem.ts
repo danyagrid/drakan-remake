@@ -30,6 +30,8 @@ export class CombatSystem {
   private dead = false;
   private blocking = false;
   private blockDamageReduction = 0.65;
+  private fallDamageSpeed = 12.4;
+  private fallDeathSpeed = 19.0;
 
   private comboStep = 0;
   private swingTimer = 0;
@@ -101,9 +103,32 @@ export class CombatSystem {
       0,
       Math.min(0.95, playerBalance.blockDamageReduction?.value ?? 0.65),
     );
+    this.fallDamageSpeed = Math.max(1, playerBalance.fallDamageSpeed?.value ?? 12.4);
+    this.fallDeathSpeed = Math.max(
+      this.fallDamageSpeed + 0.5,
+      playerBalance.fallDeathSpeed?.value ?? 19.0,
+    );
     if (this.hp > this.maxHp) {
       this.hp = this.maxHp;
     }
+  }
+
+  healToFull(source: string): number {
+    if (this.dead || this.hp >= this.maxHp) {
+      return 0;
+    }
+    const before = this.hp;
+    this.hp = this.maxHp;
+    const healed = Math.round(this.hp - before);
+    if (healed > 0) {
+      this.eventBus.emit('player:healed', {
+        amount: healed,
+        hp: this.hp,
+        maxHp: this.maxHp,
+        source,
+      });
+    }
+    return healed;
   }
 
   reset(): void {
@@ -118,6 +143,7 @@ export class CombatSystem {
     this.swingHitIds.clear();
     this.slashMesh.visible = false;
     this.slashMat.opacity = 0;
+    this.onFootMode.consumeFallImpactSpeed();
     this.onFootMode.setBlocking(false);
     this.onFootMode.setDead(false);
     this.animationSystem.setGuarding('player', false);
@@ -125,8 +151,28 @@ export class CombatSystem {
 
   fixedUpdate(dt: number, playerPos: THREE.Vector3, playerForward: THREE.Vector3): void {
     if (this.dead) {
+      this.onFootMode.consumeFallImpactSpeed();
       this.slashMesh.visible = false;
       return;
+    }
+
+    // Apply verified fall impact damage on hard dry-ground landings (water excluded).
+    const fallImpact = this.onFootMode.consumeFallImpactSpeed();
+    if (fallImpact >= this.fallDeathSpeed) {
+      this.applyDirectDamage(Math.max(this.hp, this.maxHp), 'fall', false, 0, 0);
+      if (this.dead) {
+        return;
+      }
+    } else if (fallImpact >= this.fallDamageSpeed) {
+      const t = Math.min(
+        1,
+        (fallImpact - this.fallDamageSpeed) / Math.max(0.1, this.fallDeathSpeed - this.fallDamageSpeed),
+      );
+      const fallDmg = Math.max(5, Math.round(this.maxHp * (0.1 + t * 0.85)));
+      this.applyDirectDamage(fallDmg, 'fall', false, 0, 0);
+      if (this.dead) {
+        return;
+      }
     }
 
     // Drink health potion via Q or H.
@@ -501,7 +547,8 @@ export class CombatSystem {
       this.slashMesh.visible = false;
       this.onFootMode.setDead(true);
       this.animationSystem.setGuarding('player', false);
-      this.animationSystem.playAction('player', 'death', 0.75);
+      const deathDur = this.animationSystem.getClipDuration('player', 'death') ?? 1.2;
+      this.animationSystem.playAction('player', 'death', deathDur);
       this.audioManager.play('death', 0.95);
       this.eventBus.emit('player:died', { sourceId });
     }

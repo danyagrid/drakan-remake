@@ -108,7 +108,15 @@ interface DebrisParticle {
   groundY: number;
 }
 
-type InteractCandidateKind = 'none' | 'pickup' | 'lever' | 'door';
+export interface CustomInteractable {
+  readonly id: string;
+  readonly position: THREE.Vector3;
+  readonly promptText: string;
+  readonly radius?: number;
+  readonly onInteract: () => void;
+}
+
+type InteractCandidateKind = 'none' | 'pickup' | 'lever' | 'door' | 'custom';
 
 export class InteractableSystem {
   private readonly worldManager: WorldManager;
@@ -123,6 +131,7 @@ export class InteractableSystem {
   private readonly doorsById = new Map<string, DoorRecord>();
   private readonly destructibles: DestructibleRecord[] = [];
   private readonly triggers: TriggerRecord[] = [];
+  private readonly customInteractables: CustomInteractable[] = [];
 
   private readonly debrisGroup = new THREE.Group();
   private readonly debrisGeo: THREE.BoxGeometry;
@@ -451,6 +460,10 @@ export class InteractableSystem {
     return this.destructibles;
   }
 
+  registerCustomInteractable(item: CustomInteractable): void {
+    this.customInteractables.push(item);
+  }
+
   getPromptState(): Readonly<InteractPromptState> {
     return this._promptState;
   }
@@ -462,6 +475,7 @@ export class InteractableSystem {
     this.doorsById.clear();
     this.destructibles.length = 0;
     this.triggers.length = 0;
+    this.customInteractables.length = 0;
     this._promptState.visible = false;
     this._promptState.text = '';
     this._promptState.targetId = '';
@@ -695,6 +709,19 @@ export class InteractableSystem {
       }
     }
 
+    for (let i = 0; i < this.customInteractables.length; i += 1) {
+      const item = this.customInteractables[i];
+      const radius = item.radius ?? INTERACT_RADIUS;
+      const score = this.scoreCandidate(playerPos, playerForward, item.position, radius * radius);
+      if (score < bestScore) {
+        bestScore = score;
+        bestKind = 'custom';
+        bestIndex = i;
+        bestText = item.promptText;
+        bestTargetId = item.id;
+      }
+    }
+
     this._bestKind = bestKind;
     this._bestIndex = bestIndex;
     this._promptState.visible = bestKind !== 'none';
@@ -820,6 +847,11 @@ export class InteractableSystem {
         return;
       }
       this.setDoorOpen(door.id, true, false);
+      return;
+    }
+
+    if (kind === 'custom') {
+      this.customInteractables[index]?.onInteract();
     }
   }
 

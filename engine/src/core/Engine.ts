@@ -22,6 +22,7 @@ import { HudManager } from '../ui/HudManager';
 import { MainMenu } from '../ui/MainMenu';
 import { TouchControls } from '../ui/TouchControls';
 import { CollisionWorld } from '../world/CollisionWorld';
+import { EasterEggManager } from '../world/EasterEggs';
 import { WorldManager } from '../world/WorldManager';
 import { ScenePlayer, type SceneData } from '../cutscene/ScenePlayer';
 import { KeyLegendOverlay } from '../ui/KeyLegend';
@@ -56,6 +57,8 @@ const DEFAULT_BALANCE: BalanceData = {
     jumpVelocity: { value: 7.5, verified: false },
     gravity: { value: 20.0, verified: false },
     blockDamageReduction: { value: 0.65, verified: false },
+    fallDamageSpeed: { value: 12.4, verified: true },
+    fallDeathSpeed: { value: 19.0, verified: true },
   },
   flight: {
     cruiseSpeed: { value: 22.0, verified: false },
@@ -175,6 +178,8 @@ export class Engine {
   private readonly scenesSeen = new Set<string>();
   /** People left in the level by its scenes (Julian after the opening of Ruined Village). */
   private readonly sceneNpcs = new THREE.Group();
+  private readonly easterEggs = new EasterEggManager();
+  private deathOverlayTimer = -1;
   private fallbackCutsceneStrategy = 'camera_json';
   private elapsedSec = 0;
   private disposed = false;
@@ -218,6 +223,8 @@ export class Engine {
       this.assetProvider,
       this.collisionWorld,
     );
+    this.rendererManager.registerCullableRoot(this.worldManager.decorativePropsGroup);
+    this.rendererManager.registerCullableRoot(this.worldManager.torchVisualsGroup);
 
     this.inventory = new Inventory(this.eventBus, DEFAULT_BALANCE.weapons);
     this.enemyManager = new EnemyManager(
@@ -465,6 +472,7 @@ export class Engine {
     }
     this.combatSystem.reset();
     this.onFootMode.placeAtSpawn(this.checkpoint);
+    this.deathOverlayTimer = -1;
     this.hud.setDead(false);
     this.input.consumeStepEdges();
     this.input.setPointerLockEnabled(true);
@@ -717,10 +725,12 @@ export class Engine {
     }
     this.eventUnsubs.length = 0;
 
+    this.deathOverlayTimer = -1;
     this.cutscenePlayer.dispose();
     this.keyLegend.dispose();
     this.questTracker.dispose();
     this.combatSystem.dispose();
+    this.easterEggs.dispose();
     this.interactableSystem.dispose();
     this.enemyManager.dispose();
     this.controlModes.dispose();
@@ -783,8 +793,9 @@ export class Engine {
         }
       }),
       this.eventBus.on('player:died', () => {
-        this.hud.setDead(true);
-        this.input.setPointerLockEnabled(false);
+        const clipDur = this.animationSystem.getClipDuration('player', 'death');
+        this.deathOverlayTimer =
+          clipDur !== null && clipDur > 0.2 ? Math.min(3.0, Math.max(1.2, clipDur)) : 1.5;
       }),
       this.eventBus.on('door:locked', ({ requiresKey }) => {
         if (requiresKey) {
@@ -833,6 +844,8 @@ export class Engine {
     this.sceneNpcs.clear();
     this.checkpoint.valid = false;
     this._lastGround.valid = false;
+    this.deathOverlayTimer = -1;
+    this.easterEggs.clear();
     this.interactableSystem.clear();
     this.enemyManager.clear();
     this.animationSystem.clear();
@@ -854,6 +867,8 @@ export class Engine {
     this.rendererManager.applyLevelLighting(world.level.lighting);
     this.rendererManager.registerTorches(world.torches);
     this.rendererManager.applyQuality(this.qualityManager.getConfig());
+    this.rendererManager.invalidateCullIndex();
+    this.rendererManager.updateDistanceCulling(this.rendererManager.camera.position);
 
     this.interactableSystem.registerFromEntities(world.spawnedEntities);
     this.enemyManager.spawnFromEntities(world.spawnedEntities, this.activeBalance.enemies);
@@ -888,6 +903,18 @@ export class Engine {
       this.flightMode.hasArokh() ? world.level.modesAllowed : world.level.modesAllowed.filter((m) => m !== 'flight'),
     );
     this.onFootMode.placeAtSpawn(world.level.spawns.player);
+    this.easterEggs.spawnForLevel(
+      world.level,
+      this.rendererManager.scene,
+      this.collisionWorld,
+      this.worldManager,
+      this.interactableSystem,
+      {
+        showToast: (message, durationSec) => this.hud.showToast(message, durationSec),
+        playChime: () => this.audioManager.play('pickup', 0.72),
+        healPlayerFull: (source) => this.combatSystem.healToFull(source),
+      },
+    );
     this.onFootMode.setLadders(parseLadders(world.level.extras?.ladders));
     this.onFootMode.setEquippedWeaponVisual(this.inventory.getSnapshot().equippedWeaponId);
     this.levelStartedAt = this.elapsedSec;
@@ -1169,7 +1196,18 @@ export class Engine {
   private render(alpha: number, frameDt: number): void {
     if (!this.loop.isPaused()) {
       this.flightMode.updateAlways(frameDt);
+      this.easterEggs.update(frameDt);
       this.animationSystem.update(frameDt);
+      if (this.deathOverlayTimer > 0) {
+        this.deathOverlayTimer -= frameDt;
+        if (this.deathOverlayTimer <= 0) {
+          this.deathOverlayTimer = -1;
+          if (this.combatSystem.isDead()) {
+            this.hud.setDead(true);
+            this.input.setPointerLockEnabled(false);
+          }
+        }
+      }
     }
 
     if (this.cutscenePlayer.isPlaying()) {

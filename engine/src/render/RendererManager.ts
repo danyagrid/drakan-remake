@@ -522,7 +522,7 @@ export class RendererManager {
             Math.abs(this._cullScale.z),
           );
           const worldRadius = sphere.radius * (maxScale || 1);
-          if (nextInCustom || worldRadius <= this.currentQuality.culling.propMaxRadius) {
+          if (nextCustomDist !== undefined || worldRadius <= this.currentQuality.culling.propMaxRadius) {
             this.cullEntries.push({
               mesh,
               localX: sphere.center.x,
