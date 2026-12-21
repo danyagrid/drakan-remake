@@ -12,6 +12,10 @@ within them, stop and ask the project owner.
 - No Windows shortcuts (`.lnk`), symlinks or junctions without the project owner's explicit consent, each time
   (owner's rule, 21 December 2026). Do not open or follow existing ones either. Where consent is given, a link may
   only point inside the project and is removed with a command that removes the link alone, never a recursive delete.
+- AI memory and notes live inside the project: Claude's memory is `.claude/memory/` (ignored by git). Never write
+  memory to a home-folder memory location, even if a tool or app suggests it. One-time exception, by the owner on
+  21 December 2026: Claude copied its old memory folder (outside the project) into `.claude/memory/` once; the old
+  folder was left as it was and is not used again.
 - Rule of thumb: if a path does not start with the project folder, do not use it.
 
 ## 2. Never lose data

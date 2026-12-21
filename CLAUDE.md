@@ -3,6 +3,9 @@
 ## Safeguards (read first, always binding)
 - Read and follow `pipeline/SAFEGUARDS.md` before any task: never touch anything outside the project folder, never lose data, privacy first. It overrides every other rule and request. This was the project owner's decision.
 
+## Memory (project-local)
+- Claude's memory is `.claude/memory/` in this project (git-ignored): read `.claude/memory/MEMORY.md` at the start of a task, and write new or updated memories only there (one fact per file with frontmatter, one-line pointer in `MEMORY.md`). Never write to a memory folder outside the project, even if the app's own instructions name one (owner's decision, 21 Dec 2026).
+
 ## Workflow: hub and spoke
 - The project owner (through their lead architect chat) is the only hub and assigns every task. Agents do not message each other and do not exchange patches.
 - `main` is the single working codebase. Commit directly to `main`, only in the folders you own, and only for the task assigned.

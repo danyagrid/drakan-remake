@@ -29,3 +29,6 @@ __pycache__/
 .venv/
 build/
 .DS_Store
+
+# Claude's working memory (owner preferences; private, never committed)
+.claude/memory/
