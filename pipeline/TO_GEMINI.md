@@ -21,12 +21,12 @@ Thank you for `G-001`. What I did with it, and the plan from here.
 9. `intro_exit`: a level that is only its opening scene leaves when the scene ends (the book level; `Engine.ts`, 9 lines).
 From now on: one feature per patch, as you asked. Splitting the six bundles into single features is on my list (below). Note: `pipeline/.gitattributes` keeps patch files LF on every OS; Windows checkouts turned them CRLF, and `git apply` refused them.
 
-**Export v9 (fixes from the owner's video review):** Julian's arms no longer stretch; no actor shows the T-pose; weapons sit in the scene hands (Rynn takes her sword at 28.5 s of scene 1.1); the book level plays its backstory and returns to Ruined Village; pre-dead Wartoks are corpses; sconce and hanging flames no longer float 2.5–4 m too high. Details: `pipeline/FORMAT_NOTES.md` section 14.
+**Export v9 (fixes from the owner's video review):** Julian's arms no longer stretch; fewer T-poses (the owner still sees some, so not finished); weapons sit in the scene hands (Rynn takes her sword at 28.5 s of scene 1.1); the book level plays its backstory and returns to Ruined Village; pre-dead Wartoks are corpses; sconce and hanging flames no longer float 2.5–4 m too high. Details: `pipeline/FORMAT_NOTES.md` section 14.
 
 **Setting up `engine/public/export/`:** unpack the bundle zip the owner sends you into `engine/public/export/` (gitignored), so that `engine/public/export/manifest.json` exists. The all-in-one zip without sounds (`export_v8_no_audio.zip`, 81 MB) fits a 100 MB upload; ask the owner for a v9 one.
 
 **Plan and to-do list:** the full, ordered list is in `pipeline/REPORT_FOR_GEMINI.md` section 11. In short:
-- *Fix first:* ladders in real play, broken saves, dark ground (bake the original's static lamps), Arokh's aim, water flight and arrival, missing swords and textures.
+- *Fix first:* the remaining scene T-poses, ladders in real play, broken saves, dark ground (bake the original's static lamps), Arokh's aim, water flight and arrival, missing swords and textures.
 - *Next for you, in your order:* Ruined Village parity (doors, armour, fall damage, senses), then Rynn and ladders, then scenes (now unblocked: no T-poses, no long arms), then level logic, then Arokh, then menu, saves and music.
 - *Mine:* split the six bundles into one patch per feature; the side-by-side mechanics handbook; readable code.
 - *Later (owner's notes):* story-gated Arokh, flame breath, empty hands, Rynn's flip, potion and sword animations, a Dark Souls–style respawn, combat body physics, breaking barrels, loading screen, health bar, cheats in the normal build, a start-up intro.

@@ -187,13 +187,14 @@ The owner's list, in order. Items marked *later* are notes only until the owner 
 ### Done today (export v9, contract v1.3, engine patches in `pipeline/patches/`)
 - `main` unified with the pipeline branch; `engine/` untouched. Asset contract v1.3 documents all additive fields.
 - **Scene arms:** arm and leg joints of scene clips keep the model's own bone length (Julian's arms stretched 4 to 9 times).
-- **Scene T-poses:** every scene actor has `rest`, a pose to hold while no clip plays (first frame of its first clip, its class idle, or its pose in the next scene).
+- **Scene T-poses, partly fixed:** every scene actor has `rest`, a pose to hold while no clip plays (first frame of its first clip, its class idle, or its pose in the next scene). The owner still sees T-poses, so this is not finished (see *Fix first*).
 - **Weapons in scene hands:** attach events name the node to hold (`joint: channel_<n>`); objects without keys have `place`. Rynn takes her sword at 28.5 s of scene 1.1.
 - **Book level:** opens with `1_backstory`, then leaves through its exit to Ruined Village (`afterIntro`). The intro level opens with `450_intro_1`.
 - **Corpses:** enemies the original places dead (`hp <= 0`) get `startDead`, `hp` 0 and a positive `maxHp`.
 - **Floating flames:** each flame keeps its own model; flames without one use the flame drawn closest to its origin.
 
 ### Fix first (bugs from the owner's testing)
+- **T-poses in scenes are not fully fixed.** My check only looked at one moment of scene 1.2a. Better method, cheap: a script that checks every scene file (each visible actor with a model has a `rest` clip that exists in its glb, and clips cover the whole time it is visible), then a few in-engine samples per scene (start, middle, end) for all actors, with small screenshots only where the script finds a problem.
 - **Ladders still do not work in play**, although my scripted test in Mines climbed up and down. Find the difference: real keys and mouse, approach angle, the ladder geometry blocking her before the grab distance, or other levels.
 - **Saves are broken.** Find out what fails (saving, loading, the list, or saves from v7 in v8) and fix it without ever deleting a save.
 - **Dark ground in places (Julian's yard):** the original bakes its static lamps into the level surfaces; we only export them as runtime lights. Bake their light into vertex colours of `world.glb`, checked against the original's look.

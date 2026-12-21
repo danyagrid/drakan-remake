@@ -11,14 +11,14 @@
 - All nine give a copy identical to the tested one (`tsc` clean). Patch files are kept LF by `pipeline/.gitattributes`.
 
 ## Done in export v9 (exporter)
-- Julian's long arms: scene clips keep the model's limb lengths. T-poses: every scene actor has a `rest` pose.
+- Julian's long arms: scene clips keep the model's limb lengths. T-poses: every scene actor has a `rest` pose (partly fixed, see below).
 - Weapons in scene hands: `attachTo` events name a `channel_<n>` node; objects without keys get `place`. Lamp markers are not drawn.
 - Book level: `intro.scene` = `1_backstory`, exit with `afterIntro`. Intro level: `intro.scene` = `450_intro_1`.
 - Corpses: `hp <= 0` gives `startDead`, `hp` 0, class `maxHp`. Flames keep their own models (no more flames over roofs).
 - Tested in the engine copy: weapons held, 0 of 18 actors in bind pose in 1.2a, Julian's arms, book → Ruined Village, corpse posed, no script errors.
 
 ## Fix first (owner's testing)
-- Ladders still fail in real play; saves are broken; dark ground (original bakes static lamps into the level, we do not yet).
+- T-poses in scenes are only partly fixed (owner's check); ladders still fail in real play; saves are broken; dark ground (original bakes static lamps into the level, we do not yet).
 - Arokh: aim follows the mouse not his head, flies into water, appears from nowhere. Some swords and textures missing.
 
 ## Planned (notes only until the owner starts them)
