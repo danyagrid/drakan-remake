@@ -1,6 +1,8 @@
-# Asset Contract (Version 1.2)
+# Asset Contract (Version 1.3)
 
 This document defines the strict interface between `pipeline/` (offline exporter) and `engine/` (browser runtime). Neither side may assume internal details of the other beyond what is specified here.
+
+> **v1.3 (December 2026)** documents the additive fields agreed in `pipeline/TO_GEMINI.md` (`C-004`) and `engine/TO_CLAUDE.md` (`G-001`): optional files (`world_visual.glb`, `logic.json`, `atmosphere.json`, `cutscenes/`, `menu/`, `music/`, `fx/`), `intro.scene` and scene `next`, `extras.ladders`, and the entity params `dormant`, `targets`, `openAngle`, `waypoints`, `bodyModel`, `armorValue`, `startDead`. Every addition is optional: a v1.2 engine that ignores them still runs a v1.3 bundle.
 
 ---
 
@@ -27,14 +29,29 @@ This document defines the strict interface between `pipeline/` (offline exporter
 │   └── <level_id>/
 │       ├── level.json
 │       ├── world.glb
-│       └── cutscene.json
+│       ├── world_visual.glb        (v1.3, optional)
+│       ├── logic.json              (v1.3, optional)
+│       ├── atmosphere.json         (v1.3, optional)
+│       ├── cutscene.json
+│       └── cutscenes/<scene>.json  (v1.3, optional)
 ├── models/
 │   └── *.glb
 ├── audio/
-│   └── *.wav | *.ogg
+│   ├── *.wav | *.ogg
+│   └── original.json               (v1.3, optional)
+├── menu/   menu.json + images      (v1.3, optional)
+├── music/  index.json + songs      (v1.3, optional)
+├── fx/     fx.json + sprite strips (v1.3, optional)
+├── classes.json                    (v1.3, optional)
 └── video/
     └── *.webm
 ```
+
+- **`world_visual.glb`** (v1.3): non-collidable geometry (water surfaces, waterfalls). Listed in `chunks[]` with `"collision": false`.
+- **`logic.json`** (v1.3): `{ "note", "nodes": [{ "id", "kind", "class", "position", "rotation"?, "hidden"?, "links"?, "fields"?, "entity"?, "mover"? }] }`. Placed objects with behaviour; `links` are the node ids that receive this node's messages; `fields` override `classes.json`. Kinds include `mover` (`mover: { type: "slide" | "rotate" | ..., loop, pauseForward, pauseBackward, damage, startsOn, slide | rotate: {...} }`), `counter`, `timer`, `detector`, `pressure_plate`, `cutscene_player`, `level_exit`, `waypoint`. `entity` names the `entities[]` id that the node moves.
+- **`atmosphere.json`** (v1.3): `sounds`, `lights`, `reverb`, `ambientTransitions`, `currents`, music zones. Positions in meters.
+- **`cutscenes/<scene>.json`** (v1.3): original in-engine scenes, see section 7.
+- **`menu/`, `music/`, `fx/`, `classes.json`, `audio/original.json`** (v1.3): referenced from `manifest.extras` (section 3).
 
 - `audio/` accepts both `.wav` and `.ogg` (browsers decode PCM `.wav` natively via Web Audio API, removing any `ffmpeg` dependency from the Python stdlib pipeline).
 
@@ -44,13 +61,14 @@ This document defines the strict interface between `pipeline/` (offline exporter
 
 ```json
 {
-  "contractVersion": "1.2",
-  "exportVersion": 1,
+  "contractVersion": "1.3",
+  "exportVersion": 8,
   "defaultLevel": "ruined_village",
   "levels": ["ruined_village"],
   "fallbacks": {
     "animations": "fallback_procedural",
-    "cutscenes": "camera_json"
+    "cutscenes": "camera_json",
+    "audio": "omitted"
   },
   "stats": {
     "<level_id>": {
@@ -60,15 +78,24 @@ This document defines the strict interface between `pipeline/` (offline exporter
       "bboxMax": [0, 0, 0]
     }
   },
+  "extras": {
+    "classes": "classes.json",
+    "music": "music/index.json",
+    "menu": "menu/menu.json",
+    "fx": "fx/fx.json",
+    "sounds": "audio/original.json"
+  },
   "files": ["balance.json", "levels/<level_id>/level.json"]
 }
 ```
 
-- `contractVersion`: Must be `"1.2"` (runtime remains compatible with `"1.1"` mock bundles).
+- `contractVersion`: `"1.3"` (runtime remains compatible with `"1.2"` and `"1.1"` bundles; v1.3 only adds optional fields).
 - `defaultLevel`: Initial `<level_id>` loaded on boot.
 - `levels`: List of available level IDs (must match `levels/<level_id>/`).
 - `fallbacks`: Signals runtime fallback strategy when animations or cutscenes are missing.
 - `stats`: Per-level export summary for diagnostics and loading UI.
+- `fallbacks.audio` (v1.3, optional): `"omitted"` when the bundle was packed without `.wav`/`.ogg` files (for upload size limits). JSON files still name the sounds; the engine plays nothing for them.
+- `extras` (v1.3, optional): map of extra JSON documents by key (`classes`, `music`, `menu`, `fx`, `sounds`).
 - `files`: Manifest of exported relative paths.
 
 ---
@@ -89,7 +116,8 @@ This document defines the strict interface between `pipeline/` (offline exporter
   },
   "intro": {
     "video": "video/intro.webm",
-    "cutscene": "levels/ruined_village/cutscene.json"
+    "cutscene": "levels/ruined_village/cutscene.json",
+    "scene": "levels/ruined_village/cutscenes/381_1_1.json"
   },
   "chunks": [
     {
@@ -110,7 +138,13 @@ This document defines the strict interface between `pipeline/` (offline exporter
       "surfaceY": 0.0
     }
   ],
-  "entities": []
+  "entities": [],
+  "extras": {
+    "logic": "levels/ruined_village/logic.json",
+    "atmosphere": "levels/ruined_village/atmosphere.json",
+    "cutscenes": [],
+    "ladders": []
+  }
 }
 ```
 
@@ -123,7 +157,8 @@ This document defines the strict interface between `pipeline/` (offline exporter
   - `ambientColor`: Hex string for ambient/hemisphere fill.
   - `fogColor`: Hex string for distance fog.
   - `fogNear` / `fogFar`: Distances in meters.
-- `intro`: Optional `{ "video": string | null, "cutscene": string | null }`.
+- `intro`: Optional `{ "video": string | null, "cutscene": string | null, "scene"?: string }`.
+  - `scene` (v1.3): the level's original opening scene (`levels/<id>/cutscenes/<scene>.json`). Play it, then follow each scene's `next`. Engines without scene support keep using `cutscene`.
 - `chunks[]`: World geometry slices for chunk-ready streaming:
   - `id`, `mesh` (`.glb` path), `collision` (`boolean`), `bounds` (`[[minX,minY,minZ],[maxX,maxY,maxZ]]`).
 - `spawns`:
@@ -133,6 +168,10 @@ This document defines the strict interface between `pipeline/` (offline exporter
   - `id`: Unique string identifier.
   - `bounds`: `[[minX, minY, minZ], [maxX, maxY, maxZ]]`.
   - `surfaceY`: World Y height of the water surface (`number`).
+- `extras` (v1.3, optional):
+  - `logic`, `atmosphere`: paths of the level's `logic.json` and `atmosphere.json`.
+  - `cutscenes`: the scenes of the level (`{ id, file, ... , next? }`).
+  - `ladders`: `[{ "bottom": [x,y,z], "height", "width", "normal": [x,0,z] }]` in meters. `bottom` is the middle of the lower edge of an invisible climbable strip; `normal` is horizontal; it can be climbed from either face and reaches about 1 to 1.5 m above the floor at its top.
 
 ### 4.2 Entity Record (`entities[]`)
 Each entity has:
@@ -148,29 +187,45 @@ Each entity has:
 #### Supported Entity Types (M1)
 | Type | Purpose | Common `params` |
 | --- | --- | --- |
-| `enemy_spider` | Low-profile melee enemy | `hp`, `aggroRadius`, `patrolRadius` |
-| `enemy_scavenger` | Standard humanoid/scavenger melee | `hp`, `aggroRadius`, `patrolRadius` |
-| `enemy_wartok` | Heavy melee enemy (mapped from Riot `Orc`, RFL `0x31`; supports friendly fire) | `hp`, `aggroRadius`, `friendlyFire`, `variant` (`"leather" \| "plate"`) |
+| `enemy_spider` | Low-profile melee enemy | `hp`, `aggroRadius`, `patrolRadius`, + enemy params (v1.3) |
+| `enemy_scavenger` | Standard humanoid/scavenger melee | `hp`, `aggroRadius`, `patrolRadius`, + enemy params (v1.3) |
+| `enemy_wartok` | Heavy melee enemy (mapped from Riot `Orc`, RFL `0x31`; supports friendly fire) | `hp`, `aggroRadius`, `friendlyFire`, `variant` (`"leather" \| "plate"`), + enemy params (v1.3) |
 | `pickup_weapon` | Equipable melee/ranged weapon | `weaponId` |
 | `pickup_potion` | Restores HP | `healAmount` |
 | `pickup_key` | Key item for locked doors/levers | `keyId` |
-| `pickup_armor` | Armor upgrade | `armorValue` |
+| `pickup_armor` | Armor upgrade | `armorValue` (0–100), `bodyModel` (v1.3) |
 | `lever` | Interactive switch | `targetId`, `requiresKey` |
-| `door` | Openable gate/door | `locked`, `requiresKey`, `openOffset` |
-| `trigger` | Invisible volume/script trigger | `radius`, `event` |
-| `prop_static` | Non-interactive decorative mesh | `collidable` |
+| `door` | Openable gate/door | `locked`, `requiresKey`, `openOffset`, `openAngle` (v1.3), `keyFrom` |
+| `trigger` | Invisible volume/script trigger | `radius`, `event`, `targets` (v1.3), `cutscenes` (v1.3) |
+| `prop_static` | Non-interactive decorative mesh | `collidable`, `mover` (v1.3), `breakFloor` (v1.3) |
 | `prop_destructible` | Breakable crate/barrel | `hp`, `drops`: `[{ "type", "params", "chance" }]` |
 | `light_torch` | Cheap dynamic point light for night visibility | `color`, `intensity`, `distance`, `flicker` |
 
 > **Note (`enemy_wartok`):** Maps from Riot Engine `Orc` classes (RFL `0x31`) using `params.variant: "leather" | "plate"` (`Orc Leather` / `Orc Plate`).
 
+#### Entity params added in v1.3 (all optional)
+| Param | On | Meaning |
+| --- | --- | --- |
+| `dormant` | enemies | `true`: hidden and inactive at start until a trigger lists it in `targets`. |
+| `targets` | `trigger` | Entity ids this trigger wakes, opens or starts when it fires. |
+| `waypoints` | enemies | Patrol points `[[x,y,z], ...]` in meters; at the end continue at index `loopTo`, or stay if `loopTo` is `null`. Use the ground for the height. |
+| `fieldOfViewDeg`, `hearingRadius` | enemies | Senses: view cone in degrees, hearing radius in meters. |
+| `fleeBelowHp` | enemies | Below this hp the enemy runs away. |
+| `maxHp` | enemies | Full health; always `> 0`. |
+| `startDead` | enemies | `true`: the original places it already dead. Spawn it as a corpse (death pose, no AI, not a target). Its `hp` is `0`. |
+| `openAngle` | `door` | Radians to turn around the model origin, which is the hinge (the original's "Opened Rotation Angle" with the "Open Direction" sign). Engines that only slide doors use `openOffset`. |
+| `armorValue` | `pickup_armor` | Damage blocked in percent (0–100): Chain Mail 20, Scale 30–35, Banded 40, Plate 60, Dragon Armor 75. |
+| `bodyModel` | `pickup_armor` | `.glb` that replaces Rynn's body when worn. |
+| `cutscenes` | `trigger` | Scene ids it starts (`levels/<id>/cutscenes/<scene>.json`). |
+| `mover` | `prop_static` | Id of the `logic.json` mover node that moves this prop. |
+
 #### Reserved Entity Types (M2+)
 | Type | Purpose | Common `params` |
 | --- | --- | --- |
-| `mount_arokh` | Mountable dragon interaction point | `arokhId` |
+| `mount_arokh` | Mountable dragon interaction point | `arokhId`, `hidden`, `initialMode`, `saddleNode`, `jawNode`, `riderOffsetY` (v1.3) |
 | `enemy_ballista` | Anti-air/ground siege emplacement | `range`, `damage`, `fireRate` |
-| `enemy_dragon` | Aerial enemy dragon | `hp`, `flightRadius` |
-| `zone_portal` | Transition to another `<level_id>` | `targetLevel`, `targetSpawn` |
+| `enemy_dragon` | Aerial enemy dragon | `hp`, `flightRadius`, + enemy params (v1.3) |
+| `zone_portal` | Transition to another `<level_id>` | `targetLevel`, `targetSpawn`, `triggeredBy` (v1.3), `onMessageOnly` (v1.3) |
 | `checkpoint` | Respawn / save marker | `checkpointId` |
 
 ---
@@ -209,3 +264,33 @@ Used when intro video is unavailable or for in-engine scripted camera sequences:
   ]
 }
 ```
+
+---
+
+## 7. `cutscenes/<scene>.json` Schema (v1.3, original in-engine scenes)
+
+```json
+{
+  "id": "381_1_1",
+  "name": "1.1",
+  "level": "ruined_village",
+  "duration": 30.0,
+  "skippable": true,
+  "keyframes": [{ "time": 0.0, "position": [0, 8, 16], "lookAt": [0, 1, 0], "fov": 60, "rotation": [0, 0, 0, 1] }],
+  "subtitles": [],
+  "actors": [{
+    "name": "Rynn", "actorId": 2, "object": 12, "class": "rynn", "model": "models/rynn.glb", "entity": "rynn_01",
+    "keys": [{ "time": 0.0, "curve": "cut", "position": [0, 0, 0], "rotation": [0, 0, 0, 1] }],
+    "clips": [{ "time": 0.0, "clip": "idle", "duration": 2.0, "channel": 0, "startAt": 0.0, "blend": 0.0, "speed": 1.0 }],
+    "sounds": [{ "time": 0.1, "file": "audio/original/line.wav", "duration": 6.0, "volume": 1.0 }],
+    "events": [{ "time": 0.0, "visible": true }, { "time": 1.0, "message": 1 }]
+  }],
+  "next": "964_1_2a"
+}
+```
+
+- `keyframes`: camera track, as in `cutscene.json`, plus an optional `rotation` quaternion.
+- `subtitles`: captions (`[{ time, duration, text }]`); empty today because the original stores none.
+- `actors[]`: objects that move in the scene. All fields but `name`, `actorId` and `object` are optional. `keys` are timed transforms in meters (`curve`: `cut`, `linear` or `spline`). `clips` name glTF animations of `model`. `sounds` are voice and effect lines. `events` switch visibility (`visible`), AI (`ai`), send messages (`message`), attach to another actor (`attachTo`, `channel`) or change music.
+- `next` (optional): id of the scene that starts when this one ends, in the same folder.
+- An actor between or after its clips keeps the last pose it had; an engine must never show the bind (T) pose.

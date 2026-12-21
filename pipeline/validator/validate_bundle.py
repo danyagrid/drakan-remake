@@ -173,7 +173,7 @@ class Validator:
         return self.errors
 
     def check_manifest(self, doc):
-        self.need(doc["contractVersion"] == "1.2", "manifest: contractVersion must be 1.2")
+        self.need(doc["contractVersion"] in ("1.2", "1.3"), "manifest: contractVersion must be 1.2 or 1.3")
         self.need(is_num(doc["exportVersion"]), "manifest: exportVersion")
         self.need(doc["defaultLevel"] in doc["levels"], "manifest: defaultLevel is not in levels")
         self.need({"animations", "cutscenes"} <= set(doc["fallbacks"]), "manifest: fallbacks")

@@ -30,7 +30,7 @@ from scene import slug  # noqa: E402
 from water import is_hole, water_volumes  # noqa: E402
 
 M_PER_LU = 4.0  # contract v1.2
-CONTRACT = "1.2"
+CONTRACT = "1.3"
 
 # RFL class ids
 BUILDING, PUSHABLE, SWITCH, DOOR, FLAME, WEAPON, HEALTH, KEY, LOCK, MOVER = (
