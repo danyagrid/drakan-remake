@@ -608,11 +608,19 @@ export class Engine {
           break; // scenes without a camera of their own are not shown yet
         }
         const last = !data.next;
+        const groundHit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
+        const groundFrom = new THREE.Vector3();
+        const DOWN = new THREE.Vector3(0, -1, 0);
         const actors = new ScenePlayer(
           this.rendererManager.scene,
           this.cutscenePlayer.caption,
           (file, volume) => this.audioManager.playVoice(file, volume),
           last ? this.sceneNpcs : null,
+          (x, y, z) => {
+            groundFrom.set(x, y, z);
+            this.collisionWorld.raycast(groundFrom, DOWN, 3, groundHit);
+            return groundHit.hit ? groundHit.point.y : null;
+          },
         );
         await actors.load(this.assetProvider, data);
         await new Promise<void>((resolve) => this.cutscenePlayer.playScene(data, actors, () => resolve()));

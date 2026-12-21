@@ -22,6 +22,11 @@ interface SceneClip {
   loop?: boolean;
   /** The original's animation channel: 0 the body, higher ones lie over it. */
   channel?: number;
+  /**
+   * What the clip's root bone movement does on each axis (x, y, z of the model), as the original marks it: "mesh" moves
+   * the body only, "accumulate" moves the actor itself (until its next key places it), "ignore" drops it.
+   */
+  rootMotion?: string[];
 }
 
 interface SceneSound {
@@ -83,6 +88,19 @@ interface LiveActor {
   holding: Map<number, LiveActor>;
   /** The channel each started clip plays on (the original layers them: 0 the body, higher ones over it). */
   channelOf: Map<THREE.AnimationAction, number>;
+  /** Root motion: the model's root bone, the body clip and its axis modes, and the movement it added since the last key. */
+  rootBone: THREE.Object3D | null;
+  body: THREE.AnimationAction | null;
+  modesOf: Map<THREE.AnimationAction, string[]>;
+  lastBody: THREE.AnimationAction | null;
+  lastRoot: THREE.Vector3;
+  lastTime: number;
+  drift: THREE.Vector3;
+  keyIndex: number;
+  /** How far the feet hang below the actor's origin when standing (0: not a person kept on the ground). */
+  standFoot: number;
+  lift: number;
+  liftSet: boolean;
 }
 
 /**
@@ -140,6 +158,8 @@ export class ScenePlayer {
     private readonly captionEl: HTMLElement,
     private readonly playVoice: (file: string, volume: number) => () => void,
     private readonly keepIn: THREE.Group | null = null,
+    /** Height of the floor below a point (searching down a few metres), or null: keeps people on the ground. */
+    private readonly groundAt: ((x: number, y: number, z: number) => number | null) | null = null,
   ) {}
 
   /** Where an actor of this class stands at the end of the scene: its last key. */
@@ -184,6 +204,7 @@ export class ScenePlayer {
           }
         }
       }
+      const standFoot = root && ONGROUND.test(actor.class) ? footBelowOrigin(root) : 0;
       const rest = (actor.rest && actions.get(actor.rest.clip)) || null;
       if (rest && mixer && actor.rest) {
         rest.play();
@@ -194,7 +215,11 @@ export class ScenePlayer {
       // Seen from the start unless the scene shows the actor later (its first visibility event is "visible").
       const firstShow = (actor.events ?? []).find((e) => typeof e.visible === 'boolean');
       const visible = !firstShow || firstShow.visible === false || firstShow.time <= 0;
-      this.actors.push({ data: actor, root, mixer, actions, nextClip: 0, nextEvent: 0, visible, rest, heldBy: null, holding: new Map(), channelOf: new Map() });
+      this.actors.push({
+        data: actor, root, mixer, actions, nextClip: 0, nextEvent: 0, visible, rest, heldBy: null, holding: new Map(), channelOf: new Map(),
+        rootBone: root ? findRootBone(root) : null, body: null, modesOf: new Map(), lastBody: null,
+        lastRoot: new THREE.Vector3(), lastTime: 0, drift: new THREE.Vector3(), keyIndex: -1, standFoot, lift: 0, liftSet: false,
+      });
       for (const s of actor.sounds ?? []) {
         this.sounds.push({ at: s.time, file: s.file, volume: s.volume });
         const text = SILENT.test(actor.name) || !/^\d/.test(s.file.split('/').pop() ?? '') ? '' : captionFromFile(s.file);
@@ -253,6 +278,11 @@ export class ScenePlayer {
     while (i + 1 < keys.length && keys[i + 1].time <= t) {
       i += 1;
     }
+    if (i !== a.keyIndex) {
+      // A key places the actor: movement its clips added since the last key ends here (the original's keys are absolute).
+      a.keyIndex = i;
+      a.drift.set(0, 0, 0);
+    }
     const k0 = keys[i];
     const k1 = keys[Math.min(i + 1, keys.length - 1)];
     // A "cut" key is a jump: hold the previous pose until its time comes.
@@ -266,6 +296,29 @@ export class ScenePlayer {
     _q1.set(...k1.rotation);
     a.root.quaternion.slerpQuaternions(_q0, _q1, u);
     this.playClips(a, t, dt);
+    a.root.position.add(a.drift);
+    this.keepOnGround(a, dt);
+  }
+
+  /**
+   * People in the original stand on the ground whatever height their keys give (measured in 1.2a: Heuges P4, P5 and
+   * Y3 keyed 0.46 m under the floor; the original shows them on their feet). While the body clip is a standing or
+   * moving one (idle, walk, run, ready, crouch), the feet are kept on the floor: only lifted, never pulled down, by the
+   * standing foot height, at most MAX_LIFT (more means missing floor, not a wrong key). Scene-made clips (kneeling,
+   * lying, falling) stay exactly as the data has them. Inferred from the data and the gameplay video.
+   */
+  private keepOnGround(a: LiveActor, dt: number): void {
+    let want = 0;
+    if (this.groundAt && a.root && a.standFoot > 0 && !a.heldBy && a.body && GROUNDED.test(a.body.getClip().name)) {
+      const p = a.root.position;
+      const ground = this.groundAt(p.x, p.y + 0.3, p.z);
+      const lift = ground === null ? 0 : ground - (p.y - a.standFoot);
+      want = lift > 0.03 && lift < MAX_LIFT ? lift : 0;
+    }
+    // The first frame takes the lift at once; later changes ease in, so a clip change never pops the body up or down.
+    a.lift = a.liftSet ? a.lift + Math.max(-LIFT_SPEED * dt, Math.min(LIFT_SPEED * dt, want - a.lift)) : want;
+    a.liftSet = true;
+    if (a.root) a.root.position.y += a.lift;
   }
 
   private playClips(a: LiveActor, t: number, dt: number): void {
@@ -306,6 +359,10 @@ export class ScenePlayer {
         next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
         next.clampWhenFinished = once; // a one-off holds its last frame instead of starting over
         next.reset().setEffectiveTimeScale(c.speed || 1).setEffectiveWeight(weight).play();
+        if (channel === 0) {
+          a.body = next;
+          a.modesOf.set(next, c.rootMotion ?? []);
+        }
         if (channel > 0) {
           // A one-off overlay lets the body clip under it show again when it ends.
           next.clampWhenFinished = false;
@@ -323,6 +380,53 @@ export class ScenePlayer {
       }
     }
     a.mixer?.update(dt);
+    this.applyRootMotion(a);
+  }
+
+  /**
+   * The original's root motion modes for the body clip, per axis: "mesh" leaves the root bone's movement on the body,
+   * "ignore" takes it off, "accumulate" takes it off the body and moves the actor by it instead (Rynn's slow walk in
+   * the temple, a dying Heuge falling back). Without this, a clip's travel shows on the body only and snaps back when
+   * the next clip starts, and "ignore" clips (Rynn on the temple stairs) move the body on top of the keys.
+   */
+  private applyRootMotion(a: LiveActor): void {
+    const bone = a.rootBone;
+    const body = a.body;
+    const modes = body ? a.modesOf.get(body) ?? [] : [];
+    if (!bone || !body || !a.root || !modes.some((m, k) => m === 'ignore' || (m === 'accumulate' && k !== 1))) {
+      a.lastBody = body;
+      if (body) {
+        a.lastTime = body.time;
+        sampleRoot(body, bone, body.time, a.lastRoot);
+      }
+      return;
+    }
+    const now = sampleRoot(body, bone, body.time, _v0);
+    _v1.set(0, 0, 0);
+    if (a.lastBody === body) {
+      if (body.time >= a.lastTime - 1e-6) {
+        _v1.subVectors(now, a.lastRoot);
+      } else {
+        // The clip started over: travel to its end, then from its start (a walk keeps going instead of jumping back).
+        const length = body.getClip().duration;
+        _v1.subVectors(sampleRoot(body, bone, length, _v2), a.lastRoot).add(now).sub(sampleRoot(body, bone, 0, _v2));
+      }
+    }
+    a.lastBody = body;
+    a.lastTime = body.time;
+    a.lastRoot.copy(now);
+    const axes = ['x', 'y', 'z'] as const;
+    for (let k = 0; k < 3; k += 1) {
+      // Up and down (y): characters in the original stay on the ground, so a vertical "accumulate" (a death fall, a
+      // crouch) shows on the body as "mesh" instead of sinking the whole actor (inferred; measured: dying Heuges in 1.1
+      // ended 0.3-0.4 m under the ground otherwise).
+      const mode = k === 1 && modes[k] === 'accumulate' ? 'mesh' : modes[k];
+      if (mode !== 'accumulate') _v1[axes[k]] = 0;
+      if (mode === 'accumulate' || mode === 'ignore') bone.position[axes[k]] = 0; // the root bone rests at the origin
+    }
+    if (_v1.lengthSq() > 0 && (a.data.keys?.length ?? 0) > 0 && !a.heldBy) {
+      a.drift.add(_v1.applyQuaternion(a.root.quaternion));
+    }
   }
 
   /**
@@ -397,3 +501,58 @@ export class ScenePlayer {
 
 const _q0 = new THREE.Quaternion();
 const _q1 = new THREE.Quaternion();
+const _v0 = new THREE.Vector3();
+const _v1 = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+
+/** Scene actor classes that walk on the ground (not Arokh, who flies and lands, nor objects). */
+const ONGROUND = /rynn|delon|julian|heuge|huege|wartok|wartock|villager|slave|knight|scavenger|orc_/i;
+
+/** Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height. */
+const GROUNDED = /idle|walk|run|ready|wait|crch|combat|stand|step|strafe|listen|talk|attack|handed|slash|swing|block|hit|recoil|dodge|duck|taunt|roar|wp|signal/i;
+const LIFT_SPEED = 2; // m/s: a lift eases in instead of popping
+const MAX_LIFT = 0.8;
+
+/** How far the lowest bone lies below the model's origin in its bind pose (standing). */
+function footBelowOrigin(root: THREE.Object3D): number {
+  root.updateMatrixWorld(true);
+  const origin = root.getWorldPosition(new THREE.Vector3()).y;
+  let low = Infinity;
+  const p = new THREE.Vector3();
+  root.traverse((o) => {
+    if ((o as THREE.Bone).isBone) {
+      low = Math.min(low, o.getWorldPosition(p).y);
+    }
+  });
+  return Number.isFinite(low) ? Math.max(0, origin - low) : 0;
+}
+
+/** The model's root joint (j_00_...): the first bone whose parent is no bone. */
+function findRootBone(root: THREE.Object3D): THREE.Object3D | null {
+  let found: THREE.Object3D | null = null;
+  root.traverse((o) => {
+    if (!found && (o as THREE.Bone).isBone && !(o.parent as THREE.Bone | null)?.isBone) {
+      found = o;
+    }
+  });
+  return found;
+}
+
+const rootTracks = new WeakMap<THREE.AnimationClip, THREE.Interpolant | null>();
+
+/** The clip's own root bone position at a time (not the blended pose), into `out`. */
+function sampleRoot(action: THREE.AnimationAction, bone: THREE.Object3D | null, time: number, out: THREE.Vector3): THREE.Vector3 {
+  const clip = action.getClip();
+  let interp = rootTracks.get(clip);
+  if (interp === undefined) {
+    const track = bone ? clip.tracks.find((tr) => tr.name === `${bone.name}.position`) : undefined;
+    // createInterpolant exists on every KeyframeTrack; three's type definitions leave it out.
+    interp = track ? (track as unknown as { createInterpolant(): THREE.Interpolant }).createInterpolant() : null;
+    rootTracks.set(clip, interp);
+  }
+  if (!interp) {
+    return out.set(0, 0, 0);
+  }
+  const v = interp.evaluate(Math.max(0, Math.min(time, clip.duration)));
+  return out.set(v[0], v[1], v[2]);
+}
