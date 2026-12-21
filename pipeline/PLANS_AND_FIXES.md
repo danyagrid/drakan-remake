@@ -27,6 +27,20 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
   unsure.
 
 ## 1. Fix first (bugs from the owner's testing)
+- **Owner's report on the Ruined Village opening scenes (21 Dec 2026), open:** compare each with the original scene
+  data (actor start positions, clip flags, link to objects) before fixing.
+  - Rynn swings (rocks back and forth) in the very first scene (1.1).
+  - Her brother Delon does not appear at once; he pops in late.
+  - Rynn's animation jitters after she takes the sword.
+  - Some characters stand too deep, sunk into the ground (height offset or ground snap wrong).
+  - After Rynn is hit, her animation stops completely (frozen pose).
+  - A man moves cargo: the cargo moves on its own, the man does not animate (object path and actor clip not in step).
+  - After the orc kills the man, the man is in the wrong place (death pose or position not where the original puts it).
+- **Testing method for scenes (Claude, from this report):** play every opening scene end to end and, per actor and per
+  shot, log: visible from the scene start or not, feet height against the ground under them, clip running and its time
+  advancing (frozen = time stuck), pose change per frame (jitter = large back-and-forth deltas, swing = whole-body
+  rotation oscillating), objects moving while their carrier stands still, and final positions against the original
+  keys. Then watch at real speed with screenshots at the moments the log flags.
 - **Owner's retest after Wave 5D (21 Dec 2026), fixed the same day:**
   - ~~Block still broken~~: the logic held, the picture did not. The original's `block02` is a play-once clip (its
     header flag) that holds its last frame; the engine looped it, waving the guard up and down every 0.64 s. The
