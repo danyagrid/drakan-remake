@@ -13,6 +13,13 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
   **original game files** (scene, animation, class and level data, read through our exporter), then **OpenDrakan**
   as documentation of how the original engine behaves (read only, GPL-3.0, never copy its code). Estimates only where
   neither says anything, marked as estimates. Gemini: please follow it for rendering, lighting, UI and audio too.
+- **Check motion the way the player sees it** (owner, 21 Dec 2026), for every AI: look precisely and consistently at
+  everything that moves (character and scene animations, scene cameras, combat poses, effects) and compare it with the
+  original game's data and mechanics. Measure what is on screen over time (poses across a hold, clip restarts, who is
+  in frame per shot), check each clip's original flags (loop, blend, channel), then watch at real speed with
+  screenshots. Anything strange (stuttering, repeating, swinging, snapping, T-poses, inconsistent poses, a camera
+  showing scenery instead of the subject): note it here, ask the owner when unsure, and fix it in your own area.
+  Scripted checks alone missed bugs in Wave 5D.
 
 ## 1. Fix first (bugs from the owner's testing)
 - **Owner's retest after Wave 5D (21 Dec 2026), fixed the same day:**
