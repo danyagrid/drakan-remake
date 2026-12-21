@@ -37,13 +37,18 @@ Record each as pass or fail with the measured values (bone angles over the hold,
   `Strafe Attack L UB`); a move the original has no clip for is a question for the owner, not a guess.
 - Script: `pipeline/tools/scenecheck/behaviour.js`.
 
+## Always against the original (owner, 22 Dec 2026)
+Keep the original game in mind in every test: the question is always "is this how the original looks and behaves?",
+not "does it look plausible?". Check the original's own files first (unpacked game data: clip headers and keys, scene
+records, class fields), then the video through the owner, then OpenDrakan docs. No original reference = "unknown".
+
 ## Find new methods yourself (owner, 21 Dec 2026)
 Don't wait for the owner to point out a kind of bug. For every bug found, ask what general check would catch all bugs
 like it, build that check, run it over all levels, and add it here and to `pipeline/BEHAVIOUR_CHECKS.md`.
 Before each test pass, go through the gaps list below and pick what is not covered yet.
 
 **Tools** (`pipeline/tools/scenecheck/`, see its README): `probe.js` + `runall.js` scenes; `behaviour.js` Rynn's
-controls; `enemy.js` enemy behaviour; `collide.js` walk-into collisions; `overlaps.py` objects inside each other.
+controls; `stutter.js` small motion hitches; `enemy.js` enemy behaviour; `collide.js` walk-into collisions; `overlaps.py` objects inside each other.
 
 **Methods found so far (and the bug that taught them):**
 - Scene checker per frame (T-poses, swing, frozen, sunk, carrier): owner's scene report.
@@ -53,6 +58,11 @@ controls; `enemy.js` enemy behaviour; `collide.js` walk-into collisions; `overla
 - Scene actor vs level object link (`entity`): the same ship; any scene copy of a level object can show twice.
 - Walk-into test: Rynn against doors and solid props.
 - Enemy test: running on the spot, overlapping Rynn, sliding, floating.
+- Stutter checker (`stutter.js`): owner saw "a little stuttery" animations. Fixed 60 fps: bone angular-speed pops and
+  jerk, loop-seam pops, clip time rewind or stall, root stop-go, planted-foot skate; a 30 vs 60 fps rerun for motion
+  that depends on the frame rate; live: frame times and per-frame pixel change (repeated frames, long frames, picture
+  jumps). Then compare each flag with the original clip: does the original itself turn or pause there? It found the
+  loop-seam hold (each track's last key one frame before the clip end in the original; we held it, then jumped).
 
 **Gaps (not covered yet):** enemies against walls, doors and props; enemy attack timing and reach vs class data;
 physics objects (barrels, push blocks, debris); save and load in the middle of logic (movers, timers); level

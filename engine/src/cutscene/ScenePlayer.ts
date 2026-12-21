@@ -318,7 +318,8 @@ export class ScenePlayer {
     let want = 0;
     // Travelling by its own root motion since the last key (a villager running off for 15 s in 1.2a): the feet follow
     // the ground up and down, as people walk on the terrain in the original (inferred).
-    const travel = a.drift.x * a.drift.x + a.drift.z * a.drift.z > 0.25;
+    // Only a repeating clip travels like that; a one-off lunge (Rynn's finishing blow in 1.1) keeps its own height.
+    const travel = a.drift.x * a.drift.x + a.drift.z * a.drift.z > 0.25 && a.body !== null && a.body.loop !== THREE.LoopOnce;
     if (this.groundAt && a.root && a.standFoot > 0 && !a.heldBy && a.body) {
       const p = a.root.position;
       if (travel) {

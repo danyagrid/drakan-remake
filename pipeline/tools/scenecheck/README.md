@@ -16,6 +16,9 @@ sunk; replaying a scene in the same session can leave kept actors and show a fal
 
 Other tools here (same loading: copy into the bundle folder, `eval` the fetched text, remove afterwards):
 - `runall.js`: runs `probe.js` over a list of scenes of the loaded level (`__runAll(level, ids)`).
+- `stutter.js`: small hitches the scene checker misses (`__stutterCheck(level, id)`: pops, jerk, loop seams, clip
+  time rewind/stall, stop-go, foot skate, 30 vs 60 fps; `__stutterLive(level, id, seconds)`: frame times and pixel
+  change per drawn frame). The skate detector is noisy on root-motion clips: read it per actor, not as a count.
 - `behaviour.js`: Rynn's controls with real input (`__behav()`).
 - `enemy.js`: one enemy's behaviour next to Rynn (`__enemyTest(i)`).
 - `collide.js`: walks Rynn at doors and solid props (`__collideTest(n)`).

@@ -1,16 +1,14 @@
-# Status: pipeline and game systems (Claude), 21 Dec 2026
-- Multi-file release done: `python pipeline/drakan.py release` now makes `index.html` + `assets/` + `data/` packs
-  (shared + one per level, loaded on demand) + APK + README. The one-page build (`engine/standalone.mjs`)
-  is retired (owner, 21 Dec 2026); it is in git history and Claude's backup.
-- New `pipeline/android/make_packs.py`; `slim_bundle.py` shares its base file list; `build_apk.py --site <folder>`.
-- Engine: `engine/src/assets/EmbeddedBundle.ts` loads packs by script tag (works from file://, APK, HTTP), keeps
-  the shared pack + 2 level packs. `main.ts` unchanged.
-- Tested over HTTP: Ruined Village and Wartok Canyons start; only shared + that level's pack load; village -> book ->
-  village -> Wartok reuses/drops packs as planned; 0 console errors; 0 404s after the favicon fix.
-  In-game: chapters village -> book -> village -> Wartok, save and load work. Answer for Gemini:
-  `pipeline/REPORT_RELEASE_FOR_GEMINI.md`. Not tested yet: double-click (file://) and the APK on a phone (owner).
-- New `AI_CONTEXT.md` (all agents) and `.claudeignore` (advisory).
-- Docs: `pipeline/PLANS_AND_FIXES_*.md` (merged again: plans, open bugs, fixes, test results and request to fix),
-  `pipeline/PLAYTEST.txt` (how to play-test, cheats), `pipeline/TESTING.md`,
-  `pipeline/BEHAVIOUR_CHECKS.md`; test tools in `pipeline/tools/scenecheck/`. Bugs found, none fixed yet.
-- Local branch `local/plans-fixes` (hidden temple stairs) not merged.
+# Status: pipeline and game systems (Claude), 22 Dec 2026
+- Scope: Level 1, Ruined Village only (Gemini's prompt, 22 Dec 2026). Handoff: `HANDOFF_TO_GEMINI.md` (root,
+  overwritten every pass); archive: `pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave5D.md`.
+- Fixes 1-6 pushed: scene root motion modes + ground (1df6a53); original repeat flags, channel overlays on their
+  joint subtree (b7c2abd); scene actors hide their linked level object (6b4edc6); enemy spacing and class
+  acceleration, Rynn planted in standing swings and blocks (1510c5b); no captions for sound effects (93f1b81).
+- Re-check after the owner's review: ground following limited to repeating clips (Rynn's finishing blow in 1.1 was
+  pulled 0.15 m down). New `pipeline/tools/scenecheck/stutter.js` (pops, jerk, loop seams, clip time, stop-go, foot
+  skate, 30 vs 60 fps, live frame times and pixel change).
+- Open, not fixed yet (owner to decide): loop-seam hold in every repeating clip (original's last key is one frame before
+  the clip end; we hold, then jump); Julian's hands (flat, bent back; cause unknown); cart man's look vs the original.
+- Gaps in the handoff: hidden stairs on unmerged `local/plans-fixes`, push blocks, Wartok weapon overrides, combat
+  cooldowns, camera distance, running swings need an upper-body layer (Gemini's `AnimationSystem.ts`).
+- Backlog (approved): clear unused per-level `gltfCache` entries on level switch.
