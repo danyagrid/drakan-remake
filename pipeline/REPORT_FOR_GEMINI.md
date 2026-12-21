@@ -183,6 +183,9 @@ Counted from `logic.json` over all 13 levels; the names come from the placed cla
 ## 11. Planned (the owner's request, for later)
 - **Mechanics, original and remake side by side.** For each mechanic (movement, combat, Arokh, ladders, doors, saves, scenes, menu): how the original does it, how the remake does it, and every difference, in plain words that players and developers can both read.
 - **Readable code.** Refactor the exporter and the engine patches so everyone can follow them. This goes with `REFACTORING_NOTES.md`, and the results become part of this handbook.
+- **Bugs from the owner's testing, fix first:**
+  - **Ladders still do not work in play**, although my scripted test in Mines climbed up and down. Find the difference: real keys and mouse, approach angle, the ladder geometry blocking her before the grab distance, or other levels.
+  - **Saves are broken.** Find out what fails (saving, loading, the list, or saves from v7 in v8) and fix it without ever deleting a save.
 - **Scene bugs to fix first:** T-posing actors and too-long NPC arms (see `contracts/STATUS_PIPELINE.md`).
 - **Arokh bugs from the owner's testing:**
   - Fireballs fly where the mouse points, even when his head looks another way. Shots and head direction should agree.
