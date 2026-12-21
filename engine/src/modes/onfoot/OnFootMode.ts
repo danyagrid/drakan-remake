@@ -20,6 +20,8 @@ import type { CapsuleResolution, CollisionWorld } from '../../world/CollisionWor
 import type { WorldManager } from '../../world/WorldManager';
 import type { IControlMode } from '../ControlModeManager';
 
+/** m/s: slower than this when a swing starts, it is the standing (planted) one. */
+const PLANTED_SPEED = 0.8;
 const CAPSULE_RADIUS = 0.35;
 /** Metres between two footsteps when running (estimate: one step per run-cycle half). */
 const STEP_LENGTH = 1.6;
@@ -110,6 +112,8 @@ export class OnFootMode implements IControlMode {
   private jumped = false;
   private pendingFallImpactSpeed = 0;
   private blocking = false;
+  /** The swing started from standing: Rynn stays put until it ends. */
+  private attackPlanted = false;
   private attackTimer = 0;
   private dead = false;
   private locomotionState: PlayerLocomotionState = 'ground';
@@ -483,6 +487,11 @@ export class OnFootMode implements IControlMode {
    * legs keep moving (its "UB" upper-body clips): standing she is rooted, moving she keeps going at walking pace.
    */
   startAttack(seconds: number): void {
+    if (this.attackTimer <= 0) {
+      // A swing from standing is the full-body one: she stays planted through it, whatever key is pressed meanwhile
+      // (she ran on during it). From a run or strafe she keeps going at walking pace (owner's testing).
+      this.attackPlanted = Math.hypot(this.velocity.x, this.velocity.z) < PLANTED_SPEED;
+    }
     this.attackTimer = Math.max(this.attackTimer, seconds);
   }
 
@@ -759,10 +768,13 @@ export class OnFootMode implements IControlMode {
     } else {
       this.attackTimer = Math.max(0, this.attackTimer - dt);
       const attacking = this.attackTimer > 0;
+      // Blocking holds the guard pose, which has no steps in it: she turns but does not walk (she slid on the ground).
       const targetSpeed = attacking
-        ? walkSpeed
+        ? this.attackPlanted
+          ? 0
+          : walkSpeed
         : this.blocking
-          ? walkSpeed * 0.55
+          ? 0
           : shiftHeld
             ? runSpeed
             : walkSpeed;

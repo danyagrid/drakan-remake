@@ -47,6 +47,8 @@ interface EnemyInternal extends EnemyActor {
   spawnPos: THREE.Vector3;
   velocity: THREE.Vector3;
   moveSpeed: number;
+  /** m/s²: how fast it gets up to moveSpeed (the class's "Acceleration (lu/s^2)"). */
+  acceleration: number;
   attackCooldown: number;
   aggroRadiusSq: number;
   leashRadiusSq: number;
@@ -87,6 +89,8 @@ interface EnemyArchetypeDefaults {
   maxHp: number;
   damage: number;
   moveSpeed: number;
+  /** m/s², from the class's "Acceleration (lu/s^2)" x 4 m (spider: estimate). */
+  acceleration: number;
   attackRange: number;
   attackCooldown: number;
   aggroRadius: number;
@@ -107,6 +111,7 @@ const ARCHETYPE_DEFAULTS: Record<string, EnemyArchetypeDefaults> = {
     maxHp: 25,
     damage: 7,
     moveSpeed: 3.8,
+    acceleration: 20,
     attackRange: 1.4,
     attackCooldown: 1.1,
     aggroRadius: 12.0,
@@ -125,6 +130,7 @@ const ARCHETYPE_DEFAULTS: Record<string, EnemyArchetypeDefaults> = {
     maxHp: 45,
     damage: 12,
     moveSpeed: 3.2,
+    acceleration: 8,
     attackRange: 2.0,
     attackCooldown: 1.35,
     aggroRadius: 14.0,
@@ -143,6 +149,7 @@ const ARCHETYPE_DEFAULTS: Record<string, EnemyArchetypeDefaults> = {
     maxHp: 95,
     damage: 22,
     moveSpeed: 3.5,
+    acceleration: 20,
     attackRange: 2.6,
     attackCooldown: 1.6,
     aggroRadius: 16.0,
@@ -160,6 +167,8 @@ const ARCHETYPE_DEFAULTS: Record<string, EnemyArchetypeDefaults> = {
 };
 
 const ENEMY_GRAVITY = 20.0;
+/** An enemy closes in to this share of its attack radius and stops there (estimate). */
+const HOLD_FRACTION = 0.85;
 /** Rynn is heard (inside hearingRadius, from any side) when she moves faster than a walk, or always this close. */
 const NOISY_SPEED = 3.2;
 const ALWAYS_NOTICED = 2.2;
@@ -453,6 +462,7 @@ export class EnemyManager {
         spawnPos: pos.clone(),
         velocity: zeroVel,
         moveSpeed,
+        acceleration: defaults.acceleration,
         attackCooldown,
         aggroRadiusSq: aggroRadius * aggroRadius,
         leashRadiusSq: aggroRadius * aggroRadius * 3.24,
@@ -690,14 +700,13 @@ export class EnemyManager {
             this._moveDir.z /= mLen;
           }
 
-          if (this.isDeepWaterAhead(enemy.position, this._moveDir, enemy.capsuleRadius + 0.55)) {
-            enemy.velocity.x = 0;
-            enemy.velocity.z = 0;
+          // Inside its attack radius it has nothing to gain by pushing on: it stands, faces Rynn and waits for its
+          // next swing (it ran on the spot against her, or into her, while the cooldown ran).
+          const inReach = dist <= enemy.attackRange * HOLD_FRACTION;
+          if (inReach || this.isDeepWaterAhead(enemy.position, this._moveDir, enemy.capsuleRadius + 0.55)) {
+            this.accelerateTo(enemy, 0, 0, dt);
           } else {
-            const blend = Math.min(1, dt * 10.0);
-            enemy.velocity.x += (this._moveDir.x * enemy.moveSpeed - enemy.velocity.x) * blend;
-            enemy.velocity.z += (this._moveDir.z * enemy.moveSpeed - enemy.velocity.z) * blend;
-            movingSpeed = Math.hypot(enemy.velocity.x, enemy.velocity.z);
+            this.accelerateTo(enemy, this._moveDir.x * enemy.moveSpeed, this._moveDir.z * enemy.moveSpeed, dt);
           }
 
           const targetYaw = Math.atan2(-this._toPlayer.x, -this._toPlayer.z);
@@ -732,6 +741,8 @@ export class EnemyManager {
       }
 
       enemy.velocity.y -= ENEMY_GRAVITY * dt;
+      const fromX = enemy.position.x;
+      const fromZ = enemy.position.z;
       enemy.position.addScaledVector(enemy.velocity, dt);
 
       this.collisionWorld.resolveCapsule(
@@ -754,6 +765,12 @@ export class EnemyManager {
       enemy.root.position.copy(enemy.position);
       enemy.root.rotation.set(0, enemy.facingYaw, 0);
 
+      // The legs follow how far it really went, not where it wanted to go: pressed against a wall or Rynn, it does
+      // not run on the spot.
+      if (enemy.state === 'chase' && dt > 0) {
+        movingSpeed = Math.min(movingSpeed || enemy.moveSpeed, Math.hypot(enemy.position.x - fromX, enemy.position.z - fromZ) / dt);
+        if (movingSpeed < 0.35) movingSpeed = 0;
+      }
       const normSpeed = enemy.moveSpeed > 0 ? movingSpeed / enemy.moveSpeed : 0;
       if (movingSpeed > 0.35) {
         this.animationSystem.setLocomotion(enemy.id, enemy.state === 'chase' || enemy.state === 'flee' ? 'run' : 'walk', normSpeed);
@@ -850,6 +867,25 @@ export class EnemyManager {
     const dist = Math.sqrt(distSq);
     const ahead = (-Math.sin(enemy.facingYaw) * (playerPos.x - enemy.position.x) - Math.cos(enemy.facingYaw) * (playerPos.z - enemy.position.z)) / dist;
     return ahead >= enemy.viewCos && this.hasLineOfSight(enemy, playerPos);
+  }
+
+  /**
+   * Change the horizontal velocity toward (vx, vz) by at most the class's acceleration (verified: Wartoks 20 m/s²,
+   * the Scavenger 8 m/s², so it takes 1.6 s to reach its 12.8 m/s); stopping is three times as quick (estimate).
+   */
+  private accelerateTo(enemy: EnemyInternal, vx: number, vz: number, dt: number): void {
+    const dx = vx - enemy.velocity.x;
+    const dz = vz - enemy.velocity.z;
+    const need = Math.hypot(dx, dz);
+    const braking = vx * vx + vz * vz < enemy.velocity.x * enemy.velocity.x + enemy.velocity.z * enemy.velocity.z;
+    const step = enemy.acceleration * (braking ? 3 : 1) * dt;
+    if (need <= step) {
+      enemy.velocity.x = vx;
+      enemy.velocity.z = vz;
+    } else {
+      enemy.velocity.x += (dx / need) * step;
+      enemy.velocity.z += (dz / need) * step;
+    }
   }
 
   private wantsToFlee(enemy: EnemyInternal): boolean {
