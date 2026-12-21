@@ -43,7 +43,11 @@ Overwritten at the end of every Claude work pass. Self-contained; the archive is
    Files: `engine/src/gameplay/EnemyAI.ts`, `engine/src/modes/onfoot/OnFootMode.ts`.
 6. **Subtitles (fix 6).** Sound effects named by scene and number (`06asc1_1`, `01sc1_2`, `1_z3`) get no caption;
    a voice line's part number (`03_1inferior_upstart`) is dropped. File: `engine/src/cutscene/ScenePlayer.ts`.
-7. Docs: backlog note and this pass in `pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave5D.md`; `contracts/STATUS_PIPELINE.md`.
+7. Re-check after the owner's review (f74016c): the ground-follow rule now only applies to repeating clips (Rynn's
+   finishing blow in 1.1 at ~55.5 s was pulled 0.15 m down). New stutter checker
+   `pipeline/tools/scenecheck/stutter.js` (bone pops and jerk, loop seams, clip time, stop-go, foot skate, 30 vs 60 fps,
+   live frame times and pixel change). Testing rule (owner): always judge against the original game.
+8. Docs: backlog note and this pass in `pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave5D.md`; `contracts/STATUS_PIPELINE.md`.
 
 ## 3. Tests & Visual Checks (Ruined Village)
 
@@ -76,6 +80,15 @@ says what the check was compared against; the video comparison is for the owner.
 
 ## 4. Remaining Ruined Village Gaps
 
+0. **Loop-seam stutter (confirmed in the original files, owner saw it):** in every looping clip of the original, each
+   bone's last key is one frame (0.033-0.067 s) before the clip end; the original moves from it back to the first key
+   during that frame. We hold the last pose for that frame, then jump: a hitch every loop (Heuge walk every 1.33 s, run
+   every 0.8 s, Julian's and Wrynn's gestures, the cart man). Scenes and gameplay are both affected. Decision in 5.0.
+0b. **Julian's hands (owner saw it):** flat and bent back at the wrist (1.3, e.g. 10.5 s). His clips do carry hand
+   rotations; likely the conversion of those rotations. Cause unknown, not fixed.
+0c. **Cart man (1.2a, 4-9 s), owner: "not like in the original":** his speed matches the cart (~0.65 m/s, same line);
+   the difference is probably the loop hitch plus his pose. To check after 0.
+0d. **30 vs 60 fps difference:** Rynn 2.3 m apart at 14.95 s in the Arokh scene (frame-rate-dependent motion). Not checked.
 1. **Hidden temple stairs** (book scene, Rynn sinks 1.0 m): fix on the local branch `local/plans-fixes` (269c2ad),
    not merged; needs the owner's OK and a re-export.
 2. **Push blocks**: pushable blocks in Ruined Village do not behave as in the original yet.
@@ -93,6 +106,11 @@ says what the check was compared against; the video comparison is for the owner.
 
 ## 5. Decisions / Contracts Needed
 
+0. **Loop-seam fix, which way?** (a) Exporter: for every looping clip add a closing key at the clip end equal to the
+   first key (root with travel: one more frame of travel), then re-export Ruined Village. Fixes scenes and gameplay,
+   no change to `AnimationSystem.ts`; needs a re-export. (b) Engine, scenes only: add the closing key when
+   `ScenePlayer` loads a clip; immediate, but gameplay clips (Gemini's `AnimationSystem.ts`) keep the hitch.
+   Claude recommends (a). Then: look into Julian's hands? (owner and project partner decide with Gemini)
 1. **Upper-body layer in `AnimationSystem.ts` (Gemini's file).** Needed for gap 6. Proposed interface:
    `playUpperBody(entityId: string, clip: string, seconds: number, rootJoint = 'j_01_upperbody'): void`. It plays
    `clip` only on the bones from `rootJoint` down while the locomotion clip keeps the legs; it ends by itself after
