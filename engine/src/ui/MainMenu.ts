@@ -1,10 +1,14 @@
+import pkg from '../../package.json';
 import type { IAssetProvider } from '../assets/IAssetProvider';
 import type { AudioManager } from '../audio/AudioManager';
 import { MANUAL_SLOTS, type SaveSlotId, type SaveSystem } from '../gameplay/SaveSystem';
-import { loadSkinChoice, SKINS, type SkinTarget } from '../render/Skins';
+import { SKIN_CATALOG, type SkinTarget } from '../render/SkinCatalog';
+import { loadSkinChoice } from '../render/Skins';
 import { renderKeyLegend } from './KeyLegend';
 import { MenuCrystals, type CrystalMenuData } from './MenuCrystals';
 import './dragon.css';
+
+const GAME_VERSION = `v${pkg.version}`;
 
 interface MenuButton {
   id: string;
@@ -149,10 +153,10 @@ export class MainMenu {
   }
 
   private works(id: string): boolean {
-    if (id === 'new_game' || id === 'load' || id === 'options') {
+    if (id === 'new_game' || id === 'load' || id === 'options' || id === 'quit') {
       return true;
     }
-    return (id === 'save' || id === 'quit') && this.saveGame !== null;
+    return id === 'save' && this.saveGame !== null;
   }
 
   private async showMain(): Promise<void> {
@@ -169,7 +173,7 @@ export class MainMenu {
     for (const b of data.buttons) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      const label = b.id === 'quit' && this.saveGame ? 'Back to the game' : b.label;
+      const label = b.id === 'quit' && this.saveGame ? 'Quit / Back to Game' : b.label;
       btn.setAttribute('aria-label', label);
       btn.title = label;
       btn.style.left = `${((b.center[0] - b.diameter / 2) / data.size[0]) * 100}%`;
@@ -187,7 +191,7 @@ export class MainMenu {
           } else if (b.id === 'save') {
             void this.showSave();
           } else if (b.id === 'quit') {
-            this.choose?.(null);
+            this.showQuitOverlay();
           } else if (b.id === 'options') {
             this.showKeys();
           } else {
@@ -196,7 +200,7 @@ export class MainMenu {
         });
       } else {
         btn.disabled = true;
-        btn.title = b.id === 'save' || b.id === 'quit' ? 'Start a game first' : `${b.label} is not part of the remake yet`;
+        btn.title = b.id === 'save' ? 'Start a game first' : `${b.label} is not part of the remake yet`;
       }
       board.appendChild(btn);
     }
@@ -216,19 +220,71 @@ export class MainMenu {
     hint.type = 'button';
     hint.className = 'menu-hint';
     hint.append(
-      Object.assign(document.createElement('strong'), { textContent: 'New looks: ' }),
-      'Adventurer Rynn and Black Dragon Arokh. Options gem, or F7 / Shift+F7 in the game',
+      Object.assign(document.createElement('strong'), { textContent: 'Custom looks: ' }),
+      '4 presets each for Rynn & Arokh · Options gem, or F7 / Shift+F7 in game',
     );
     hint.addEventListener('click', () => {
       this.sound('main_gui_button_click_sound');
       this.showKeys();
     });
-    this.el.replaceChildren(board, hint);
+    const versionBadge = Object.assign(document.createElement('span'), {
+      className: 'menu-version',
+      textContent: GAME_VERSION,
+    });
+    this.el.replaceChildren(board, hint, versionBadge);
     void crystals.load(this.assets, (id) => this.works(id)).then((ok) => {
       if (ok && this.crystals === crystals) {
         board.classList.add('with-crystals');
       }
     });
+  }
+
+  private showQuitOverlay(): void {
+    this.inList = true;
+    this.dropCrystals();
+    const card = document.createElement('div');
+    card.className = 'menu-quit-card';
+    const title = Object.assign(document.createElement('h2'), { textContent: 'Quit Game' });
+    const msg = Object.assign(document.createElement('p'), {
+      textContent: this.saveGame
+        ? 'Drakan Remake runs inside your browser tab. Save your game in the menu, then close this tab to exit — or resume playing.'
+        : 'Drakan Remake runs inside your browser tab. Close this tab or window to exit, or return to the title screen.',
+    });
+    const ver = Object.assign(document.createElement('small'), {
+      className: 'menu-quit-version',
+      textContent: `Drakan Remake ${GAME_VERSION}`,
+    });
+    const actions = document.createElement('div');
+    actions.className = 'menu-quit-actions';
+    if (this.saveGame) {
+      const resumeBtn = document.createElement('button');
+      resumeBtn.type = 'button';
+      resumeBtn.textContent = 'Resume Game';
+      resumeBtn.addEventListener('click', () => {
+        this.sound('button_click_sound');
+        this.choose?.(null);
+      });
+      const backBtn = document.createElement('button');
+      backBtn.type = 'button';
+      backBtn.className = 'minor';
+      backBtn.textContent = 'Back to Menu';
+      backBtn.addEventListener('click', () => {
+        this.sound('exit_sound');
+        void this.showMain();
+      });
+      actions.append(resumeBtn, backBtn);
+    } else {
+      const backBtn = document.createElement('button');
+      backBtn.type = 'button';
+      backBtn.textContent = 'Return to Title';
+      backBtn.addEventListener('click', () => {
+        this.sound('exit_sound');
+        void this.showMain();
+      });
+      actions.appendChild(backBtn);
+    }
+    card.append(title, msg, ver, actions);
+    this.el.replaceChildren(card);
   }
 
   private list(title: string): HTMLDivElement {
@@ -344,12 +400,26 @@ export class MainMenu {
     const chosen = loadSkinChoice();
     for (const [target, title] of [['rynn', 'Rynn'], ['arokh', 'Arokh']] as const) {
       this.heading(list, `${title}'s look`);
-      for (const skin of SKINS[target]) {
+      for (const skin of SKIN_CATALOG[target]) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'empty';
+        btn.className = chosen[target] === skin.id ? 'empty skin-card selected' : 'empty skin-card';
+        const swatches = document.createElement('span');
+        swatches.className = 'skin-swatches';
+        swatches.setAttribute('aria-hidden', 'true');
+        for (const hex of skin.swatch) {
+          const chip = document.createElement('i');
+          chip.style.backgroundColor = hex;
+          swatches.appendChild(chip);
+        }
+        const text = document.createElement('span');
+        text.className = 'card-text';
         const mark = chosen[target] === skin.id ? '\u25C6 ' : '';
-        btn.append(Object.assign(document.createElement('span'), { className: 'card-text', textContent: mark + skin.label }));
+        text.append(mark + skin.label);
+        if (skin.subtitle) {
+          text.append(Object.assign(document.createElement('small'), { textContent: skin.subtitle }));
+        }
+        btn.append(swatches, text);
         btn.addEventListener('click', () => {
           this.sound('button_click_sound');
           this.onSkin?.(target, skin.id);

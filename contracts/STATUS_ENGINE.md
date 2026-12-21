@@ -1,21 +1,16 @@
-# Engine Status (Antigravity)
+# Engine Status (Antigravity — Architect / Creative & Visual Lead)
 
-- **Current Wave:** Wave 2 Complete (Core Gameplay Loop, Combat, AI, Interactables, Audio & HUD)
-- **Contract Version:** `v1.2` (backward-compatible with `v1.1` mock bundles)
-- **Build Status:** Passing (`npm run build` in `engine/`: `tsc --noEmit` 0 errors, `vite build` clean; 0 `ruined_village` hardcodes in `engine/src/`; 0 per-frame math allocations in hot loops)
-
-## Implemented Systems (`engine/src/`)
-- **Core & World:** `Engine`, `FixedLoop` (60 Hz), `EventBus`, `InputManager`, `LayeredAssetProvider` (`/overrides/` -> `/export/` -> `/export-mock/`), `WorldManager` (`SkeletonUtils` + distinct placeholders), `CollisionWorld` (`three-mesh-bvh`), `ProceduralArena`, `CutscenePlayer`
-- **Modes & Render:** `ControlModeManager`, `OnFootMode` (walk/run/jump/dodge i-frames/swim/dive/oxygen), `FlightMode` stub, `RendererManager`, `QualityManager` (`low`/`medium`/`high`/`ultra`), `AnimationSystem` (`AnimationMixer` + procedural fallback)
-- **Gameplay & Audio:** `CombatSystem` (3-hit melee combo, `verticalReachLow` spider hit check, RMB block, Wartok `friendlyFire`), `EnemyAI` (`Idle/Chase/Attack/Stagger/Dead`, `leather`/`plate` variants, low-preset sleep/cull), `InteractableSystem` (pickups, levers, keyed/lever doors + collision toggle, destructibles + drops, triggers), `Inventory`, `QuestTracker`, `AudioManager` (`.wav`/`.ogg` + silent fallback)
-- **UI:** `HudManager` (red health orb, armor/weapon/potion/key badge, `[E]` prompt, oxygen bar, collapsible objectives, damage/block vignette, death/restart overlay, `F3` debug)
-
-## Controls
-- `WASD`/Arrows move, `Shift` run/dive, `Space` jump/ascend, `Alt`/`Ctrl` dodge
-- `LMB` melee combo, `RMB` block, `E` interact, `Q`/`H` drink potion, `V` cycle weapon
-- `Tab`/`J` toggle objectives, `M` mute audio, `R` restart (on death), `1`/`2`/`3` quality, `F3` debug
-
-## Waiting on `pipeline/`
-- `export_v1.zip` dropped into `engine/public/export/` containing:
-  - `manifest.json` (v1.2), `balance.json`, `levels/<level_id>/level.json`, `levels/<level_id>/world.glb`
-  - `models/*.glb` (optional rigged clips), `audio/*.wav` (or `.ogg` SFX)
+- **Game Version:** `v0.1.0-pre-alpha` (`engine/package.json`). Exporter revision (`manifest.exportVersion`) labeled `bundle r<N>` in `F3` only.
+- **Build:** `npm --prefix engine run build` (`tsc --noEmit && vite build`) passes with 0 errors.
+- **Workflow:** Hub-and-spoke active. `GEMINI.md` rewritten (`pipeline/SAFEGUARDS.md` binding); `engine/TO_CLAUDE.md` and `engine/src/gameplay/.gitkeep` deleted.
+- **Docs:** `docs/ROADMAP.md` rewritten (versioning policy + Working / Broken / Planned); `docs/CREATIVE_VISION.md` added (4 Rynn + 4 Arokh skins, HUD/loading redesign, Geralt bunny).
+- **UI Polish (`engine/src/ui/`):**
+  - `HudManager.ts`: honest `v0.1.0-pre-alpha` badge, `bundle r<N>` + culled-mesh stats in `F3`.
+  - `MainMenu.ts` + `dragon.css`: version watermark, browser-safe dismissible `Quit` overlay (title + in-game), Options skin swatch cards.
+  - `KeyLegend.ts`: Firefox-safe `Alt`/`C` dodge notes + shared `FLIGHT_HUD_HINT`.
+  - `FlightHud.ts`: zero-`innerHTML` DOM builder ready for `FlightMode.ts:111` (Claude's `modes/` scope).
+- **Render & Creative (`engine/src/render/`):**
+  - `QualityManager.ts` + `RendererManager.ts`: `DistanceCullThresholds` + zero-alloc Layer-2 distance-culling hooks and nearest-torch prioritization for `low` preset.
+  - `SkinCatalog.ts` + `Skins.ts`: typed 4 Rynn (`original`, `adventurer`, `order_knight`, `shadow_stalker`) and 4 Arokh (`original`, `black_dragon`, `frost_wyrm`, `ancient_gold`) runtime presets.
+  - `GeraltBunny.ts`: standalone zero-asset procedural Geralt the White Bunny (tuft, big cheeks, stern eyes, crossed silver/steel swords) with idle & happy-hop `pet()` animation.
+- **Handoff Notes for Owner / Tech Lead:** Wire `createFlightHud()` into `FlightMode.ts:111`, optionally register dense prop roots with `rendererManager.registerCullableRoot()`, and place `createGeraltBunny()` in Ruined Village during next wiring pass.

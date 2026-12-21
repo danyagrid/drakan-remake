@@ -1,3 +1,6 @@
+/** Shared Flight HUD hint string so key hints remain defined in one place. */
+export const FLIGHT_HUD_HINT = 'Space up · C down · Shift faster · LMB fire · E land / dismount';
+
 /**
  * The keys of the PC version, in one place: the F1 overlay and the menu's Options screen both show this list.
  * Keep it in step with Engine.handleHotkey, OnFootMode, FlightMode and CombatSystem when a key changes.
@@ -12,8 +15,8 @@ export const KEY_GROUPS: readonly { title: string; keys: readonly [string, strin
       ['Left mouse', 'Attack'],
       ['Right mouse', 'Block'],
       ['Space', 'Jump · swim up'],
-      ['Ctrl / Alt', 'Dodge'],
-      ['C', 'Swim down'],
+      ['Alt / C / Ctrl', 'Dodge (Alt or C recommended in Firefox)'],
+      ['C', 'Swim down (in water)'],
       ['E', 'Use · pick up · open · ride Arokh'],
       ['V', 'Next weapon'],
       ['Q / H', 'Drink a health potion'],
@@ -27,7 +30,7 @@ export const KEY_GROUPS: readonly { title: string; keys: readonly [string, strin
       ['Mouse', 'Aim'],
       ['Left mouse', 'Fireball'],
       ['Space', 'Take off · climb'],
-      ['C / Ctrl', 'Descend'],
+      ['C / Ctrl', 'Descend (use C in Firefox)'],
       ['Shift', 'Fly faster'],
       ['E', 'Land · dismount'],
     ],

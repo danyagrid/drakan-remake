@@ -13,7 +13,23 @@ export interface RenderStats {
   drawCalls: number;
   triangles: number;
   dpr: number;
+  culledMeshes?: number;
+  cullDistance?: number;
 }
+
+interface CullEntry {
+  mesh: THREE.Mesh;
+  localX: number;
+  localY: number;
+  localZ: number;
+  radius: number;
+  isChunkMesh: boolean;
+  customMaxDist: number | undefined;
+  culled: boolean;
+}
+
+/** Layer used to hide distance-culled meshes from the camera without mutating mesh.visible. */
+const DIST_CULL_LAYER = 2;
 
 const DEFAULT_LIGHTING: LevelLighting = {
   timeOfDay: 'night',
@@ -37,6 +53,19 @@ export class RendererManager {
   private readonly fog: THREE.Fog;
   private readonly torchGroup = new THREE.Group();
   private readonly torches: ManagedTorch[] = [];
+  private readonly torchDistSq: number[] = [];
+  private readonly torchOrder: number[] = [];
+
+  private readonly cullEntries: CullEntry[] = [];
+  private readonly customCullRoots = new Map<THREE.Object3D, number | undefined>();
+  private readonly _cullCenter = new THREE.Vector3();
+  private readonly _cullScale = new THREE.Vector3();
+  private worldRootRef: THREE.Object3D | null = null;
+  private cullIndexDirty = true;
+  private cullFrameCounter = 0;
+  private lastWorldChildCount = -1;
+  private lastCulledCount = 0;
+  private distanceCullingOverride: boolean | null = null;
 
   private currentQuality: QualityConfig;
   private currentLighting: LevelLighting = DEFAULT_LIGHTING;
@@ -127,6 +156,7 @@ export class RendererManager {
     }
 
     this.syncFogAndBackground();
+    this.invalidateCullIndex();
   }
 
   registerTorches(specs: readonly TorchLightSpec[]): void {
@@ -150,6 +180,8 @@ export class RendererManager {
         flicker: spec.flicker,
         phase,
       });
+      this.torchDistSq.push(0);
+      this.torchOrder.push(i);
     }
   }
 
@@ -160,13 +192,51 @@ export class RendererManager {
       entry.light.dispose();
     }
     this.torches.length = 0;
+    this.torchDistSq.length = 0;
+    this.torchOrder.length = 0;
   }
 
   updateTorches(elapsedSec: number): void {
     const count = this.torches.length;
+    if (count === 0) {
+      return;
+    }
+
+    const camX = this.camera.position.x;
+    const camY = this.camera.position.y;
+    const camZ = this.camera.position.z;
+
     for (let i = 0; i < count; i += 1) {
-      const entry = this.torches[i];
-      if (!entry.light.visible || !entry.flicker) {
+      const pos = this.torches[i].light.position;
+      const dx = pos.x - camX;
+      const dy = pos.y - camY;
+      const dz = pos.z - camZ;
+      this.torchDistSq[i] = dx * dx + dy * dy + dz * dz;
+      this.torchOrder[i] = i;
+    }
+
+    // In-place insertion sort keeps torch prioritization strictly allocation-free.
+    for (let i = 1; i < count; i += 1) {
+      const key = this.torchOrder[i];
+      const keyDist = this.torchDistSq[key];
+      let j = i - 1;
+      while (j >= 0 && this.torchDistSq[this.torchOrder[j]] > keyDist) {
+        this.torchOrder[j + 1] = this.torchOrder[j];
+        j -= 1;
+      }
+      this.torchOrder[j + 1] = key;
+    }
+
+    const maxTorches = this.currentQuality.maxTorches;
+    const torchCullDist = this.currentQuality.culling.torchCullDistance;
+    const torchCullDistSq = torchCullDist * torchCullDist;
+
+    for (let i = 0; i < count; i += 1) {
+      const idx = this.torchOrder[i];
+      const entry = this.torches[idx];
+      const visible = i < maxTorches && this.torchDistSq[idx] <= torchCullDistSq;
+      entry.light.visible = visible;
+      if (!visible || !entry.flicker) {
         continue;
       }
       const p = entry.phase;
@@ -175,6 +245,101 @@ export class RendererManager {
         Math.sin(elapsedSec * 13.7 + p * 1.7) * 0.05;
       entry.light.intensity = entry.baseIntensity * (1.0 + wave);
     }
+  }
+
+  /** Register an object subtree for explicit distance culling (e.g. dense prop clusters). */
+  registerCullableRoot(root: THREE.Object3D, maxDistance?: number): void {
+    this.customCullRoots.set(root, maxDistance);
+    this.invalidateCullIndex();
+  }
+
+  /** Remove a previously registered distance-culling subtree and restore its layers. */
+  unregisterCullableRoot(root: THREE.Object3D): void {
+    if (this.customCullRoots.delete(root)) {
+      this.invalidateCullIndex();
+    }
+  }
+
+  /** Request a lazy rebuild of the static mesh cull index on the next sweep. */
+  invalidateCullIndex(): void {
+    this.cullIndexDirty = true;
+    this.cullFrameCounter = 0;
+  }
+
+  /** Explicitly force distance culling on/off, or pass null to follow the active quality preset. */
+  setDistanceCullingEnabled(enabled: boolean | null): void {
+    this.distanceCullingOverride = enabled;
+    this.cullFrameCounter = 0;
+    if (!this.isDistanceCullingActive()) {
+      this.restoreCulledMeshes();
+      this.lastCulledCount = 0;
+    }
+  }
+
+  /**
+   * Zero-allocation distance culling pass using Three.js Layer 2 so mesh.visible stays
+   * strictly under gameplay ownership (EnemyAI, InteractableSystem, Cutscenes, FlightMode).
+   */
+  updateDistanceCulling(focusPos: THREE.Vector3 = this.camera.position): number {
+    if (!this.isDistanceCullingActive()) {
+      if (this.lastCulledCount !== 0) {
+        this.restoreCulledMeshes();
+        this.lastCulledCount = 0;
+      }
+      return 0;
+    }
+
+    if (!this.worldRootRef || !this.worldRootRef.parent) {
+      this.worldRootRef = this.scene.getObjectByName('world_root') ?? null;
+    }
+    const worldChildCount = this.worldRootRef ? this.worldRootRef.children.length : 0;
+    if (this.cullIndexDirty || worldChildCount !== this.lastWorldChildCount) {
+      this.rebuildCullIndex(worldChildCount);
+    }
+
+    const cfg = this.currentQuality.culling;
+    const fogLimit = this.fog.far + 2;
+    const fx = focusPos.x;
+    const fy = focusPos.y;
+    const fz = focusPos.z;
+    let culledCount = 0;
+
+    for (let i = 0; i < this.cullEntries.length; i += 1) {
+      const entry = this.cullEntries[i];
+      if (!entry.mesh.parent) {
+        continue;
+      }
+
+      let maxDist: number;
+      if (entry.customMaxDist !== undefined) {
+        maxDist = entry.customMaxDist;
+      } else if (entry.isChunkMesh) {
+        maxDist = entry.radius <= 1.2 ? Math.min(this.fog.far, cfg.propCullDistance) : fogLimit;
+      } else {
+        maxDist =
+          entry.radius <= cfg.smallObjectMaxRadius
+            ? Math.min(cfg.detailCullDistance, fogLimit)
+            : Math.min(cfg.propCullDistance, fogLimit);
+      }
+
+      this._cullCenter.set(entry.localX, entry.localY, entry.localZ).applyMatrix4(entry.mesh.matrixWorld);
+      const dx = this._cullCenter.x - fx;
+      const dy = this._cullCenter.y - fy;
+      const dz = this._cullCenter.z - fz;
+      const limit = maxDist + entry.radius;
+      const shouldCull = dx * dx + dy * dy + dz * dz > limit * limit;
+
+      if (shouldCull !== entry.culled) {
+        entry.culled = shouldCull;
+        entry.mesh.layers.set(shouldCull ? DIST_CULL_LAYER : 0);
+      }
+      if (shouldCull) {
+        culledCount += 1;
+      }
+    }
+
+    this.lastCulledCount = culledCount;
+    return culledCount;
   }
 
   applyQuality(config: QualityConfig): void {
@@ -224,6 +389,12 @@ export class RendererManager {
     this.camera.updateProjectionMatrix();
     this.syncFogAndBackground();
 
+    if (!this.isDistanceCullingActive()) {
+      this.restoreCulledMeshes();
+      this.lastCulledCount = 0;
+    }
+    this.invalidateCullIndex();
+
     if (shadowToggleChanged) {
       this.scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
@@ -265,6 +436,14 @@ export class RendererManager {
   }
 
   render(): void {
+    if (this.isDistanceCullingActive()) {
+      if (this.cullFrameCounter <= 0 || this.cullIndexDirty) {
+        this.updateDistanceCulling(this.camera.position);
+        this.cullFrameCounter = Math.max(1, this.currentQuality.culling.cullIntervalFrames);
+      } else {
+        this.cullFrameCounter -= 1;
+      }
+    }
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -272,15 +451,97 @@ export class RendererManager {
     out.drawCalls = this.renderer.info.render.calls;
     out.triangles = this.renderer.info.render.triangles;
     out.dpr = this.currentDpr;
+    out.culledMeshes = this.lastCulledCount;
+    out.cullDistance = this.isDistanceCullingActive() ? this.currentQuality.culling.propCullDistance : 0;
   }
 
   dispose(): void {
+    this.restoreCulledMeshes();
+    this.cullEntries.length = 0;
+    this.customCullRoots.clear();
+    this.worldRootRef = null;
     this.clearTorches();
     if (this.keyLight.shadow.map) {
       this.keyLight.shadow.map.dispose();
       this.keyLight.shadow.map = null;
     }
     this.renderer.dispose();
+  }
+
+  private isDistanceCullingActive(): boolean {
+    return this.distanceCullingOverride ?? this.currentQuality.culling.enabled;
+  }
+
+  private restoreCulledMeshes(): void {
+    for (let i = 0; i < this.cullEntries.length; i += 1) {
+      const entry = this.cullEntries[i];
+      if (entry.culled) {
+        entry.culled = false;
+        entry.mesh.layers.set(0);
+      }
+    }
+  }
+
+  private rebuildCullIndex(worldChildCount: number): void {
+    this.restoreCulledMeshes();
+    this.cullEntries.length = 0;
+    this.lastWorldChildCount = worldChildCount;
+    this.cullIndexDirty = false;
+    this.scene.updateMatrixWorld(false);
+    this.collectCullEntries(this.scene, false, undefined, false);
+  }
+
+  private collectCullEntries(
+    obj: THREE.Object3D,
+    isChunkMesh: boolean,
+    customMaxDist: number | undefined,
+    inCustomRoot: boolean,
+  ): void {
+    const nextChunk = isChunkMesh || obj.name.startsWith('chunk_');
+    let nextInCustom = inCustomRoot;
+    let nextCustomDist = customMaxDist;
+    if (this.customCullRoots.has(obj)) {
+      nextInCustom = true;
+      nextCustomDist = this.customCullRoots.get(obj);
+    }
+
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh) {
+      const isSkinned = (obj as THREE.SkinnedMesh).isSkinnedMesh === true;
+      const geo = mesh.geometry;
+      if (!isSkinned && obj.frustumCulled && obj.userData.noDistanceCull !== true && geo) {
+        if (!geo.boundingSphere) {
+          geo.computeBoundingSphere();
+        }
+        const sphere = geo.boundingSphere;
+        if (sphere && sphere.radius > 0) {
+          this._cullScale.setFromMatrixScale(mesh.matrixWorld);
+          const maxScale = Math.max(
+            Math.abs(this._cullScale.x),
+            Math.abs(this._cullScale.y),
+            Math.abs(this._cullScale.z),
+          );
+          const worldRadius = sphere.radius * (maxScale || 1);
+          if (nextInCustom || worldRadius <= this.currentQuality.culling.propMaxRadius) {
+            this.cullEntries.push({
+              mesh,
+              localX: sphere.center.x,
+              localY: sphere.center.y,
+              localZ: sphere.center.z,
+              radius: worldRadius,
+              isChunkMesh: nextChunk,
+              customMaxDist: nextInCustom ? nextCustomDist : undefined,
+              culled: false,
+            });
+          }
+        }
+      }
+    }
+
+    const children = obj.children;
+    for (let i = 0; i < children.length; i += 1) {
+      this.collectCullEntries(children[i], nextChunk, nextCustomDist, nextInCustom);
+    }
   }
 
   private syncFogAndBackground(): void {

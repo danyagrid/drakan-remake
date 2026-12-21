@@ -1,3 +1,4 @@
+import pkg from '../../package.json';
 import type {
   AssetSourceInfo,
   InteractPromptState,
@@ -8,6 +9,7 @@ import type {
 } from '../core/types';
 import type { RenderStats } from '../render/RendererManager';
 
+const GAME_VERSION = `v${pkg.version}`;
 const DEBUG_REFRESH_INTERVAL = 1 / 12;
 
 export class HudManager {
@@ -57,6 +59,8 @@ export class HudManager {
   private vignetteKind: 'damage' | 'block' = 'damage';
 
   // Cached last-rendered values for zero DOM churn on idle frames.
+  private sourceMode: AssetSourceInfo['mode'] = 'MOCK MODE';
+  private bundleRevision = 0;
   private lastOxygenVisible = false;
   private lastPromptVisible = false;
   private lastHp = -1;
@@ -86,7 +90,7 @@ export class HudManager {
 
     this.badgeSourceEl = document.createElement('span');
     this.badgeSourceEl.className = 'hud-badge-source';
-    this.badgeSourceEl.textContent = 'LOADING';
+    this.badgeSourceEl.textContent = GAME_VERSION;
 
     const sep = document.createElement('span');
     sep.className = 'hud-badge-sep';
@@ -279,8 +283,11 @@ export class HudManager {
   }
 
   setSourceInfo(source: AssetSourceInfo, levelDisplayName: string): void {
+    this.sourceMode = source.mode;
+    this.bundleRevision = source.exportVersion;
     this.badgeEl.dataset.mode = source.mode === 'REAL EXPORT' ? 'real' : 'mock';
-    this.badgeSourceEl.textContent = source.label;
+    this.badgeSourceEl.textContent =
+      source.mode === 'REAL EXPORT' ? GAME_VERSION : `MOCK · ${GAME_VERSION}`;
     this.badgeLevelEl.textContent = levelDisplayName;
   }
 
@@ -489,9 +496,13 @@ export class HudManager {
         ? modeDebug.locomotionState
         : 'air';
 
+    const cullNote = renderStats.culledMeshes ? ` (culled ${renderStats.culledMeshes})` : '';
+
     this.debugEl.textContent = [
+      `Version   : ${GAME_VERSION}`,
+      `Assets    : ${this.sourceMode === 'REAL EXPORT' ? 'export' : 'mock'} bundle r${this.bundleRevision}`,
       `FPS       : ${fps.toFixed(1)} (${frameTimeMs.toFixed(2)} ms)`,
-      `Draws     : ${renderStats.drawCalls}`,
+      `Draws     : ${renderStats.drawCalls}${cullNote}`,
       `Triangles : ${renderStats.triangles.toLocaleString()}`,
       `Quality   : ${quality.toUpperCase()} (DPR ${renderStats.dpr.toFixed(2)})`,
       `Mode      : ${modeDebug.modeId}`,

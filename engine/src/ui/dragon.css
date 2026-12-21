@@ -215,3 +215,117 @@
 @media (prefers-reduced-motion: reduce) {
   .menu-hint { animation: none; }
 }
+
+/* Honest pre-alpha version watermark in main menu corner. */
+.menu-version {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+  color: rgba(232, 217, 168, 0.72);
+  font: 500 12px/1 var(--font-mono);
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
+/* Browser-safe Quit overlay (since tabs cannot close themselves safely). */
+.menu-quit-card {
+  width: min(460px, 90vw);
+  padding: 28px 30px;
+  border: 2px solid #8a6a2c;
+  outline: 1px solid rgba(216, 178, 90, 0.5);
+  outline-offset: -6px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, rgba(40, 28, 10, 0.55), transparent 45%), rgba(12, 8, 3, 0.96);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.85);
+  color: #f1dfa6;
+  font-family: Georgia, 'Times New Roman', serif;
+  text-align: center;
+}
+
+.menu-quit-card h2 {
+  margin: 0 0 12px;
+  color: #f4c95d;
+  font-size: 24px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.menu-quit-card p {
+  margin: 0 0 12px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #e8d9a8;
+}
+
+.menu-quit-version {
+  display: block;
+  margin-bottom: 20px;
+  color: rgba(205, 187, 138, 0.78);
+  font: 500 12px/1 var(--font-mono);
+}
+
+.menu-quit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.menu-quit-actions button {
+  padding: 9px 20px;
+  border: 1px solid #b98a2e;
+  border-radius: 4px;
+  background: linear-gradient(#3a2a10, #1a1206);
+  color: #f4e7bd;
+  font: 600 14px var(--font-ui);
+  cursor: pointer;
+}
+
+.menu-quit-actions button.minor {
+  background: transparent;
+  border-color: #6b5426;
+  color: #cdbb8a;
+}
+
+.menu-quit-actions button:hover,
+.menu-quit-actions button:focus-visible {
+  outline: 0;
+  border-color: #f4c95d;
+  color: #fff6d6;
+}
+
+/* Skin palette swatch cards inside Options. */
+.main-menu-levels button.skin-card {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+}
+
+.main-menu-levels button.skin-card.selected {
+  border-color: #f4c95d;
+  box-shadow: 0 0 14px rgba(244, 201, 93, 0.35), inset 0 0 14px rgba(244, 201, 93, 0.14);
+}
+
+.skin-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.skin-swatches i {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 240, 200, 0.48);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+@media (max-width: 640px) {
+  .menu-version {
+    right: 10px;
+    bottom: 6px;
+    font-size: 10px;
+  }
+}

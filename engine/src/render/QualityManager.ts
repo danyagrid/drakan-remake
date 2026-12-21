@@ -2,6 +2,16 @@ import * as THREE from 'three';
 import type { EventBus } from '../core/EventBus';
 import type { QualityPreset } from '../core/types';
 
+export interface DistanceCullThresholds {
+  enabled: boolean;
+  detailCullDistance: number;
+  propCullDistance: number;
+  smallObjectMaxRadius: number;
+  propMaxRadius: number;
+  torchCullDistance: number;
+  cullIntervalFrames: number;
+}
+
 export interface QualityConfig {
   preset: QualityPreset;
   dprScale: number;
@@ -17,6 +27,7 @@ export interface QualityConfig {
   cameraFar: number;
   exposure: number;
   moonIntensity: number;
+  culling: DistanceCullThresholds;
 }
 
 const QUALITY_CONFIGS: Record<QualityPreset, QualityConfig> = {
@@ -32,9 +43,18 @@ const QUALITY_CONFIGS: Record<QualityPreset, QualityConfig> = {
     maxTorches: 8,
     fogNearScale: 0.8,
     fogFarScale: 0.5,
-    cameraFar: 110,
+    cameraFar: 85,
     exposure: 1.05,
     moonIntensity: 0.65,
+    culling: {
+      enabled: true,
+      detailCullDistance: 28,
+      propCullDistance: 56,
+      smallObjectMaxRadius: 1.8,
+      propMaxRadius: 12.0,
+      torchCullDistance: 36,
+      cullIntervalFrames: 4,
+    },
   },
   medium: {
     preset: 'medium',
@@ -51,6 +71,15 @@ const QUALITY_CONFIGS: Record<QualityPreset, QualityConfig> = {
     cameraFar: 220,
     exposure: 1.1,
     moonIntensity: 0.85,
+    culling: {
+      enabled: true,
+      detailCullDistance: 55,
+      propCullDistance: 115,
+      smallObjectMaxRadius: 1.4,
+      propMaxRadius: 10.0,
+      torchCullDistance: 75,
+      cullIntervalFrames: 6,
+    },
   },
   high: {
     preset: 'high',
@@ -67,6 +96,15 @@ const QUALITY_CONFIGS: Record<QualityPreset, QualityConfig> = {
     cameraFar: 400,
     exposure: 1.18,
     moonIntensity: 1.1,
+    culling: {
+      enabled: false,
+      detailCullDistance: 140,
+      propCullDistance: 260,
+      smallObjectMaxRadius: 1.2,
+      propMaxRadius: 8.0,
+      torchCullDistance: 140,
+      cullIntervalFrames: 10,
+    },
   },
   ultra: {
     preset: 'ultra',
@@ -83,6 +121,15 @@ const QUALITY_CONFIGS: Record<QualityPreset, QualityConfig> = {
     cameraFar: 600,
     exposure: 1.22,
     moonIntensity: 1.2,
+    culling: {
+      enabled: false,
+      detailCullDistance: 240,
+      propCullDistance: 450,
+      smallObjectMaxRadius: 1.0,
+      propMaxRadius: 8.0,
+      torchCullDistance: 220,
+      cullIntervalFrames: 12,
+    },
   },
 };
 
@@ -101,6 +148,10 @@ export class QualityManager {
 
   getConfig(): QualityConfig {
     return QUALITY_CONFIGS[this.currentPreset];
+  }
+
+  getCullThresholds(): DistanceCullThresholds {
+    return QUALITY_CONFIGS[this.currentPreset].culling;
   }
 
   setPreset(preset: QualityPreset): QualityConfig {
