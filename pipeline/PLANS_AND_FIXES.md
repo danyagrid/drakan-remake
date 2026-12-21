@@ -254,7 +254,7 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
 ## Multi-file release (21 Dec 2026, 4305f7e)
 - `drakan.py release` makes `index.html` + `assets/` + `data/` packs (shared 45 MB, one pack per level 3-21 MB,
   zip as base64 in a script) + APK + README, instead of one 158 MB page. The page loads the shared pack and the
-  level being played; it keeps at most two level packs. `--single-page` keeps the old form; nothing was removed.
+  level being played; it keeps at most two level packs. The one-page build (`engine/standalone.mjs`) was retired afterwards (owner); it is in git history and Claude's backup.
 - Checked over HTTP: Ruined Village and Wartok Canyons start, only their packs load, village → book → village →
   Wartok reuses and drops packs as planned, 0 console errors, 0 404s. Not yet checked: double-click (file://) on PC
   and the APK on a phone.

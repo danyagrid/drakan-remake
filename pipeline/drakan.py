@@ -10,7 +10,6 @@
     python pipeline/drakan.py all               export + check + engine build
     python pipeline/drakan.py release           ready-to-play game for PC and Android -> pipeline/dist/drakan_remake_v<version>/
                                                 (index.html + assets/ + data/ packs, one per level, loaded on demand)
-    python pipeline/drakan.py release --single-page   the older form: the whole game in one big .html page
     python pipeline/drakan.py release --game-version 0.2.0 --no-export   the same, named as another version
 
 The game disc image is found in this order: --mdx, the environment variable DRAKAN_MDX, then Drakan/DRAKAN.mdx in the
@@ -187,32 +186,6 @@ def free_folder(base):
     return path
 
 
-README_PAGE = """DRAKAN REMAKE {version} (export v{export}) - PC AND ANDROID
-
-Contains original game files. Keep it private: do not upload or share it publicly.
-
-FILES
-  {html}   the whole game in one page: PC (any modern browser) and phones
-  {apk}    the same game as an Android app (Android 7.0 or newer)
-
-PLAY ON PC (Windows, Linux, macOS)
-  Open {html} with Chrome, Edge or Firefox (double-click, or drag it into the browser window).
-  No internet and no installation needed. Loading takes a few seconds. Click to start; F1 lists the keys.
-  If the browser refuses the file, run in this folder:  python -m http.server 8000
-  and open http://127.0.0.1:8000/{html}   (Ctrl+C stops the server)
-
-PLAY ON ANDROID
-  Copy {apk} to the phone and tap it to install (allow "install unknown apps" for your Files app once).
-  Turn the phone sideways and tap to play. Or open {html} in Chrome on the phone.
-  The game is about {mb} MB in memory: older phones may need a moment, or may run out of memory.
-  Updates install over an older Drakan Remake app and keep its saves.
-
-LEVELS
-  {levels}
-  Saves stay in the browser or app that made them. Test cheats: add ?cheats to the page address.
-"""
-
-
 README_SITE = """DRAKAN REMAKE {version} (export v{export}) - PC AND ANDROID
 
 Contains original game files. Keep it private: do not upload or share it publicly.
@@ -269,15 +242,12 @@ def make_site(out, levels, bundle):
 
 
 def cmd_release(a):
-    """Export, check, build, then one universal page + Android app + README in a new versioned folder."""
+    """Export, check, build, then the release folder (page, engine, data packs) + Android app + README."""
     version = release_version(a.game_version)
     levels = [l.replace(" ", "_") for l in a.level] if a.level else LEVELS
     unknown = sorted(set(levels) - set(LEVELS))
     if unknown:
         sys.exit("unknown level id: %s (known: %s)" % (", ".join(unknown), ", ".join(LEVELS)))
-    node = shutil.which("node")
-    if not node:
-        sys.exit("node not found: install Node.js 18 or newer (https://nodejs.org), then run this again")
     if a.no_export:
         bundle = bundle_arg(a.bundle)
         if cmd_check(argparse.Namespace(bundle=str(bundle))):
@@ -295,37 +265,7 @@ def cmd_release(a):
     code = a.version_code or major * 1000000 + minor * 10000 + patch * 100 + min(export, 99)
     out = free_folder(inside(a.release_dir, "--release-dir") / ("drakan_remake_v" + version))
     name = out.name
-    if not a.single_page:
-        return release_site(a, out, name, version, export, code, levels, bundle)
-    html, apk = out / (name + ".html"), out / (name + ".apk")
-    data = free_zip(PIPELINE / "tmp" / (name + "_data.zip"))  # this run's own work file, removed at the end
-
-    print("\nrelease %s (export v%d, Android code %d): %d levels" % (version, export, code, len(levels)))
-    cmd = [sys.executable, PIPELINE / "android" / "slim_bundle.py", "--bundle", bundle, "--zip-out", data]
-    for level in levels:
-        cmd += ["--level", level]
-    if run(cmd):
-        return 1
-    out.mkdir(parents=True)
-    if run([node, "standalone.mjs", data, html], cwd_dir=ROOT / "engine"):
-        return 1
-    if run([sys.executable, PIPELINE / "android" / "build_apk.py", "--html", html, "--key", inside(a.key, "--key"),
-            "--out", apk, "--version-code", code, "--version-name", version]):
-        return 1
-    (out / "README.txt").write_text(README_PAGE.format(
-        version=version, export=export, html=html.name, apk=apk.name, mb=round(html.stat().st_size / 1e6),
-        levels=", ".join(levels)), encoding="utf-8", newline="\r\n")
-    data.unlink()
-    if a.zip:
-        target = free_zip(out.with_name(name + ".zip"))  # not with_suffix: 0.1.0-pre-alpha has dots
-        import zipfile
-        with zipfile.ZipFile(target, "w", zipfile.ZIP_STORED) as z:  # html and apk are already packed
-            for f in sorted(out.iterdir()):
-                z.write(f, "%s/%s" % (name, f.name))
-        print("shareable zip:", target.relative_to(ROOT))
-    print("\nready: %s\n  %s  (PC and phones)\n  %s  (Android app)\n  README.txt" % (
-        out.relative_to(ROOT), html.name, apk.name))
-    return 0
+    return release_site(a, out, name, version, export, code, levels, bundle)
 
 
 def release_site(a, out, name, version, export, code, levels, bundle):
@@ -405,7 +345,6 @@ def main():
     p.add_argument("--game-version", default="current",
                    help="game version of the release: 'current' (default, from engine/package.json) or e.g. 0.2.0")
     p.add_argument("--no-export", action="store_true", help="reuse an existing bundle (--bundle, default the newest)")
-    p.add_argument("--single-page", action="store_true", help="the older form: one big .html page with all data inside")
     p.add_argument("--bundle", help="with --no-export: the bundle to use")
     p.add_argument("--release-dir", default=str(DIST), help="where the release folder goes (default pipeline/dist)")
     p.add_argument("--key", default=str(PIPELINE / "tmp" / "apk_signing_key.json"),

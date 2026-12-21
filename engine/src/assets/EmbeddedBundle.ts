@@ -1,13 +1,11 @@
 /**
- * Release builds without a server. Two forms, both answered on EMBEDDED_BASE so the asset provider stays the same:
- * - single page: export_vN.zip as base64 inside the page (element #embedded-bundle);
- * - release folder: data packs (pipeline/android/make_packs.py). data/index.js says which pack holds each file;
- *   a pack (a zip as base64 in a <script> file) is loaded by a script tag the first time one of its files is asked
- *   for. Script tags work from file://, in the Android app's assets and over HTTP, where fetch() of neighbouring
- *   files does not. The shared pack stays; of the level packs only the last MAX_LEVEL_PACKS used are kept.
+ * Release folder (pipeline/drakan.py release): data packs made by pipeline/android/make_packs.py, answered on
+ * EMBEDDED_BASE so the asset provider stays the same. data/index.js says which pack holds each file; a pack (a zip
+ * as base64 in a <script> file) is loaded by a script tag the first time one of its files is asked for. Script tags
+ * work from file://, in the Android app's assets and over HTTP, where fetch() of neighbouring files does not.
+ * The shared pack stays; of the level packs only the last MAX_LEVEL_PACKS used are kept.
  */
 const EMBEDDED_BASE = 'https://embedded.invalid/';
-const ELEMENT_ID = 'embedded-bundle';
 
 interface ZipEntry {
   method: number;
@@ -182,36 +180,8 @@ function installPackedBundle(index: PackIndex): string {
   return EMBEDDED_BASE;
 }
 
-/** Returns the asset base URL for release builds (single page or data packs), or undefined for normal builds. */
+/** Returns the asset base URL for release builds (data packs), or undefined for normal builds. */
 export function installEmbeddedBundle(): string | undefined {
   const index = (window as PackWindow).__drakanPackIndex;
-  if (index && index.format === 1) {
-    return installPackedBundle(index);
-  }
-  const element = document.getElementById(ELEMENT_ID);
-  if (!element) {
-    return undefined;
-  }
-  const data = decodeBase64((element.textContent ?? '').trim());
-  element.remove();
-  const entries = readDirectory(data);
-  const prefix = `${EMBEDDED_BASE}export/`;
-  const networkFetch = window.fetch.bind(window);
-
-  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (!url.startsWith(EMBEDDED_BASE)) {
-      return networkFetch(input, init);
-    }
-    const name = url.startsWith(prefix) ? url.slice(prefix.length) : '';
-    const entry = entries.get(name);
-    if (!entry) {
-      return new Response(null, { status: 404 });
-    }
-    if (init?.method === 'HEAD') {
-      return new Response(null, { status: 200, headers: mimeOf(name) });
-    }
-    return answer(data, entry, name);
-  };
-  return EMBEDDED_BASE;
+  return index && index.format === 1 ? installPackedBundle(index) : undefined;
 }

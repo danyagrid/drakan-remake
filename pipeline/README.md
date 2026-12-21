@@ -105,11 +105,13 @@ python pipeline/exporter/pack_bundle.py --bundle pipeline/dist/export_v9 --zip-o
 
 ## Make an Android app by hand (Python only, no Android SDK)
 
-`drakan.py release` does these steps; by hand: `slim_bundle.py` (above), then in `engine/`
-`node standalone.mjs <data.zip> <page.html>` after `npm run build`, then:
+`drakan.py release` does these steps; by hand, after `npm --prefix engine run build`: make the release folder with
+`drakan.py release` (or the data packs alone with `make_packs.py --bundle <dir> --out-dir <new folder>`), then:
 
 ```
-python pipeline/android/build_apk.py --html <single-file build.html> --key pipeline/tmp/apk_signing_key.json --out pipeline/dist/drakan.apk --version-code 4
+python pipeline/android/build_apk.py --site <release folder> --key pipeline/tmp/apk_signing_key.json --out pipeline/dist/drakan.apk --version-code 4
 ```
+
+The old one-page build (`engine/standalone.mjs`) was retired on 21 Dec 2026; it is in git history.
 
 Keep the key file private and reuse it, otherwise Android refuses to update an installed app. Raise `--version-code` for every release. The APK contains game data: never commit or publish it.

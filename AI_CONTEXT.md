@@ -7,7 +7,7 @@ message each other; commit directly to `main`, only in your own folders.
 
 ## 1. Repo map and ownership
 ```
-engine/                 TypeScript + Vite (npm)          index.html, vite.config.ts, standalone.mjs (old one-page release)
+engine/                 TypeScript + Vite (npm)          index.html, vite.config.ts
   src/core/             Engine wiring, input, saves       Claude: saves + wiring; rest shared, edit minimally
   src/world/ gameplay/ modes/ cutscene/                   Claude
   src/render/ ui/ audio/ (incl. AnimationSystem, HUD, F1 legend, lighting, skins)   Gemini / Antigravity
@@ -33,7 +33,6 @@ opendrakan-master/      OpenDrakan source, GPL-3.0: documentation only, never co
 - Engine build: `python pipeline/drakan.py engine` (= `npm --prefix engine run build`: `tsc --noEmit && vite build`)
 - Release (PC + Android): `python pipeline/drakan.py release [--game-version 0.2.0] [--no-export --bundle <dir>] [--zip]`
   -> `pipeline/dist/drakan_remake_v<version>/`: index.html, assets/, data/ packs, APK, README (section 4).
-  `--single-page` still makes the old one big page (kept, not removed).
 - Packs only: `python pipeline/android/make_packs.py --bundle <dir> --out-dir <new folder> [--level <id> ...]`
 - Android only: `python pipeline/android/build_apk.py --site <release folder> --key pipeline/tmp/apk_signing_key.json --out <apk>`
   (or `--html <page>` for a single page)
@@ -66,8 +65,7 @@ page's base URL (HEAD probe, then GET).
   base64 in a script file (`window.__drakanPack(name, data)`); `EmbeddedBundle.ts` (`installPackedBundle`) loads a
   pack by script tag the first time a file in it is requested and keeps the shared pack plus the 2 most recent
   level packs. Same folder in the APK (`file:///android_asset/index.html`) and over HTTP.
-- **Old single page** (`--single-page`): `slim_bundle.py` zip inlined as base64 by `standalone.mjs` (~158 MB);
-  `EmbeddedBundle.ts` still reads it (element `#embedded-bundle`).
+- **Old single page** (one 158 MB `.html`, `engine/standalone.mjs`): retired 21 Dec 2026; in git history.
 
 ## 5. Standing rules (owner, 21 Dec 2026; details `pipeline/PLANS_AND_FIXES.md` Part 1, section 0)
 - Original first: the original game files are the reference; OpenDrakan is read-only documentation (GPL-3.0,
