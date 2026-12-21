@@ -51,7 +51,7 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
      22.8 s (taking the sword) and 25.8 s in 1.1, Delon 17.7 s, villagers 18.3 s and Heuge Y4 21 s in 1.2a. Cause
      likely: our hard switch; how the original treats blend 0 is still to check.
   6. Sunk into the ground: Rynn crouching in 1.1 (40-50 s, 0.4 m, seen on screen); guards in 1.2a from ~29 s
-     (0.45 m), Heuge Y4 8.8-9.7 s (1.2 m), Mvillager 2 (0.5 m). Cause guessed: missing vertical root motion (3).
+     (0.45 m; seen on screen: Heuge P5 at 35 s runs on the spot inside a house, legs through the floor), Heuge Y4 8.8-9.7 s (1.2 m), Mvillager 2 (0.5 m). Cause guessed: missing vertical root motion (3).
   7. Floating (not yet seen on screen; may stand on roofs or carts): Mining slave 3.5 m most of 1.2a, Heuge Y3 8.5 m
      at 15-17 s, Fvillager1 0.8 m at 30-52 s, two Wartoks 0.6 m.
   8. Body snaps back 0.5-1.3 m at clip ends: Rynn 19.6 s (1.1), Mining slave 33.8 s and villagers 33.7 s (1.2a),
