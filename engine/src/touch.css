@@ -1,0 +1,227 @@
+/* Touch controls and phone layout. Everything here depends on <html class="touch">, except the start screen. */
+.start-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  border: 0;
+  background: #070b12;
+  color: #e5ecf5;
+  font-family: var(--font-ui);
+  font-size: 18px;
+}
+
+.start-screen strong {
+  font-size: 34px;
+  letter-spacing: 0.08em;
+}
+
+.touch,
+.touch body,
+.touch #app {
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.touch-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  touch-action: none;
+}
+
+.touch-layer.hidden,
+.touch-btn.hidden {
+  display: none;
+}
+
+.touch-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  touch-action: none;
+}
+
+.touch-zone-move {
+  left: 0;
+  width: 42%;
+}
+
+.touch-zone-look {
+  right: 0;
+  width: 58%;
+}
+
+.touch-stick {
+  position: absolute;
+  left: calc(env(safe-area-inset-left) + 96px);
+  top: calc(100% - 96px);
+  width: 112px;
+  height: 112px;
+  margin: -56px 0 0 -56px;
+  border: 2px solid rgba(229, 236, 245, 0.35);
+  border-radius: 50%;
+  background: rgba(8, 12, 20, 0.3);
+  pointer-events: none;
+  opacity: 0.55;
+}
+
+.touch-stick.active {
+  opacity: 1;
+}
+
+.touch-knob {
+  position: absolute;
+  inset: 31px;
+  border-radius: 50%;
+  background: rgba(229, 236, 245, 0.55);
+}
+
+.touch-btn {
+  position: absolute;
+  width: 62px;
+  height: 62px;
+  padding: 0;
+  border: 2px solid rgba(229, 236, 245, 0.4);
+  border-radius: 50%;
+  background: rgba(8, 12, 20, 0.5);
+  color: #f1f5f9;
+  font: 600 12px var(--font-ui);
+  touch-action: none;
+  user-select: none;
+}
+
+.touch-btn.active,
+.touch-btn.small:active {
+  background: rgba(148, 163, 184, 0.65);
+}
+
+.touch-actions {
+  position: absolute;
+  right: calc(env(safe-area-inset-right) + 18px);
+  bottom: calc(env(safe-area-inset-bottom) + 16px);
+  width: 236px;
+  height: 214px;
+  pointer-events: none;
+}
+
+.touch-actions .touch-btn {
+  pointer-events: auto;
+}
+
+.touch-btn.attack {
+  right: 0;
+  bottom: 0;
+  width: 88px;
+  height: 88px;
+  background: rgba(159, 18, 57, 0.6);
+  font-size: 14px;
+}
+
+.touch-btn.jump {
+  right: 100px;
+  bottom: 0;
+}
+
+.touch-btn.dodge {
+  right: 88px;
+  bottom: 72px;
+}
+
+.touch-btn.block {
+  right: 12px;
+  bottom: 100px;
+}
+
+.touch-btn.potion {
+  right: 174px;
+  bottom: 0;
+}
+
+.touch-btn.interact {
+  right: 162px;
+  bottom: 84px;
+  border-color: #f59e0b;
+  background: rgba(180, 100, 10, 0.75);
+}
+
+.touch-menu {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 8px);
+  right: calc(env(safe-area-inset-right) + 12px);
+  display: flex;
+  gap: 6px;
+}
+
+.touch-btn.small {
+  position: static;
+  width: auto;
+  height: 36px;
+  padding: 0 10px;
+  border-width: 1px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.touch-btn.skip {
+  position: fixed;
+  right: calc(env(safe-area-inset-right) + 20px);
+  bottom: calc(env(safe-area-inset-bottom) + 16px);
+  z-index: 25;
+  width: 92px;
+  height: 46px;
+  border-radius: 10px;
+  pointer-events: auto;
+  font-size: 15px;
+}
+
+/* HUD: free the thumb areas, drop keyboard hints and costly blur. */
+.touch #hud-root * {
+  backdrop-filter: none;
+}
+
+.touch .hud-badge,
+.touch .hud-prompt,
+.touch .hud-potion-hint,
+.touch .hud-interact-key,
+.touch .cutscene-skip-hint {
+  display: none !important;
+}
+
+.touch .hud-status-cluster {
+  top: calc(env(safe-area-inset-top) + 8px);
+  bottom: auto;
+  left: calc(env(safe-area-inset-left) + 12px);
+  align-items: center;
+  transform: scale(0.8);
+  transform-origin: top left;
+}
+
+.touch .hud-objectives {
+  top: calc(env(safe-area-inset-top) + 88px);
+  left: calc(env(safe-area-inset-left) + 12px);
+  max-height: calc(100% - 100px);
+  overflow: hidden;
+}
+
+.touch .hud-debug {
+  top: calc(env(safe-area-inset-top) + 52px);
+  right: calc(env(safe-area-inset-right) + 270px);
+  font-size: 9px;
+  pointer-events: none;
+}
+
+.touch .hud-interact {
+  bottom: 20px;
+}
+
+.touch .hud-oxygen {
+  top: 92px;
+  bottom: auto;
+}

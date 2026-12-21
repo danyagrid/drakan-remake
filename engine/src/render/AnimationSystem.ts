@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
-export type LocomotionAnimState = 'idle' | 'walk' | 'run' | 'swim';
+/** jump: taking off; fall: in the air; climb: on a ladder (speed sign = up or down). */
+export type LocomotionAnimState = 'idle' | 'walk' | 'run' | 'swim' | 'jump' | 'fall' | 'climb';
 export type ActionAnimState =
   | 'attack_1'
   | 'attack_2'
@@ -8,6 +9,7 @@ export type ActionAnimState =
   | 'dodge'
   | 'hit'
   | 'lunge'
+  | 'land'
   | 'death';
 export type AnimState = LocomotionAnimState | ActionAnimState | 'block';
 
@@ -59,6 +61,7 @@ const ONE_SHOT_STATES = new Set<AnimState>([
   'dodge',
   'hit',
   'lunge',
+  'land',
   'death',
 ]);
 
@@ -74,7 +77,16 @@ function mapClipsToActions(
     const name = clip.name.toLowerCase();
     const action = mixer.clipAction(clip);
 
-    if (name.includes('death') || name.includes('die')) {
+    if (name === 'jump' || name === 'land') {
+      // The original take-off and landing of Rynn: played once, holding the last frame until the next state.
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = true;
+      mapped[name] = action;
+    } else if (name === 'in_air' || name === 'fall' || name === 'fall_loop') {
+      mapped.fall = action;
+    } else if (name === 'climb') {
+      mapped.climb = action;
+    } else if (name.includes('death') || name.includes('die')) {
       action.setLoop(THREE.LoopOnce, 1);
       action.clampWhenFinished = true;
       mapped.death = action;
@@ -234,6 +246,27 @@ export class AnimationSystem {
     }
   }
 
+  /** Show an actor already dead: the death clip on its last frame, without playing it (corpses placed by the level). */
+  poseDead(id: string): void {
+    const entry = this.actors.get(id);
+    if (!entry) {
+      return;
+    }
+    this.playAction(id, 'death', 0.05);
+    const action = entry.activeMixerAction;
+    if (entry.mixer && action) {
+      action.stopFading();
+      action.setEffectiveWeight(1);
+      for (const other of Object.values(entry.clipActions)) {
+        if (other && other !== action) {
+          other.stop();
+        }
+      }
+      action.time = action.getClip().duration;
+      entry.mixer.update(0);
+    }
+  }
+
   update(dt: number): void {
     const count = this.actorList.length;
     for (let i = 0; i < count; i += 1) {
@@ -297,6 +330,8 @@ export class AnimationSystem {
       nextAction = entry.clipActions.attack_1;
     } else if (!nextAction && desiredState === 'run') {
       nextAction = entry.clipActions.walk;
+    } else if (!nextAction && (desiredState === 'jump' || desiredState === 'fall')) {
+      nextAction = entry.clipActions.fall ?? entry.clipActions.idle;
     } else if (!nextAction && desiredState === 'swim') {
       nextAction = entry.clipActions.walk ?? entry.clipActions.idle;
     } else if (!nextAction) {
@@ -308,11 +343,19 @@ export class AnimationSystem {
     }
 
     if (!forceRestart && entry.activeMixerAction === nextAction && entry.activeClipState === desiredState) {
+      if (desiredState === 'climb') {
+        nextAction.timeScale = entry.speedNorm; // hands and feet move only while she climbs; backwards going down
+      }
       return;
     }
 
     const fadeSec = ONE_SHOT_STATES.has(desiredState) ? 0.08 : 0.16;
     nextAction.reset();
+    // One-shot clips are fitted to the gameplay duration, but never slower than recorded or over 2.5x.
+    nextAction.timeScale =
+      ONE_SHOT_STATES.has(desiredState) && desiredState !== 'death'
+        ? Math.min(2.5, Math.max(1, nextAction.getClip().duration / entry.actionDuration))
+        : 1;
     nextAction.fadeIn(fadeSec).play();
 
     if (entry.activeMixerAction && entry.activeMixerAction !== nextAction) {

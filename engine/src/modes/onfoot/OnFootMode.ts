@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { applySkin } from '../../render/Skins';
+import { findLadder, LADDER_HANG_DISTANCE, type LadderContact, type LadderDef } from '../../gameplay/Ladders';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { AudioManager } from '../../audio/AudioManager';
 import type { EventBus } from '../../core/EventBus';
 import type { InputManager, MouseDelta } from '../../core/InputManager';
@@ -18,6 +21,8 @@ import type { WorldManager } from '../../world/WorldManager';
 import type { IControlMode } from '../ControlModeManager';
 
 const CAPSULE_RADIUS = 0.35;
+/** Metres between two footsteps when running (estimate: one step per run-cycle half). */
+const STEP_LENGTH = 1.6;
 const CAPSULE_HEIGHT = 1.75;
 const HEAD_HEIGHT = 1.62;
 const SWIM_ENTER_DEPTH = 1.05;
@@ -27,6 +32,11 @@ const PIVOT_HEIGHT = 1.45;
 const DODGE_DURATION = 0.3;
 const COYOTE_TIME = 0.1;
 const JUMP_BUFFER_TIME = 0.1;
+/** Metres per second up or down a ladder. */
+const CLIMB_SPEED = 1.7;
+const DOWN = new THREE.Vector3(0, -1, 0);
+/** Off the ground this long without jumping (a ledge, not a step down a stair) before she shows the in-air pose. */
+const AIR_POSE_DELAY = 0.25;
 const MOUSE_SENSITIVITY = 0.0028;
 const ZOOM_MIN = 2.4;
 const ZOOM_MAX = 6.5;
@@ -81,6 +91,18 @@ export class OnFootMode implements IControlMode {
   private dodgeCooldownTimer = 0;
   private coyoteTimer = 0;
   private jumpBufferTimer = 0;
+  private ladders: LadderDef[] = [];
+  private readonly _ladderProbe = new THREE.Vector3();
+  private readonly _ladderHit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
+  /** Dev cheat (dev/Cheats.ts): fly through walls. */
+  noClip = false;
+  /** The ladder she is on, or null. */
+  private climb: LadderContact | null = null;
+  /** -1..1: how fast she climbs (for the clip speed). */
+  private climbRate = 0;
+  /** Time off the ground, and whether that began with a jump (for the jump, in-air and landing clips). */
+  private airTime = 0;
+  private jumped = false;
   private blocking = false;
   private dead = false;
   private locomotionState: PlayerLocomotionState = 'ground';
@@ -226,8 +248,91 @@ export class OnFootMode implements IControlMode {
     this.scene.add(this.avatarGroup);
   }
 
+  private avatarClips: THREE.AnimationClip[] | undefined;
+  private handNode: THREE.Object3D | null = null;
+  private avatarBody: THREE.Object3D | null = null;
+  private heldWeapon: THREE.Object3D | null = null;
+  private heldWeaponId: string | null = null;
+  private weaponLoader: ((id: string) => Promise<THREE.Object3D | null>) | null = null;
+
+  /** Replace the capsule with the skinned character. The capsule stays when the model is missing. */
+  useCharacterModel(gltf: GLTF, loadWeapon: (id: string) => Promise<THREE.Object3D | null>): void {
+    for (const child of this.bodyPivot.children) {
+      child.visible = false;
+    }
+    gltf.scene.traverse((child) => {
+      child.castShadow = true;
+      child.frustumCulled = false;
+    });
+    this.bodyPivot.add(gltf.scene);
+    this.avatarClips = gltf.animations;
+    this.avatarBody = gltf.scene;
+    this.handNode = gltf.scene.getObjectByName('weapon_r') ?? null;
+    this.weaponLoader = loadWeapon;
+  }
+
+  /** Change the visible body. Every body shares the skeleton's node names, so the clips keep working. */
+  /** Rynn's look (render/Skins.ts); kept when she changes armour. */
+  setSkin(skin: string): void {
+    this.skin = skin;
+    if (this.avatarBody) {
+      applySkin(this.avatarBody, 'rynn', skin);
+    }
+  }
+
+  private skin = 'original';
+
+  wearBody(gltf: GLTF): void {
+    if (!this.avatarClips || this.avatarBody === gltf.scene) {
+      return;
+    }
+    gltf.scene.traverse((child) => {
+      child.castShadow = true;
+      child.frustumCulled = false;
+    });
+    this.avatarBody?.removeFromParent();
+    this.avatarBody = gltf.scene;
+    applySkin(gltf.scene, 'rynn', this.skin);
+    this.bodyPivot.add(gltf.scene);
+    this.handNode = gltf.scene.getObjectByName('weapon_r') ?? null;
+    if (this.heldWeapon) {
+      this.handNode?.add(this.heldWeapon);
+    }
+    this.registerAnimation();
+  }
+
+  /** The body and clips that FlightMode puts into the saddle. */
+  getRider(): { body: THREE.Object3D; clips: readonly THREE.AnimationClip[] } | null {
+    return this.avatarBody && this.avatarClips ? { body: this.avatarBody, clips: this.avatarClips } : null;
+  }
+
+  faceTowards(dx: number, dz: number): void {
+    this.facingYaw = Math.atan2(-dx, -dz);
+  }
+
+  isSafeGround(): boolean {
+    return this.grounded && !this.inWater && !this.dead && this.dodgeTimer <= 0;
+  }
+
+  private holdWeapon(weaponId: string | null): void {
+    if (weaponId === this.heldWeaponId) {
+      return;
+    }
+    this.heldWeaponId = weaponId;
+    this.heldWeapon?.removeFromParent();
+    this.heldWeapon = null;
+    if (weaponId && this.weaponLoader) {
+      void this.weaponLoader(weaponId).then((model) => {
+        if (model && this.heldWeaponId === weaponId) {
+          this.heldWeapon = model;
+          this.handNode?.add(model);
+        }
+      });
+    }
+  }
+
   registerAnimation(): void {
-    this.animationSystem.registerActor('player', this.avatarGroup, undefined, {
+    this.animationSystem.registerActor('player', this.avatarGroup, this.avatarClips, {
       bodyPivot: this.bodyPivot,
       weaponPivot: this.weaponPivot,
       capeMesh: this.capeMesh,
@@ -235,6 +340,10 @@ export class OnFootMode implements IControlMode {
   }
 
   setEquippedWeaponVisual(weaponId: string | null): void {
+    if (this.handNode) {
+      this.holdWeapon(weaponId);
+      return;
+    }
     if (!weaponId) {
       this.weaponPivot.visible = false;
       return;
@@ -257,6 +366,9 @@ export class OnFootMode implements IControlMode {
     this.feetPos.set(spawn.position[0], spawn.position[1], spawn.position[2]);
     this.prevFeetPos.copy(this.feetPos);
     this.velocity.set(0, 0, 0);
+    this.climb = null;
+    this.airTime = 0;
+    this.jumped = false;
     this.facingYaw = spawn.rotationY;
     this.prevFacingYaw = spawn.rotationY;
     this.cameraYaw = spawn.rotationY;
@@ -381,11 +493,13 @@ export class OnFootMode implements IControlMode {
     const wantForward = this.dead
       ? 0
       : (this.input.isKeyDown('KeyW') || this.input.isKeyDown('ArrowUp') ? 1 : 0) -
-        (this.input.isKeyDown('KeyS') || this.input.isKeyDown('ArrowDown') ? 1 : 0);
+        (this.input.isKeyDown('KeyS') || this.input.isKeyDown('ArrowDown') ? 1 : 0) +
+        this.input.getTouchMoveY();
     const wantRight = this.dead
       ? 0
       : (this.input.isKeyDown('KeyD') || this.input.isKeyDown('ArrowRight') ? 1 : 0) -
-        (this.input.isKeyDown('KeyA') || this.input.isKeyDown('ArrowLeft') ? 1 : 0);
+        (this.input.isKeyDown('KeyA') || this.input.isKeyDown('ArrowLeft') ? 1 : 0) +
+        this.input.getTouchMoveX();
 
     this._camForward.set(-Math.sin(this.cameraYaw), 0, -Math.cos(this.cameraYaw));
     this._camRight.set(Math.cos(this.cameraYaw), 0, -Math.sin(this.cameraYaw));
@@ -432,9 +546,36 @@ export class OnFootMode implements IControlMode {
       this.dodgeCooldownTimer = Math.max(0, this.dodgeCooldownTimer - dt);
     }
 
-    if (this.swimming) {
+    if (this.noClip) {
+      const up = (this.input.isKeyDown('Space') ? 1 : 0) - (this.input.isKeyDown('KeyC') ? 1 : 0);
+      const speed = this.input.isKeyDown('ShiftLeft') ? 4 : 14;
+      this.feetPos.addScaledVector(this._moveInput, speed * dt);
+      this.feetPos.y += up * speed * dt;
+      this.velocity.set(0, 0, 0);
+      this.climb = null;
+      this.grounded = true;
+      if (inputLenSq > 1e-5) {
+        this.facingYaw = Math.atan2(-this._moveInput.x, -this._moveInput.z);
+      }
+      return;
+    }
+    if (!this.climb && !this.swimming && !this.dead && this.ladders.length > 0) {
+      this.climb = findLadder(
+        this.ladders, this.feetPos.x, this.feetPos.y, this.feetPos.z,
+        this._moveInput.x, this._moveInput.z, !this.grounded && this.velocity.y < -1,
+      );
+      if (this.climb && this.grounded && this.climb.up > 0.8) {
+        // Walking onto it from the ledge above: hang on the rung face and climb down.
+        this.climb.side = -this.climb.side;
+      }
+    }
+    if (this.climb && !this.dead) {
+      this.stepClimbing(dt, wantForward);
+    } else if (this.swimming) {
+      this.climb = null;
       this.stepSwimming(dt, inputLenSq > 1e-5);
     } else {
+      this.climb = null;
       this.stepOnGround(dt, inputLenSq > 1e-5);
     }
 
@@ -456,14 +597,68 @@ export class OnFootMode implements IControlMode {
           ? Math.hypot(this.velocity.x, this.velocity.y, this.velocity.z) / this.balance.swimSpeed.value
           : 0;
         this.animationSystem.setLocomotion('player', 'swim', swimNorm);
+      } else if (this.climb) {
+        this.animationSystem.setLocomotion('player', 'climb', this.climbRate);
+      } else if (!this.grounded && (this.jumped || this.airTime > AIR_POSE_DELAY)) {
+        // Rising after a jump: the take-off clip; otherwise (falling, or off a ledge) the in-air loop.
+        this.animationSystem.setLocomotion('player', this.jumped && this.velocity.y > 0 ? 'jump' : 'fall', 0);
       } else if (this.grounded && horizSpeed > 0.35) {
         const isRunning = horizSpeed > this.balance.walkSpeed.value * 1.15;
+        this.footsteps(dt, isRunning, horizSpeed);
         const speedNorm = this.balance.runSpeed.value > 0 ? horizSpeed / this.balance.runSpeed.value : 0.5;
         this.animationSystem.setLocomotion('player', isRunning ? 'run' : 'walk', speedNorm);
       } else {
         this.animationSystem.setLocomotion('player', 'idle', 0);
       }
     }
+  }
+
+  // -- footsteps ---------------------------------------------------------------
+
+  /** Surface name -> Rynn's footstep sounds, from fx/fx.json "surfaces" (the retail material classes). */
+  private footstepSounds: Record<string, string[]> = {};
+  private stepDistance = 0;
+  private lastStep = '';
+  private readonly _stepHit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
+  private readonly _down = new THREE.Vector3(0, -1, 0);
+  private readonly _stepFrom = new THREE.Vector3();
+
+  setFootstepSounds(table: Record<string, string[]>): void {
+    this.footstepSounds = table;
+  }
+
+  /** As in the original, Rynn's steps are heard when she runs; walking (Shift) is quiet. */
+  private footsteps(dt: number, running: boolean, speed: number): void {
+    if (!running) {
+      this.stepDistance = 0;
+      return;
+    }
+    this.stepDistance += speed * dt;
+    if (this.stepDistance < STEP_LENGTH) {
+      return;
+    }
+    this.stepDistance -= STEP_LENGTH;
+    let surface = 'dirt';
+    if (this.inWater) {
+      surface = 'water';
+    } else {
+      this._stepFrom.copy(this.feetPos).setY(this.feetPos.y + 0.4);
+      this.collisionWorld.raycast(this._stepFrom, this._down, 1.2, this._stepHit);
+      if (this._stepHit.hit && this._stepHit.surface) {
+        surface = this._stepHit.surface;
+      }
+    }
+    const list = this.footstepSounds[surface] ?? this.footstepSounds.dirt;
+    if (!list || list.length === 0) {
+      return;
+    }
+    // Never the same file twice in a row, so steps do not sound like a loop.
+    let pick = list[Math.floor(Math.random() * list.length)];
+    if (pick === this.lastStep && list.length > 1) {
+      pick = list[(list.indexOf(pick) + 1) % list.length];
+    }
+    this.lastStep = pick;
+    this.audioManager.playFile(pick, 0.45, 0.96 + Math.random() * 0.08);
   }
 
   private stepOnGround(dt: number, hasMoveInput: boolean): void {
@@ -474,7 +669,12 @@ export class OnFootMode implements IControlMode {
     const jumpVelocity = this.balance.jumpVelocity.value;
     const gravity = this.balance.gravity.value;
 
-    const shiftHeld = !this.dead && (this.input.isKeyDown('ShiftLeft') || this.input.isKeyDown('ShiftRight'));
+    // As in the original: Rynn runs by default, holding Shift walks.
+    // On touch the stick decides: pushed far runs, a little walks.
+    const walkHeld = this.input.isKeyDown('ShiftLeft') || this.input.isKeyDown('ShiftRight');
+    const shiftHeld =
+      !this.dead &&
+      (this.input.isTouchMode() ? this.input.isTouchRunning() : !walkHeld);
     const dodgePressed =
       !this.dead &&
       (this.input.wasKeyPressed('AltLeft') ||
@@ -538,6 +738,7 @@ export class OnFootMode implements IControlMode {
     if (!this.blocking && this.jumpBufferTimer > 0 && this.coyoteTimer > 0 && this.dodgeTimer <= 0) {
       this.velocity.y = jumpVelocity;
       this.grounded = false;
+      this.jumped = true;
       this.coyoteTimer = 0;
       this.jumpBufferTimer = 0;
     }
@@ -545,6 +746,7 @@ export class OnFootMode implements IControlMode {
     this.velocity.y -= gravity * dt;
 
     const wasGrounded = this.grounded;
+    const fallSpeed = -this.velocity.y;
     this.feetPos.addScaledVector(this.velocity, dt);
     this.collisionWorld.resolveCapsule(
       this.feetPos,
@@ -556,10 +758,73 @@ export class OnFootMode implements IControlMode {
       this._capsuleResult,
     );
     this.grounded = this._capsuleResult.grounded;
+    if (this.grounded) {
+      if (!wasGrounded && (this.jumped || this.airTime > AIR_POSE_DELAY) && fallSpeed > 2) {
+        this.animationSystem.playAction('player', 'land', 0.3); // knees bend as she lands
+      }
+      this.airTime = 0;
+      this.jumped = false;
+    } else {
+      this.airTime += dt;
+    }
 
     if (this.dodgeTimer <= 0) {
       this.locomotionState = this.grounded ? 'ground' : 'air';
     }
+  }
+
+  /** Set the ladders of the level (level.extras.ladders). */
+  getLadders(): readonly LadderDef[] {
+    return this.ladders;
+  }
+
+  setLadders(ladders: LadderDef[]): void {
+    this.ladders = ladders;
+    this.climb = null;
+  }
+
+  /** Up and down a ladder with forward/back; Space lets go; at the top she climbs onto the ledge behind it. */
+  private stepClimbing(dt: number, wantForward: number): void {
+    const c = this.climb as LadderContact;
+    const { bottom, normal, height } = c.ladder;
+    const rate = Math.max(-1, Math.min(1, wantForward));
+    this.climbRate = rate;
+    c.up += rate * CLIMB_SPEED * dt;
+    const nx = normal[0] * c.side;
+    const nz = normal[2] * c.side;
+    this.velocity.set(0, 0, 0);
+    this.grounded = false;
+    this.airTime = 0;
+    this.jumped = false;
+    this.coyoteTimer = 0;
+    this.facingYaw = Math.atan2(nx, nz); // facing the rungs
+
+    if (this.input.wasKeyPressed('Space')) {
+      this.velocity.set(nx * 3, 2.5, nz * 3); // push off backwards
+      this.jumped = true;
+      this.climb = null;
+      return;
+    }
+    if (rate > 0) {
+      // The strip reaches above the ledge: step over as soon as the feet are at the floor beyond the rungs.
+      const feetY = bottom[1] + c.up;
+      this._ladderProbe.set(bottom[0] - nx * 0.6, feetY + 1.2, bottom[2] - nz * 0.6);
+      this.collisionWorld.raycast(this._ladderProbe, DOWN, 1.6, this._ladderHit);
+      const floorY = this._ladderProbe.y - this._ladderHit.distance;
+      const ledge = this._ladderHit.hit && floorY > bottom[1] + 0.8 && feetY >= floorY - 0.15; // not the floor at the foot
+      if (ledge || c.up >= height) {
+        this.feetPos.set(this._ladderProbe.x, ledge ? floorY + 0.05 : feetY, this._ladderProbe.z);
+        this.climb = null;
+        return;
+      }
+    }
+    if (c.up <= 0 && rate < 0) {
+      this.feetPos.y = bottom[1];
+      this.climb = null;
+      return;
+    }
+    c.up = Math.max(0, c.up);
+    this.feetPos.set(bottom[0] + nx * LADDER_HANG_DISTANCE, bottom[1] + c.up, bottom[2] + nz * LADDER_HANG_DISTANCE);
   }
 
   private stepSwimming(dt: number, hasMoveInput: boolean): void {
@@ -695,6 +960,11 @@ export class OnFootMode implements IControlMode {
     out.oxygen = this.oxygen;
     out.maxOxygen = this.maxOxygen;
     out.speed = Math.hypot(this.velocity.x, this.velocity.y, this.velocity.z);
+  }
+
+  /** Hide the model while a scene shows its own actor in its place. */
+  setHidden(hidden: boolean): void {
+    this.avatarGroup.visible = !hidden;
   }
 
   dispose(): void {

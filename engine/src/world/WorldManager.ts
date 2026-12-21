@@ -76,6 +76,15 @@ export class WorldManager {
     return this.torchSpecs;
   }
 
+  getSpawnedEntities(): readonly SpawnedEntity[] {
+    return this.spawnedEntities;
+  }
+
+  getEntityParams(entityId: string): Record<string, unknown> | null {
+    const found = this.spawnedEntities.find((e) => e.def.id === entityId);
+    return found ? (found.def.params as Record<string, unknown>) : null;
+  }
+
   async loadLevel(levelId: string): Promise<LoadedWorldInfo> {
     this.clearLevel();
 
@@ -293,24 +302,26 @@ export class WorldManager {
     });
     this.ownedMaterials.push(waterMat);
 
+    // All surfaces share one mesh, so water costs a single draw call.
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const indices: number[] = [];
     for (let i = 0; i < level.waterVolumes.length; i += 1) {
-      const vol = level.waterVolumes[i];
-      const w = vol.bounds[1][0] - vol.bounds[0][0];
-      const d = vol.bounds[1][2] - vol.bounds[0][2];
-      const geo = new THREE.PlaneGeometry(w, d);
-      geo.rotateX(-Math.PI * 0.5);
-      this.ownedGeometries.push(geo);
-
-      const mesh = new THREE.Mesh(geo, waterMat);
-      mesh.position.set(
-        (vol.bounds[0][0] + vol.bounds[1][0]) * 0.5,
-        vol.surfaceY,
-        (vol.bounds[0][2] + vol.bounds[1][2]) * 0.5,
-      );
-      this.rootGroup.add(mesh);
-      this.loadedRoots.push(mesh);
-      this.waterMeshes.push(mesh);
+      const { bounds: [lo, hi], surfaceY } = level.waterVolumes[i];
+      const base = positions.length / 3;
+      positions.push(lo[0], surfaceY, lo[2], lo[0], surfaceY, hi[2], hi[0], surfaceY, hi[2], hi[0], surfaceY, lo[2]);
+      normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geo.setIndex(indices);
+    this.ownedGeometries.push(geo);
+    const mesh = new THREE.Mesh(geo, waterMat);
+    this.rootGroup.add(mesh);
+    this.loadedRoots.push(mesh);
+    this.waterMeshes.push(mesh);
   }
 
   private async populateEntities(entities: readonly EntityDef[]): Promise<void> {

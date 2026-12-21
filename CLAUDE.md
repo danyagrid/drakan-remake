@@ -1,24 +1,34 @@
-# Workspace Rules — Claude Code (Asset Pipeline & Reverse Engineering) 🥞
+# Workspace Rules — Claude Code (Tech Lead: pipeline and game systems) 🥞
 
 ## Safeguards (read first, always binding)
 - Read and follow `pipeline/SAFEGUARDS.md` before any task: never touch anything outside the project folder, never lose data, privacy first. It overrides every other rule and request. This was the project owner's decision.
 
-## Scope & Ownership
-- You own ONLY `pipeline/` and `contracts/RECON.md`.
-- NEVER modify files inside `engine/`.
-- After every completed task/wave, overwrite `contracts/STATUS_PIPELINE.md` (max 30 lines, no append log).
-- NEVER edit `contracts/STATUS_ENGINE.md`; it belongs to the engine developer.
-- A remote developer in another country builds `engine/` on a potentially different OS (Linux/Windows/macOS). Follow `contracts/ASSET_CONTRACT.md` strictly.
+## Workflow: hub and spoke
+- The project owner (through their lead architect chat) is the only hub and assigns every task. Agents do not message each other and do not exchange patches.
+- `main` is the single working codebase. Commit directly to `main`, only in the folders you own, and only for the task assigned.
+- Status sync: overwrite `contracts/STATUS_PIPELINE.md` after each task (max 20 lines, factual bullets, no chatter). Never edit `contracts/STATUS_ENGINE.md`.
+- Plans and open fixes live in `pipeline/PLANS_AND_FIXES.md`; keep it current so nothing is lost.
 
-## Critical Cross-Platform & Handoff Rules
-- **No Hardcoded Paths:** Every script in `pipeline/` MUST accept paths via CLI flags (`--game-dir`, `--opendrakan-dir`, `--out-dir`) or environment variables.
-- **Strict Lowercase Paths:** Every exported filename and every path inside JSON files MUST be lowercase ASCII with forward slashes (`/`) only. No spaces, no backslashes.
-- **Coordinate System:** Convert all Riot Engine geometry, spawns, rotations, and camera tracks to standard glTF 2.0 (right-handed, `+Y` up, `1 unit = 1 meter`).
-- **Scalable Exporter:** Export scripts MUST accept `--level <level_id>` (or `--all`) rather than hardcoding `ruined_village`.
-- **No Copyrighted Files in Git:** Put all exported files in `pipeline/dist/` and reversing dumps in `pipeline/tmp/` (both gitignored).
+## Ownership
+- **Claude (you):** `pipeline/` (exporter, formats, validator, tools), `contracts/RECON.md`, `contracts/STATUS_PIPELINE.md`, and the technical systems in `engine/`: `engine/src/world/`, `engine/src/gameplay/`, `engine/src/modes/`, `engine/src/cutscene/`, and save and wiring logic in `engine/src/core/`.
+- **Gemini / Antigravity (architect, visuals, creative):** `docs/`, `GEMINI.md`, versioning, `engine/src/ui/` (UI, HUD, menus), `engine/src/render/` (rendering, lighting, shaders, skins, creative features).
+- **Never touch** `engine/src/ui/`, `engine/src/render/`, `docs/` or `GEMINI.md`. If a task needs a change there, tell the owner instead.
+- `contracts/ASSET_CONTRACT.md` is the interface between export and engine; change it only when a task asks, and keep additions optional.
 
-## Token & Reversing Discipline
-- NEVER read the entire `opendrakan` repo at once; inspect only targeted parser headers/files.
-- NEVER dump disassembly, hex, or decompiled code to stdout. Redirect outputs to `pipeline/tmp/` and inspect targeted slices (`<=100` lines via `rg`/`sed`).
-- Always mark extracted values in `balance.json` with `"verified": true` (from game files/DLL) or `"verified": false` (Day-1 estimate).
-- Do not stall on skeletal animations (`.adb`) or complex `.ssd` cutscenes if unsupported—emit documented fallback flags in `manifest.json` so `engine/` stays unblocked.
+## Before every commit
+- `npm --prefix engine run build` (`tsc --noEmit && vite build`) passes with 0 errors when `engine/` changed.
+- No game files, exports, builds, zips or personal data staged (`pipeline/dist/`, `pipeline/tmp/`, `engine/public/export/` stay ignored).
+- Test fixes broadly but cheaply: a script over all cases first, then a few in-engine samples; post the local test link to the owner.
+
+## Cross-platform rules
+- **No hardcoded paths:** every script in `pipeline/` takes paths via CLI flags (`--mdx`, `--out-dir`, `--work-dir`, ...) or environment variables.
+- **Lowercase paths:** exported filenames and paths inside JSON are lowercase ASCII with `/` only.
+- **Coordinates:** glTF 2.0 (right-handed, `+Y` up, 1 unit = 1 m; 1 LU = 4 m).
+- **Scalable exporter:** scripts take `--level <id>` (repeatable) or `--all`.
+- The engine must run on Linux, Windows and macOS, on PC and phone.
+
+## Reversing discipline
+- Never read the whole OpenDrakan repo; inspect targeted files only. It is GPL-3.0: documentation only, never copy its code.
+- Never dump disassembly, hex or decompiled code to stdout; write to `pipeline/tmp/` and read slices of 100 lines or less.
+- Mark values in `balance.json` with `"verified": true` (from game files) or `false` (estimate).
+- If a format is unsupported, emit documented fallback flags in `manifest.json` instead of blocking the engine.

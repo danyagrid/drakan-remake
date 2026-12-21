@@ -1,6 +1,6 @@
+import type { QuestState } from './SaveSystem';
 import type { EventBus } from '../core/EventBus';
 import type { LevelData, ObjectiveItem } from '../core/types';
-import { formatItemName } from './Inventory';
 
 export class QuestTracker {
   private readonly eventBus: EventBus;
@@ -63,12 +63,13 @@ export class QuestTracker {
         entity.type === 'enemy_scavenger' ||
         entity.type === 'enemy_wartok'
       ) {
-        enemyCount += 1;
+        enemyCount += entity.params.dormant === true || entity.params.startDead === true ? 0 : 1;
       } else if (entity.type === 'trigger' && typeof entity.params.event === 'string') {
-        const label =
-          typeof entity.params.label === 'string' && entity.params.label.trim().length > 0
-            ? entity.params.label.trim()
-            : formatItemName(entity.params.event);
+        // Triggers without a label are internal level logic, not goals for the player.
+        const label = typeof entity.params.label === 'string' ? entity.params.label.trim() : '';
+        if (label.length === 0) {
+          continue;
+        }
         triggerObjectives.push({
           id: `trigger_${entity.id}`,
           label,
@@ -114,6 +115,23 @@ export class QuestTracker {
       this.objectives.push(triggerObjectives[i]);
     }
 
+    this.emitUpdated();
+  }
+
+  getState(): QuestState {
+    return { objectives: this.objectives.map((o) => ({ id: o.id, completed: o.completed, current: o.current })) };
+  }
+
+  applyState(state: QuestState): void {
+    for (const saved of state.objectives) {
+      const obj = this.objectives.find((o) => o.id === saved.id);
+      if (obj) {
+        obj.completed = saved.completed;
+        if (saved.current !== undefined) {
+          obj.current = saved.current;
+        }
+      }
+    }
     this.emitUpdated();
   }
 

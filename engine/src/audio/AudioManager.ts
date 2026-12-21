@@ -51,6 +51,7 @@ export class AudioManager {
     this.onUnlockBound = this.handleUserGesture.bind(this);
     window.addEventListener('pointerdown', this.onUnlockBound, { passive: true });
     window.addEventListener('keydown', this.onUnlockBound, { passive: true });
+    document.addEventListener('visibilitychange', this.onVisibilityBound);
   }
 
   isMuted(): boolean {
@@ -109,6 +110,7 @@ export class AudioManager {
     this.disposed = true;
     window.removeEventListener('pointerdown', this.onUnlockBound);
     window.removeEventListener('keydown', this.onUnlockBound);
+    document.removeEventListener('visibilitychange', this.onVisibilityBound);
     this.buffers.clear();
     this.inflight.clear();
     this.warnedMissing.clear();
@@ -121,6 +123,14 @@ export class AudioManager {
       });
     }
   }
+
+  /** Phones keep playing sound from a hidden app unless the context is suspended. */
+  private readonly onVisibilityBound = (): void => {
+    if (this.ctx) {
+      const change = document.hidden ? this.ctx.suspend() : this.ctx.resume();
+      void change.catch(() => undefined);
+    }
+  };
 
   private handleUserGesture(): void {
     const ctx = this.ensureContext();
@@ -154,6 +164,26 @@ export class AudioManager {
     } catch {
       return null;
     }
+  }
+
+  private readonly files = new Map<string, Promise<AudioBuffer | null>>();
+
+  /** Play any sound of the bundle by its path. */
+  playFile(path: string, volume = 0.8, rate = 1): void {
+    const ctx = this.disposed || this.muted ? null : this.ensureContext();
+    if (!ctx) {
+      return;
+    }
+    let loading = this.files.get(path);
+    if (!loading) {
+      loading = this.assetProvider.loadAudioBuffer(path, ctx).catch(() => null);
+      this.files.set(path, loading);
+    }
+    void loading.then((buffer) => {
+      if (buffer && !this.disposed && !this.muted && this.ctx === ctx) {
+        this.triggerBuffer(ctx, buffer, volume, rate === 1 ? 0.03 : 0, rate);
+      }
+    });
   }
 
   private loadSfx(id: SfxId, ctx: AudioContext): Promise<AudioBuffer | null> {
@@ -196,12 +226,14 @@ export class AudioManager {
     buffer: AudioBuffer,
     volume: number,
     pitchJitter: number,
+    rate = 1,
   ): void {
     if (!this.masterGain) {
       return;
     }
     const source = ctx.createBufferSource();
     source.buffer = buffer;
+    source.playbackRate.value = rate;
     if (pitchJitter > 0) {
       source.playbackRate.value = 1 + (Math.random() * 2 - 1) * pitchJitter;
     }
@@ -212,5 +244,36 @@ export class AudioManager {
     source.connect(gain);
     gain.connect(this.masterGain);
     source.start();
+    this.lastSource = source;
+  }
+
+  private lastSource: AudioBufferSourceNode | null = null;
+
+  /** Like playFile, but the returned function stops the sound (used for voice lines of a skipped scene). */
+  playVoice(path: string, volume = 1): () => void {
+    let stopped = false;
+    let node: AudioBufferSourceNode | null = null;
+    const ctx = this.disposed || this.muted ? null : this.ensureContext();
+    if (ctx) {
+      let loading = this.files.get(path);
+      if (!loading) {
+        loading = this.assetProvider.loadAudioBuffer(path, ctx).catch(() => null);
+        this.files.set(path, loading);
+      }
+      void loading.then((buffer) => {
+        if (buffer && !stopped && !this.disposed && !this.muted && this.ctx === ctx) {
+          this.triggerBuffer(ctx, buffer, volume, 0, 1);
+          node = this.lastSource;
+        }
+      });
+    }
+    return () => {
+      stopped = true;
+      try {
+        node?.stop();
+      } catch {
+        // already ended
+      }
+    };
   }
 }

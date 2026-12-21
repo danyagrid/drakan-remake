@@ -1,0 +1,217 @@
+/* Arokh's health and fire energy, shown while riding. */
+.arokh-hud {
+  position: fixed;
+  left: 50%;
+  bottom: 62px;
+  width: 380px;
+  transform: translateX(-50%);
+  color: #f1f5f9;
+  font: 600 13px var(--font-ui);
+  text-align: center;
+  pointer-events: none;
+}
+
+.arokh-hud i {
+  display: block;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 4px;
+  background: rgba(8, 12, 20, 0.65);
+  overflow: hidden;
+}
+
+.arokh-hud s {
+  display: block;
+  height: 100%;
+  background: #b91c1c;
+}
+
+.arokh-hud .fire s {
+  background: #f59e0b;
+}
+
+.arokh-hud span {
+  display: block;
+  margin-top: 6px;
+  font-weight: 400;
+  font-size: 12px;
+  text-shadow: 0 1px 3px #000;
+}
+
+.touch .arokh-hud span {
+  display: none;
+}
+
+.touch .arokh-hud {
+  width: 220px;
+  top: calc(env(safe-area-inset-top) + 92px);
+  bottom: auto;
+}
+
+/* The original main menu. */
+.main-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.94);
+  color: #e8d9a8;
+  font: 600 18px var(--font-ui);
+}
+
+.main-menu[hidden] {
+  display: none;
+}
+
+.main-menu-board {
+  position: relative;
+  width: min(100vw, 100vh);
+  height: min(100vw, 100vh);
+}
+
+.main-menu-board img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.main-menu-board button {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #fff8, transparent 32%), radial-gradient(circle, var(--idle) 25%, #16142c 100%);
+  cursor: pointer;
+}
+
+.main-menu-board button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.main-menu-board button:not(:disabled):hover,
+.main-menu-board button:focus-visible {
+  outline: 0;
+  background: radial-gradient(circle at 38% 32%, #fffc, transparent 36%), radial-gradient(circle, var(--hover) 30%, #4a0c2e 100%);
+  box-shadow: 0 0 34px var(--hover);
+}
+
+.main-menu-levels {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 12px;
+  width: min(1000px, 100vw);
+  max-height: 100vh;
+  padding: 20px;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+
+.main-menu-levels button {
+  height: 120px;
+  padding: 8px;
+  border: 1px solid #6b5426;
+  border-radius: 6px;
+  background: #14110a center / cover;
+  color: #f4e7bd;
+  font: 600 15px var(--font-ui);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.main-menu-levels .back {
+  grid-column: 1 / -1;
+  height: 44px;
+  align-items: center;
+}
+
+.main-menu-levels button:hover,
+.main-menu-levels button:focus-visible {
+  outline: 0;
+  border-color: #f4c95d;
+}
+
+.main-menu-levels .menu-heading {
+  grid-column: 1 / -1;
+  margin: 8px 0 0;
+  color: #f4c95d;
+  font: 600 14px var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.main-menu-levels .card-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.main-menu-levels .card-text small {
+  color: #cdbb8a;
+  font: 500 12px var(--font-ui);
+}
+
+.main-menu-levels button.empty {
+  background: repeating-linear-gradient(135deg, #14110a 0 12px, #1b170e 12px 24px);
+}
+
+/* Original 3D crystals (MenuCrystals): drawn between the click areas and the picture. */
+.main-menu-board .menu-crystals {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.main-menu-board.with-crystals button,
+.main-menu-board.with-crystals button:not(:disabled):hover,
+.main-menu-board.with-crystals button:focus-visible {
+  background: radial-gradient(circle, #0b0a16 40%, #000 100%);
+}
+.main-menu-board.with-crystals button:disabled {
+  opacity: 1;
+}
+
+/* Hint under the main menu picture: the optional looks. */
+.menu-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 2.5%;
+  transform: translateX(-50%);
+  max-width: 92vw;
+  padding: 6px 14px;
+  border: 1px solid rgba(201, 162, 74, 0.7);
+  border-radius: 3px;
+  background: rgba(20, 12, 6, 0.85);
+  color: #e8d9a8;
+  font: 13px/1.3 Georgia, 'Times New Roman', serif;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  animation: menu-hint-glow 2.4s ease-in-out infinite;
+}
+
+.menu-hint strong {
+  color: #f0b040;
+}
+
+.menu-hint:hover {
+  border-color: #f0c060;
+  color: #fff1c8;
+}
+
+@keyframes menu-hint-glow {
+  0%, 100% { box-shadow: 0 0 4px rgba(240, 160, 60, 0.25); }
+  50% { box-shadow: 0 0 12px rgba(240, 160, 60, 0.6); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-hint { animation: none; }
+}

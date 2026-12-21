@@ -1,0 +1,368 @@
+/*
+ * Retro look of the in-game interface, matching the original main menu: gold frames on black, a book face, and the
+ * retail HUD pictures (menu/icons/1015.png fills, 1021.png claw orb and bars). RetroHud sets body.retro and the
+ * --retro-* picture variables only when the bundle has those pictures; without them the default look stays.
+ */
+body.retro {
+  --panel-bg: rgba(12, 8, 3, 0.84);
+  --panel-border: #8a6a2c;
+  --text-primary: #f1dfa6;
+  --text-muted: #c4a96a;
+  --retro-gold: #d8b25a;
+  --retro-gold-dark: #6b4d17;
+  --retro-face: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Times New Roman', serif;
+}
+
+body.retro #hud-root,
+body.retro .arokh-hud,
+body.retro .hud-death {
+  font-family: var(--retro-face);
+}
+
+/* Shared frame: a dark plate between two gold lines, like the menu's cards. */
+body.retro .hud-objectives,
+body.retro .hud-gear-panel,
+body.retro .hud-badge,
+body.retro .hud-oxygen,
+body.retro .hud-interact,
+body.retro .hud-prompt,
+body.retro .hud-death-card {
+  background:
+    linear-gradient(180deg, rgba(40, 28, 10, 0.55), transparent 40%),
+    var(--panel-bg);
+  border: 2px solid var(--retro-gold-dark);
+  outline: 1px solid rgba(216, 178, 90, 0.55);
+  outline-offset: -5px;
+  border-radius: 3px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.7), inset 0 0 18px rgba(0, 0, 0, 0.8);
+  backdrop-filter: none;
+  color: var(--text-primary);
+}
+
+body.retro .hud-objectives-header,
+body.retro .hud-badge-source,
+body.retro .hud-toast,
+body.retro .hud-prompt,
+body.retro .hud-potion-hint,
+body.retro .hud-interact-key {
+  font-family: var(--retro-face);
+}
+
+body.retro .hud-objectives-header {
+  color: var(--retro-gold);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+body.retro .hud-objective {
+  font-size: 13px;
+}
+
+body.retro .hud-objective.done .hud-objective-mark {
+  color: var(--retro-gold);
+}
+
+body.retro .hud-weapon-name {
+  color: var(--retro-gold);
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+
+body.retro .hud-key-pill,
+body.retro .hud-tag,
+body.retro .hud-armor-pill {
+  border-radius: 2px;
+  border: 1px solid var(--retro-gold-dark);
+  background: #120c04;
+  color: var(--retro-gold);
+  font-family: var(--retro-face);
+}
+
+/* Messages read like the original: gold words with a black edge, no bubble. */
+body.retro .hud-toast {
+  top: 18%;
+  padding: 0;
+  background: none;
+  border: 0;
+  font-size: 19px;
+  letter-spacing: 0.03em;
+  color: #f4e2a8;
+  text-shadow: 0 0 2px #000, 0 2px 6px #000, 0 0 14px rgba(0, 0, 0, 0.9);
+}
+
+body.retro .hud-interact-key {
+  background: linear-gradient(#e9c977, #9a7329);
+  color: #1a1206;
+  border-radius: 2px;
+}
+
+/* --- health: Rynn's red orb held by the gold claw ------------------------------------------- */
+
+body.retro .hud-status-cluster {
+  left: 6px;
+  bottom: 6px;
+  align-items: center;
+}
+
+body.retro .hud-health-orb {
+  width: 192px;
+  height: 182px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+  animation: none;
+}
+
+/* The claw and glass sit on top of the liquid. */
+body.retro .hud-health-orb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: var(--retro-claw) 0 -262px / 512px 512px no-repeat;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.8));
+}
+
+body.retro .hud-health-orb-mask {
+  inset: auto;
+  left: 22px;
+  top: 20px;
+  width: 136px;
+  height: 136px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 45%, #1b0d0b, #050303 80%);
+}
+
+body.retro .hud-health-orb-fill {
+  background:
+    radial-gradient(circle at 38% 30%, rgba(255, 190, 170, 0.35), transparent 45%),
+    radial-gradient(circle at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.55) 100%),
+    var(--retro-red) -600px -440px / 768px 768px repeat;
+  box-shadow: inset 0 3px 6px rgba(255, 210, 190, 0.35);
+}
+
+body.retro .hud-health-orb-sheen {
+  display: none;
+}
+
+body.retro .hud-health-orb-text {
+  z-index: 3;
+  margin-left: -12px;
+  margin-top: -6px;
+}
+
+body.retro .hud-health-orb-value {
+  font-family: var(--retro-face);
+  font-size: 26px;
+  color: #ffe9c2;
+  text-shadow: 0 0 3px #000, 0 2px 4px #000;
+}
+
+body.retro .hud-health-orb-label {
+  display: none;
+}
+
+body.retro .hud-health-orb.low .hud-health-orb-mask {
+  animation: retro-low 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes retro-low {
+  from {
+    box-shadow: 0 0 6px rgba(255, 40, 20, 0.3);
+  }
+  to {
+    box-shadow: 0 0 26px rgba(255, 40, 20, 0.95);
+  }
+}
+
+body.retro .hud-armor-pill {
+  top: 8px;
+  right: 18px;
+}
+
+/* --- air: the original glass bar, lying down ----------------------------------------------- */
+
+body.retro .hud-oxygen-track {
+  height: 10px;
+  border: 1px solid var(--retro-gold-dark);
+  border-radius: 5px;
+  background: #050a0c;
+}
+
+body.retro .hud-oxygen-fill {
+  background: linear-gradient(180deg, #d6f3ff, #4aa3c7 60%, #1d5670);
+}
+
+/* --- Arokh: health and fire as gold-framed bars -------------------------------------------- */
+
+body.retro .arokh-hud b {
+  color: var(--retro-gold);
+  font-size: 16px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 4px #000;
+}
+
+body.retro .arokh-hud i {
+  height: 10px;
+  border: 1px solid var(--retro-gold-dark);
+  border-radius: 2px;
+  background: #0b0703;
+}
+
+body.retro .arokh-hud s {
+  background: linear-gradient(180deg, #ff6a4a, #a3140a 60%, #5a0804);
+}
+
+body.retro .arokh-hud .fire s {
+  background: linear-gradient(180deg, #ffe08a, #e88a12 60%, #8a3a04);
+}
+
+/* --- death ---------------------------------------------------------------------------------- */
+
+body.retro .hud-death-title {
+  color: #e2483a;
+  font-family: var(--retro-face);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+body.retro .hud-death-button {
+  border-radius: 2px;
+  border: 1px solid var(--retro-gold-dark);
+  background: linear-gradient(#3a2a10, #1a1206);
+  color: var(--retro-gold);
+  font-family: var(--retro-face);
+}
+
+/* --- touch buttons: round gold-rimmed gems, like the menu's crystals ------------------------ */
+
+body.retro .touch-btn {
+  border: 2px solid var(--retro-gold-dark);
+  box-shadow: inset 0 0 0 1px rgba(216, 178, 90, 0.6), 0 3px 8px rgba(0, 0, 0, 0.7);
+  background: radial-gradient(circle at 40% 32%, rgba(98, 93, 140, 0.75), rgba(14, 10, 24, 0.75) 70%);
+  color: #f1dfa6;
+  font-family: var(--retro-face);
+  text-shadow: 0 1px 3px #000;
+}
+
+body.retro .touch-btn.attack {
+  background: radial-gradient(circle at 40% 32%, rgba(214, 60, 48, 0.85), rgba(60, 6, 4, 0.8) 70%);
+}
+
+body.retro .touch-btn.interact {
+  background: radial-gradient(circle at 40% 32%, rgba(233, 190, 90, 0.9), rgba(110, 70, 12, 0.85) 70%);
+  color: #1a1206;
+  text-shadow: none;
+}
+
+body.retro .touch-btn.small {
+  border-radius: 3px;
+  background: linear-gradient(#2a1d0a, #120c04);
+}
+
+body.retro .touch-btn.active {
+  border-color: var(--retro-gold);
+  box-shadow: 0 0 14px rgba(244, 66, 161, 0.7);
+}
+
+/* Who speaks in a scene, and the first words of the line (the game ships no subtitle text). */
+.cutscene-caption {
+  position: absolute;
+  left: 50%;
+  bottom: 4.5%;
+  transform: translateX(-50%);
+  max-width: min(80vw, 760px);
+  padding: 6px 16px;
+  color: #f1d38a;
+  font-family: 'Palatino Linotype', Palatino, Georgia, serif;
+  font-size: clamp(14px, 2.2vw, 20px);
+  text-align: center;
+  text-shadow: 0 0 4px #000, 0 1px 2px #000;
+  pointer-events: none;
+  z-index: 5;
+}
+.cutscene-caption[hidden] {
+  display: none;
+}
+
+/* A scene shows only its picture and captions, like the original. */
+body.in-scene #hud-root {
+  visibility: hidden;
+}
+
+/* Key legend: F1 overlay in the game and the menu's Options screen. */
+.key-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px 22px;
+  color: #e8d6a8;
+  font-family: 'Palatino Linotype', Palatino, Georgia, serif;
+  text-align: left;
+}
+.key-legend h3 {
+  margin: 0 0 6px;
+  color: #f1c75a;
+  font-size: 15px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  border-bottom: 1px solid rgba(201, 151, 54, 0.55);
+  padding-bottom: 3px;
+}
+.key-legend dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 3px 10px;
+  margin: 0;
+  font-size: 13px;
+}
+.key-legend dt {
+  color: #1a1206;
+  background: linear-gradient(#f3d98c, #b98a2e);
+  border: 1px solid #6b4a14;
+  border-radius: 3px;
+  padding: 0 6px;
+  font-weight: bold;
+  text-align: center;
+  white-space: nowrap;
+  align-self: start;
+}
+.key-legend dd {
+  margin: 0;
+}
+.key-legend-overlay {
+  position: absolute;
+  inset: 6% 8%;
+  overflow: auto;
+  padding: 18px 26px;
+  background: rgba(8, 5, 2, 0.92);
+  border: 2px solid #b98a2e;
+  box-shadow: 0 0 0 1px #3b2708, 0 0 24px rgba(0, 0, 0, 0.8), inset 0 0 18px rgba(185, 138, 46, 0.25);
+  border-radius: 6px;
+  z-index: 40;
+  pointer-events: auto;
+}
+.key-legend-overlay[hidden] {
+  display: none;
+}
+.key-legend-overlay h2 {
+  margin: 0 0 12px;
+  color: #f1c75a;
+  font-family: 'Palatino Linotype', Palatino, Georgia, serif;
+  text-align: center;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+}
+.key-legend-overlay p {
+  margin: 14px 0 0;
+  color: #a8936a;
+  font-size: 12px;
+  text-align: center;
+}
+.main-menu-levels .key-legend {
+  grid-column: 1 / -1;
+  padding: 12px 6px;
+}

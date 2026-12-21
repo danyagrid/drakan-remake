@@ -1,68 +1,680 @@
 import * as THREE from 'three';
-import type {
-  FlightBalance,
-  ModeDebugInfo,
-  ModeTransferState,
-} from '../../core/types';
+import { applySkin } from '../../render/Skins';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { IAssetProvider } from '../../assets/IAssetProvider';
+import type { AudioManager } from '../../audio/AudioManager';
+import type { InputManager, MouseDelta } from '../../core/InputManager';
+import type { FlightBalance, ModeDebugInfo, ModeTransferState, RaycastHit, VerifiedNumber } from '../../core/types';
+import type { RendererManager } from '../../render/RendererManager';
+import type { CapsuleResolution, CollisionWorld } from '../../world/CollisionWorld';
+import type { SpawnedEntity } from '../../world/WorldManager';
 import type { IControlMode } from '../ControlModeManager';
+import '../../ui/dragon.css';
+import { ClipPlayer } from './ClipPlayer';
 
-/**
- * Stub implementation of Arokh's flight controller for Milestone 2.
- * Shares the IControlMode interface so mounting/dismounting requires no engine loop refactor.
- */
+type State = 'waiting' | 'called' | 'mounting' | 'ground' | 'air' | 'landing' | 'dismounting' | 'falling';
+
+export interface FlightHooks {
+  toast(text: string): void;
+  rider(): { body: THREE.Object3D; clips: readonly THREE.AnimationClip[] } | null;
+  shoot(from: THREE.Vector3, direction: THREE.Vector3, speed: number, life: number, damage: number): void;
+  /** The enemy closest to the line of sight, as the point a shot must aim at to meet it. */
+  aimHelp(origin: THREE.Vector3, sight: THREE.Vector3, from: THREE.Vector3, speed: number): THREE.Vector3 | null;
+  dismounted(): void;
+  crashed(): void;
+}
+
+const RADIUS = 1.4;
+const HEIGHT = 3.0;
+const BODY_Y = 1.13; // Arokh's own origin above his feet
+const MOUSE = 0.0022;
+const MAX_PITCH = 1.15;
+const MOUNT_RANGE = 7;
+const MOUNT_SPEED = 1.6; // the original clips are played a little faster
+// Where Rynn's mount clip starts, relative to Arokh: at his left shoulder, facing his tail. The clip ends in the saddle.
+const MOUNT_START = new THREE.Vector3(-0.54, BODY_Y - 0.07, -1.1);
+
+const approach = (v: number, to: number, step: number): number => (v < to ? Math.min(to, v + step) : Math.max(to, v - step));
+const angle = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+
+/** Arokh: waiting, coming when called, mounting, walking, flying, breathing fire, landing. */
 export class FlightMode implements IControlMode {
   public readonly id = 'flight' as const;
 
-  private balance: FlightBalance;
-  private readonly position = new THREE.Vector3();
-  private yaw = 0;
+  private root: THREE.Group | null = null;
+  private readonly rotor = new THREE.Group(); // turns around the body instead of the feet
+  private anim: ClipPlayer | null = null;
+  private saddle: THREE.Object3D | null = null;
+  private jaw: THREE.Object3D | null = null;
+  private riderOffsetY = 0;
+  private readonly riderGroup = new THREE.Group();
+  private riderAnim: ClipPlayer | null = null;
 
-  constructor(balance: FlightBalance) {
-    this.balance = balance;
+  private state: State = 'waiting';
+  private timer = 0;
+  private known = false; // false while the story still hides him
+  private active = false;
+  private readonly prev = new THREE.Vector3();
+  private readonly pos = new THREE.Vector3();
+  private readonly velocity = new THREE.Vector3();
+  private readonly callTarget = new THREE.Vector3();
+  private yaw = 0;
+  private prevYaw = 0;
+  private pitch = 0;
+  private roll = 0;
+  private yawRate = 0;
+  private throttle = 0;
+  private strafe = 0;
+  private climb = 0;
+  private aimYaw = 0;
+  private aimPitch = 0;
+  private hp = 200;
+  private energy = 100;
+  private fireTimer = 0;
+  private flapTimer = 0;
+  private camDist = 8.4;
+  private zoom = 1;
+  private camBlend = 0;
+  private readonly bounds = new THREE.Box3();
+  private sounds: Record<string, string[]> = {};
+  private readonly hud: HTMLDivElement;
+  private readonly hpBar: HTMLElement;
+  private readonly energyBar: HTMLElement;
+
+  private readonly _mouse: MouseDelta = { x: 0, y: 0 };
+  private readonly _fwd = new THREE.Vector3();
+  private readonly _right = new THREE.Vector3();
+  private readonly _a = new THREE.Vector3();
+  private readonly _b = new THREE.Vector3();
+  private readonly _m = new THREE.Matrix4();
+  private readonly _q = new THREE.Quaternion();
+  private readonly _up = new THREE.Vector3(0, 1, 0);
+  private readonly _hit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
+  private readonly _solve: CapsuleResolution = {
+    grounded: false,
+    hitWall: false,
+    hitCeiling: false,
+    groundNormal: new THREE.Vector3(0, 1, 0),
+  };
+
+  constructor(
+    private balance: FlightBalance,
+    private readonly input: InputManager,
+    private readonly collision: CollisionWorld,
+    private readonly renderer: RendererManager,
+    private readonly audio: AudioManager,
+    private readonly hooks: FlightHooks,
+    hudRoot: HTMLElement,
+  ) {
+    this.hud = document.createElement('div');
+    this.hud.className = 'arokh-hud';
+    this.hud.innerHTML = '<b>Arokh</b><i class="hp"><s></s></i><i class="fire"><s></s></i><span>Space up · C down · Shift faster · LMB fire · E land / dismount</span>';
+    this.hpBar = this.hud.querySelector('.hp s') as HTMLElement;
+    this.energyBar = this.hud.querySelector('.fire s') as HTMLElement;
+    this.hud.style.display = 'none';
+    hudRoot.appendChild(this.hud);
+    this.rotor.rotation.order = 'YXZ';
   }
 
   setBalance(balance: FlightBalance): void {
     this.balance = balance;
   }
 
-  enter(transfer?: ModeTransferState): void {
-    if (transfer) {
-      this.position.copy(transfer.position);
-      this.yaw = transfer.yaw;
+  private stat(name: string, fallback: number): number {
+    return (this.balance as unknown as Record<string, VerifiedNumber | undefined>)[name]?.value ?? fallback;
+  }
+
+  // -- level ----------------------------------------------------------------
+
+  /** Arokh's look (render/Skins.ts). */
+  setSkin(skin: string): void {
+    this.skin = skin;
+    if (this.root) {
+      applySkin(this.root, 'arokh', skin);
     }
   }
 
-  exit(outTransfer?: ModeTransferState): void {
-    if (outTransfer) {
-      outTransfer.position.copy(this.position);
-      outTransfer.yaw = this.yaw;
+  private skin = 'original';
+
+  async attachLevel(entities: readonly SpawnedEntity[], box: THREE.Box3, assets: IAssetProvider): Promise<void> {
+    this.detach();
+    this.bounds.copy(box);
+    const found = entities.find((e) => e.def.type === 'mount_arokh');
+    if (!found || found.clips.length === 0) {
+      return;
+    }
+    const { def, root, bodyPivot, clips } = found;
+    this.root = root;
+    applySkin(root, 'arokh', this.skin);
+    this.pos.copy(root.position);
+    this.prev.copy(this.pos);
+    this._fwd.set(0, 0, -1).applyEuler(root.rotation);
+    this.yaw = this.prevYaw = Math.atan2(-this._fwd.x, -this._fwd.z);
+    root.rotation.set(0, this.yaw, 0);
+    this.rotor.clear();
+    this.rotor.position.set(0, BODY_Y, 0);
+    this.rotor.rotation.set(0, 0, 0);
+    bodyPivot.position.set(0, -BODY_Y, 0);
+    this.rotor.add(bodyPivot);
+    root.add(this.rotor);
+    root.traverse((o) => {
+      o.frustumCulled = false;
+    });
+    this.anim = new ClipPlayer(bodyPivot, clips);
+    this.anim.play('idle', 0);
+    this.saddle = bodyPivot.getObjectByName(String(def.params.saddleNode)) ?? null;
+    this.jaw = bodyPivot.getObjectByName(String(def.params.jawNode)) ?? null;
+    this.riderOffsetY = Number(def.params.riderOffsetY) || 0;
+    this.known = def.params.hidden !== true;
+    root.visible = this.known;
+    this.hp = this.stat('maxHp', 200);
+    this.energy = this.stat('energyMax', 100);
+    this.state = 'waiting';
+    if (Object.keys(this.sounds).length === 0) {
+      await this.loadSounds(assets);
     }
   }
 
-  fixedUpdate(_dt: number): void {
-    // Reserved for M2 aerodynamics, hover climb, and fire breath using this.balance.
-    void this.balance;
+  private async loadSounds(assets: IAssetProvider): Promise<void> {
+    const doc = await assets.loadJson<{ classes: Record<string, { fields: Record<string, unknown> }> }>('classes.json');
+    for (const [key, value] of Object.entries(doc?.classes.dragon?.fields ?? {})) {
+      const list = (Array.isArray(value) ? value : [value]) as Array<{ sound?: string } | null>;
+      const files = list.map((v) => v?.sound).filter((v): v is string => typeof v === 'string');
+      if (files.length > 0) {
+        this.sounds[key] = files;
+      }
+    }
   }
 
-  updateCamera(_camera: THREE.PerspectiveCamera, _alpha: number, _frameDt: number): void {
-    // Reserved for M2 dynamic flight chase camera.
+  detach(): void {
+    this.riderGroup.removeFromParent();
+    this.anim?.dispose();
+    this.anim = null;
+    this.root = null;
+    this.active = false;
+    this.hud.style.display = 'none';
+  }
+
+  hasArokh(): boolean {
+    return this.root !== null;
+  }
+
+  isActive(): boolean {
+    return this.active;
+  }
+
+  getPosition(out: THREE.Vector3): void {
+    out.copy(this.pos);
+    out.y += BODY_Y;
+  }
+
+  private say(field: string, volume = 1, chance = 1): void {
+    const list = this.sounds[field];
+    if (list && Math.random() < chance) {
+      this.audio.playFile(list[Math.floor(Math.random() * list.length)], volume);
+    }
+  }
+
+  // -- while Rynn walks: prompt, mount, call --------------------------------
+
+  canMount(playerPos: THREE.Vector3): boolean {
+    return this.root !== null && this.known && this.state === 'waiting' && playerPos.distanceTo(this.pos) < MOUNT_RANGE;
+  }
+
+  /** Let Arokh fly in and land near Rynn. Needs open sky above her. */
+  call(playerPos: THREE.Vector3, playerYaw: number): void {
+    if (!this.root || this.active || this.state === 'called') {
+      return;
+    }
+    if (this.known && playerPos.distanceTo(this.pos) < MOUNT_RANGE + 3) {
+      this.say("I'm Close Enough Sounds");
+      return;
+    }
+    const place = this.landingPlace(playerPos, playerYaw);
+    if (!place) {
+      this.say("Can't Land Sounds");
+      this.hooks.toast('Arokh cannot land here. Look for open sky.');
+      return;
+    }
+    this.callTarget.copy(place);
+    this.known = true;
+    this.root.visible = true;
+    this.state = 'called';
+    this.timer = 0;
+    this.yaw = this.prevYaw = playerYaw;
+    this.say('Call Response Sounds');
+    this.hooks.toast('Arokh is coming');
+  }
+
+  private landingPlace(p: THREE.Vector3, yaw: number): THREE.Vector3 | null {
+    for (const turn of [0, 0.7, -0.7, 1.5, -1.5, 2.4, -2.4, Math.PI]) {
+      const x = p.x - Math.sin(yaw + turn) * 6;
+      const z = p.z - Math.cos(yaw + turn) * 6;
+      this.collision.raycast(this._a.set(x, p.y + 2.5, z), this._b.set(0, -1, 0), 7, this._hit);
+      if (!this._hit.hit || this._hit.normal.y < 0.8) {
+        continue;
+      }
+      const ground = this._hit.point.clone();
+      this.collision.raycast(this._a.set(x, ground.y + 1.5, z), this._b.set(0, 1, 0), 28, this._hit);
+      if (!this._hit.hit) {
+        return ground;
+      }
+    }
+    return null;
+  }
+
+  /** Runs in every mode: Arokh's animation and his arrival. */
+  updateAlways(dt: number): void {
+    if (!this.root || !this.anim) {
+      return;
+    }
+    if (!this.active) {
+      if (this.state === 'called') {
+        this.timer += dt;
+        const u = Math.min(1, this.timer / 3.2);
+        const left = (1 - u) * (1 - u);
+        this._fwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+        this.pos.copy(this.callTarget).addScaledVector(this._fwd, -46 * left);
+        this.pos.y += 26 * left;
+        this.anim.play(u < 0.55 ? 'soar' : 'hover', 0.4);
+        this.flap(dt);
+        if (u >= 1) {
+          this.state = 'waiting';
+          this.anim.play('idle', 0.5);
+        }
+      }
+      this.root.position.copy(this.pos);
+      this.root.rotation.set(0, this.yaw, 0);
+      this.rotor.rotation.set(0, 0, 0);
+    }
+    if (this.root.visible) {
+      this.anim.update(dt);
+      this.riderAnim?.update(dt);
+    }
+  }
+
+  private flap(dt: number): void {
+    this.flapTimer -= dt;
+    if (this.flapTimer <= 0) {
+      this.flapTimer = this.anim?.current === 'hover' ? 0.75 : 1;
+      this.say('Wing Flap Sounds', 0.5);
+    }
+  }
+
+  // -- riding ---------------------------------------------------------------
+
+  enter(): void {
+    if (!this.root || !this.anim) {
+      return;
+    }
+    this.active = true;
+    this.state = 'mounting';
+    this.timer = 0;
+    this.throttle = this.strafe = this.climb = this.yawRate = this.pitch = this.roll = 0;
+    this.velocity.set(0, 0, 0);
+    this.aimYaw = this.yaw;
+    this.aimPitch = 0.05;
+    this.camBlend = 0;
+    this.hud.style.display = '';
+
+    const rider = this.hooks.rider();
+    this.riderGroup.clear();
+    this.riderAnim = null;
+    if (rider) {
+      const body = SkeletonUtils.clone(rider.body);
+      body.position.set(0, this.riderOffsetY, 0);
+      body.traverse((o) => {
+        o.frustumCulled = false;
+      });
+      this.riderGroup.add(body);
+      this.riderAnim = new ClipPlayer(body, rider.clips);
+    }
+    this.riderGroup.position.copy(MOUNT_START);
+    this.riderGroup.rotation.set(0, Math.PI, 0);
+    this.root.add(this.riderGroup);
+    this.riderAnim?.play('mount', 0, true, MOUNT_SPEED);
+    this.anim.play('mount', 0.2, true, MOUNT_SPEED);
+  }
+
+  private sit(): void {
+    this.riderGroup.position.set(0, 0, 0);
+    this.riderGroup.rotation.set(0, 0, 0);
+    (this.saddle ?? this.root)?.add(this.riderGroup);
+    this.riderAnim?.play('ride', 0);
+  }
+
+  exit(out?: ModeTransferState): void {
+    if (out && this.root) {
+      // Beside his left shoulder, or the right one when a wall is there.
+      this._right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+      this.collision.raycast(this._a.copy(this.pos).setY(this.pos.y + 1.4), this._b.copy(this._right).negate(), 3.2, this._hit);
+      out.position.copy(this.pos).addScaledVector(this._right, this._hit.hit ? 2.6 : -2.6);
+      this.collision.raycast(this._a.copy(out.position).setY(this.pos.y + 2), this._b.set(0, -1, 0), 6, this._hit);
+      if (this._hit.hit) {
+        out.position.y = this._hit.point.y + 0.05;
+      } else {
+        out.position.copy(this.pos);
+      }
+      out.yaw = this.yaw;
+    }
+    this.riderGroup.removeFromParent();
+    this.riderAnim = null;
+    this.active = false;
+    this.state = 'waiting';
+    this.anim?.play('idle', 0.3);
+    this.hud.style.display = 'none';
+  }
+
+  damage(amount: number): void {
+    if (!this.active || this.state === 'falling') {
+      return;
+    }
+    this.hp = Math.max(0, this.hp - amount);
+    this.say('Got Hit Sounds', 0.9);
+    if (this.hp <= 0) {
+      this.state = 'falling';
+      this.timer = 0;
+      this.anim?.play('fall_loop', 0.3);
+    } else if (this.hp < this.stat('maxHp', 200) * 0.25) {
+      this.say('Health Low Sounds', 1, 0.3);
+    }
+  }
+
+  heal(): void {
+    this.hp = this.stat('maxHp', 200);
+  }
+
+  fixedUpdate(dt: number): void {
+    if (!this.root || !this.anim) {
+      return;
+    }
+    this.prev.copy(this.pos);
+    this.prevYaw = this.yaw;
+    this.timer += dt;
+    this.energy = Math.min(this.stat('energyMax', 100), this.energy + this.stat('energyRecharge', 10) * dt);
+    this.fireTimer = Math.max(0, this.fireTimer - dt);
+
+    if (this.state === 'mounting') {
+      if (this.timer >= this.anim.duration('mount') / MOUNT_SPEED) {
+        this.sit();
+        this.state = 'ground';
+        this.anim.play('idle', 0.3);
+        this.say('Done Mounting Sounds', 1, 0.6);
+        this.hooks.toast(this.input.isTouchMode() ? 'Up: take off · Use: dismount' : 'Space: take off · E: dismount');
+      }
+    } else if (this.state === 'dismounting') {
+      if (this.timer >= 0.9) {
+        this.say('Done Dismounting Sounds', 1, 0.4);
+        this.hooks.dismounted();
+        return;
+      }
+    } else if (this.state === 'falling') {
+      this.velocity.y -= 12 * dt;
+      this.roll += dt;
+      this.move(dt, false);
+      if (this._solve.grounded || this.timer > 6) {
+        this.hooks.crashed();
+        return;
+      }
+    } else if (this.state === 'ground') {
+      this.stepGround(dt);
+    } else {
+      this.stepAir(dt);
+    }
+
+    this.hpBar.style.width = `${(100 * this.hp) / this.stat('maxHp', 200)}%`;
+    this.energyBar.style.width = `${(100 * this.energy) / this.stat('energyMax', 100)}%`;
+  }
+
+  private axis(plus: string, plus2: string, minus: string, minus2: string, touch: number): number {
+    const on = (a: string, b: string): number => (this.input.isKeyDown(a) || this.input.isKeyDown(b) ? 1 : 0);
+    return THREE.MathUtils.clamp(on(plus, plus2) - on(minus, minus2) + touch, -1, 1);
+  }
+
+  private stepGround(dt: number): void {
+    const ahead = this.axis('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown', this.input.getTouchMoveY());
+    const side = this.axis('KeyD', 'ArrowRight', 'KeyA', 'ArrowLeft', this.input.getTouchMoveX());
+    const run = this.input.isKeyDown('ShiftLeft') || this.input.isTouchRunning();
+    const walk = this.stat('walkSpeed', 6);
+    const top = ahead > 0 && run ? this.stat('runSpeed', 10) : walk;
+    this.throttle = approach(this.throttle, ahead * top, this.stat('throttleAccel', 10) * 1.6 * dt);
+    this.strafe = approach(this.strafe, side * walk * 0.8, 24 * dt);
+    this.turnTo(this.aimYaw, dt, ahead !== 0 || side !== 0 ? 1.6 : 0);
+    this.pitch *= Math.exp(-6 * dt);
+    this.roll *= Math.exp(-8 * dt);
+    this._fwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    this._right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    const fall = this.velocity.y - 20 * dt;
+    this.velocity.copy(this._fwd).multiplyScalar(this.throttle).addScaledVector(this._right, this.strafe);
+    this.velocity.y = fall;
+    this.move(dt, true);
+
+    const clip =
+      this.throttle > 7.5 ? 'run'
+      : this.throttle > 0.5 ? 'walk'
+      : this.throttle < -0.5 ? 'walk_back'
+      : this.strafe > 0.5 ? 'strafe_r'
+      : this.strafe < -0.5 ? 'strafe_l'
+      : 'idle';
+    this.anim?.play(clip, 0.25);
+    this.breathe();
+
+    if (this.input.wasKeyPressed('Space')) {
+      this.collision.raycast(this._a.copy(this.pos).setY(this.pos.y + 2), this._up, 9, this._hit);
+      if (this._hit.hit) {
+        this.say("Can't Fly Sounds");
+        this.hooks.toast('Not enough room to take off');
+      } else {
+        this.state = 'air';
+        this.climb = 9;
+        this.timer = 0;
+        this.say('Take Off Sounds', 1, 0.25);
+        this.anim?.play('fly', 0.2);
+      }
+    } else if (this.input.wasKeyPressed('KeyE')) {
+      this.state = 'dismounting';
+      this.timer = 0;
+      this.throttle = this.strafe = 0;
+      this.riderAnim?.play('dismount', 0.1, true, 1.5);
+      this.anim?.play('dismount', 0.2, true, 1.5);
+    } else if (!this._solve.grounded && this.velocity.y < -9) {
+      this.state = 'air'; // walked over an edge: spread the wings
+      this.climb = 0;
+      this.timer = 0;
+    }
+  }
+
+  private stepAir(dt: number): void {
+    const input = this.input;
+    const ahead = this.axis('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown', input.getTouchMoveY());
+    const side = this.axis('KeyD', 'ArrowRight', 'KeyA', 'ArrowLeft', input.getTouchMoveX());
+    const down = input.isKeyDown('KeyC') || input.isKeyDown('ControlLeft');
+    const lift = (input.isKeyDown('Space') ? 1 : 0) - (down ? 1 : 0);
+    const boost = input.isKeyDown('ShiftLeft') || input.isTouchRunning();
+
+    // Climbing costs speed, diving adds it.
+    const rise = Math.sin(this.pitch);
+    const dive = this.stat('diveFactor', 3);
+    const cruise = boost ? this.stat('boostSpeed', 27) : this.stat('cruiseSpeed', 18);
+    const top = cruise * (rise > 0 ? 1 - (1 - this.stat('climbFactor', 0.5)) * rise : 1 - (dive - 1) * 0.3 * rise);
+    const want = ahead >= 0 ? ahead * top : ahead * this.stat('reverseSpeed', 13);
+    const gain = Math.abs(want) > Math.abs(this.throttle) ? this.stat('throttleAccel', 10) : this.stat('throttleDecel', 10);
+    this.throttle = approach(this.throttle, want, (gain * (boost ? 1.6 : 1) + Math.max(0, -rise) * dive * 4) * dt);
+    const sideTop = this.stat('strafeSpeed', 18) * (this.throttle > 6 ? 0.45 : 0.7);
+    this.strafe = approach(this.strafe, side * sideTop, this.stat('strafeAccel', 60) * 0.5 * dt);
+    this.climb = approach(this.climb, lift * this.stat('hoverClimbSpeed', 16), this.stat('climbAccel', 40) * 0.5 * dt);
+
+    const moving = Math.min(1, Math.abs(this.throttle) / 6);
+    this.turnTo(this.aimYaw, dt, 1);
+    const wantPitch = this.throttle < 0 ? 0 : -this.aimPitch * moving;
+    this.pitch += (wantPitch - this.pitch) * (1 - Math.exp(-this.stat('pitchDamping', 6) * 0.6 * dt));
+    const bank = THREE.MathUtils.clamp(this.yawRate * 0.55 * moving - (this.strafe / 18) * 0.5, -0.95, 0.95);
+    this.roll += (bank - this.roll) * (1 - Math.exp(-this.stat('rollDamping', 8) * 0.5 * dt));
+
+    const cp = Math.cos(this.pitch);
+    this._fwd.set(-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp);
+    this._right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    this.velocity.copy(this._fwd).multiplyScalar(this.throttle).addScaledVector(this._right, this.strafe);
+    this.velocity.y += this.climb;
+    const before = this.velocity.length();
+    this.move(dt, false);
+    const after = this.velocity.length();
+
+    // Scraping along a rock is fine; losing most of the speed against one is a crash.
+    if (this._solve.hitWall && before > 11 && after < before * 0.6 && this.timer > 0) {
+      this.throttle *= 0.25;
+      this.say('Crash Sounds', 0.9);
+      this.anim?.play('crash', 0.1, true);
+      this.timer = -0.6; // let the crash clip play
+    }
+
+    const wantsDown = down || this.state === 'landing' || Math.abs(this.throttle) < 4;
+    if (this._solve.grounded && this._solve.groundNormal.y > 0.75 && wantsDown && lift <= 0) {
+      this.state = 'ground';
+      this.climb = 0;
+      this.velocity.y = 0;
+      this.throttle = Math.min(this.throttle, this.stat('runSpeed', 10));
+      this.anim?.play('idle', 0.5);
+      return;
+    }
+    if (input.wasKeyPressed('KeyE')) {
+      this.collision.raycast(this._a.copy(this.pos).setY(this.pos.y + 0.5), this._b.set(0, -1, 0), 22, this._hit);
+      if (this._hit.hit && this._hit.normal.y > 0.75) {
+        this.state = 'landing';
+      } else {
+        this.say("Can't Land Sounds");
+        this.hooks.toast('Fly lower over flat ground to land');
+      }
+    }
+    if (this.state === 'landing') {
+      if (ahead !== 0 || lift > 0) {
+        this.state = 'air';
+      } else {
+        this.climb = approach(this.climb, -7, 40 * dt);
+      }
+    }
+
+    if (this.timer >= 0) {
+      const gliding = this.pitch < -this.stat('soarAngle', 0.3) || (!boost && this.pitch < 0.05 && Math.sin(this.timer * 0.5) > 0.55);
+      const clip =
+        Math.abs(this.throttle) >= this.stat('flyAnimSpeed', 6) ? (gliding ? 'soar' : 'fly')
+        : this.throttle < -2 ? 'hover_back'
+        : this.strafe > 5 ? 'air_strafe_r'
+        : this.strafe < -5 ? 'air_strafe_l'
+        : 'hover';
+      this.anim?.play(clip, 0.35, false, clip === 'fly' && (boost || this.pitch > 0.3) ? 1.35 : 1);
+      if (clip !== 'soar') {
+        this.flap(dt);
+      }
+    }
+    this.breathe();
+  }
+
+  private turnTo(target: number, dt: number, rate: number): void {
+    const limit = THREE.MathUtils.degToRad(this.stat('turnRateDeg', 75)) * 1.25 * rate;
+    const want = THREE.MathUtils.clamp(angle(this.yaw, target) * 3.5, -limit, limit);
+    this.yawRate += (want - this.yawRate) * (1 - Math.exp(-this.stat('turnDamping', 8) * dt));
+    this.yaw += this.yawRate * dt;
+  }
+
+  private move(dt: number, walking: boolean): void {
+    this.pos.addScaledVector(this.velocity, dt);
+    const { min, max } = this.bounds;
+    this.pos.x = THREE.MathUtils.clamp(this.pos.x, min.x + 3, max.x - 3);
+    this.pos.y = THREE.MathUtils.clamp(this.pos.y, min.y, max.y + 45);
+    this.pos.z = THREE.MathUtils.clamp(this.pos.z, min.z + 3, max.z - 3);
+    this.collision.resolveCapsule(this.pos, this.velocity, RADIUS, HEIGHT, walking ? 0.9 : 0, walking, this._solve);
+  }
+
+  private breathe(): void {
+    const cost = this.stat('energyCost', 5);
+    if (!this.input.isMouseDown(0) || this.fireTimer > 0 || this.energy < cost) {
+      return;
+    }
+    this.fireTimer = this.stat('breathCooldown', 0.3);
+    this.energy -= cost;
+    const from = this._a;
+    if (this.jaw) {
+      this.jaw.getWorldPosition(from);
+    } else {
+      from.copy(this.pos);
+    }
+    // Aim at what the middle of the screen shows.
+    const cam = this.renderer.camera;
+    cam.getWorldDirection(this._b);
+    this.collision.raycast(cam.position, this._b, 220, this._hit);
+    const speed = this.stat('fireballSpeed', 60);
+    const help = this.hooks.aimHelp(cam.position, this._b, from, speed);
+    const reach = this._hit.hit ? Math.max(this._hit.distance, this.camDist + 10) : 220;
+    if (help) {
+      this._b.copy(help).sub(from).normalize();
+    } else {
+      this._b.multiplyScalar(reach).add(cam.position).sub(from).normalize();
+    }
+    this.hooks.shoot(from, this._b, speed, this.stat('fireballLifetime', 6), this.stat('breathDamage', 15));
+  }
+
+  // -- camera ---------------------------------------------------------------
+
+  updateCamera(camera: THREE.PerspectiveCamera, alpha: number, frameDt: number): void {
+    if (!this.root) {
+      return;
+    }
+    this.input.consumeMouseDelta(this._mouse);
+    this.aimYaw -= this._mouse.x * MOUSE;
+    this.aimPitch = THREE.MathUtils.clamp(this.aimPitch + this._mouse.y * MOUSE, -MAX_PITCH, MAX_PITCH);
+    this.zoom = THREE.MathUtils.clamp(this.zoom + this.input.consumeWheelDelta() * 0.0006, 0.7, 2.2);
+
+    this.root.position.lerpVectors(this.prev, this.pos, alpha);
+    this.root.rotation.set(0, this.prevYaw + angle(this.prevYaw, this.yaw) * alpha, 0);
+    this.rotor.rotation.set(this.pitch, 0, this.roll);
+
+    const dist = this.stat('cameraDistance', 8.44) * this.zoom * (1 + Math.max(0, this.throttle) / 90);
+    const pivot = this._a.copy(this.root.position);
+    pivot.y += BODY_Y + this.stat('cameraHeight', 2.37) * 0.6;
+    const cp = Math.cos(this.aimPitch);
+    this._b.set(Math.sin(this.aimYaw) * cp, Math.sin(this.aimPitch) + 0.12, Math.cos(this.aimYaw) * cp).normalize();
+    this.collision.raycast(pivot, this._b, dist, this._hit);
+    const free = this._hit.hit ? Math.max(2, this._hit.distance - 0.4) : dist;
+    this.camDist = free < this.camDist ? free : this.camDist + (free - this.camDist) * Math.min(1, frameDt * 5);
+    this._b.multiplyScalar(this.camDist).add(pivot);
+    this._m.lookAt(this._b, pivot, this._up);
+    this._q.setFromRotationMatrix(this._m);
+    this.camBlend = Math.min(1, this.camBlend + frameDt * 1.4);
+    if (this.camBlend < 1) {
+      camera.position.lerp(this._b, this.camBlend * this.camBlend);
+      camera.quaternion.slerp(this._q, this.camBlend * this.camBlend);
+    } else {
+      camera.position.copy(this._b);
+      camera.quaternion.copy(this._q);
+    }
+    this.renderer.setUnderwaterEffect(false);
+    this.renderer.updateShadowFocus(this.root.position);
   }
 
   getDebugInfo(out: ModeDebugInfo): void {
     out.modeId = this.id;
-    out.locomotionState = 'air';
-    out.grounded = false;
+    out.locomotionState = this.state === 'ground' ? 'ground' : 'air';
+    out.grounded = this.state === 'ground';
     out.inWater = false;
     out.submerged = false;
-    out.x = this.position.x;
-    out.y = this.position.y;
-    out.z = this.position.z;
-    out.oxygen = 0;
-    out.maxOxygen = 0;
-    out.speed = 0;
+    out.x = this.pos.x;
+    out.y = this.pos.y;
+    out.z = this.pos.z;
+    out.oxygen = 1;
+    out.maxOxygen = 1;
+    out.speed = this.velocity.length();
+  }
+
+  /** Hide the model while a scene shows its own actor in its place. */
+  setHidden(hidden: boolean): void {
+    if (this.root) {
+      this.root.visible = !hidden;
+    }
   }
 
   dispose(): void {
-    // No GPU resources allocated in M1 stub.
+    this.detach();
+    this.hud.remove();
   }
 }

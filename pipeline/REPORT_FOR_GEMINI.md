@@ -177,14 +177,16 @@ Counted from `logic.json` over all 13 levels; the names come from the placed cla
 
 - File formats: `pipeline/FORMAT_NOTES.md`.
 - Contract: `contracts/ASSET_CONTRACT.md`.
-- Engine changes from the pipeline side: `pipeline/patches/*.patch`, applied in order on `engine/` at c7f05d2.
+- Engine changes from the pipeline side are committed directly in `engine/` on `main` (the earlier patches are applied there).
 - Code health and safety: `pipeline/REFACTORING_NOTES.md`.
 
 ## 11. Plan and to-do list (updated 21 December 2026)
 
+The complete list, with open questions and values to correct, is `pipeline/PLANS_AND_FIXES.md`.
+
 The owner's list, in order. Items marked *later* are notes only until the owner says to start.
 
-### Done today (export v9, contract v1.3, engine patches in `pipeline/patches/`)
+### Done on 21 December (export v9, contract v1.3, now in `engine/` on `main`)
 - `main` unified with the pipeline branch; `engine/` untouched. Asset contract v1.3 documents all additive fields.
 - **Scene arms:** arm and leg joints of scene clips keep the model's own bone length (Julian's arms stretched 4 to 9 times).
 - **Scene T-poses, partly fixed:** every scene actor has `rest`, a pose to hold while no clip plays (first frame of its first clip, its class idle, or its pose in the next scene). The owner still sees T-poses, so this is not finished (see *Fix first*).
@@ -217,4 +219,4 @@ The owner's list, in order. Items marked *later* are notes only until the owner 
 
 ### Documentation and code (*later*)
 - **Mechanics, original and remake side by side:** for each mechanic, how the original does it, how the remake does it, and the differences, in plain words. Becomes part of this handbook.
-- **Readable code:** refactor the exporter and the engine patches so everyone can follow them (with `REFACTORING_NOTES.md`).
+- **Readable code:** refactor the exporter and the engine code so everyone can follow them (with `REFACTORING_NOTES.md`).

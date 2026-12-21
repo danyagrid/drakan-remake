@@ -2,7 +2,7 @@
 
 This document defines the strict interface between `pipeline/` (offline exporter) and `engine/` (browser runtime). Neither side may assume internal details of the other beyond what is specified here.
 
-> **v1.3 (December 2026)** documents the additive fields agreed in `pipeline/TO_GEMINI.md` (`C-004`) and `engine/TO_CLAUDE.md` (`G-001`): optional files (`world_visual.glb`, `logic.json`, `atmosphere.json`, `cutscenes/`, `menu/`, `music/`, `fx/`), `intro.scene` and scene `next`, `extras.ladders`, and the entity params `dormant`, `targets`, `openAngle`, `waypoints`, `bodyModel`, `armorValue`, `startDead`. Every addition is optional: a v1.2 engine that ignores them still runs a v1.3 bundle.
+> **v1.3 (December 2026)** documents the additive fields agreed between the pipeline and the engine (`C-004`, `G-001`; see git history): optional files (`world_visual.glb`, `logic.json`, `atmosphere.json`, `cutscenes/`, `menu/`, `music/`, `fx/`), `intro.scene` and scene `next`, `extras.ladders`, and the entity params `dormant`, `targets`, `openAngle`, `waypoints`, `bodyModel`, `armorValue`, `startDead`. Every addition is optional: a v1.2 engine that ignores them still runs a v1.3 bundle.
 
 ---
 

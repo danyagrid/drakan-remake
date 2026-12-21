@@ -1,3 +1,4 @@
+import type { InventoryState } from './SaveSystem';
 import type { EventBus } from '../core/EventBus';
 import type {
   InventorySlot,
@@ -100,6 +101,30 @@ export class Inventory {
 
     this.emitChanged();
     return { label, autoEquipped };
+  }
+
+  /** Everything carried, for a saved game. */
+  getState(): InventoryState {
+    return {
+      ownedWeapons: [...this.ownedWeapons],
+      equippedWeaponId: this.equippedWeaponId,
+      redPotions: this.redPotions,
+      bluePotions: this.bluePotions,
+      armorValue: this.armorValue,
+      keys: this.keys.map((k) => ({ id: k.id, label: k.label })),
+    };
+  }
+
+  applyState(state: InventoryState): void {
+    this.ownedWeapons.length = 0;
+    this.ownedWeapons.push(...state.ownedWeapons);
+    this.equippedWeaponId = state.equippedWeaponId;
+    this.redPotions = state.redPotions;
+    this.bluePotions = state.bluePotions;
+    this.armorValue = state.armorValue;
+    this.keys.length = 0;
+    this.keys.push(...state.keys);
+    this.emitChanged();
   }
 
   cycleWeapon(): ResolvedWeaponStats | null {

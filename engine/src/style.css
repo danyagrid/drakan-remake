@@ -668,3 +668,8 @@ body,
 .hud-death-button:hover {
   background: #be123c;
 }
+
+.hud-death-button-minor {
+  margin-left: 10px;
+  background: transparent;
+}

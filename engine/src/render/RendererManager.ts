@@ -23,6 +23,9 @@ const DEFAULT_LIGHTING: LevelLighting = {
   fogFar: 95,
 };
 
+/** The exported night level is too dark to read on a phone screen. */
+const BRIGHTNESS = 2.4;
+
 export class RendererManager {
   public readonly renderer: THREE.WebGLRenderer;
   public readonly scene: THREE.Scene;
@@ -58,7 +61,7 @@ export class RendererManager {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = initialQuality.exposure;
+    this.renderer.toneMappingExposure = initialQuality.exposure * BRIGHTNESS;
 
     this.scene = new THREE.Scene();
     this.fog = new THREE.Fog(DEFAULT_LIGHTING.fogColor, DEFAULT_LIGHTING.fogNear, DEFAULT_LIGHTING.fogFar);
@@ -180,7 +183,7 @@ export class RendererManager {
     const clampedDpr = Math.min(config.maxDpr, Math.max(config.minDpr, rawDpr * config.dprScale));
     this.currentDpr = clampedDpr;
     this.renderer.setPixelRatio(clampedDpr);
-    this.renderer.toneMappingExposure = config.exposure;
+    this.renderer.toneMappingExposure = config.exposure * BRIGHTNESS;
 
     const shadowToggleChanged = this.lastShadowEnabled !== config.shadowsEnabled;
     const shadowSizeChanged = this.lastShadowMapSize !== config.shadowMapSize;
@@ -292,6 +295,9 @@ export class RendererManager {
     this.fog.color.copy(this.baseFogColor);
     this.fog.near = this.currentLighting.fogNear * this.currentQuality.fogNearScale;
     this.fog.far = this.currentLighting.fogFar * this.currentQuality.fogFarScale;
+    // Nothing is visible behind the fog, so do not draw it either.
+    this.camera.far = Math.min(this.currentQuality.cameraFar, this.fog.far + 2);
+    this.camera.updateProjectionMatrix();
     this.scene.background = this.baseBgColor;
   }
 }

@@ -1,0 +1,30 @@
+import type { IAssetProvider } from '../assets/IAssetProvider';
+import './retro.css';
+
+/** Original HUD pictures from dragon.rrc, exported by pipeline/exporter/menu.py, and the CSS variable each one fills. */
+const PICTURES: ReadonlyArray<[variable: string, path: string]> = [
+  ['--retro-claw', 'menu/icons/1021.png'],
+  ['--retro-red', 'menu/icons/1015.png'],
+];
+
+/**
+ * Switches the in-game interface to the retro look of the main menu (body.retro, see retro.css) when the bundle has
+ * the original HUD pictures. Pictures become blob URLs, so this also works in builds that carry the bundle inside the page.
+ */
+export async function applyRetroHud(assets: IAssetProvider): Promise<boolean> {
+  const urls: Array<[string, string]> = [];
+  for (const [variable, path] of PICTURES) {
+    const url = await assets.resolveUrl(path);
+    const response = url ? await fetch(url).catch(() => null) : null;
+    if (!response?.ok) {
+      return false;
+    }
+    const blob = await response.blob();
+    urls.push([variable, URL.createObjectURL(blob.type ? blob : new Blob([blob], { type: 'image/png' }))]);
+  }
+  for (const [variable, url] of urls) {
+    document.body.style.setProperty(variable, `url("${url}")`);
+  }
+  document.body.classList.add('retro');
+  return true;
+}

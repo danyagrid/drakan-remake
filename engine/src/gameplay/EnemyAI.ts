@@ -205,6 +205,11 @@ export class EnemyManager {
     volumeId: '',
   };
 
+  private readonly dormant = new Map<string, SpawnedEntity>();
+  private readonly triggerTargets = new Map<string, string[]>();
+  private activeBalance: Record<string, EnemyBalance> = {};
+  private readonly unsubTrigger: () => void;
+
   constructor(
     collisionWorld: CollisionWorld,
     worldManager: WorldManager,
@@ -215,6 +220,7 @@ export class EnemyManager {
     this.worldManager = worldManager;
     this.animationSystem = animationSystem;
     this.eventBus = eventBus;
+    this.unsubTrigger = this.eventBus.on('trigger:entered', ({ triggerId }) => this.wakeTargets(triggerId));
 
     this.hpFillGeo = new THREE.PlaneGeometry(HP_BAR_WIDTH - 0.06, 0.07);
     this.hpFillGeo.translate((HP_BAR_WIDTH - 0.06) * 0.5, 0, 0);
@@ -238,7 +244,55 @@ export class EnemyManager {
     enemiesBalance: Record<string, EnemyBalance>,
   ): void {
     this.clear();
+    this.activeBalance = enemiesBalance;
 
+    const awake: SpawnedEntity[] = [];
+    for (let i = 0; i < entities.length; i += 1) {
+      const { def, root } = entities[i];
+      if (def.type === 'trigger' && Array.isArray(def.params.targets)) {
+        this.triggerTargets.set(def.id, def.params.targets.map(String));
+      }
+      if (def.type.startsWith('enemy_') && def.params.dormant === true) {
+        root.visible = false;
+        this.dormant.set(def.id, entities[i]);
+      } else {
+        awake.push(entities[i]);
+      }
+    }
+    this.addEnemies(awake, enemiesBalance);
+    // Placed already dead by the level (params.startDead): a corpse that is not fought, counted or woken.
+    for (const { def } of awake) {
+      const enemy = def.params.startDead === true ? this.enemiesById.get(def.id) : undefined;
+      if (enemy) {
+        enemy.hp = 0;
+        enemy.state = 'dead';
+        enemy.velocity.set(0, 0, 0);
+        enemy.hpBarGroup.visible = false;
+        this.animationSystem.poseDead(enemy.id);
+      }
+    }
+  }
+
+  /** Dormant enemies appear when the player enters a trigger that lists them in params.targets. */
+  private wakeTargets(triggerId: string): void {
+    const woken: SpawnedEntity[] = [];
+    for (const id of this.triggerTargets.get(triggerId) ?? []) {
+      const spawned = this.dormant.get(id);
+      if (spawned) {
+        this.dormant.delete(id);
+        spawned.root.visible = true;
+        woken.push(spawned);
+      }
+    }
+    if (woken.length > 0) {
+      this.addEnemies(woken, this.activeBalance);
+    }
+  }
+
+  private addEnemies(
+    entities: readonly SpawnedEntity[],
+    enemiesBalance: Record<string, EnemyBalance>,
+  ): void {
     for (let i = 0; i < entities.length; i += 1) {
       const spawned = entities[i];
       const def = spawned.def;
@@ -642,6 +696,33 @@ export class EnemyManager {
     }
   }
 
+  /** Ids of defeated enemies, for a saved game. */
+  getDefeatedIds(): string[] {
+    return this.enemies.filter((e) => e.state === 'dead').map((e) => e.id);
+  }
+
+  /** For a loaded game: wake what these triggers woke, then take out the enemies that were already defeated. */
+  applyState(firedTriggers: readonly string[], defeated: readonly string[]): void {
+    for (const id of firedTriggers) {
+      this.wakeTargets(id);
+    }
+    for (const id of defeated) {
+      const sleeping = this.dormant.get(id);
+      if (sleeping) {
+        this.dormant.delete(id);
+        continue;
+      }
+      const enemy = this.enemiesById.get(id);
+      if (enemy && enemy.state !== 'dead') {
+        enemy.hp = 0;
+        enemy.state = 'dead';
+        enemy.velocity.set(0, 0, 0);
+        enemy.hpBarGroup.visible = false;
+        enemy.root.visible = false;
+      }
+    }
+  }
+
   getEnemies(): readonly EnemyActor[] {
     return this.enemies;
   }
@@ -661,6 +742,8 @@ export class EnemyManager {
   }
 
   clear(): void {
+    this.dormant.clear();
+    this.triggerTargets.clear();
     for (let i = 0; i < this.enemies.length; i += 1) {
       const enemy = this.enemies[i];
       this.animationSystem.unregisterActor(enemy.id);
@@ -676,6 +759,7 @@ export class EnemyManager {
   }
 
   dispose(): void {
+    this.unsubTrigger();
     this.clear();
     this.hpBgGeo.dispose();
     this.hpFillGeo.dispose();

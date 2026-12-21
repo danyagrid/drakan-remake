@@ -1,2 +1,0 @@
-# Patches must keep LF line endings on every OS, or git apply rejects them (Windows checkouts with core.autocrlf).
-patches/*.patch text eol=lf

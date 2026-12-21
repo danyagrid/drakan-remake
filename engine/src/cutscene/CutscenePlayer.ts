@@ -6,6 +6,7 @@ import type {
   LevelIntro,
   SpawnTransform,
 } from '../core/types';
+import type { ScenePlayer } from './ScenePlayer';
 
 export type CutsceneCompleteCallback = (
   finalCamPos: THREE.Vector3,
@@ -29,6 +30,9 @@ export class CutscenePlayer {
   private readonly barTop: HTMLDivElement;
   private readonly barBottom: HTMLDivElement;
   private readonly skipHint: HTMLDivElement;
+  /** Who speaks and the first words of the line, for scenes with actors. */
+  readonly caption: HTMLDivElement;
+  private actors: ScenePlayer | null = null;
 
   // Pooled temporaries for zero-allocation keyframe interpolation.
   private readonly _posA = new THREE.Vector3();
@@ -66,6 +70,20 @@ export class CutscenePlayer {
     this.root.appendChild(this.barTop);
     this.root.appendChild(this.barBottom);
     this.root.appendChild(this.skipHint);
+
+    this.caption = document.createElement('div');
+    this.caption.className = 'cutscene-caption';
+    this.caption.hidden = true;
+    this.root.appendChild(this.caption);
+  }
+
+  /** An in-level scene: its camera track plus actors, voices and captions (NPC meetings and the like). */
+  playScene(track: CutsceneData, actors: ScenePlayer, onComplete: CutsceneCompleteCallback): void {
+    this.stopInternal(false, false);
+    this.baseFov = this.camera.fov;
+    this.onComplete = onComplete;
+    this.actors = actors;
+    this.startCameraTrack(track);
   }
 
   isPlaying(): boolean {
@@ -138,7 +156,10 @@ export class CutscenePlayer {
     const duration = Math.max(0.01, track.duration);
     const t = Math.min(duration, this.activeElapsed);
 
-    this.evaluateTrack(track, t);
+    if (track.keyframes.length >= 2) {
+      this.evaluateTrack(track, t);
+    }
+    this.actors?.update(t, dt);
 
     if (this.activeElapsed >= duration) {
       this.finish(false);
@@ -238,7 +259,9 @@ export class CutscenePlayer {
     this.barBottom.style.display = 'block';
     this.skipHint.style.display = track.skippable !== false ? 'block' : 'none';
     this.root.classList.add('active');
-    this.evaluateTrack(track, 0);
+    if (track.keyframes.length >= 2) {
+      this.evaluateTrack(track, 0);
+    }
     this.eventBus.emit('cutscene:start', { kind: 'camera' });
   }
 
@@ -323,6 +346,8 @@ export class CutscenePlayer {
     this.activeTrack = null;
     this.activeElapsed = 0;
     this.onComplete = null;
+    this.actors?.dispose();
+    this.actors = null;
     this.root.classList.remove('active');
 
     if (Math.abs(this.camera.fov - this.baseFov) > 0.05) {

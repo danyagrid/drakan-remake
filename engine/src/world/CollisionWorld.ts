@@ -16,6 +16,8 @@ export interface CapsuleResolution {
 interface CollisionChunk {
   geometry: THREE.BufferGeometry;
   bvh: MeshBVH;
+  /** Surface of each original triangle (index into surfaceNames), from glTF material extras.surface. */
+  surfaceOf: Uint8Array | null;
 }
 
 const MAX_SOLVE_ITERATIONS = 3;
@@ -25,6 +27,8 @@ const SLOPE_SNAP_DISTANCE = 0.3;
 const EPSILON = 1e-6;
 
 export class CollisionWorld {
+  /** Surface names seen so far; index 0 means none. */
+  private readonly surfaceNames: string[] = [''];
   private readonly chunks = new Map<string, CollisionChunk>();
   private readonly chunkList: CollisionChunk[] = [];
 
@@ -156,6 +160,8 @@ export class CollisionWorld {
     }
 
     const positions = new Float32Array(totalFloats);
+    const surfaceOf = new Uint8Array(totalFloats / 9);
+    let anySurface = false;
     const v = new THREE.Vector3();
     let offset = 0;
 
@@ -168,6 +174,16 @@ export class CollisionWorld {
       }
       const index = geo.getIndex();
       const matrix = mesh.matrixWorld;
+      const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      const surfaceName = typeof material?.userData?.surface === 'string' ? (material.userData.surface as string) : '';
+      let surfaceId = surfaceName ? this.surfaceNames.indexOf(surfaceName) : 0;
+      if (surfaceId < 0 && this.surfaceNames.length < 255) {
+        surfaceId = this.surfaceNames.push(surfaceName) - 1;
+      }
+      surfaceId = Math.max(0, surfaceId);
+      anySurface ||= surfaceId > 0;
+      const firstTriangle = offset / 9;
+      surfaceOf.fill(surfaceId, firstTriangle, firstTriangle + (index ? index.count : pos.count) / 3);
       if (index) {
         const count = index.count;
         for (let j = 0; j < count; j += 1) {
@@ -191,7 +207,7 @@ export class CollisionWorld {
     const merged = new THREE.BufferGeometry();
     merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const bvh = new MeshBVH(merged);
-    const chunk: CollisionChunk = { geometry: merged, bvh };
+    const chunk: CollisionChunk = { geometry: merged, bvh, surfaceOf: anySurface ? surfaceOf : null };
     this.chunks.set(chunkId, chunk);
     this.chunkList.push(chunk);
   }
@@ -359,6 +375,7 @@ export class CollisionWorld {
 
   private raycastInternal(ray: THREE.Ray, maxDistance: number, outHit: RaycastHit): void {
     outHit.hit = false;
+    outHit.surface = '';
     outHit.distance = maxDistance;
 
     let closest = maxDistance;
@@ -369,6 +386,7 @@ export class CollisionWorld {
         outHit.hit = true;
         outHit.distance = hit.distance;
         outHit.point.copy(hit.point);
+        outHit.surface = this.surfaceAt(this.chunkList[i], hit.faceIndex ?? undefined);
         if (hit.face) {
           outHit.normal.copy(hit.face.normal).normalize();
           if (outHit.normal.dot(ray.direction) > 0) {
@@ -379,6 +397,15 @@ export class CollisionWorld {
         }
       }
     }
+  }
+
+  /** The BVH reorders the index; the first vertex of a merged, unindexed triangle t is 3 t. */
+  private surfaceAt(chunk: CollisionChunk, faceIndex: number | undefined): string {
+    const index = chunk.geometry.getIndex();
+    if (!chunk.surfaceOf || faceIndex === undefined || !index) {
+      return '';
+    }
+    return this.surfaceNames[chunk.surfaceOf[Math.floor(index.getX(faceIndex * 3) / 3)]] ?? '';
   }
 
   private isCapsuleBlocked(feetPos: THREE.Vector3, radius: number, height: number): boolean {

@@ -230,7 +230,7 @@ export class HudManager {
     this.promptEl = document.createElement('div');
     this.promptEl.className = 'hud-prompt hidden';
     this.promptEl.textContent =
-      'LMB attack  •  RMB block  •  E interact  •  Q/H potion  •  Tab/J goals  •  M mute  •  1/2/3 quality  •  F3 debug';
+      'F1 all keys  •  Esc menu  •  LMB attack  •  RMB block  •  E use  •  Shift walk  •  T call Arokh  •  F5/F9 quick save/load';
 
     // Death / Respawn overlay.
     this.deathOverlayEl = document.createElement('div');
@@ -242,17 +242,22 @@ export class HudManager {
     deathTitle.textContent = 'YOU HAVE FALLEN';
     const deathSub = document.createElement('p');
     deathSub.className = 'hud-death-sub';
-    deathSub.textContent = 'Press [R] or click below to restart the level.';
+    deathSub.textContent = 'Continue nearby with everything you found, or start over.';
+    const continueBtn = document.createElement('button');
+    continueBtn.type = 'button';
+    continueBtn.className = 'hud-death-button';
+    continueBtn.textContent = 'Continue';
+    continueBtn.addEventListener('click', () => this.onContinue?.());
     this.restartBtnEl = document.createElement('button');
     this.restartBtnEl.type = 'button';
-    this.restartBtnEl.className = 'hud-death-button';
-    this.restartBtnEl.textContent = '[R] Restart Level';
+    this.restartBtnEl.className = 'hud-death-button hud-death-button-minor';
+    this.restartBtnEl.textContent = 'Restart level';
     this.restartBtnEl.addEventListener('click', () => {
       if (this.onRestart) {
         this.onRestart();
       }
     });
-    deathCard.append(deathTitle, deathSub, this.restartBtnEl);
+    deathCard.append(deathTitle, deathSub, continueBtn, this.restartBtnEl);
     this.deathOverlayEl.appendChild(deathCard);
 
     this.root.append(
@@ -358,6 +363,12 @@ export class HudManager {
     this.vignetteTimer = this.vignetteDuration;
     this.vignetteEl.dataset.kind = this.vignetteKind;
     this.vignetteEl.style.opacity = blocked ? '0.45' : '0.72';
+  }
+
+  private onContinue: (() => void) | null = null;
+
+  setContinueHandler(handler: () => void): void {
+    this.onContinue = handler;
   }
 
   setDead(dead: boolean): void {

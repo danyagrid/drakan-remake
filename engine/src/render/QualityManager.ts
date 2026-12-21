@@ -31,7 +31,7 @@ const QUALITY_CONFIGS: Record<QualityPreset, QualityConfig> = {
     torchCastShadow: false,
     maxTorches: 8,
     fogNearScale: 0.8,
-    fogFarScale: 0.75,
+    fogFarScale: 0.5,
     cameraFar: 110,
     exposure: 1.05,
     moonIntensity: 0.65,

@@ -10,6 +10,8 @@ import type { InteractableSystem } from './InteractableSystem';
 import type { Inventory } from './Inventory';
 
 const DEG_TO_RAD = Math.PI / 180;
+/** Share of swings with a grunt: an estimate, the original picks per attack animation. */
+const GRUNT_CHANCE = 0.6;
 const COMBO_ANIMS: readonly ActionAnimState[] = ['attack_1', 'attack_2', 'attack_3'];
 const COMBO_MULT: readonly number[] = [1.0, 1.1, 1.35];
 
@@ -84,6 +86,13 @@ export class CombatSystem {
     this.resolveEnemyAttackBound = this.resolveEnemyAttack.bind(this);
     this.setBalance(playerBalance);
     this.reset();
+  }
+
+  /** Rynn's "Attack Grunts" and each weapon's "Swoosh Sounds", from classes.json. */
+  private originalSounds: { grunts: string[]; swooshes: Record<string, string[]> } = { grunts: [], swooshes: {} };
+
+  setOriginalSounds(grunts: string[], swooshes: Record<string, string[]>): void {
+    this.originalSounds = { grunts, swooshes };
   }
 
   setBalance(playerBalance: PlayerBalance): void {
@@ -175,6 +184,8 @@ export class CombatSystem {
 
       this.onFootMode.faceCameraForward();
       this.onFootMode.getForward(playerForward);
+      this.aimAtNearestEnemy(playerPos, playerForward);
+      this.onFootMode.getForward(playerForward);
 
       if (this.comboWindowTimer > 0) {
         this.comboStep = (this.comboStep + 1) % 3;
@@ -192,7 +203,16 @@ export class CombatSystem {
       this.swingHitIds.clear();
 
       this.animationSystem.playAction('player', COMBO_ANIMS[this.comboStep], this.swingDuration);
-      this.audioManager.play('sword_swing', 0.85, 0.08);
+      const swooshes = this.originalSounds.swooshes[weapon.id];
+      if (swooshes?.length) {
+        this.audioManager.playFile(swooshes[Math.floor(Math.random() * swooshes.length)], 0.75, 0.95 + Math.random() * 0.1);
+      } else {
+        this.audioManager.play('sword_swing', 0.85, 0.08);
+      }
+      const grunts = this.originalSounds.grunts;
+      if (grunts.length && Math.random() < GRUNT_CHANCE) {
+        this.audioManager.playFile(grunts[Math.floor(Math.random() * grunts.length)], 0.8);
+      }
 
       const scaleFactor = weapon.range / 2.2;
       this.slashMesh.scale.set(scaleFactor, 1, scaleFactor);
@@ -219,6 +239,11 @@ export class CombatSystem {
     }
   }
 
+  /** For a loaded game. */
+  setHp(hp: number): void {
+    this.hp = Math.max(1, Math.min(this.maxHp, Math.round(hp)));
+  }
+
   getHp(): number {
     return this.hp;
   }
@@ -239,6 +264,33 @@ export class CombatSystem {
     this.onFootMode.getAvatarGroup().remove(this.slashMesh);
     this.slashGeo.dispose();
     this.slashMat.dispose();
+  }
+
+  /** Turn to the closest living enemy in front of the camera and just outside weapon range. */
+  private aimAtNearestEnemy(playerPos: THREE.Vector3, forward: THREE.Vector3): void {
+    const reach = this.inventory.getEquippedWeapon().range + 1.6;
+    const enemies = this.enemyManager.getEnemies();
+    let best = Infinity;
+    let bestX = 0;
+    let bestZ = 0;
+    for (let i = 0; i < enemies.length; i += 1) {
+      const enemy = enemies[i];
+      if (enemy.state === 'dead' || Math.abs(enemy.position.y - playerPos.y) > 2) {
+        continue;
+      }
+      const dx = enemy.position.x - playerPos.x;
+      const dz = enemy.position.z - playerPos.z;
+      const dist = Math.hypot(dx, dz);
+      const inFront = dx * forward.x + dz * forward.z > dist * 0.2;
+      if (dist > 0.2 && dist < best && dist <= reach + enemy.hitRadius && inFront) {
+        best = dist;
+        bestX = dx;
+        bestZ = dz;
+      }
+    }
+    if (best < Infinity) {
+      this.onFootMode.faceTowards(bestX, bestZ);
+    }
   }
 
   private evaluatePlayerSwingHits(playerPos: THREE.Vector3, playerForward: THREE.Vector3): void {
@@ -394,6 +446,17 @@ export class CombatSystem {
     }
   }
 
+  /** Damage from things that are not a melee enemy, such as fireballs. */
+  hurt(amount: number, sourceId: string): void {
+    if (!this.dead && !this.onFootMode.isInvulnerable()) {
+      const scaled = amount * this.inventory.getArmorDamageMultiplier();
+      this.applyDirectDamage(Math.max(1, Math.round(scaled)), sourceId, false, 0, 0);
+    }
+  }
+
+  /** Dev cheat (dev/Cheats.ts): no damage. */
+  invulnerable = false;
+
   private applyDirectDamage(
     amount: number,
     sourceId: string,
@@ -401,6 +464,9 @@ export class CombatSystem {
     knockVx: number,
     knockVz: number,
   ): void {
+    if (this.invulnerable) {
+      return; // dev cheat: god mode
+    }
     this.hp = Math.max(0, this.hp - amount);
 
     if (blocked) {

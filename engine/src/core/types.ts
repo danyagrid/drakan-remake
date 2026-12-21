@@ -91,6 +91,8 @@ export interface LevelLighting {
 export interface LevelIntro {
   video: string | null;
   cutscene: string | null;
+  /** The original opening scene with actors (levels/<id>/cutscenes/<scene>.json); starts the story of the level. */
+  scene?: string;
 }
 
 export interface ChunkDef {
@@ -157,6 +159,8 @@ export interface LevelData {
   spawns: LevelSpawns;
   waterVolumes: WaterVolumeDef[];
   entities: EntityDef[];
+  /** Pipeline extras; ladders: climbing strips (see gameplay/Ladders.ts). */
+  extras?: { ladders?: unknown; [key: string]: unknown };
 }
 
 export interface CutsceneKeyframe {
@@ -223,6 +227,8 @@ export interface RaycastHit {
   distance: number;
   point: THREE.Vector3;
   normal: THREE.Vector3;
+  /** Surface name of the hit triangle ("grass", "rock"...), '' when the world has none. */
+  surface?: string;
 }
 
 export interface TorchLightSpec {

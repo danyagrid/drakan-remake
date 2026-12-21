@@ -1,27 +1,41 @@
 import * as THREE from 'three';
 import { LayeredAssetProvider } from '../assets/LayeredAssetProvider';
+import { SAVE_VERSION, SaveSystem, type SaveGame, type SaveSlotId } from '../gameplay/SaveSystem';
+import type { MenuChoice } from '../ui/MainMenu';
+import { applyRetroHud } from '../ui/RetroHud';
 import { AudioManager } from '../audio/AudioManager';
 import { CutscenePlayer } from '../cutscene/CutscenePlayer';
 import { CombatSystem } from '../gameplay/CombatSystem';
-import { EnemyManager } from '../gameplay/EnemyAI';
+import { EnemyManager, type EnemyActor } from '../gameplay/EnemyAI';
+import { EnemyDragons } from '../gameplay/EnemyDragons';
 import { InteractableSystem } from '../gameplay/InteractableSystem';
 import { formatItemName, Inventory } from '../gameplay/Inventory';
 import { QuestTracker } from '../gameplay/QuestTracker';
 import { ControlModeManager } from '../modes/ControlModeManager';
+import { Fireballs, type FireballOwner } from '../modes/flight/Fireballs';
 import { FlightMode } from '../modes/flight/FlightMode';
 import { OnFootMode } from '../modes/onfoot/OnFootMode';
 import { AnimationSystem } from '../render/AnimationSystem';
 import { QualityManager } from '../render/QualityManager';
 import { RendererManager, type RenderStats } from '../render/RendererManager';
 import { HudManager } from '../ui/HudManager';
+import { MainMenu } from '../ui/MainMenu';
+import { TouchControls } from '../ui/TouchControls';
 import { CollisionWorld } from '../world/CollisionWorld';
 import { WorldManager } from '../world/WorldManager';
+import { ScenePlayer, type SceneData } from '../cutscene/ScenePlayer';
+import { KeyLegendOverlay } from '../ui/KeyLegend';
+import { parseLadders } from '../gameplay/Ladders';
+import { CHEAT_KEYS, Cheats, cheatsAllowed } from '../dev/Cheats';
+import { loadSkinChoice, nextSkin, saveSkinChoice, SKINS, type SkinTarget } from '../render/Skins';
+import type { SpawnTransform } from './types';
 import { EventBus } from './EventBus';
 import { FixedLoop } from './FixedLoop';
 import { InputManager } from './InputManager';
 import type {
   BalanceData,
   ControlModeId,
+  InteractPromptState,
   ManifestData,
   ModeDebugInfo,
   QualityPreset,
@@ -102,6 +116,11 @@ export interface EngineElements {
   cutsceneRoot: HTMLElement;
 }
 
+export interface EngineOptions {
+  touch?: boolean;
+  assetBase?: string;
+}
+
 export class Engine {
   private readonly eventBus = new EventBus();
   private readonly canvas: HTMLCanvasElement;
@@ -119,14 +138,40 @@ export class Engine {
   private readonly controlModes: ControlModeManager;
   private readonly onFootMode: OnFootMode;
   private readonly flightMode: FlightMode;
+  private readonly fireballs: Fireballs;
+  private readonly enemyDragons: EnemyDragons;
   private readonly combatSystem: CombatSystem;
   private readonly questTracker: QuestTracker;
   private readonly cutscenePlayer: CutscenePlayer;
+  private readonly keyLegend: KeyLegendOverlay;
+  /** Dev cheats (dev builds or ?cheats only). */
+  private readonly cheats: Cheats | null;
+  private skipAllScenes = false;
+  /** Looks of Rynn and Arokh (render/Skins.ts), kept between visits. */
+  private readonly skins = loadSkinChoice();
+
+  private setSkin(target: SkinTarget, skin: string): void {
+    this.skins[target] = skin;
+    saveSkinChoice(this.skins);
+    if (target === 'rynn') {
+      this.onFootMode.setSkin(skin);
+    } else {
+      this.flightMode.setSkin(skin);
+    }
+    const label = SKINS[target].find((s) => s.id === skin)?.label ?? skin;
+    this.hud.showToast(`${target === 'rynn' ? 'Rynn' : 'Arokh'}: ${label}`, 1.6);
+  }
   private readonly hud: HudManager;
+  private readonly menu: MainMenu;
+  private touch: TouchControls | null = null;
   private readonly loop: FixedLoop;
 
   private activeBalance: BalanceData = DEFAULT_BALANCE;
   private activeLevelId = '';
+  /** In-level scenes already shown in this level (each plays once, like the original's detectors). */
+  private readonly scenesSeen = new Set<string>();
+  /** People left in the level by its scenes (Julian after the opening of Ruined Village). */
+  private readonly sceneNpcs = new THREE.Group();
   private fallbackCutsceneStrategy = 'camera_json';
   private elapsedSec = 0;
   private disposed = false;
@@ -137,6 +182,8 @@ export class Engine {
   private readonly _renderStats: RenderStats = { drawCalls: 0, triangles: 0, dpr: 1 };
   private readonly _playerPos = new THREE.Vector3();
   private readonly _playerForward = new THREE.Vector3();
+  private readonly _blast = new THREE.Vector3();
+  private readonly mountPrompt: InteractPromptState = { visible: true, key: 'E', text: 'Ride Arokh', targetId: 'arokh' };
   private readonly _modeDebug: ModeDebugInfo = {
     modeId: 'on_foot',
     locomotionState: 'ground',
@@ -154,11 +201,11 @@ export class Engine {
   private readonly onResizeBound: () => void;
   private readonly onHotkeyBound: (e: KeyboardEvent) => void;
 
-  constructor(elements: EngineElements) {
+  constructor(elements: EngineElements, options: EngineOptions = {}) {
     this.canvas = elements.canvas;
     this.input = new InputManager(this.canvas);
-    this.assetProvider = new LayeredAssetProvider();
-    this.qualityManager = new QualityManager(this.eventBus, 'medium');
+    this.assetProvider = new LayeredAssetProvider(options.assetBase);
+    this.qualityManager = new QualityManager(this.eventBus, options.touch ? 'low' : 'medium');
     this.rendererManager = new RendererManager(this.canvas, this.qualityManager.getConfig());
     this.animationSystem = new AnimationSystem();
     this.audioManager = new AudioManager(this.assetProvider, this.eventBus);
@@ -198,7 +245,31 @@ export class Engine {
       this.eventBus,
       DEFAULT_BALANCE.player,
     );
-    this.flightMode = new FlightMode(DEFAULT_BALANCE.flight);
+    this.fireballs = new Fireballs(this.rendererManager.scene, this.collisionWorld, {
+      touches: (point, owner) => this.fireballTouches(point, owner),
+      explode: (point, owner, damage) => this.fireballExplodes(point, owner, damage),
+    });
+    this.enemyDragons = new EnemyDragons(this.collisionWorld, this.eventBus);
+    this.flightMode = new FlightMode(
+      DEFAULT_BALANCE.flight,
+      this.input,
+      this.collisionWorld,
+      this.rendererManager,
+      this.audioManager,
+      {
+        toast: (text) => this.hud.showToast(text, 2.4),
+        rider: () => this.onFootMode.getRider(),
+        shoot: (from, dir, speed, life, damage) => this.fireballs.launch(from, dir, speed, life, damage, 'player'),
+        aimHelp: (origin, sight, from, speed) => this.aimHelp(origin, sight, from, speed),
+        dismounted: () => this.controlModes.setMode('on_foot'),
+        crashed: () => {
+          this.controlModes.setMode('on_foot');
+          this.flightMode.heal();
+          this.hud.showToast('Arokh was shot down. He needs a moment.', 3);
+        },
+      },
+      elements.hudRoot,
+    );
     this.controlModes.registerMode(this.onFootMode);
     this.controlModes.registerMode(this.flightMode);
 
@@ -223,9 +294,41 @@ export class Engine {
       this.eventBus,
     );
     this.hud = new HudManager(elements.hudRoot);
+    this.keyLegend = new KeyLegendOverlay(
+      elements.hudRoot,
+      cheatsAllowed() ? [{ title: 'Dev cheats', keys: CHEAT_KEYS }] : [],
+    );
+    this.cheats = cheatsAllowed() ? new Cheats({
+      setGodMode: (on) => { this.combatSystem.invulnerable = on; },
+      setNoClip: (on) => { this.onFootMode.noClip = on; },
+      setSkipScenes: (on) => { this.skipAllScenes = on; },
+      notify: (text) => this.hud.showToast(text, 1.4),
+      testPoints: () => [
+        ...this.onFootMode.getLadders().map((l, i) => ({
+          label: `Ladder ${i + 1}`,
+          position: [l.bottom[0] + l.normal[0] * 1.2, l.bottom[1] + 0.05, l.bottom[2] + l.normal[2] * 1.2] as [number, number, number],
+        })),
+        ...this.interactableSystem.doorPositions().map((d) => ({
+          label: `Door ${d.id}`,
+          position: [d.position[0] + d.normal[0] * 1.8, d.position[1] + 0.1, d.position[2] + d.normal[1] * 1.8] as [number, number, number],
+        })),
+      ],
+      teleport: (p) => this.onFootMode.placeAtSpawn({ position: p, rotationY: 0 }),
+    }) : null;
+    this.sceneNpcs.name = 'scene-npcs';
+    this.rendererManager.scene.add(this.sceneNpcs);
+    this.menu = new MainMenu(this.assetProvider, this.audioManager, this.saves);
+    this.menu.onSkin = (target, skin) => this.setSkin(target, skin);
+    this.onFootMode.setSkin(this.skins.rynn);
+    this.flightMode.setSkin(this.skins.arokh);
+    this.input.onPointerLockLost = () => void this.openMenu();
+    if (options.touch) {
+      this.enableTouch();
+    }
     this.hud.setRestartHandler(() => {
       void this.restartLevel();
     });
+    this.hud.setContinueHandler(() => this.continueFromCheckpoint());
 
     this.wireEvents();
 
@@ -242,6 +345,11 @@ export class Engine {
 
   async boot(): Promise<void> {
     await this.assetProvider.init();
+    void this.fireballs.load(this.assetProvider, this.rendererManager.camera, (path, volume, rate) =>
+      this.audioManager.playFile(path, volume, rate),
+    );
+    void this.loadOriginalSounds();
+    void applyRetroHud(this.assetProvider);
     const manifest = await this.assetProvider.loadJson<ManifestData>('manifest.json');
     if (!manifest || !manifest.defaultLevel) {
       throw new Error('Could not load manifest.json with a valid defaultLevel.');
@@ -270,8 +378,252 @@ export class Engine {
     this.combatSystem.setBalance(this.activeBalance.player);
     this.fallbackCutsceneStrategy = manifest.fallbacks?.cutscenes ?? 'camera_json';
 
-    await this.loadActiveLevel(manifest.defaultLevel, true);
+    const wanted = new URLSearchParams(window.location.search).get('level');
+    let first = wanted && /^[a-z0-9_]+$/.test(wanted) ? wanted : null;
+    this.levelIds = manifest.levels ?? [manifest.defaultLevel];
+    const hasMenu = await this.menu.load(this.levelIds);
+    let choice: MenuChoice = null;
+    if (!first && hasMenu) {
+      choice = await this.menu.open(null);
+    }
+    if (choice && 'load' in choice && (await this.loadGame(choice.load))) {
+      this.loop.start();
+      return;
+    }
+    if (choice && 'level' in choice) {
+      first = choice.level;
+    }
+    await this.loadActiveLevel(first ?? manifest.defaultLevel, true);
     this.loop.start();
+  }
+
+  /** Footsteps per surface, attack grunts and weapon swooshes of the retail game, when the bundle has them. */
+  private async loadOriginalSounds(): Promise<void> {
+    type Sounds = Array<{ sound?: string } | null> | { sound?: string } | undefined;
+    const files = (v: Sounds): string[] =>
+      (Array.isArray(v) ? v : [v]).map((x) => x?.sound).filter((x): x is string => typeof x === 'string');
+    const fx = await this.assetProvider.loadJson<{ surfaces?: Record<string, { rynnFootsteps?: string[] }> }>('fx/fx.json');
+    const steps: Record<string, string[]> = {};
+    for (const [name, surface] of Object.entries(fx?.surfaces ?? {})) {
+      if (surface.rynnFootsteps?.length) {
+        steps[name] = surface.rynnFootsteps;
+      }
+    }
+    this.onFootMode.setFootstepSounds(steps);
+    const doc = await this.assetProvider.loadJson<{ classes: Record<string, { fields: Record<string, Sounds> }> }>('classes.json');
+    const classes = doc?.classes ?? {};
+    const swooshes: Record<string, string[]> = {};
+    for (const [id, cls] of Object.entries(classes)) {
+      const list = files(cls.fields['Swoosh Sounds']);
+      if (list.length) {
+        swooshes[id] = list;
+      }
+    }
+    this.combatSystem.setOriginalSounds(files(classes.rynn?.fields['Attack Grunts']), swooshes);
+  }
+
+  private readonly checkpoint = { valid: false, position: [0, 0, 0] as [number, number, number], rotationY: 0 };
+  private checkpointTimer = 0;
+
+  /** Remember a place to continue from: on solid ground, with no living enemy close by. */
+  private updateCheckpoint(dt: number): void {
+    this.checkpointTimer += dt;
+    if (this.checkpointTimer < 2) {
+      return;
+    }
+    this.checkpointTimer = 0;
+    if (!this.onFootMode.isSafeGround()) {
+      return;
+    }
+    const p = this._playerPos;
+    for (const enemy of this.enemyManager.getEnemies()) {
+      if (enemy.state !== 'dead' && enemy.position.distanceToSquared(p) < 14 * 14) {
+        return;
+      }
+    }
+    this.checkpoint.valid = true;
+    this.checkpoint.position[0] = p.x;
+    this.checkpoint.position[1] = p.y + 0.05;
+    this.checkpoint.position[2] = p.z;
+    this.checkpoint.rotationY = this.onFootMode.getFacingYaw();
+  }
+
+  /** After death: go on at the last checkpoint and keep weapons, keys, open doors and defeated enemies. */
+  continueFromCheckpoint(): void {
+    if (!this.combatSystem.isDead() || this.restarting) {
+      return;
+    }
+    if (!this.checkpoint.valid) {
+      void this.restartLevel();
+      return;
+    }
+    this.combatSystem.reset();
+    this.onFootMode.placeAtSpawn(this.checkpoint);
+    this.hud.setDead(false);
+    this.input.consumeStepEdges();
+    this.input.setPointerLockEnabled(true);
+    this.hud.showToast('Continued from checkpoint');
+  }
+
+  /** Leave the running level through one of its exits, or by choosing another one in the menu. */
+  async switchLevel(levelId: string, keepInventory: boolean): Promise<void> {
+    if (this.restarting || this.disposed) {
+      return;
+    }
+    this.restarting = true;
+    try {
+      await this.loadActiveLevel(levelId, false, keepInventory);
+    } finally {
+      this.restarting = false;
+    }
+  }
+
+  private levelIds: readonly string[] = [];
+
+  /** Play levels/<level>/cutscenes/<id>.json with its actors and voices (meeting Tuiri, the slaves...). */
+  /** A scene started by a trigger in the level (meeting Tuiri, Arokh's awakening...): each plays once per level. */
+  private async playScene(id: string): Promise<void> {
+    if (this.scenesSeen.has(id) || this.cutscenePlayer.isPlaying() || !this.activeLevelId) {
+      return;
+    }
+    await this.playSceneChain(`levels/${this.activeLevelId}/cutscenes/${id}.json`);
+  }
+
+  /**
+   * Play a scene and every scene it starts ("next"), like the opening of Ruined Village: 1_1 -> 1_2a -> 1_3.
+   * Friendly people seen at the end of the last scene stay in the level. -> where Rynn stands at the end, if she is in it.
+   */
+  private async playSceneChain(first: string): Promise<SpawnTransform | null> {
+    let path: string | null = first;
+    let rynn: SpawnTransform | null = null;
+    this.onFootMode.setHidden(true);
+    this.flightMode.setHidden(true);
+    document.body.classList.add('in-scene');
+    try {
+      while (path && !this.disposed) {
+        this.scenesSeen.add(path.split('/').pop()?.replace(/\.json$/, '') ?? path);
+        const data: SceneData | null = await this.assetProvider.loadJson<SceneData>(path);
+        if (!data || !Array.isArray(data.keyframes) || data.keyframes.length < 2) {
+          break; // scenes without a camera of their own are not shown yet
+        }
+        const last = !data.next;
+        const actors = new ScenePlayer(
+          this.rendererManager.scene,
+          this.cutscenePlayer.caption,
+          (file, volume) => this.audioManager.playVoice(file, volume),
+          last ? this.sceneNpcs : null,
+        );
+        await actors.load(this.assetProvider, data);
+        await new Promise<void>((resolve) => this.cutscenePlayer.playScene(data, actors, () => resolve()));
+        const pose = ScenePlayer.finalPose(data, 'rynn');
+        if (pose) {
+          const q = new THREE.Quaternion(...pose.rotation);
+          rynn = { position: pose.position, rotationY: new THREE.Euler().setFromQuaternion(q, 'YXZ').y };
+        }
+        path = data.next ? `levels/${this.activeLevelId}/cutscenes/${data.next}.json` : null;
+      }
+    } finally {
+      this.onFootMode.setHidden(false);
+      this.flightMode.setHidden(false);
+      document.body.classList.remove('in-scene');
+    }
+    return rynn;
+  }
+
+  private async openMenu(): Promise<void> {
+    if (this.menu.isOpen() || this.restarting || this.cutscenePlayer.isPlaying()) {
+      return;
+    }
+    this.setPaused(true);
+    this.input.setPointerLockEnabled(false);
+    const choice = await this.menu.open((slot) => this.saveGame(slot));
+    if (choice && 'level' in choice) {
+      await this.switchLevel(choice.level, false);
+    } else if (choice && 'load' in choice) {
+      if (!(await this.loadGame(choice.load))) {
+        this.hud.showToast('That save could not be loaded', 3);
+        this.input.setPointerLockEnabled(true);
+      }
+    } else {
+      this.input.setPointerLockEnabled(true);
+    }
+    this.setPaused(false);
+  }
+
+  // -- saved games ------------------------------------------------------------
+
+  private readonly saves = new SaveSystem();
+  /** Armour body Rynn wears, so a loaded game shows it again. */
+  private bodyModel: string | null = null;
+  private levelStartedAt = 0;
+
+  /** Writes the running game into a slot; false when there is nothing to save or the browser refused. */
+  saveGame(slot: SaveSlotId): boolean {
+    if (!this.activeLevelId || this.combatSystem.isDead() || this.restarting || this.cutscenePlayer.isPlaying()) {
+      return false;
+    }
+    // On Arokh or in the air the last safe ground is saved: a loaded game starts Rynn on foot.
+    const flying = this.flightMode.isActive();
+    const safe = flying || !this.onFootMode.isSafeGround();
+    const position: [number, number, number] =
+      safe && this.checkpoint.valid
+        ? [...this.checkpoint.position]
+        : [this._playerPos.x, this._playerPos.y + 0.05, this._playerPos.z];
+    const game: SaveGame = {
+      version: SAVE_VERSION,
+      levelId: this.activeLevelId,
+      savedAt: new Date().toISOString(),
+      playSeconds: Math.round(this.elapsedSec - this.levelStartedAt),
+      player: {
+        position,
+        rotationY: safe && this.checkpoint.valid ? this.checkpoint.rotationY : this.onFootMode.getFacingYaw(),
+        hp: this.combatSystem.getHp(),
+        bodyModel: this.bodyModel,
+      },
+      inventory: this.inventory.getState(),
+      world: { ...this.interactableSystem.getState(), defeatedEnemies: this.enemyManager.getDefeatedIds() },
+      quests: this.questTracker.getState(),
+    };
+    return this.saves.write(slot, game);
+  }
+
+  /** Loads the level of a save and puts it into the saved state; false when the slot is empty or unknown. */
+  async loadGame(slot: SaveSlotId): Promise<boolean> {
+    const game = this.saves.read(slot);
+    if (!game || !this.levelIds.includes(game.levelId) || this.restarting || this.disposed) {
+      return false;
+    }
+    this.restarting = true;
+    try {
+      await this.loadActiveLevel(game.levelId, false, false, game);
+    } finally {
+      this.restarting = false;
+    }
+    this.hud.showToast(`Loaded ${slot === 'quick' ? 'quick save' : slot === 'auto' ? 'autosave' : slot.replace('_', ' ')}`, 2.4);
+    return true;
+  }
+
+  private applySave(game: SaveGame): void {
+    this.inventory.applyState(game.inventory);
+    this.interactableSystem.applyState(game.world);
+    this.enemyManager.applyState(game.world.firedTriggers, game.world.defeatedEnemies);
+    this.questTracker.applyState(game.quests);
+    this.hud.setObjectives(this.questTracker.getObjectives());
+    this.hud.setInventory(this.inventory.getSnapshot());
+    this.combatSystem.setHp(game.player.hp);
+    this.onFootMode.placeAtSpawn({ position: game.player.position, rotationY: game.player.rotationY });
+    this.onFootMode.setEquippedWeaponVisual(this.inventory.getSnapshot().equippedWeaponId);
+    this.bodyModel = game.player.bodyModel;
+    if (game.player.bodyModel) {
+      void this.assetProvider.loadGltf(game.player.bodyModel).then((gltf) => gltf && this.onFootMode.wearBody(gltf));
+    }
+  }
+
+  private quickSave(): void {
+    if (this.menu.isOpen()) {
+      return;
+    }
+    this.hud.showToast(this.saveGame('quick') ? 'Quick saved (F9 loads)' : 'Cannot save right now', 2);
   }
 
   async restartLevel(): Promise<void> {
@@ -286,6 +638,15 @@ export class Engine {
     } finally {
       this.restarting = false;
     }
+  }
+
+  /** Show the on-screen controls; also called on the first finger tap on mouse-first devices. */
+  enableTouch(): void {
+    if (this.touch || this.disposed) {
+      return;
+    }
+    this.touch = new TouchControls(document.body, this.input);
+    this.hud.toggleObjectives(); // start collapsed on small screens
   }
 
   setQuality(preset: QualityPreset): void {
@@ -314,11 +675,14 @@ export class Engine {
     this.eventUnsubs.length = 0;
 
     this.cutscenePlayer.dispose();
+    this.keyLegend.dispose();
     this.questTracker.dispose();
     this.combatSystem.dispose();
     this.interactableSystem.dispose();
     this.enemyManager.dispose();
     this.controlModes.dispose();
+    this.enemyDragons.clear();
+    this.fireballs.dispose();
     this.worldManager.dispose();
     this.animationSystem.dispose();
     this.audioManager.dispose();
@@ -327,6 +691,8 @@ export class Engine {
     this.assetProvider.dispose();
     this.input.dispose();
     this.hud.dispose();
+    this.menu.dispose();
+    this.touch?.dispose();
     this.eventBus.clear();
   }
 
@@ -336,11 +702,37 @@ export class Engine {
         this.hud.setInventory(snapshot);
         this.onFootMode.setEquippedWeaponVisual(snapshot.equippedWeaponId);
       }),
-      this.eventBus.on('pickup:collected', ({ label }) => {
+      this.eventBus.on('pickup:collected', ({ label, entityId, type }) => {
         this.hud.showToast(`Picked up ${label}`);
+        if (type === 'pickup_armor') {
+          void this.wearArmor(entityId);
+        }
       }),
       this.eventBus.on('player:damaged', ({ blocked }) => {
         this.hud.flashDamage(blocked);
+      }),
+      this.eventBus.on('trigger:entered', ({ triggerId }) => {
+        const trigger = this.worldManager.getSpawnedEntities().find(({ def }) => def.id === triggerId)?.def;
+        const scenes = trigger?.params.cutscenes;
+        if (Array.isArray(scenes) && scenes.length) {
+          void this.playScene(String(scenes[0]));
+        }
+        for (const { def } of this.worldManager.getSpawnedEntities()) {
+          const { targetLevel, triggeredBy } = def.params;
+          if (def.type === 'zone_portal' && Array.isArray(triggeredBy) && triggeredBy.includes(triggerId)) {
+            if (!this.levelIds.includes(String(targetLevel))) {
+              this.hud.showToast(`${formatItemName(String(targetLevel))} is not part of this build`, 3);
+              return;
+            }
+            this.hud.showToast(`Entering ${formatItemName(String(targetLevel))}`, 3);
+            if (this.activeLevelId) {
+              this.saves.markFinished(this.activeLevelId);
+            }
+            // After this simulation step: the level must not change while its entities are being updated.
+            setTimeout(() => void this.switchLevel(String(targetLevel), true), 0);
+            return;
+          }
+        }
       }),
       this.eventBus.on('player:healed', ({ amount, source }) => {
         if (amount > 0) {
@@ -379,12 +771,38 @@ export class Engine {
     );
   }
 
-  private async loadActiveLevel(levelId: string, playIntro: boolean): Promise<void> {
+  private playerModelLoaded = false;
+
+  private async wearArmor(entityId: string): Promise<void> {
+    const params = this.worldManager.getEntityParams(entityId);
+    const body = typeof params?.bodyModel === 'string' ? params.bodyModel : null;
+    this.bodyModel = body ?? this.bodyModel;
+    const gltf = body ? await this.assetProvider.loadGltf(body) : null;
+    if (gltf) {
+      this.onFootMode.wearBody(gltf);
+    }
+  }
+
+  private async loadActiveLevel(levelId: string, playIntro: boolean, keepInventory = false, save: SaveGame | null = null): Promise<void> {
+    this.controlModes.setEnabled(false);
     this.activeLevelId = levelId;
+    this.scenesSeen.clear();
+    this.sceneNpcs.clear();
+    this.checkpoint.valid = false;
     this.interactableSystem.clear();
     this.enemyManager.clear();
     this.animationSystem.clear();
-    this.inventory.reset();
+    if (this.controlModes.getActiveModeId() === 'flight') {
+      this.controlModes.setMode('on_foot');
+    }
+    this.flightMode.detach();
+    this.enemyDragons.clear();
+    this.fireballs.clear();
+    this.burning.clear();
+    if (!keepInventory) {
+      this.inventory.reset();
+      this.bodyModel = null;
+    }
     this.combatSystem.reset();
     this.hud.setDead(false);
 
@@ -400,9 +818,40 @@ export class Engine {
     this.hud.setInventory(this.inventory.getSnapshot());
     this.hud.setMuted(this.audioManager.isMuted());
 
-    this.controlModes.setAllowedModes(world.level.modesAllowed);
+    if (!this.playerModelLoaded) {
+      this.playerModelLoaded = true;
+      const rynn = await this.assetProvider.loadGltf('models/rynn.glb');
+      if (rynn && rynn.animations.length > 0) {
+        this.onFootMode.useCharacterModel(rynn, async (id) => {
+          const gltf = await this.assetProvider.loadGltf(`models/${id}.glb`);
+          return gltf ? gltf.scene.clone() : null;
+        });
+      }
+    }
+
+    const startBody = await this.assetProvider.loadGltf('models/rynn.glb');
+    if (startBody && !keepInventory) {
+      this.onFootMode.wearBody(startBody);
+    }
+    this.onFootMode.setSkin(this.skins.rynn); // also on the model useCharacterModel put in
+    const box = new THREE.Box3();
+    for (const chunk of world.level.chunks) {
+      box.expandByPoint(this._blast.fromArray(chunk.bounds[0])).expandByPoint(this._blast.fromArray(chunk.bounds[1]));
+    }
+    await this.flightMode.attachLevel(world.spawnedEntities, box, this.assetProvider);
+    this.enemyDragons.spawn(world.spawnedEntities, this.activeBalance.enemies);
+    this.controlModes.setAllowedModes(
+      this.flightMode.hasArokh() ? world.level.modesAllowed : world.level.modesAllowed.filter((m) => m !== 'flight'),
+    );
     this.onFootMode.placeAtSpawn(world.level.spawns.player);
+    this.onFootMode.setLadders(parseLadders(world.level.extras?.ladders));
     this.onFootMode.setEquippedWeaponVisual(this.inventory.getSnapshot().equippedWeaponId);
+    this.levelStartedAt = this.elapsedSec;
+    this.saves.markReached(levelId);
+    if (save) {
+      this.applySave(save);
+      playIntro = false;
+    }
 
     const initialMode: ControlModeId = world.level.modesAllowed.includes('on_foot')
       ? 'on_foot'
@@ -416,8 +865,39 @@ export class Engine {
       usedProceduralFallback: world.usedProceduralFallback,
     });
     this.eventBus.emit('engine:ready', { levelId: world.level.id, source });
+    this.menu.close();
+    if (!save && world.level.spawns.player) {
+      this.saveGame('auto'); // the start of every level, as a chapter save
+    }
 
-    if (playIntro) {
+    // The story opening plays once: not again when coming back to a finished level.
+    const story = this.saves.getProgress().finished.includes(levelId) ? undefined : world.level.intro?.scene;
+    if (playIntro && story) {
+      // The original opening of the level (Ruined Village: Rynn and Delon, the Wartok attack, Julian and the book).
+      this.controlModes.setEnabled(false);
+      this.input.setPointerLockEnabled(false);
+      // Not awaited: the level counts as loaded now, and the scenes run in the frame loop like the old intro.
+      void this.playSceneChain(story).then((rynn) => {
+        if (this.disposed || this.activeLevelId !== levelId) {
+          return;
+        }
+        // A level that is only its opening scene leaves through its exit when the scene ends (the book: the backstory,
+        // then back to Ruined Village).
+        const exit = world.level.entities.find((e) => e.type === 'zone_portal' && e.params.afterIntro === true);
+        const target = exit ? String(exit.params.targetLevel) : '';
+        if (exit && this.levelIds.includes(target)) {
+          this.saves.markFinished(levelId);
+          setTimeout(() => void this.switchLevel(target, true), 0);
+          return;
+        }
+        if (rynn && initialMode === 'on_foot') {
+          this.onFootMode.placeAtSpawn(rynn);
+        }
+        this.input.consumeStepEdges();
+        this.controlModes.setEnabled(true);
+        this.input.setPointerLockEnabled(true);
+      });
+    } else if (playIntro) {
       this.controlModes.setEnabled(false);
       this.input.setPointerLockEnabled(false);
       await this.cutscenePlayer.playIntro(
@@ -444,6 +924,9 @@ export class Engine {
   }
 
   private fixedUpdate(dt: number): void {
+    if (this.skipAllScenes && this.cutscenePlayer.isPlaying()) {
+      this.cutscenePlayer.skip(); // dev cheat
+    }
     this.elapsedSec += dt;
     this.worldManager.update(this.elapsedSec);
     this.rendererManager.updateTorches(this.elapsedSec);
@@ -452,13 +935,29 @@ export class Engine {
       this.controlModes.fixedUpdate(dt);
 
       const isOnFoot = this.controlModes.getActiveModeId() === 'on_foot';
+      this.fireballs.fixedUpdate(dt);
+      this.updateBurning(dt);
+      if (!isOnFoot) {
+        this.flightMode.getPosition(this._playerPos);
+        this.interactableSystem.fixedUpdateVisualsOnly(dt);
+        this.interactableSystem.evaluateTriggers(this._playerPos);
+        this.enemyManager.fixedUpdate(dt, this._playerPos, true, this.hitArokhBound);
+      }
       if (isOnFoot) {
         this.onFootMode.getFeetPosition(this._playerPos);
         this.onFootMode.getForward(this._playerForward);
 
         if (!this.combatSystem.isDead()) {
+          this.updateCheckpoint(dt);
           this.combatSystem.fixedUpdate(dt, this._playerPos, this._playerForward);
           this.interactableSystem.fixedUpdate(dt, this._playerPos, this._playerForward, this.input);
+          if (
+            !this.interactableSystem.getPromptState().visible &&
+            this.input.wasKeyPressed('KeyE') &&
+            this.flightMode.canMount(this._playerPos)
+          ) {
+            this.controlModes.setMode('flight');
+          }
           this.enemyManager.fixedUpdate(
             dt,
             this._playerPos,
@@ -475,13 +974,133 @@ export class Engine {
           );
         }
       }
+      this.enemyDragons.fixedUpdate(dt, this._playerPos, !this.combatSystem.isDead(), this.enemyShotBound);
     }
 
     this.input.consumeStepEdges();
   }
 
+  private readonly hitArokhBound = (attacker: EnemyActor): void => this.flightMode.damage(attacker.damage);
+
+  private readonly enemyShotBound = (from: THREE.Vector3, direction: THREE.Vector3, damage: number): void => {
+    this.fireballs.launch(from, direction, 32, 4, damage, 'enemy');
+  };
+
+  private readonly _aim = new THREE.Vector3();
+  private readonly _aimBest = new THREE.Vector3();
+  private readonly _still = new THREE.Vector3();
+
+  private aimHelp(origin: THREE.Vector3, sight: THREE.Vector3, from: THREE.Vector3, speed: number): THREE.Vector3 | null {
+    let best = Math.cos(THREE.MathUtils.degToRad(9));
+    let found = false;
+    const consider = (position: THREE.Vector3, velocity: THREE.Vector3): void => {
+      const dist = this._aim.copy(position).sub(origin).length();
+      if (dist > 110 || dist < 3) {
+        return;
+      }
+      const match = this._aim.dot(sight) / dist;
+      if (match > best) {
+        best = match;
+        found = true;
+        this._aimBest.copy(position).addScaledVector(velocity, position.distanceTo(from) / speed);
+      }
+    };
+    this.enemyDragons.forEachTarget(consider);
+    for (const e of this.enemyManager.getEnemies()) {
+      if (e.state !== 'dead') {
+        consider(this._blast.copy(e.position).setY(e.position.y + e.hitHeight * 0.5), this._still);
+      }
+    }
+    return found ? this._aimBest : null;
+  }
+
+  /** Enemies set on fire by Arokh's breath: seconds left, seconds to the next damage, damage per second. */
+  private readonly burning = new Map<string, { left: number; tick: number; dps: number; flame: number }>();
+  private readonly _flame = new THREE.Vector3();
+
+  private updateBurning(dt: number): void {
+    for (const [id, b] of this.burning) {
+      const e = this.enemyManager.getEnemies().find((x) => x.id === id);
+      if (!e || e.state === 'dead' || b.left <= 0) {
+        this.burning.delete(id);
+        continue;
+      }
+      b.left -= dt;
+      b.tick -= dt;
+      b.flame -= dt;
+      if (b.tick <= 0) {
+        b.tick += 1;
+        this.enemyManager.applyDamage(id, b.dps, 'player', 0, 0);
+      }
+      if (b.flame <= 0) {
+        b.flame = 0.12;
+        this._flame.set(
+          e.position.x + (Math.random() - 0.5) * e.hitRadius * 2,
+          e.position.y + Math.random() * e.hitHeight,
+          e.position.z + (Math.random() - 0.5) * e.hitRadius * 2,
+        );
+        this.fireballs.smallFire(this._flame);
+      }
+    }
+  }
+
+  private fireballTouches(point: THREE.Vector3, owner: FireballOwner): boolean {
+    if (owner === 'enemy') {
+      const reach = this.flightMode.isActive() ? 2.6 : 1.3;
+      return this._blast.copy(this._playerPos).setY(this._playerPos.y + (this.flightMode.isActive() ? 0 : 0.9)).distanceTo(point) < reach;
+    }
+    if (this.enemyDragons.touches(point)) {
+      return true;
+    }
+    return this.enemyManager.getEnemies().some(
+      (e) =>
+        e.state !== 'dead' &&
+        Math.hypot(e.position.x - point.x, e.position.z - point.z) < e.hitRadius + 0.6 &&
+        point.y > e.position.y - 0.4 &&
+        point.y < e.position.y + e.hitHeight + 0.6,
+    );
+  }
+
+  private fireballExplodes(point: THREE.Vector3, owner: FireballOwner, damage: number): void {
+    const far = this.rendererManager.camera.position.distanceTo(point);
+    this.audioManager.playFile('audio/original/fire_ball_explosion.wav', Math.max(0.1, 0.9 - far / 120));
+    if (owner === 'enemy') {
+      if (this.fireballTouches(point, owner)) {
+        if (this.flightMode.isActive()) {
+          this.flightMode.damage(damage);
+        } else {
+          this.combatSystem.hurt(damage, 'enemy_dragon');
+        }
+      }
+      return;
+    }
+    const blast = 2.6;
+    this.enemyDragons.damageAround(point, 1.0, damage);
+    const burn = this.fireballs.getBurn();
+    for (const e of this.enemyManager.getEnemies()) {
+      const dx = e.position.x - point.x;
+      const dz = e.position.z - point.z;
+      if (Math.hypot(dx, e.position.y + e.hitHeight * 0.5 - point.y, dz) < blast + e.hitRadius) {
+        this.enemyManager.applyDamage(e.id, damage, 'player', dx, dz);
+        // The retail breath sets what it hits on fire ("Small Fire Effect").
+        if (burn && e.state !== 'dead') {
+          this.burning.set(e.id, { left: burn.seconds, tick: 1, dps: burn.damagePerSecond, flame: 0 });
+          if (burn.sound) {
+            this.audioManager.playFile(burn.sound, 0.35);
+          }
+        }
+      }
+    }
+    for (const d of this.interactableSystem.getDestructibles()) {
+      if (d.alive && d.position.distanceTo(point) < blast) {
+        this.interactableSystem.damageDestructible(d.id, damage);
+      }
+    }
+  }
+
   private render(alpha: number, frameDt: number): void {
     if (!this.loop.isPaused()) {
+      this.flightMode.updateAlways(frameDt);
       this.animationSystem.update(frameDt);
     }
 
@@ -494,6 +1113,23 @@ export class Engine {
     this.rendererManager.render();
     this.rendererManager.getStats(this._renderStats);
     this.controlModes.getDebugInfo(this._modeDebug);
+
+    const flying = this.flightMode.isActive();
+    const itemPrompt = this.interactableSystem.getPromptState();
+    const prompt =
+      !flying && !itemPrompt.visible && this.flightMode.canMount(this._playerPos)
+        ? this.mountPrompt
+        : flying && itemPrompt.visible
+          ? { ...itemPrompt, visible: false }
+          : itemPrompt;
+
+    this.touch?.update({
+      canInteract: prompt.visible || flying,
+      flight: flying ? 'riding' : this.flightMode.hasArokh() ? 'callable' : 'none',
+      swimming: this._modeDebug.locomotionState.startsWith('swim'),
+      cutscene: this.cutscenePlayer.isPlaying(),
+      dead: this.combatSystem.isDead(),
+    });
 
     const showPrompt =
       !this.cutscenePlayer.isPlaying() &&
@@ -510,7 +1146,7 @@ export class Engine {
       showPrompt,
       this.combatSystem.getHp(),
       this.combatSystem.getMaxHp(),
-      this.interactableSystem.getPromptState(),
+      prompt,
       this.combatSystem.isBlocking(),
       this.enemyManager.getAliveCount(),
       this.enemyManager.getTotalCount(),
@@ -534,7 +1170,27 @@ export class Engine {
       return;
     }
 
+    if (this.keyLegend.isOpen() && e.code === 'Escape') {
+      this.keyLegend.hide();
+      return;
+    }
+
+    if (this.cheats && this.cheats.handleKey(e.code)) {
+      e.preventDefault();
+      return;
+    }
+
     switch (e.code) {
+      case 'F7': {
+        e.preventDefault();
+        const target: SkinTarget = e.shiftKey ? 'arokh' : 'rynn';
+        this.setSkin(target, nextSkin(target, this.skins[target]));
+        break;
+      }
+      case 'F1':
+        e.preventDefault();
+        this.keyLegend.toggle();
+        break;
       case 'Digit1':
         this.setQuality('low');
         break;
@@ -559,9 +1215,28 @@ export class Engine {
         }
         break;
       }
+      case 'KeyL':
+      case 'Escape':
+        void this.openMenu();
+        break;
+      case 'F5':
+        e.preventDefault();
+        this.quickSave();
+        break;
+      case 'F9':
+        e.preventDefault();
+        if (!this.menu.isOpen()) {
+          void this.loadGame('quick').then((ok) => ok || this.hud.showToast('No quick save yet', 2));
+        }
+        break;
+      case 'KeyT':
+        if (this.controlModes.isEnabled() && !this.combatSystem.isDead()) {
+          this.flightMode.call(this._playerPos, this.onFootMode.getFacingYaw());
+        }
+        break;
       case 'KeyR':
         if (this.combatSystem.isDead()) {
-          void this.restartLevel();
+          this.continueFromCheckpoint();
         }
         break;
       case 'F3':

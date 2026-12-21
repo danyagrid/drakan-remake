@@ -1,3 +1,4 @@
+import type { WorldState } from './SaveSystem';
 import * as THREE from 'three';
 import type { AudioManager } from '../audio/AudioManager';
 import type { EventBus } from '../core/EventBus';
@@ -54,6 +55,11 @@ interface DoorRecord {
   root: THREE.Group;
   closedPos: THREE.Vector3;
   openPos: THREE.Vector3;
+  /** Hinged doors swing around their origin (the hinge) by this angle; null: the door slides to openPos (iron gates). */
+  swingAngle: number | null;
+  closedRotY: number;
+  /** +1 if the door leaf reaches along its local +x from the hinge, -1 along -x. */
+  leafSide: number;
   open: boolean;
   animProgress: number;
   locked: boolean;
@@ -233,6 +239,10 @@ export class InteractableSystem {
             root: spawned.root,
             closedPos,
             openPos,
+            // The original's "Opened Rotation Angle" with its "Open Direction" sign (exporter: params.openAngle).
+            swingAngle: typeof def.params.openAngle === 'number' ? def.params.openAngle : null,
+            closedRotY: spawned.root.rotation.y,
+            leafSide: doorLeafSide(spawned.root),
             open: false,
             animProgress: 0,
             locked,
@@ -310,6 +320,16 @@ export class InteractableSystem {
     }
   }
 
+  /** Place a door between closed (0) and open (1): swing around the hinge, or slide for doors without an angle. */
+  private poseDoor(door: DoorRecord, u: number): void {
+    if (door.swingAngle === null) {
+      door.root.position.lerpVectors(door.closedPos, door.openPos, u);
+    } else {
+      door.root.position.copy(door.closedPos);
+      door.root.rotation.y = door.closedRotY + door.swingAngle * u;
+    }
+  }
+
   fixedUpdate(
     dt: number,
     playerPos: THREE.Vector3,
@@ -367,6 +387,58 @@ export class InteractableSystem {
 
     this.spawnDrops(target);
     return true;
+  }
+
+  /** What the player changed in this level, for a saved game. */
+  getState(): Omit<WorldState, 'defeatedEnemies'> {
+    return {
+      collected: this.pickups.filter((p) => p.collected).map((p) => p.id),
+      broken: this.destructibles.filter((d) => !d.alive).map((d) => d.id),
+      openDoors: this.doors.filter((d) => d.open).map((d) => d.id),
+      unlockedDoors: this.doors.filter((d) => !d.locked).map((d) => d.id),
+      activeLevers: this.levers.filter((l) => l.active).map((l) => l.id),
+      firedTriggers: this.triggers.filter((t) => t.fired).map((t) => t.id),
+    };
+  }
+
+  /** Puts a freshly loaded level into a saved state at once, without sounds, drops or events. */
+  applyState(state: Omit<WorldState, 'defeatedEnemies'>): void {
+    const has = (list: string[], id: string): boolean => list.includes(id);
+    for (const p of this.pickups) {
+      if (!p.collected && has(state.collected, p.id)) {
+        p.collected = true;
+        this.worldManager.removeDynamicObject(p.root);
+      }
+    }
+    for (const d of this.destructibles) {
+      if (d.alive && has(state.broken, d.id)) {
+        d.alive = false;
+        this.collisionWorld.removeChunk(d.collisionChunkId);
+        this.worldManager.removeDynamicObject(d.root);
+      }
+    }
+    for (const lever of this.levers) {
+      lever.active = has(state.activeLevers, lever.id);
+      lever.animProgress = lever.active ? 1 : 0;
+      if (lever.handlePivot) {
+        lever.handlePivot.rotation.x = -0.55 + lever.animProgress * 1.1;
+      }
+    }
+    for (const door of this.doors) {
+      if (has(state.unlockedDoors, door.id)) {
+        door.locked = false;
+      }
+      door.open = has(state.openDoors, door.id);
+      door.animProgress = door.open ? 1 : 0;
+      this.poseDoor(door, door.open ? 1 : 0);
+      if (door.open && door.collisionActive) {
+        this.collisionWorld.removeChunk(door.collisionChunkId);
+        door.collisionActive = false;
+      }
+    }
+    for (const t of this.triggers) {
+      t.fired = has(state.firedTriggers, t.id);
+    }
   }
 
   getDestructibles(): readonly DestructibleTarget[] {
@@ -438,6 +510,9 @@ export class InteractableSystem {
   }
 
   private updateAnimationsAndDebris(dt: number, playerPos: THREE.Vector3 | null): void {
+    if (playerPos) {
+      this.lastPlayerPos = (this.lastPlayerPos ?? new THREE.Vector3()).copy(playerPos);
+    }
     this.elapsed += dt;
 
     for (let i = 0; i < this.pickups.length; i += 1) {
@@ -477,7 +552,7 @@ export class InteractableSystem {
         }
         const u = door.animProgress;
         const smooth = u * u * (3 - 2 * u);
-        door.root.position.lerpVectors(door.closedPos, door.openPos, smooth);
+        this.poseDoor(door, smooth);
       }
 
       if (!door.open && door.animProgress <= 0.05 && !door.collisionActive) {
@@ -537,7 +612,7 @@ export class InteractableSystem {
     }
   }
 
-  private evaluateTriggers(playerPos: THREE.Vector3): void {
+  evaluateTriggers(playerPos: THREE.Vector3): void {
     for (let i = 0; i < this.triggers.length; i += 1) {
       const tr = this.triggers[i];
       if (tr.once && tr.fired) {
@@ -742,6 +817,17 @@ export class InteractableSystem {
     }
   }
 
+  private lastPlayerPos: THREE.Vector3 | null = null;
+
+  /** Closed positions of the doors (dev cheats jump there). */
+  doorPositions(): { id: string; position: [number, number, number]; normal: [number, number] }[] {
+    return this.doors.map((d) => ({
+      id: d.id,
+      position: [d.closedPos.x, d.closedPos.y, d.closedPos.z],
+      normal: [Math.sin(d.closedRotY), Math.cos(d.closedRotY)],
+    }));
+  }
+
   private setDoorOpen(doorId: string, open: boolean, unlock: boolean): void {
     const door = this.doorsById.get(doorId);
     if (!door) {
@@ -755,6 +841,12 @@ export class InteractableSystem {
     }
     door.open = open;
     this.audioManager.play('door_open', 0.9);
+    if (open && door.swingAngle !== null && this.lastPlayerPos) {
+      // Swing away from Rynn, like a door she pushes open, never towards her (or into the wall behind her).
+      const n = new THREE.Vector3(Math.sin(door.closedRotY), 0, Math.cos(door.closedRotY));
+      const side = Math.sign(this.lastPlayerPos.clone().sub(door.closedPos).dot(n)) || 1;
+      door.swingAngle = Math.abs(door.swingAngle) * side * door.leafSide;
+    }
     if (open) {
       if (door.collisionActive) {
         this.collisionWorld.removeChunk(door.collisionChunkId);
@@ -813,4 +905,22 @@ export class InteractableSystem {
       p.mesh.visible = true;
     }
   }
+}
+
+/** Which way a door leaf reaches from its hinge (the model origin) along local x: +1 or -1. */
+function doorLeafSide(root: THREE.Object3D): number {
+  let min = 0;
+  let max = 0;
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh && mesh.geometry) {
+      mesh.geometry.computeBoundingBox();
+      const b = mesh.geometry.boundingBox;
+      if (b) {
+        min = Math.min(min, b.min.x);
+        max = Math.max(max, b.max.x);
+      }
+    }
+  });
+  return max >= -min ? 1 : -1;
 }

@@ -30,6 +30,10 @@ export class InputManager {
   private dragging = false;
   private lastDragX = 0;
   private lastDragY = 0;
+  private touchMode = false;
+  private touchMoveX = 0;
+  private touchMoveY = 0;
+  private touchRun = false;
 
   private readonly onKeyDownBound: (e: KeyboardEvent) => void;
   private readonly onKeyUpBound: (e: KeyboardEvent) => void;
@@ -72,12 +76,63 @@ export class InputManager {
     }
   }
 
+  /** Touch mode never asks for pointer lock; TouchControls feeds the methods below. */
+  isTouchMode(): boolean {
+    return this.touchMode;
+  }
+
+  setTouchMode(enabled: boolean): void {
+    this.touchMode = enabled;
+  }
+
+  /** x: right, y: forward, each -1..1. */
+  setTouchMove(x: number, y: number, run: boolean): void {
+    this.touchMoveX = x;
+    this.touchMoveY = y;
+    this.touchRun = run;
+  }
+
+  getTouchMoveX(): number {
+    return this.touchMoveX;
+  }
+
+  getTouchMoveY(): number {
+    return this.touchMoveY;
+  }
+
+  isTouchRunning(): boolean {
+    return this.touchRun;
+  }
+
+  addTouchLook(dx: number, dy: number): void {
+    this.mouseDeltaX += dx;
+    this.mouseDeltaY += dy;
+  }
+
+  pressVirtualKey(code: string): void {
+    this.keysPressed.add(code);
+    this.keysDown.add(code);
+  }
+
+  releaseVirtualKey(code: string): void {
+    this.keysDown.delete(code);
+  }
+
+  pressVirtualMouse(button: number): void {
+    this.mouseButtonsPressed.add(button);
+    this.mouseButtonsDown.add(button);
+  }
+
+  releaseVirtualMouse(button: number): void {
+    this.mouseButtonsDown.delete(button);
+  }
+
   isPointerLocked(): boolean {
     return this.pointerLocked;
   }
 
   requestPointerLock(): void {
-    if (!this.pointerLockEnabled || this.pointerLocked) {
+    if (this.touchMode || !this.pointerLockEnabled || this.pointerLocked) {
       return;
     }
     try {
@@ -146,6 +201,7 @@ export class InputManager {
     this.mouseButtonsDown.clear();
     this.mouseButtonsPressed.clear();
     this.dragging = false;
+    this.setTouchMove(0, 0, false);
     this.mouseDeltaX = 0;
     this.mouseDeltaY = 0;
   }
@@ -194,8 +250,15 @@ export class InputManager {
     this.wheelDelta += e.deltaY;
   }
 
+  /** Called when the browser ends pointer lock by itself, which it does on Escape: the key never reaches the page then. */
+  onPointerLockLost: (() => void) | null = null;
+
   private handlePointerLockChange(): void {
+    const was = this.pointerLocked;
     this.pointerLocked = document.pointerLockElement === this.canvas;
+    if (was && !this.pointerLocked && this.pointerLockEnabled) {
+      this.onPointerLockLost?.();
+    }
   }
 
   dispose(): void {
