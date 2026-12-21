@@ -216,7 +216,8 @@ export class CombatSystem {
 
     // Right-click block.
     const wantBlock = canCombat && this.swingTimer <= 0 && this.input.isMouseDown(2);
-    if (wantBlock !== this.blocking) {
+    // Also when on-foot mode dropped it by itself (a dodge): held RMB raises the guard again at once.
+    if (wantBlock !== this.blocking || wantBlock !== this.onFootMode.isBlocking()) {
       this.blocking = wantBlock;
       this.onFootMode.setBlocking(this.blocking);
       this.animationSystem.setGuarding('player', this.blocking);
@@ -249,6 +250,7 @@ export class CombatSystem {
       this.swingHitIds.clear();
 
       this.animationSystem.playAction('player', COMBO_ANIMS[this.comboStep], this.swingDuration);
+      this.onFootMode.startAttack(this.swingDuration);
       // Empty hands: no blade, so no swoosh and no slash arc (the swing still hits, with the unarmed numbers).
       const armed = weapon.id !== UNARMED_WEAPON_STATS.id;
       const swooshes = this.originalSounds.swooshes[weapon.id];

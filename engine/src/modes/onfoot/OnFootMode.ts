@@ -110,6 +110,7 @@ export class OnFootMode implements IControlMode {
   private jumped = false;
   private pendingFallImpactSpeed = 0;
   private blocking = false;
+  private attackTimer = 0;
   private dead = false;
   private locomotionState: PlayerLocomotionState = 'ground';
 
@@ -473,6 +474,18 @@ export class OnFootMode implements IControlMode {
     this.blocking = blocking;
   }
 
+  isBlocking(): boolean {
+    return this.blocking;
+  }
+
+  /**
+   * A swing started. The original has standing attacks (full body, Rynn stays put) and running or strafing ones whose
+   * legs keep moving (its "UB" upper-body clips): standing she is rooted, moving she keeps going at walking pace.
+   */
+  startAttack(seconds: number): void {
+    this.attackTimer = Math.max(this.attackTimer, seconds);
+  }
+
   setDead(dead: boolean): void {
     this.dead = dead;
     if (dead) {
@@ -744,11 +757,15 @@ export class OnFootMode implements IControlMode {
       this.velocity.z = this.dodgeDir.z * dodgeSpeed;
       this.locomotionState = 'dodge';
     } else {
-      const targetSpeed = this.blocking
-        ? walkSpeed * 0.55
-        : shiftHeld
-          ? runSpeed
-          : walkSpeed;
+      this.attackTimer = Math.max(0, this.attackTimer - dt);
+      const attacking = this.attackTimer > 0;
+      const targetSpeed = attacking
+        ? walkSpeed
+        : this.blocking
+          ? walkSpeed * 0.55
+          : shiftHeld
+            ? runSpeed
+            : walkSpeed;
       const targetVx = hasMoveInput ? this._moveInput.x * targetSpeed : 0;
       const targetVz = hasMoveInput ? this._moveInput.z * targetSpeed : 0;
       const accel = this.grounded ? 18.0 : 7.0;
@@ -756,7 +773,9 @@ export class OnFootMode implements IControlMode {
       this.velocity.x += (targetVx - this.velocity.x) * blend;
       this.velocity.z += (targetVz - this.velocity.z) * blend;
 
-      if (this.blocking) {
+      if (attacking) {
+        // keeps facing the way she swings
+      } else if (this.blocking) {
         this.facingYaw += shortestAngleDiff(this.facingYaw, this.cameraYaw) * Math.min(1, 14.0 * dt);
       } else if (hasMoveInput) {
         const targetYaw = Math.atan2(-this._moveInput.x, -this._moveInput.z);
@@ -930,9 +949,11 @@ export class OnFootMode implements IControlMode {
     this.cameraYaw -= this._mouseDelta.x * MOUSE_SENSITIVITY;
     this.cameraPitch = Math.max(-0.55, Math.min(1.18, this.cameraPitch + this._mouseDelta.y * MOUSE_SENSITIVITY));
 
-    const wheel = this.input.consumeWheelDelta();
-    if (wheel !== 0) {
-      this.targetCamDist = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, this.targetCamDist + wheel * 0.004));
+    // The wheel changes weapons on foot (Engine); the camera zooms with Page Up / Page Down or numpad + / -.
+    const zoomIn = this.input.isKeyDown('PageUp') || this.input.isKeyDown('NumpadAdd');
+    const zoomOut = this.input.isKeyDown('PageDown') || this.input.isKeyDown('NumpadSubtract');
+    if (zoomIn !== zoomOut) {
+      this.targetCamDist = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, this.targetCamDist + (zoomOut ? 1 : -1) * 6 * frameDt));
     }
 
     this._interpFeet.lerpVectors(this.prevFeetPos, this.feetPos, alpha);

@@ -64,6 +64,8 @@ export class InputManager {
     window.addEventListener('mousemove', this.onMouseMoveBound);
     window.addEventListener('mouseup', this.onMouseUpBound);
     this.canvas.addEventListener('mousedown', this.onMouseDownBound);
+    // The right button (block) also counts over the HUD, which lies on top of the canvas when the pointer is not locked.
+    window.addEventListener('mousedown', this.onWindowMouseDownBound);
     this.canvas.addEventListener('wheel', this.onWheelBound, { passive: false });
     this.canvas.addEventListener('contextmenu', this.onContextMenuBound);
     document.addEventListener('pointerlockchange', this.onPointerLockChangeBound);
@@ -205,6 +207,12 @@ export class InputManager {
     this.mouseDeltaX = 0;
     this.mouseDeltaY = 0;
   }
+
+  private readonly onWindowMouseDownBound = (e: MouseEvent): void => {
+    if (e.button === 2 && e.target !== this.canvas) {
+      this.handleMouseDown(e);
+    }
+  };
 
   private handleMouseDown(e: MouseEvent): void {
     if (!this.mouseButtonsDown.has(e.button)) {

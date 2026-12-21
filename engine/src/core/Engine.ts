@@ -615,6 +615,16 @@ export class Engine {
     return this.activeLevelId === 'ruined_village' && target === 'ruined_village_book';
   }
 
+  /** Next or previous weapon (V, ] and [, the mouse wheel on foot), empty hands included. */
+  private cycleWeapon(step: number): void {
+    const cycled = this.inventory.cycleWeapon(step);
+    if (cycled) {
+      this.hud.showToast(cycled.id === 'unarmed' ? 'Empty hands' : `Equipped ${cycled.displayName}`);
+    }
+  }
+
+  private wheelSum = 0;
+
   private async openMenu(): Promise<void> {
     if (this.menu.isOpen() || this.restarting || this.cutscenePlayer.isPlaying()) {
       return;
@@ -1139,6 +1149,12 @@ export class Engine {
         this.onFootMode.getForward(this._playerForward);
 
         if (!this.combatSystem.isDead()) {
+          // One weapon per wheel notch (a mouse notch is about 100; touchpads send many small steps).
+          this.wheelSum += this.input.consumeWheelDelta();
+          if (Math.abs(this.wheelSum) >= 90) {
+            this.cycleWeapon(this.wheelSum > 0 ? 1 : -1);
+            this.wheelSum = 0;
+          }
           if (this.onFootMode.isSafeGround()) {
             const g = this._lastGround;
             g.valid = true;
@@ -1479,13 +1495,13 @@ export class Engine {
         e.preventDefault();
         this.hud.toggleObjectives();
         break;
-      case 'KeyV': {
-        const cycled = this.inventory.cycleWeapon();
-        if (cycled) {
-          this.hud.showToast(cycled.id === 'unarmed' ? 'Empty hands' : `Equipped ${cycled.displayName}`);
-        }
+      case 'KeyV':
+      case 'BracketRight':
+        this.cycleWeapon(1);
         break;
-      }
+      case 'BracketLeft':
+        this.cycleWeapon(-1);
+        break;
       case 'KeyL':
       case 'Escape':
         void this.openMenu();

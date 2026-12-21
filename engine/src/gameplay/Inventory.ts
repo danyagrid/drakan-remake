@@ -24,7 +24,7 @@ export interface ResolvedWeaponStats {
 export const UNARMED_WEAPON_STATS: ResolvedWeaponStats = {
   id: 'unarmed',
   displayName: 'Unarmed',
-  damage: 8,
+  damage: 3, // no bare-hand value in the original (Rynn has no unarmed attack): an estimate below the weakest blade (5)
   range: 1.7,
   attackCooldown: 0.45,
   arcDeg: 85,
@@ -128,13 +128,14 @@ export class Inventory {
   }
 
   /** Next owned weapon, then empty hands (no weapon), then the first weapon again. Null when she owns none. */
-  cycleWeapon(): ResolvedWeaponStats | null {
+  /** Next (step 1) or previous (-1) weapon, empty hands last. */
+  cycleWeapon(step = 1): ResolvedWeaponStats | null {
     if (this.ownedWeapons.length === 0) {
       return null;
     }
     const slots: Array<string | null> = [...this.ownedWeapons, null];
-    const currentIdx = slots.indexOf(this.equippedWeaponId);
-    this.equippedWeaponId = slots[(currentIdx + 1) % slots.length];
+    const currentIdx = Math.max(0, slots.indexOf(this.equippedWeaponId));
+    this.equippedWeaponId = slots[(currentIdx + (step < 0 ? slots.length - 1 : 1)) % slots.length];
     this.emitChanged();
     return this.getEquippedWeapon();
   }

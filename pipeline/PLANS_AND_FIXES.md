@@ -66,19 +66,27 @@ Collected on 21 December 2026 from `pipeline/TO_GEMINI.md`, `pipeline/PLAN.md`, 
   any clipping or collision of the camera), then keep the camera inside the map (e.g. pull it in front of the first
   wall between the look-at point and the camera) while the original camera paths and actor animations stay as they
   are. Engine side: `engine/src/cutscene/`. Later task, not in Wave 4B.
-- **Enemy health bars look wrong** (owner, 21 Dec 2026): remove or redo the floating bars over enemies (added on the
-  engine side; drawn in `engine/src/gameplay/EnemyAI.ts`). First check what the original shows over enemies (if
-  anything) and match it. Later task.
+- ~~**Enemy health bars look wrong** (owner, 21 Dec 2026): remove or redo the floating bars over enemies.~~ Wave 5D: off
+  (`SHOW_FLOATING_HP_BARS` in `EnemyAI.ts`); the original shows nothing over enemies. HP stays on each enemy for a HUD
+  target bar.
 - **Scene T-poses still there** (owner, 21 Dec 2026, after Wave 4B). One case seen in testing: Julian stands with his
   arms stretched out at the end of scene 1.3 (Ruined Village, his last clip `1_3t` held, rest clip `1_3u`). Need the
   owner's scene, character and time for the others. Owner, same day: Rynn is in a T-pose in the very first scene
   (`381_1_1`), and Julian's arms stay stretched out. Later task (owner): fix them from the original game's own scene and
   animation files (which clip and frame each actor holds at those moments), not by estimate.
 - **Owner's bug notes (21 Dec 2026), check each against the original game first:**
-  - Blocking with the right mouse button held does not block the whole time, only now and then.
-  - Attacking while moving does not follow the original's rules (which attacks, whether Rynn stops or keeps moving).
-  - More keys to change weapons, including the mouse wheel.
-  - Lower damage with no weapon (bare hands).
+  - ~~Blocking with the right mouse button held does not block the whole time, only now and then.~~ Wave 5D: a dodge
+    dropped the guard in `OnFootMode` while `CombatSystem` still counted it, so it never came back during that hold;
+    now re-raised at once. Right-clicks over the HUD count too.
+  - ~~Attacking while moving does not follow the original's rules.~~ Wave 5D, from Rynn's class: standing attacks
+    ("S" clips) are full-body, running and strafing ones ("R", "UB" upper-body clips) keep the legs going. Standing
+    swings now root her; moving swings keep her going at walking pace, facing the swing. Still to do: real upper-body
+    clips over the legs (`render/AnimationSystem.ts`, Gemini's area) and the running/strafe/special attack sets.
+  - ~~More keys to change weapons, including the mouse wheel.~~ Wave 5D: wheel on foot, `[` / `]`, V. Digits 1-3 stay
+    quality keys. Camera zoom on foot moved to Page Up / Page Down (numpad + / -). The F1 key list (UI) still needs
+    updating by Gemini.
+  - ~~Lower damage with no weapon (bare hands).~~ Wave 5D: 3 instead of 8 (weakest blades 5). Estimate: the original
+    gives Rynn no bare-hand attack.
   - Lighting as dark and creepy as the original's. Rendering is Gemini's area (`engine/src/render/`): for the owner to
     hand on; the pipeline side is the shelved lamp bake above.
 - **Values that differ from the original [M]:**

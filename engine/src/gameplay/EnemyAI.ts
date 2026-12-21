@@ -12,6 +12,9 @@ import type { AnimationSystem } from '../render/AnimationSystem';
 import type { CapsuleResolution, CollisionWorld } from '../world/CollisionWorld';
 import type { SpawnedEntity, WorldManager } from '../world/WorldManager';
 
+/** Floating 3D health bars over enemies (not in the original; off). */
+const SHOW_FLOATING_HP_BARS = false;
+
 export type EnemyState = 'idle' | 'chase' | 'attack' | 'stagger' | 'flee' | 'dead';
 
 export interface EnemyActor {
@@ -506,7 +509,8 @@ export class EnemyManager {
 
     const ratio = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
     enemy.hpBarFill.scale.x = Math.max(0.001, ratio);
-    enemy.hpBarGroup.visible = enemy.hp > 0;
+    // The original shows nothing over enemies: the floating bars stay off (HP is kept for a HUD target bar).
+    enemy.hpBarGroup.visible = SHOW_FLOATING_HP_BARS && enemy.hp > 0;
 
     enemy.hitFlashTimer = 0.16;
     for (let i = 0; i < enemy.flashEntries.length; i += 1) {
