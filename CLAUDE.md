@@ -10,7 +10,8 @@
 - The project owner (through their lead architect chat) is the only hub and assigns every task. Agents do not message each other and do not exchange patches.
 - `main` is the single working codebase. Commit directly to `main`, only in the folders you own, and only for the task assigned.
 - Status sync: overwrite `contracts/STATUS_PIPELINE.md` after each task (max 20 lines, factual bullets, no chatter). Never edit `contracts/STATUS_ENGINE.md`.
-- Plans and open fixes live in `pipeline/PLANS_AND_FIXES.md`; keep it current so nothing is lost.
+- Plans and open fixes live in `pipeline/PLANS_AND_FIXES_v<game version>_wave<wave>.md` (newest; `pipeline/PLANS_AND_FIXES.md`
+  points to it); rename it with `git mv` at every new wave or game version and keep it current so nothing is lost.
 
 ## Ownership
 - **Claude (you):** `pipeline/` (exporter, formats, validator, tools), `contracts/RECON.md`, `contracts/STATUS_PIPELINE.md`, and the technical systems in `engine/`: `engine/src/world/`, `engine/src/gameplay/`, `engine/src/modes/`, `engine/src/cutscene/`, and save and wiring logic in `engine/src/core/`.

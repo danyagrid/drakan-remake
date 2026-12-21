@@ -3,7 +3,7 @@ DRAKAN REMAKE - HOW TO PLAY-TEST (for AI agents and testers)
 
 Short guide to start the game, move around, and use the test cheats. Read AI_CONTEXT.md first
 (project map, rules). How to find and write down bugs: pipeline/TESTING.md, pipeline/BEHAVIOUR_CHECKS.md;
-bugs go to Part 2 of pipeline/PLANS_AND_FIXES.md. Keys below are read from the code
+bugs go to Part 2 of pipeline/PLANS_AND_FIXES_*.md. Keys below are read from the code
 (engine/src/dev/Cheats.ts, engine/src/ui/KeyLegend.ts, Wave 5D notes), 21 Dec 2026.
 
 

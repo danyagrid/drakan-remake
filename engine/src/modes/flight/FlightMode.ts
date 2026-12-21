@@ -32,7 +32,7 @@ export interface FlightHooks {
 /**
  * The original's "Flame Breath Stream" (classes.json flame_breath_stream and its link): a stream that flies at
  * topSpeed and reaches `length`, a link every `linkEvery` seconds that does `linkDamage`. Defaults are the retail values
- * in metres (1 lu = 4 m); energyPerSecond reads the stream's "Energy Cost" per second (an estimate, see PLANS_AND_FIXES).
+ * in metres (1 lu = 4 m); energyPerSecond reads the stream's "Energy Cost" per second (an estimate, see pipeline/PLANS_AND_FIXES_*.md).
  */
 export interface FlameBreath {
   speed: number;

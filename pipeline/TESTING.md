@@ -17,10 +17,10 @@ Keep it simple. What to notice in characters: `pipeline/BEHAVIOUR_CHECKS.md`. Go
 2. Run the scene checker on the scenes involved (`pipeline/tools/scenecheck/README.md`).
 3. Group the flags by kind and actor; drop known noise (weapons in a hand, replay leftovers).
 4. Freeze the scene at each strong flag, put the camera near the actor, take one screenshot.
-5. Write each bug in Part 2 of `pipeline/PLANS_AND_FIXES.md` (bugs only, no fixes): scene, time, actor, what is wrong, seen/measured, cause or
+5. Write each bug in Part 2 of `pipeline/PLANS_AND_FIXES_*.md` (bugs only, no fixes): scene, time, actor, what is wrong, seen/measured, cause or
    "unknown", and whether it differs from the original.
 6. Give the owner a numbered list and let them choose what to fix.
-7. After a fix: rerun the same check and look at the same moment again; move the bug to Part 3 (fixes made) of `pipeline/PLANS_AND_FIXES.md`.
+7. After a fix: rerun the same check and look at the same moment again; move the bug to Part 3 (fixes made) of `pipeline/PLANS_AND_FIXES_*.md`.
 
 ## Character behaviour (after every gameplay fix)
 A fix can break the controls around it (Wave 5D: blocking broke after other fixes). After any change to combat,

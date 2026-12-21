@@ -2,7 +2,7 @@
 
 What to notice and how to inspect it, so characters move and act naturally, the way the original game does.
 "Natural" means: what the original does. Where the original is unknown, ask the owner; don't invent.
-General testing method: `pipeline/TESTING.md`. Findings go to Part 2 of `pipeline/PLANS_AND_FIXES.md` (bugs only).
+General testing method: `pipeline/TESTING.md`. Findings go to Part 2 of `pipeline/PLANS_AND_FIXES_*.md` (bugs only).
 Add new checks here whenever a bug slips through.
 
 ## What to notice
@@ -79,5 +79,5 @@ Add new checks here whenever a bug slips through.
 4. **Compare.** For each item: matches the original / differs / unknown. Label facts seen, measured or confirmed.
 5. **Cover cheaply.** Rynn plus one enemy type plus one NPC, in 2-3 levels; all scenes of a level by script.
 6. **After any fix:** rerun the same checks and the controls around it (a fix can break blocking).
-7. **Write it down.** Part 2 of `pipeline/PLANS_AND_FIXES.md`: what, where, when, how found, cause or "unknown", original or not.
+7. **Write it down.** Part 2 of `pipeline/PLANS_AND_FIXES_*.md`: what, where, when, how found, cause or "unknown", original or not.
    No fixes in the bug list; don't fix unless the owner says so.

@@ -182,7 +182,7 @@ Counted from `logic.json` over all 13 levels; the names come from the placed cla
 
 ## 11. Plan and to-do list (updated 21 December 2026)
 
-The complete list, with open questions and values to correct, is `pipeline/PLANS_AND_FIXES.md`.
+The complete list, with open questions and values to correct, is `pipeline/PLANS_AND_FIXES_*.md`.
 
 The owner's list, in order. Items marked *later* are notes only until the owner says to start.
 
