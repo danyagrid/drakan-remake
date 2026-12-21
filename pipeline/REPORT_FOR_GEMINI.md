@@ -193,4 +193,5 @@ Counted from `logic.json` over all 13 levels; the names come from the placed cla
 - **Arokh follows the story:** he is only there once the story reaches him (Ruined Village: after his awakening scene). Before that, calling him (T) does nothing.
 - **Rynn's flip:** a somersault done with the mouse while crouching, as in the original. Check the original's keys and clip first.
 - **Arokh's flame breath:** the right mouse button sprays a short-range splash of fire (the flame thrower), next to the fireball on the left button.
+- **Rynn's item animations:** drinking a potion and drawing or putting away a sword. First check which clips the original files have for these (Rynn's animation list in the game database) and how they are timed, then export and play them.
 - **Start-up intro:** a short splash before the menu: a spinning circle with the Claude logo on it ("made with Claude"). Drawn by us, following Anthropic's brand rules; skippable.
