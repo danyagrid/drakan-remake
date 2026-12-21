@@ -1,0 +1,95 @@
+DRAKAN REMAKE - HOW TO PLAY-TEST (for AI agents and testers)
+==============================================================
+
+Short guide to start the game, move around, and use the test cheats. Read AI_CONTEXT.md first
+(project map, rules). How to find and write down bugs: pipeline/TESTING.md, pipeline/BEHAVIOUR_CHECKS.md;
+bugs go to Part 2 of pipeline/PLANS_AND_FIXES.md. Keys below are read from the code
+(engine/src/dev/Cheats.ts, engine/src/ui/KeyLegend.ts, Wave 5D notes), 21 Dec 2026.
+
+
+1. START THE GAME
+-----------------
+Option A - local server with an export bundle (best for testing; the engine is exposed for scripts):
+    python pipeline/drakan.py serve --bundle <bundle folder> --cheats
+    open  http://127.0.0.1:5191/?level=ruined_village&cheats
+  The bundle comes from `python pipeline/drakan.py export` (default pipeline/dist/export_v9).
+  First time only: `python pipeline/drakan.py engine` (installs the engine's packages).
+  Ctrl+C in the terminal stops the server. Always give the owner this link so they can watch.
+
+Option B - a release folder (what players get):
+    python pipeline/drakan.py release --no-export --bundle <bundle folder>
+  Then double-click index.html in pipeline/dist/drakan_remake_v<version>/, or serve that folder:
+    python -m http.server 8000 --bind 127.0.0.1     (run inside the folder)
+    open  http://127.0.0.1:8000/?level=ruined_village&cheats
+
+Address options (add to the link):
+  ?level=<id>   start in that level. Ids: ruined_village, ruined_village_book, wartok_canyons, mines,
+                grotto, islands, islands_night, alwarren, riftworld, rift_crystal, volcano,
+                succubus_lair, intro
+  &cheats       turn the test cheats on (section 3). Use "?cheats" if it is the first option.
+                Example: http://127.0.0.1:5191/?level=mines&cheats
+
+Click the game window once so it gets the mouse and keys. Esc or Space skips a scene.
+
+
+2. CONTROLS
+-----------
+On foot (Rynn):
+  W A S D          move (running is the default)
+  Shift            walk quietly
+  Mouse            look around
+  Left mouse       attack            Right mouse (hold)   block
+  Space            jump / swim up    C                    swim down (in water)
+  Alt or C or Ctrl dodge (Alt or C in Firefox)
+  E                use, pick up, open, ride Arokh
+  Mouse wheel, [ / ], V   change weapon (V also cycles to unarmed)
+  Q or H           drink a health potion
+  T                call Arokh
+  Page Up / Page Down, numpad + / -   camera zoom
+Riding Arokh (dragon):
+  W A S D steer, Mouse aim, Left mouse fireball, Right mouse flame breath,
+  Space take off / climb, C or Ctrl descend, Shift fly faster, E land / dismount
+Always:
+  Esc or L   menu: save, load; Load Game also lists every chapter (start any level)
+  F5 / F9    quick save / quick load        M   map and objectives
+  Tab or J   objectives on/off               F1  key list (it still shows old weapon keys)
+  R          continue after death            F3  debug info
+  1 / 2 / 3  graphics quality low / medium / high
+  F7, Shift+F7   change Rynn / Arokh looks
+
+
+3. CHEATS (only with &cheats in the address, or in the dev server)
+-------------------------------------------------------------------
+They change only the running game: no saves, no files. A short message shows each change.
+  F2   God mode on/off: Rynn takes no damage. Use it to walk through fights and test levels.
+  F4   Teleport to the next ladder or door of the level (press again for the next one; the message
+       shows "name (3/9)"). Use it to test ladders and doors quickly.
+  F6   Fly / no-clip on/off: fly through walls with W A S D, Space up, C down. Use it to reach
+       places fast or look at things from any side. Turn it off to walk normally again (land
+       first; with God mode on a fall does no damage).
+  F8   Skip all scenes on/off: scenes are skipped as soon as they start. Leave it OFF when testing
+       scenes or story triggers.
+The cheat keys are also listed under "Dev cheats" in the F1 list.
+
+
+4. FOR SCRIPTED TESTS (dev server, option A only)
+-------------------------------------------------
+In the browser console the engine is window.__engine (not in release builds). Useful parts:
+  __engine.combatSystem.getHp() / setHp(n), isBlocking()
+  __engine.inventory.addWeapon(id), getSnapshot()
+  __engine.enemyManager.getEnemies()          id, type, state, position, hp
+  __engine.cutscenePlayer.isPlaying(), skip()
+  __engine.playSceneChain(path)               play a scene file again
+Ready-made test scripts: pipeline/tools/scenecheck/ (README.md there explains how to load them).
+
+
+5. TIPS FOR QUICK, FAIR TESTS
+-----------------------------
+- Start the level you need with ?level=<id> instead of playing up to it.
+- Use F2 + F6 to get somewhere, then turn F6 off and test with normal walking: no-clip hides
+  collision bugs.
+- Test scenes and NPCs with cheats F8 off; watch over time, not one frame (animations, sliding,
+  sinking, freezing show only in motion).
+- Compare with the original game, not with what seems right (pipeline/TESTING.md, video reference).
+- Write down what you saw, measured or confirmed, never a guess. Don't fix while testing unless told.
+- Saves stay in the browser; the test cheats never write saves themselves.

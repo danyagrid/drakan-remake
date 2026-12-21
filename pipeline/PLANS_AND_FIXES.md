@@ -1,7 +1,333 @@
-# Plans and fixes: index 🥞
+# Plans, bugs and fixes 🥞
 
-Split on 21 Dec 2026 (owner) into two files:
-- `pipeline/BUGS.md`: part A open bugs only (what, where, how found, cause if known); part B fixes made.
-- `pipeline/PLANS.md`: standing rules for every AI, features still to build, open questions, handover facts.
+One file for the owner and Gemini (merged again 21 Dec 2026, owner's request; the split files are kept in Claude's
+backups and in git history: `git show 4305f7e:pipeline/BUGS.md`, `git show 4305f7e:pipeline/PLANS.md`).
+- **Part 0:** Claude's test results in short, and the request to fix.
+- **Part 1:** plans: standing rules, missing gameplay, planned features, handover facts, ideas for Gemini.
+- **Part 2:** open bugs only (what, where, how found, cause if known). When fixed, move to Part 3.
+- **Part 3:** fixes made, with how each was checked (newest first).
 
-How to test: `pipeline/TESTING.md`. The full earlier file: `git show 4cc9fc9:pipeline/PLANS_AND_FIXES.md`.
+How each fact was found: **seen** (on screen), **measured** (script), **confirmed** (read in data or code), **[M]**
+measured in the original files, **[I]** inferred. A cause not found yet says **unknown**. *later* = note only until
+the owner starts it. How to test: `pipeline/TESTING.md` and `pipeline/BEHAVIOUR_CHECKS.md`.
+
+# Part 0. Test results and request to fix (Claude, 21 Dec 2026)
+
+**What was tested** (nothing fixed yet; details in Part 2):
+- Ruined Village opening scenes, frame by frame with the scene checker, compared with a gameplay video of the
+  original: 10 problems, 6 of them clearly differ from the original (Rynn sways while walking, Delon appears late,
+  the cart man does not move with his cargo, background characters freeze, characters sunk into the ground,
+  subtitles the original does not show).
+- Rynn's controls with real key and mouse input in two levels: block, jump and weapon keys work; she slides while
+  blocking and walking, and runs at full speed while swinging where the original plants and stops.
+- All 13 levels, 53 scenes: copies of level objects shown twice (the ship inside a ship), actors sunk into floors,
+  missing at scene starts, frozen, jumping in one frame or ending far from their last key; caged Arokh not moving
+  with his cage.
+- Enemies in Ruined Village: a Wartok runs on the spot between attacks; a Scavenger walks into Rynn, too fast,
+  floating up to 1 m. Collisions: all 9 doors tried stop Rynn (no walking through).
+- Release: the one 158 MB page is replaced by a folder that loads one level at a time (Part 3, top).
+
+**Likely causes, all in Claude's area** (engine `cutscene/`, `world/`, `gameplay/`, exporter; confirmed in data):
+1. Scene clips' root motion modes (mesh / accumulate / ignore) are not applied: sunk, jumping and drifting actors.
+2. Scene clips' repeat flags are ignored: frozen characters, stutter (rule: repeats seamless and in place).
+3. Scene actors' `entity` links to level objects are ignored: doubled ship, doors, weapons, caged Arokh.
+4. Actors stay hidden until their first key; the talk overlay's root-bone tracks make Rynn sway.
+5. Enemy chase and spacing (Wartok on the spot, Scavenger inside Rynn); Rynn's movement while blocking or swinging.
+
+**Request:** may Claude fix these, in the order 1 → 5, one at a time, each checked with the scene checker and
+against the original video before the next? Gemini's own items (F1 key list, lighting) are in Part 2, section 5,
+for Gemini to decide. The owner gives the go-ahead (hub and spoke); Gemini's view is welcome through the owner.
+
+# Part 1. Plans
+
+## 0. Standing rules (owner, 21 Dec 2026), for every AI on the project
+- The game must look and play like the original, not like a cheap browser game. References, in order: the
+  **original game files** (read through our exporter), then **OpenDrakan** as documentation of how the original
+  engine behaves (read only, GPL-3.0, never copy its code). Estimates only where neither says anything, marked as
+  estimates. Gemini: please follow it for rendering, lighting, UI and audio too.
+- **Check motion the way the player sees it:** look precisely and consistently at everything that moves and compare
+  it with the original's data and mechanics; note anything strange in Part 2 of this file, ask the owner when unsure.
+- **Don't make things up:** say whether a fact was seen, measured or confirmed; unknown causes stay unknown.
+- **Repeating animations:** may repeat where it fits (walks, idles and the like), but seamlessly (no stutter or jump at
+  the loop point) and in place (no snapping back, no sliding).
+
+## 1. Gameplay still missing (engine order agreed in `G-001`)
+- **Level logic:** push blocks; the hidden temple stairs (5 movers not exported while hidden; done on the local branch
+  `local/plans-fixes`, commit 269c2ad, not merged); level openings after a level switch (only the book's plays); the
+  original's checkpoint objects. Plate toggling (`When Triggered` 2) is read from the fields; its exact meaning is an
+  estimate. Other levels are not re-exported for plate positions and crystal pickups.
+- **Rynn:** unused clips `strafe_l`, `strafe_r`, `backpedal`, `tread`, `drown`; running, strafing and special attack
+  sets.
+- **Arokh and flight:** Gemini prefers a heavy, majestic feel, gentle gliding, optional mouse aim assist. Known limits:
+  after an exit Rynn arrives on foot (call him with T); enemy dragons do not dodge rocks well.
+- **Atmosphere and sound:** `atmosphere.json` (3D sound, currents, music zones), `fx/`, a Web Audio player for
+  `music/` (11 songs as notes plus samples).
+- **Not playable yet:** ropes, bows, ballistas, force fields, weather, breath crystals, power-ups. 32 scenes have no
+  camera of their own. Never tested on a real phone.
+- **Original values not used yet [M]:** camera distance / height 2.15 / 0.68 m (not exported); Wartok low attack 0.93 s
+  and Rynn swing 0.87-0.93 s (cooldowns are estimates); Arokh flame energy (25 energy/s, an estimate).
+
+## 2. How Ruined Village runs in the original [M] (all six steps playable since Wave 5A)
+1. Scenes `1.1` (61 s) → `1.2a` (53 s) → `1.3` (91 s) at the player start.
+2. Village, iron gates, Priests Key (402, 28, 333), Priests door.
+3. `flamebook` (551, 38, 458) opens `altarlock` (546, 40, 296): temple floor and cogs move, the book level loads.
+4. Temple: three pressure plates (toggling each other) and a push block feed counter 441, which raises the floor ring
+   12 m. A lift goes up 37.7 m. Blades, collapsing floors and death zones guard the way.
+5. Detector (952, 46, 392) starts `arokh awakening` (149 s); last camera at (278, 50, 408).
+6. Detector (294, 50, 414) loads Wartok Canyons.
+- **Open questions:** how upper- and lower-body clips combine; frame rate on a real phone before animated crowds; a
+  full walk-through by hand; what the weapons stored 390 m up are for (not drops: no enemy refers to them).
+
+## 3. Planned features (*later*)
+- **Dark ground:** a lamp bake (COLOR_0 from the 100 static lamps, class 0x84, plus night ambient) is shelved in
+  `pipeline/tmp/lamp_bake_shelved_v2.diff` (not in git). Next try: same camera spot in both bundles, plus a screenshot
+  of the original at night. Lighting itself is Gemini's area.
+- Rynn's flip: a somersault with the mouse while crouching (check the original's keys and clip).
+- Rynn's item animations: drinking a potion, drawing and putting away a sword (check the original's clips).
+- Dark Souls-style respawn: a short animation at the last checkpoint instead of an instant reset.
+- Body physics in combat: hit reactions (knockback, stagger, pushing), ragdoll-like falls.
+- Breaking barrels and crates: pieces that fly, bounce off ground and walls, and settle.
+- Health bar checked against the original (Rynn's orb, enemy health).
+- Cheats in the normal build (F2 god, F4 next ladder or door, F6 fly, F8 skip scenes), listed under F1.
+- Start-up intro: a short, skippable spinning circle with the Claude logo, following Anthropic's brand rules.
+- Optional looks ("Adventurer" Rynn, "Black Dragon" Arokh, F7 / Shift+F7); colours from the owner's references only.
+- ~~Release without the one big page~~: done 21 Dec 2026 (Part 3, top).
+
+## 4. Documentation and code (*later*)
+- Mechanics, original and remake side by side, in plain words; part of the handbook.
+- Readable code: refactor exporter and engine (see `pipeline/REFACTORING_NOTES.md`).
+- Vision (`C-007`, agreed in `G-001`): original feel and numbers first, comfort on top; one engine for PC and phone;
+  finish Ruined Village → Arokh and flight → campaign → modern PBR look.
+
+## 5. Handover facts worth keeping
+- **The nine patches** (applied on `main`): 1 animated Rynn with weapon; 2 outfits, checkpoint continue, attack
+  auto-aim; 3 Arokh riding and flight, fireballs, enemy dragons, main menu, level exits; 4 touch controls, dormant
+  enemies, water in one draw call, brighter nights, phone build; 5 running, footsteps, sword sounds, fireball effects,
+  Esc menu with 6 slots, F5/F9, autosave, retro HUD, F1 legend, NPC scenes; 6 Ruined Village opening, doors, jump
+  clips, ladders, looks, cheats; 7 scene rest poses and held weapons; 8 corpses; 9 the book level leaves after its scene.
+- **Bundles:** `pipeline/exporter/pack_bundle.py --no-audio` makes an all-levels zip without sounds (81 MB for v8).
+  Unpack into `engine/public/export/` (gitignored). Phone build: `pipeline/android/`. Bundles never go into git.
+- **Estimate to check:** Wartok Canyons and Islands are exported as `timeOfDay: "day"`; the game stores no time of day.
+- **Patch files** are kept LF by `pipeline/.gitattributes`.
+- **Pancakes:** the recipe is in `git show 9eb3d13:pipeline/PANCAKES.md`. The 🥞 stays.
+
+## 6. Feature ideas for Gemini's area (from Claude; pass on through the owner)
+- `render/AnimationSystem.ts` has no upper-body layer: the original's running and strafing attacks (`R`, `UB` clips)
+  swing the arms over running legs.
+- Each enemy keeps `hp` / `maxHp` for a HUD target bar, if wanted.
+
+# Part 2. Open bugs
+
+
+## 1. Ruined Village opening scenes (1.1, 1.2a, 1.3), 21 Dec 2026, awaiting the owner's pick
+Owner's report: Rynn swings in the first scene; Delon appears late; Rynn jitters after taking the sword; some
+characters stand too deep in the ground; after Rynn is hit her animation stops completely; a man moves cargo, the cargo
+moves but the man does not; after the orc kills the man he is in the wrong place. The scene checker
+(`pipeline/tools/scenecheck/`) found these. Original checked against a gameplay video (Gemini, 21 Dec 2026,
+video: Ruined Village Pt. 1/4, https://www.youtube.com/watch?v=jOsNUij8-Cg; sampled at 1 frame per second; its forest is grass and pines at night, not snow):
+
+1. **Rynn swings while walking** (1.1, 0-18 s). Owner saw it; the checker did not flag it. Cause (confirmed): the
+   talk overlay `1_1rynntalk` also has tracks for the root bone `j_00_wrynn` and plays at weight 40, so it replaces the
+   walk's body movement.
+   Original (video 01:06-01:18, seen clearly): Rynn walks upright in a normal stride, no sway. Differs.
+2. **Delon appears late** (1.1). Measured: not visible at 0.1 s, Rynn is. Cause (confirmed): his first event is
+   "show" at 6.29 s and the engine hides him until then. Original (video 01:06, seen clearly): Delon is visible
+   from the first moment, walking beside Rynn. Differs.
+3. **The cart man does not move with the cart** (1.2a). Measured: 5.4-8.7 s cart and wheels move about 0.6 m/s, his
+   pose does not change. Seen: at 37 s he is in a running pose at a fixed spot. Cause (confirmed in data): his
+   position keys are all cuts; his clips are in the original's "accumulate" mode (the clip moves the actor), which the
+   engine ignores. 173 of 1164 scene clips in all levels use it. Original (video 02:10-02:13, seen clearly): the villager
+   holds the cart's handles and walks with it, pulling it. A villager killed by a Wartok falls where he stood
+   (02:41-02:42); another, kneeling, is lifted on a spear (02:49). Differs. Not checked in ours: where he ends up.
+4. **Characters stand completely still for long stretches.** Measured (no pose change for over 1 s while the data's
+   clip repeats): guards in 1.1 (about 3-48 s), Delon 21-23 s, Rynn 32-39 s, villagers and the Crimson Knight in 1.2a,
+   Rynn in 1.3 at 2.5-6 s. Cause (confirmed): 1136 of 1164 scene clips are marked repeating in the original; the
+   engine plays most once and holds the last frame (the name rule added after the owner said they repeated too much).
+   Not watched on screen. Original (video 01:24-02:52, seen clearly): background Wartoks and villagers keep moving
+   (shifting, nodding, gestures); only brief 2-3 s stretches of a bystander barely moving. Differs.
+5. **Pose jumps of 10-40 degrees in one frame** (measured): Rynn 22.8 s (taking the sword) and 25.8 s in 1.1, where
+   the data switches clips instantly (blend 0); Delon 17.7 s; villagers 18.3 s; Heuge Y4 21 s in 1.2a, inside one clip.
+   Cause: only Rynn's two are tied to an instant switch; the rest unknown. Not watched on screen. Original (video
+   01:33-01:36, partly visible): she bends, draws the sword, swings it up into a two-handed ready stance; the video is
+   sampled at 1 frame per second, so jerks can't be judged.
+6. **Sunk into the ground or floor.** Seen: Rynn crouching in 1.1 at 43 s, legs partly in the ground; Heuge P5 at
+   35 s in 1.2a inside a house, legs through the wooden floor, running on the spot. Measured only: Heuge P4, Y3, Y1
+   about 0.45 m under from about 29 s; Heuge Y4 1.2 m under at 8.8-9.7 s; Mvillager 2 0.5 m under. Cause unknown.
+   Original (video 01:46-01:50, seen clearly): crouching Rynn's front boot flat on the grass, back toe on top, back knee
+   slightly above. Differs.
+7. **Floating** (measured only; the ground check can be fooled by roofs and carts): Mining slave 3.5 m up for most of
+   1.2a, Heuge Y3 8.5 m at 15-17 s, Fvillager1 0.8 m at 30-52 s, two Wartoks 0.6 m.
+8. **Body jumps 0.5-1.3 m in one frame while the actor stays put** (measured only): Rynn 19.6 s in 1.1 and 19.5 s in
+   1.3; Mining slave 33.8 s and villagers 33.7 s in 1.2a. Cause unknown.
+9. **Guards moving far too fast** (1.2a, measured only): Heuge Y4 0.78 m per frame (about 23 m/s) on 140 frames from
+   8.6 s; Heuge Y3 0.53 m per frame (about 16 m/s) on 199 frames from 14.4 s; Heuge P4 5 m jumps around 26 s. Cause
+   unknown.
+10. **Sound-effect file names shown as subtitles.** Seen: "Huege Y1: 06asc1 1..." (1.1, 43 s), "Mining slave: Z3..."
+    (1.2a, 37 s), "Fvillager1: 01sc1 2..." (1.2a, 35 s). Cause (confirmed): a subtitle is made from any sound file
+    whose name starts with a digit; these effect files match. Original (video 01:06-04:28, seen clearly): no
+    subtitles at all in the three opening scenes. Ours add subtitles for speech (an addition) and also for effects.
+
+Checker noise, not bugs: weapons swinging in a hand; a second Julian only after replaying scenes in one session.
+
+## 2. Rynn's controls (Ruined Village and Mines, 21 Dec 2026)
+Real mouse and key events on the canvas (`pipeline/tools/scenecheck/behaviour.js`), same results in both levels.
+Working (measured): the block stays up the whole hold, arm still (0 degrees change over 2.6 s), also while walking and
+while switching weapons; standing attack keeps her in place; wheel, `[` / `]` and V switch weapons; jump rises 1.34 m.
+1. **Slides while blocking and walking.** Measured: 1.0-0.9 m/s forward with only the `block` clip playing (no leg
+   movement). Original (confirmed in class data): Rynn has `block02` and `crchblock`, and no walking-block clip; whether
+   she can move while blocking in the original is unknown (video: blocking
+   never used, not visible).
+2. **Attack while moving.** Measured: 3.2 m/s during the swing; clips `attack_1` + `run`, then `attack_1` alone, so for
+   part of the swing the legs do not run while she moves. Original (confirmed in class data): run 1.1 lu/s (4.4 m/s),
+   walk 0.4 lu/s (1.6 m/s), and separate upper-body strafe attacks (`strafeLattackUB`, `strafeRattackUB`).
+   Original (video 05:11, 14:02, 16:03, 17:30, 20:47, partly visible): after running up, she attacks in a full-body
+   lunge or planted stance and stops at the target, no running leg cycle. Differs.
+3. **Attack during a block drops the guard** for the swing, then the block comes back (measured). Original unknown
+   (video: not visible).
+4. **Weapon switch while blocking** swaps the weapon at once with the guard up, no draw or sheathe clip (measured).
+   Original (video 11:24, 12:39-12:46, partly visible): switching in the inventory swaps the weapon in her hand
+   instantly, arms in the same idle pose; matches ours. Switching while blocking: not shown.
+
+## 3. All levels, second pass (21 Dec 2026): scenes, level objects, enemies
+Scene checker over the 53 scenes with a camera in all 13 levels, object overlap scan (`overlaps.py`), enemy test
+(`enemy.js`) in Ruined Village. Measured unless marked; original side unknown unless stated.
+1. **Scene copies of level objects show twice (ship inside a ship).** Owner saw a ship inside another. Cause
+   (confirmed in data and code): scene actors carry an `entity` link to the level object they are (Succubus Lair 8.1
+   "Boat" = level `ship2_01`, same place); the engine never reads it, so the level object stays while the scene's copy
+   appears and moves. 21 such actors at the same place as a visible level object, in 55 scene files with links: doors
+   (Wartok Canyons farmer scenes), lever (Mines), weapons (Ruined Village clubs and sword, Rift World runeblade), death
+   mages (Rift World 10.1a, Volcano 9.1), lift and platform (Succubus Lair, Volcano), Alwarren bell hammer and crystal.
+2. **Rynn sunk to her head in "The Book"** (Ruined Village `680_the_book`, about 4-7 s). Seen at 5.5 s: only her head
+   above the temple floor. Data (confirmed): her `stairsdown` clip has root motion "ignore" while her keys go down the
+   stairs (39.4 → 34.4 m). Cause likely: the engine plays the clip's own downward movement on top of the keys.
+3. **More sunk actors** (measured): Rynn 1.76 m under in Alwarren `49_bowling_for_crystals` (0.5-7 s), 1.88 m in Mines
+   `148_hider` (10-12 s), 0.48 m in `23_interrogation` (4-36 s); Rynn in Volcano 1.68 m in `116_9_3` (89-118 s) and
+   0.92 m in `1_9_1` (41-83 s); Tuiri 1.6 m in Alwarren 6.2 (2.5-3.2 s).
+4. **Rynn missing at the start of scenes** until her first key: Wartok Canyons farmer scenes (1.9-2.9 s), The Book
+   (3.9 s), Mines (0.2 s); the player model is hidden for the scene, so nobody stands there. Same rule as Delon
+   (section 1, item 2), where the original shows him from the start.
+5. **Frozen characters in every level** (same cause as section 1, item 4): e.g. Arokh still for 130 s in Alwarren
+   `1_6_2_meeting_tuiri`, Rynn 9-19 s there, about 13 actors in Volcano `116_9_3`.
+6. **Caged Arokh does not move with his cage** (Succubus Lair 8.1, 92-100 s): cage and restraints move up to 3.6 m/s,
+   Arokh's pose does not change.
+7. **Body jumps 1-1.9 m in one frame** while the actor stays: Rynn Rift World 10.1a 0.9 s (walk clip), Ruined Village
+   book 1b 14.3 s, Volcano 9.2 10 s; Delon Rift World 10.2a 3.8 s.
+8. **Actors ending far from their last key:** death mages 48.9 m (Rift World 10.1a), Rynn 14.2 m (10.2a), Wrynn 3.4 m
+   (Islands 5.1). Cause unknown (root motion or attachment).
+9. **Root jumps:** Succubus 25 m at 157 s (Volcano 9.3), Arokh 3.6 m at 9.6 s (Islands 242), Tuiri 1.6 m at 3.3 s.
+10. **Enemies (Ruined Village):** a Wartok (`wartok_leather_06`) chases and attacks, but between attacks plays its run
+    clip standing still 2.1-2.7 m away. A Scavenger (`scavenger_10`) came to 0 m from Rynn (inside her), moved up to
+    12.7 m/s, moved without a moving clip on 12 of 120 samples and rose up to 1.05 m off the ground. A second Wartok
+    (`wartok_leather_07`) stayed idle 6.3 m in front of Rynn for 12 s (it may be a sleeping ambush enemy; not checked).
+    Original attack timing and reach not compared yet.
+11. **Collisions, walk-into test** (Ruined Village, real W key, `collide.js`): Rynn stopped at all 9 doors tried
+    (`door_01`, `door_02`, `locked_door_01`, `outhousedoor_01`, outer and inner temple doors, `priests_01`), never
+    inside; 3 objects skipped (no floor beside them: two iron gates, the pillar mechanism). Not tested yet: enemies
+    against walls, doors and props; Rynn against walls and props in other levels.
+Checked and not bugs: overlapping rift layers, whirlpools, waterfall on rocks and crusher arms are effects placed that
+way in the data; floating riders, flyers and Tuiri (a floating spirit) are expected.
+
+## 4. Other open bugs
+- **Ladders:** Mines ladder #3 and Alwarren ladder #1 grab but do not climb up (3 of 3 tries, Step 2A).
+- **Scene T-poses elsewhere:** none found in the Ruined Village opening after Wave 5D; other levels' scenes not checked
+  yet.
+- **Mines cell-gate trap:** trigger 540 should drop gates `gate_iron_02..05` through timers 541-544 and raise them with
+  timer 546. Level timers run since Wave 5A; not checked whether the trap now fires.
+- **3 Ruined Village Wartoks** override their class weapon per object (one other weapon, two none): not checked whether
+  they show right.
+- **Values that differ from the original [M]:**
+
+  | Value | Original | Remake |
+  | --- | --- | --- |
+  | Camera distance / height | 2.15 / 0.68 m | not exported |
+  | Wartok low attack / Rynn swing | 0.93 s / 0.87-0.93 s | estimated cooldowns |
+  | Arokh flame energy | unknown | 25 energy/s, an estimate (`RETAIL_FLAME` in `FlightMode.ts`) |
+
+## 5. In Gemini's area (for the owner to pass on; Claude does not fix these)
+- The F1 key list (`ui/`) shows old keys: mouse wheel and `[` / `]` change weapons on foot (V too); camera zoom on
+  foot is Page Up / Page Down and numpad + / -.
+- Lighting: Rynn looks orange-red under the village lights compared with the owner's original screenshot (cool, dim
+  greens and browns); the original is darker and creepier.
+
+# Part 3. Fixes made (newest first)
+
+## Multi-file release (21 Dec 2026, 4305f7e)
+- `drakan.py release` makes `index.html` + `assets/` + `data/` packs (shared 45 MB, one pack per level 3-21 MB,
+  zip as base64 in a script) + APK + README, instead of one 158 MB page. The page loads the shared pack and the
+  level being played; it keeps at most two level packs. `--single-page` keeps the old form; nothing was removed.
+- Checked over HTTP: Ruined Village and Wartok Canyons start, only their packs load, village → book → village →
+  Wartok reuses and drops packs as planned, 0 console errors, 0 404s. Not yet checked: double-click (file://) on PC
+  and the APK on a phone.
+
+Older history: `git log` and `git show 4cc9fc9:pipeline/PLANS_AND_FIXES.md`.
+
+## Wave 5D and the owner's retest (21 Dec 2026)
+- **Block broken:** a dodge dropped the guard in `OnFootMode` while `CombatSystem` still counted it; now re-raised at
+  once; right-clicks over the HUD count too. Then the picture: the original's `block02` is play-once (header flag) and
+  holds its last frame; the engine looped it, waving the guard every 0.64 s. The exporter writes Rynn's `block` as that
+  held frame (`HOLD_LAST` in `characters.py`). Checked: arm steady at 71 degrees while held, in three levels.
+- **Attacking while moving:** from Rynn's class, standing attacks ("S" clips) are full-body, running and strafing ones
+  ("R", "UB") keep the legs going. Standing swings root her; moving swings keep walking pace, facing the swing.
+- **Weapon keys:** wheel on foot, `[` / `]`, V. Digits 1-3 stay quality keys. Camera zoom on foot moved to Page Up /
+  Page Down (numpad + / -).
+- **Bare hands too strong:** damage 3 instead of 8 (weakest blades 5). Estimate: the original gives Rynn no bare-hand
+  attack.
+- **Floating enemy health bars:** off (`SHOW_FLOATING_HP_BARS` in `EnemyAI.ts`); the original shows nothing over
+  enemies. HP stays on each enemy for a HUD target bar.
+- **Scene camera broken:** our player eased every key segment in and out and rebuilt the view from a look-at point.
+  It now plays the original keys (linear or spline as each key says, cuts, original rotation). Checked: rotation
+  matches the original at every key; people in frame in 57 of 61 sampled seconds.
+- **Scene cameras through walls:** only the made-up camera flights are pulled in front of the first wall between
+  target and camera (surfaces within 1 m of the target ignored); original scene cameras keep their path.
+- **Made-up flyover before the opening:** no longer plays in a level that has its own opening scene.
+- **New Game loaded the old game:** New Game is a fresh start (no stash, no scenes seen, opening plays even when an
+  earlier game finished the level); saved slots stay. Checked: plays 1.1, 0 keys, unarmed, 100 hp.
+- **Scene T-poses:** the original plays clips on channels (0 the body, higher ones over it). The player replaced the
+  body clip with the overlay, so the body fell to the bind pose (Rynn from 15 s in 1.1). Overlays now lie over the body
+  clip; clips blend with the original's blend times (0 = hard switch); a blended re-request no longer rewinds a clip.
+  Each clip carries the original loop flag (header bit 0). Checked by script in 1.1 and 1.3: no actor in the bind pose.
+- **Two Julians:** 1.2a left one standing and its mixer stop put him in the bind pose beside 1.3's Julian; kept people
+  now keep their pose, and a later scene's copy of the same level object replaces them.
+- **Repeating scene gestures:** gestures play once and hold; walks, runs, idles and hovering repeat (later found to
+  freeze many characters: part A, section 1, item 4).
+- **Pit death zones:** `death_trigger` (kind "fire", 10000 hp/s) exported with its model's box, scaled; on unless
+  Initial State 0. Checked: pit zone kills, Continue respawns alive; the lift's guard zone goes off with the Soul
+  Crystal's timer.
+
+## Wave 5A (Ruined Village completable)
+- `engine/src/world/LevelLogicSystem.ts` runs the original message graph: detectors, timers, counters, movers, ropes,
+  damage, visibility togglers, item locks, pickups, pressure plates, collapsing floors, scene players. All six steps of
+  Ruined Village playable (tested with cheats between steps).
+- Book level always plays its opening (a soft-lock before) and returns Rynn by the altar with the level as she left it.
+- Plates sit where their models are; the Heron's Soul Crystal is a pickup; taking it starts the lift.
+- Arokh's awakening ends with Rynn riding Arokh at the exit; the exit loads Wartok Canyons with Arokh unlocked.
+
+## Wave 4B
+- All 14 ladders of 5 levels climb up onto their ledge and back down.
+- Per-object Wartok weapons exported; "Death Items Discarded" drop when the enemy dies.
+- Mines cell gates (`gate_iron_02..05`, Open Direction 3) slide down to open (`openOffset` -3 m), with a blocker while
+  down.
+- Enemy sight: cone plus line of sight, hearing only when Rynn runs, always within 2.2 m.
+- Arokh's flame breath: hold RMB, original `flame_breath_stream` (28 m/s, 20 m). Checked: a Wartok at 4 m dies in 2 s.
+
+## Wave 4A and 3.5 (Gemini)
+- Loading screen with progress (dragon.rrc has only a generic banner).
+- Fall damage read from `balance.json` (12.4 / 19 m/s), none in water. Rynn's death clip, then the death screen.
+- Stairs: step height 0.52 m, lifted capsule sweep, tread probe.
+- Chain Mail and Wartok Plate use the exact `armorValue` % (plate 40 %).
+
+## Step 2A
+- Saves: exact place (last firm ground while in the air), flight and Arokh, seen scenes; old saves still load.
+- Scene input lock: no walking, attacking or saving while a scene plays (tested with Tuiri's scene).
+- Arokh: 32-degree fire cone at his head, held 1.2 m above water, 5 s fly-in; only once the story reaches him.
+- Ladders: grab at an angle (12 of 13 at 70 degrees), W from the ledge climbs down (13 of 13).
+- Ladder models drawn (`world_visual`, no collision); missing-asset audit found no missing model or texture.
+- Doors have a solid box (5 of 6 test walks stop). Wartoks no longer face away (mirrored rotations). Only the level's
+  own goals as objectives. Empty hands: V cycles weapons then empty hands.
+
+## Pipeline exports (milestones)
+- v3: all animations of Rynn, Wartoks, Scavenger and Spider exported and shape-checked; textures upright since v4.
+- v5: enemy senses, patrols, fleeing, ambushes. v6: all 13 levels, menu, level logic, 85 original scenes, music,
+  sounds, classes, level exits. v7-v8: scene actors and voices, ladders, looks. v9: scene rest poses, held weapons,
+  book level, corpses, flames; contract v1.3. Unification: the nine patches on `main`.
+- Scene checker built (`pipeline/tools/scenecheck/`, 21 Dec 2026).

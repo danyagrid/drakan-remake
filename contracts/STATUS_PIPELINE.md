@@ -8,6 +8,7 @@
   village -> Wartok reuses/drops packs as planned; 0 console errors; 0 404s after the favicon fix.
   Not tested yet: a real double-click (file://) and the APK on a phone (owner).
 - New `AI_CONTEXT.md` (all agents) and `.claudeignore` (advisory).
-- Docs: `pipeline/BUGS.md` (A open bugs, B fixes), `pipeline/PLANS.md`, `pipeline/TESTING.md`,
+- Docs: `pipeline/PLANS_AND_FIXES.md` (merged again: plans, open bugs, fixes, test results and request to fix),
+  `pipeline/PLAYTEST.txt` (how to play-test, cheats), `pipeline/TESTING.md`,
   `pipeline/BEHAVIOUR_CHECKS.md`; test tools in `pipeline/tools/scenecheck/`. Bugs found, none fixed yet.
 - Local branch `local/plans-fixes` (hidden temple stairs) not merged.

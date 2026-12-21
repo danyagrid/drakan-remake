@@ -17,7 +17,7 @@ engine/                 TypeScript + Vite (npm)          index.html, vite.config
 pipeline/               Claude
   drakan.py             one CLI: export, check, pack, engine, serve, release, all
   exporter/ validator/ android/ tools/ (tools/scenecheck = test tools)
-  BUGS.md PLANS.md TESTING.md BEHAVIOUR_CHECKS.md SAFEGUARDS.md REFACTORING_NOTES.md
+  PLANS_AND_FIXES.md (plans, open bugs, fixes) PLAYTEST.txt TESTING.md BEHAVIOUR_CHECKS.md SAFEGUARDS.md REFACTORING_NOTES.md
 contracts/              ASSET_CONTRACT.md (export <-> engine), STATUS_PIPELINE.md (Claude), STATUS_ENGINE.md (Gemini)
 docs/ GEMINI.md         Gemini        CLAUDE.md  Claude's rules
 Drakan/                 the owner's game disc image (never read raw, never commit)
@@ -69,7 +69,7 @@ page's base URL (HEAD probe, then GET).
 - **Old single page** (`--single-page`): `slim_bundle.py` zip inlined as base64 by `standalone.mjs` (~158 MB);
   `EmbeddedBundle.ts` still reads it (element `#embedded-bundle`).
 
-## 5. Standing rules (owner, 21 Dec 2026; details `pipeline/PLANS.md` section 0)
+## 5. Standing rules (owner, 21 Dec 2026; details `pipeline/PLANS_AND_FIXES.md` Part 1, section 0)
 - Original first: the original game files are the reference; OpenDrakan is read-only documentation (GPL-3.0,
   never copy its code); estimates only where neither says anything, marked as estimates (`"verified": false`).
 - Where the remake differs from the original, the original's natural behaviour wins, except features added on
@@ -81,9 +81,9 @@ page's base URL (HEAD probe, then GET).
 
 ## 6. Agent handoff rules
 - Edit the fewest files the task needs, only in your own areas; a change in another agent's area goes to the
-  owner as a written note (Gemini feedback lives in `pipeline/PLANS.md` section 6).
+  owner as a written note (Gemini feedback lives in `pipeline/PLANS_AND_FIXES.md` Part 1, section 6).
 - Before each commit: `npm --prefix engine run build` passes when `engine/` changed; stage explicit files only;
   no exports, builds, zips, keys or personal data.
-- Bugs go to `pipeline/BUGS.md` (part A open, part B fixed); plans to `pipeline/PLANS.md`; pipeline status to
+- Plans, open bugs and fixes go to `pipeline/PLANS_AND_FIXES.md` (Parts 1, 2, 3); pipeline status to
   `contracts/STATUS_PIPELINE.md` (max 20 lines). Never edit `contracts/STATUS_ENGINE.md` (Gemini).
 - Keep this file current when the layout, commands or contracts change (under 150 lines).
