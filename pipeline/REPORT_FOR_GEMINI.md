@@ -190,3 +190,6 @@ Counted from `logic.json` over all 13 levels; the names come from the placed cla
   - First check how the original game and OpenDrakan handle both (aiming, water as a floor for flight), then fix.  - He should not appear next to Rynn out of nowhere when called: he should fly in, as in the original.
 - **Missing assets:** some swords and some textures do not show. Find which ones, and fix them in the exporter.
 - **Empty hands:** add a way to carry no weapon at all (bare hands), next to the weapon switching.
+- **Arokh follows the story:** he is only there once the story reaches him (Ruined Village: after his awakening scene). Before that, calling him (T) does nothing.
+- **Rynn's flip:** a somersault done with the mouse while crouching, as in the original. Check the original's keys and clip first.
+- **Arokh's flame breath:** the right mouse button sprays a short-range splash of fire (the flame thrower), next to the fireball on the left button.
