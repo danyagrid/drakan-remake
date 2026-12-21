@@ -111,12 +111,7 @@ export class MainMenu {
     return new Promise((resolve) => {
       this.choose = (choice) => {
         this.choose = null;
-        if (choice) {
-          const what = 'level' in choice ? levelName(choice.level) : slotName(choice.load);
-          this.el.replaceChildren(Object.assign(document.createElement('p'), { textContent: `Loading ${what}…` }));
-        } else {
-          this.close();
-        }
+        this.close();
         resolve(choice);
       };
     });

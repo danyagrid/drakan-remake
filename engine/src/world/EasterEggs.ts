@@ -35,12 +35,12 @@ const LEVEL_EASTER_EGGS: Readonly<Record<string, readonly LevelEasterEggDef[]>> 
       interactRadius: 2.6,
       spawnOffsets: [
         [2.3, 2.7],
-        [-2.3, 2.7],
-        [2.6, 0.4],
-        [-2.6, 0.4],
-        [1.8, -2.0],
-        [-1.8, -2.0],
+        [2.6, 0.8],
+        [3.2, 2.2],
+        [1.8, -1.8],
+        [2.0, 3.6],
         [1.6, 1.6],
+        [-1.8, -2.0],
       ],
       lines: [
         'Geralt: "Hmm... winds howling."',
@@ -63,6 +63,8 @@ const MIN_GROUND_NORMAL_Y = 0.72;
 const PROBE_HEIGHT = 2.8;
 const PROBE_MAX_DIST = 8.0;
 const CLEARANCE_HEIGHT = 0.8;
+const TORCH_CLEARANCE_SQ = 2.2 * 2.2;
+const ENEMY_CLEARANCE_SQ = 1.8 * 1.8;
 
 /**
  * Manages optional procedural Easter eggs per level.
@@ -129,6 +131,7 @@ export class EasterEggManager {
         rightX,
         rightZ,
         def.spawnOffsets,
+        level.entities,
         collisionWorld,
         worldManager,
       );
@@ -204,6 +207,7 @@ export class EasterEggManager {
     rightX: number,
     rightZ: number,
     offsets: readonly (readonly [number, number])[],
+    entities: LevelData['entities'],
     collisionWorld: CollisionWorld,
     worldManager: WorldManager,
   ): [number, number, number] | null {
@@ -214,6 +218,26 @@ export class EasterEggManager {
       const [rightOff, fwdOff] = offsets[i];
       const cx = spawnX + rightX * rightOff + fwdX * fwdOff;
       const cz = spawnZ + rightZ * rightOff + fwdZ * fwdOff;
+
+      let blockedByEntity = false;
+      for (let j = 0; j < entities.length; j += 1) {
+        const ent = entities[j];
+        const isTorch = ent.type === 'light_torch';
+        const isEnemy = ent.type.startsWith('enemy_');
+        if (!isTorch && !isEnemy) {
+          continue;
+        }
+        const ex = cx - ent.position[0];
+        const ez = cz - ent.position[2];
+        const distSq = ex * ex + ez * ez;
+        if ((isTorch && distSq < TORCH_CLEARANCE_SQ) || (isEnemy && distSq < ENEMY_CLEARANCE_SQ)) {
+          blockedByEntity = true;
+          break;
+        }
+      }
+      if (blockedByEntity) {
+        continue;
+      }
 
       this._probeOrigin.set(cx, spawnY + PROBE_HEIGHT, cz);
       collisionWorld.raycast(this._probeOrigin, this._probeDown, PROBE_MAX_DIST, this._hit);

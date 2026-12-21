@@ -462,10 +462,12 @@ export function applySkin(root: THREE.Object3D, target: SkinTarget, skin: string
           }
         }
 
-        if (orig.roughness !== undefined && preset.material.roughness !== undefined) {
+        const srcImg = orig.map.image as { width?: number } | undefined;
+        const applySurfaceTuning = target !== 'rynn' || (srcImg?.width ?? 0) >= 256;
+        if (applySurfaceTuning && orig.roughness !== undefined && preset.material.roughness !== undefined) {
           m.roughness = preset.material.roughness;
         }
-        if (orig.metalness !== undefined && preset.material.metalness !== undefined) {
+        if (applySurfaceTuning && orig.metalness !== undefined && preset.material.metalness !== undefined) {
           m.metalness = preset.material.metalness;
         }
       }
