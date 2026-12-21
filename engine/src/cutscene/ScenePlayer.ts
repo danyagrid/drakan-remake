@@ -50,6 +50,8 @@ interface SceneActorData {
   actorId?: number;
   /** The level object the actor stands for (one Julian, whatever scene shows him). */
   object?: number;
+  /** The level entity id of that object, when the level has it (a door, a club, the Scavenger, Arokh). */
+  entity?: string | null;
   class: string;
   model?: string;
   keys?: SceneKey[];

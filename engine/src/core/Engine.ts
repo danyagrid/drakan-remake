@@ -623,7 +623,16 @@ export class Engine {
           },
         );
         await actors.load(this.assetProvider, data);
-        await new Promise<void>((resolve) => this.cutscenePlayer.playScene(data, actors, () => resolve()));
+        // A scene actor is the level object itself in the original (its door, its club, the Scavenger): the level's
+        // copy is hidden while the scene shows it, so it is never there twice, and comes back when the scene ends.
+        const linked = new Set(data.actors.map((a) => a.entity).filter((id): id is string => typeof id === 'string'));
+        const hidden = this.worldManager.getSpawnedEntities().filter((ent) => linked.has(ent.def.id) && ent.root.visible);
+        for (const ent of hidden) ent.root.visible = false;
+        try {
+          await new Promise<void>((resolve) => this.cutscenePlayer.playScene(data, actors, () => resolve()));
+        } finally {
+          for (const ent of hidden) ent.root.visible = true;
+        }
         this.sceneArokhEnd = ScenePlayer.finalPose(data, 'dragon');
         const pose = ScenePlayer.finalPose(data, 'rynn');
         if (pose) {
