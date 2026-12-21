@@ -14,6 +14,7 @@ CURVES = ("cut", "linear", "spline_in", "spline")
 RUN_STATE = ("keep", "stop_all", "stop_others", "stop_actors")
 LAYOUT = {0: "<7fII", 1: "<IHHfffI", 3: "<HHfHH", 4: "<II", 5: "<I", 6: "<I", 7: "<II", 8: "<IIff"}
 CAMERA_RFL = 0x1B
+DYNAMIC_LIGHT_RFL = 0x85
 
 
 def read_sequence(r):
@@ -119,13 +120,24 @@ def export(ex, db, rid, ids, used):
                     entry["sounds"].append({"time": round(t, 3), "file": rel, "duration": round(v[2], 3),
                                             "volume": round(v[3] / 10000, 3)})
             else:
-                data = {4: lambda: {"attachTo": v[0], "channel": v[1]}, 5: lambda: {"ai": bool(v[0])}, 6: lambda: {"visible": bool(v[0])},
+                data = {4: lambda: dict({"attachTo": v[0], "channel": v[1]}, **ex.shared.attach_joint(it, v[1])), 5: lambda: {"ai": bool(v[0])}, 6: lambda: {"visible": bool(v[0])},
                         7: lambda: {"message": v[0]}, 8: lambda: {"music": v[0], "fadeIn": round(v[2], 2), "fadeOut": round(v[3], 2)}}
                 entry["events"].append(dict(time=round(t, 3), **data[kind]()))
+        if it and not keys:  # held or lying objects: where the level places them until a key or a holder moves them
+            entry["place"] = {"position": [round(c * ex.scale, 4) + 0.0 for c in it[0].pos], "rotation": ex.euler(it[0])}
         if it and it[1].rfl == CAMERA_RFL and (camera is None or len(keys) > len(camera)):
             camera = keys
-        if it and it[4] and it[1].rfl != CAMERA_RFL:
+        if it and it[4] and it[1].rfl not in (CAMERA_RFL, DYNAMIC_LIGHT_RFL):  # a lamp's model is only its editor marker
             entry["model"] = ex.shared.actor_model(ex, it, clips)
+            if entry["model"].startswith("models/cutscene/"):
+                # Never the bind (T) pose: before its first clip an actor holds that clip's first frame; an actor without
+                # clips takes its class's idle. Others get a pose from another scene later (ExportLevel.rest_poses).
+                first = min(entry["clips"], key=lambda c: c["time"]) if entry["clips"] else None
+                rest = ex.shared.actor_rest(it)
+                if first:
+                    entry["rest"] = {"clip": first["clip"], "time": first["startAt"]}
+                elif rest:
+                    entry["rest"] = {"clip": rest, "time": 0.0}
         actors.append({k: v for k, v in entry.items() if v or k in ("name", "object")})
     doc = {"id": name, "name": seq["name"].strip(), "level": ex.level_id, "duration": round(end, 3), "skippable": True,
            "runState": seq["runState"], "keyframes": camera_keyframes(camera or [], end, ex.CAMERA_FOV), "subtitles": [], "actors": actors}

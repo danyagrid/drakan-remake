@@ -39,6 +39,7 @@ PLAYER, SPIDER, SCAVENGER, ORC, FIRE, BREAK_FLOOR, ARMOR, DETECTOR, PLATE, LIGHT
     0x09, 0x28, 0x29, 0x31, 0x2B, 0x2C, 0x2D, 0x3D, 0x1D, 0x84, 0x75)
 WAYPOINT = 0x70
 CUTSCENE_PLAYER = 0x33
+TIMER = 0x3E
 LADDER = 0x0F  # an invisible climbing strip laid over a ladder of the level geometry
 BAKED = {BUILDING, PUSHABLE, LOCK, PLATE, CRYSTAL, BREAK_FLOOR}
 AROKH, FLYER, GIANT, KNIGHT, MAGE, GOBLIN, SUCCUBUS, QUEEN, LEVEL_EXIT = 0x1C, 0x1E, 0x3B, 0x44, 0x52, 0x58, 0x64, 0x65, 0x37
@@ -461,6 +462,9 @@ class Exporter:
                      "dormant": not visible, "fieldOfViewDeg": f["Field of Vision"],
                      "hearingRadius": m(f["Hearing Distance (lu)"]), "fleeBelowHp": f["Flee Health Limit"]}
                 p.update(self.patrol(o))
+                if hp <= 0:  # placed already dead (Ruined Village's wartok_plate_22 has -50): a corpse, not an enemy
+                    base = cls.fields.get("Initial Health", 0)
+                    p.update({"hp": 0, "maxHp": base if isinstance(base, (int, float)) and base > 0 else 1, "startDead": True})
                 drops = self.drops(o, f.get("Death Items Discarded", []))
                 if drops:
                     p["drops"] = drops
@@ -542,14 +546,23 @@ class Exporter:
                 add(item, "light_torch", {"color": "#%06x" % color, "intensity": 2.2, "distance": m(reach), "flicker": True},
                     "torch_flame", False)
 
-        flame = next((i for i in self.items if i[1].rfl == FLAME and i[4]), None)
-        flame_path = self.model_file(flame[1], flame[3], flame[4], "torch_flame")[0] if flame else None
-        for (o, cls, f, _, _), e in ents:
+        # Flames without a model of their own (the burning roofs' "Burning Flame (Wide)") borrow the flame model that is
+        # drawn closest to its origin, so they burn where they are placed, not 2.5 m above them like the torch's.
+        flames = [i for i in self.items if i[1].rfl == FLAME and i[4] and i[4].polys]
+        flame = min(flames, key=lambda i: abs(min(v[1] for v in i[4].verts)), default=None)
+        flame_path = self.model_file(flame[1], flame[3], flame[4])[0] if flame else None
+        for (o, cls, f, mdb, model), e in ents:
             targets = [ids[i] for i in o.links if i in ids]
             if e["type"] == "light_torch":
-                e["model"], e["rotation"] = flame_path, [0, 0, 0]
-                if cls.rfl == FIRE:
-                    e["scale"] = [1, 1, 1]
+                # Each flame keeps its own model: sconce, hanging and burning-roof flames used to borrow the torch's,
+                # which is drawn 2.5 m above its origin and floated over roofs. Only flames without one borrow it.
+                own = self.model_file(cls, mdb, model)[0] if model is not None and model.polys else None
+                if own:
+                    e["model"] = own
+                else:
+                    e["model"], e["rotation"] = flame_path, [0, 0, 0]
+                    if cls.rfl == FIRE:
+                        e["scale"] = [1, 1, 1]
             elif e["type"] == "lever":
                 doors = [t for t in targets if t.startswith("gate") or "door" in t]
                 e["params"]["targetId"] = doors[0] if doors else targets[0] if targets else None
@@ -597,11 +610,13 @@ class Exporter:
                         "width": m(max(xs) - min(xs)), "normal": [round(normal[0], 4) + 0.0, 0.0, round(normal[2], 4) + 0.0]})
         return out
 
-    def scene_names(self, o, f):
-        """Ids of the scenes a cutscene player plays (its "Sequence List"), as in levels/<level>/cutscenes/<id>.json."""
+    def scene_names(self, o, f, field="Sequence List"):
+        """Ids of the scenes a cutscene player plays (its "Sequence List"), as in levels/<level>/cutscenes/<id>.json.
+        field="ExitSequence" gives the scene a level exit plays before it leaves."""
         db, names = self.dbs[o.cls[1]], []
-        for ref in f.get("Sequence List") or []:
-            target, rid = db.follow(ref)
+        refs = f.get(field) or []
+        for ref in refs if isinstance(refs, list) else [refs]:
+            target, rid = db.follow(ref) if isinstance(ref, tuple) else (None, 0)
             r = target.archive("ssd").record(0x0311, rid) if target and target.archive("ssd") else None
             if r is not None:
                 names.append("%d_%s" % (rid, slug(r.text())))
@@ -623,10 +638,53 @@ class Exporter:
             if nxt:
                 doc["next"] = s["next"] = nxt[0]
                 path.write_text(json.dumps(doc, separators=(",", ":")) + "\n", encoding="ascii")  # already listed in files
-        opening = [players[o.index][0] for o, cls, f, _, _ in self.items if cls.rfl == CUTSCENE_PLAYER
-                   and f.get("Initial State") == 1 and players[o.index] and players[o.index][0] in written
-                   and written[players[o.index][0]]["hasCamera"] and not self.incoming[o.index]]
-        return opening[0] if len(opening) == 1 else None
+        starters = [o for o, cls, f, _, _ in self.items if cls.rfl == CUTSCENE_PLAYER
+                    and f.get("Initial State") == 1 and players[o.index] and players[o.index][0] in written
+                    and written[players[o.index][0]]["hasCamera"]]
+        # Prefer a player that nothing switches; the intro level's only one is also linked from a start detector.
+        opening = [o for o in starters if not self.incoming[o.index]] or starters
+        if len(opening) == 1:
+            return players[opening[0].index][0]
+        # A level exit can open the level: its "ExitSequence" plays when a 0-second timer that nothing starts sends it
+        # the message at once (the book level: the backstory, then back to Ruined Village).
+        for o, cls, f, _, _ in self.items:
+            if cls.rfl != LEVEL_EXIT or not self.incoming[o.index]:
+                continue
+            timers = [self.by_index[j] for j in self.incoming[o.index]]
+            if all(t[1].rfl == TIMER and not t[2].get("Time Until Trigger") and not self.incoming[t[0].index] for t in timers):
+                names = [n for n in self.scene_names(o, f, "ExitSequence") if n in written and written[n]["hasCamera"]]
+                if names:
+                    self.intro_exit = o.index
+                    return names[0]
+        return None
+
+    def rest_poses(self, scenes):
+        """Scene actors with a skinned model but no clip and no class idle hold a pose from another scene of the level:
+        the first clip of the same model in the scene that follows ("next"), else in any scene. Julian and Rynn only
+        appear at the very end of 1_2a and take their first pose of 1_3. Without this they would stand in the bind pose."""
+        docs = {}
+        for s in scenes:
+            path = self.shared.out.joinpath(*s["file"].split("/"))
+            docs[s["id"]] = (path, json.loads(path.read_text(encoding="utf-8")))
+
+        def first_clip(doc, model):
+            for a in doc["actors"]:
+                if a.get("model") == model and a.get("clips"):
+                    c = min(a["clips"], key=lambda c: c["time"])
+                    return {"clip": c["clip"], "time": c["startAt"]}
+            return None
+
+        for sid, (path, doc) in sorted(docs.items()):
+            changed = False
+            for a in doc["actors"]:
+                if a.get("model", "").startswith("models/cutscene/") and "rest" not in a:
+                    for other in [doc.get("next")] + sorted(docs):
+                        rest = other in docs and first_clip(docs[other][1], a["model"])
+                        if rest:
+                            a["rest"], changed = rest, True
+                            break
+            if changed:
+                path.write_text(json.dumps(doc, separators=(",", ":")) + "\n", encoding="ascii")  # already listed in files
 
     def sources(self, index, depth=4, through_detectors=True):
         """Detectors that can lead to a node, also through timers and counters; -> their object indices.
@@ -793,9 +851,14 @@ class Exporter:
             if db.path.startswith(self.folder) and db.archive("ssd"):
                 scenes += [sequences.export(self, db, e.id, self.entity_ids, used) for e in db.archive("ssd").of_type(0x0311)]
         drafts, scenes = sum(1 for s in scenes if s is None), [s for s in scenes if s]
+        self.intro_exit = None
         story = self.link_story(scenes)
+        self.rest_poses(scenes)
         if story:  # the original opening scene of the level, played instead of the camera-only intro
             level["intro"]["scene"] = "levels/%s/cutscenes/%s.json" % (self.level_id, story)
+        for e in entities:  # the exit that played the opening scene leaves once that scene ends
+            if self.intro_exit is not None and e["id"] == self.entity_ids.get(self.intro_exit):
+                e["params"]["afterIntro"] = True
         graph, air = scene.logic(self, self.entity_ids), scene.atmosphere(self)
         self.write_json(root + "logic.json", graph, compact=True)
         self.write_json(root + "atmosphere.json", air, compact=True)

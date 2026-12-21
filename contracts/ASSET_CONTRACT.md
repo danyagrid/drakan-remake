@@ -218,6 +218,7 @@ Each entity has:
 | `bodyModel` | `pickup_armor` | `.glb` that replaces Rynn's body when worn. |
 | `cutscenes` | `trigger` | Scene ids it starts (`levels/<id>/cutscenes/<scene>.json`). |
 | `mover` | `prop_static` | Id of the `logic.json` mover node that moves this prop. |
+| `afterIntro` | `zone_portal` | `true`: take this exit as soon as the level's `intro.scene` chain ends (a level that is only a scene, such as the book). |
 
 #### Reserved Entity Types (M2+)
 | Type | Purpose | Common `params` |
@@ -283,7 +284,11 @@ Used when intro video is unavailable or for in-engine scripted camera sequences:
     "keys": [{ "time": 0.0, "curve": "cut", "position": [0, 0, 0], "rotation": [0, 0, 0, 1] }],
     "clips": [{ "time": 0.0, "clip": "idle", "duration": 2.0, "channel": 0, "startAt": 0.0, "blend": 0.0, "speed": 1.0 }],
     "sounds": [{ "time": 0.1, "file": "audio/original/line.wav", "duration": 6.0, "volume": 1.0 }],
-    "events": [{ "time": 0.0, "visible": true }, { "time": 1.0, "message": 1 }]
+    "events": [{ "time": 0.0, "visible": true }, { "time": 28.5, "attachTo": 19, "channel": 4, "joint": "channel_4" }],
+    "rest": { "clip": "1_1walk", "time": 0.0 }
+  }, {
+    "name": "Rynns Sword", "actorId": 19, "object": 779, "class": "2_handed", "model": "models/2_handed.glb",
+    "place": { "position": [0, 0, 0], "rotation": [0, 0, 0] }
   }],
   "next": "964_1_2a"
 }
@@ -293,4 +298,6 @@ Used when intro video is unavailable or for in-engine scripted camera sequences:
 - `subtitles`: captions (`[{ time, duration, text }]`); empty today because the original stores none.
 - `actors[]`: objects that move in the scene. All fields but `name`, `actorId` and `object` are optional. `keys` are timed transforms in meters (`curve`: `cut`, `linear` or `spline`). `clips` name glTF animations of `model`. `sounds` are voice and effect lines. `events` switch visibility (`visible`), AI (`ai`), send messages (`message`), attach to another actor (`attachTo`, `channel`) or change music.
 - `next` (optional): id of the scene that starts when this one ends, in the same folder.
-- An actor between or after its clips keeps the last pose it had; an engine must never show the bind (T) pose.
+- `rest` (optional): the pose while no clip plays: hold clip `clip` paused at `time` from the start, and blend from it into the first clip. It is the first frame of the actor's first clip, its class idle, or its first pose in another scene of the level. After its clips an actor keeps its last pose; an engine must never show the bind (T) pose.
+- `place` (optional): for actors without `keys`, where the level places them (meters, Euler radians as in entities) until a holder takes them.
+- `attachTo` events: the actor takes actor `attachTo` (an `actorId` of the same scene) into the node `joint` of its model; `attachTo: 0` lets go of what it holds on that `channel`, which stays where it is. Skinned scene models have one node `channel_<n>` per attachment channel, oriented like `weapon_r` (blade along +Z).

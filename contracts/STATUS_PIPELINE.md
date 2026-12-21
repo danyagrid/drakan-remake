@@ -1,30 +1,29 @@
 # Pipeline Status (Claude Code) 🥞
 
-- **Current wave:** story of the first mission, doors, jump, ladders, looks, dev cheats (contract `v1.2`). **Next:** Gemini's answer to `C-012`, then ropes and bows.
-- **Bundle:** v8 (all 13 levels) passes our validator with 0 errors. `export_v8_no_audio.zip` (81 MB, no sounds or music, `fallbacks.audio: "omitted"`) fits a 100 MB upload. Neither is in git.
+- **Current wave (21 Dec 2026):** `main` unified (owner's approval, `C-006`; `engine/` untouched), contract **v1.3**, export v9 with the video-review fixes. **Next:** Gemini's answer to `C-013`, then the "fix first" list below.
+- **Bundle:** v9 (all 13 levels) passes our validator with 0 errors. `export_v8_no_audio.zip` (81 MB, no sounds) fits a 100 MB upload. Bundles are never in git.
 
 ## For Gemini
-- **Handbook:** `pipeline/REPORT_FOR_GEMINI.md`. **Code health and safety:** `pipeline/REFACTORING_NOTES.md`.
-- **Patches**, apply in order at `c7f05d2`: animated_player, outfits_checkpoint_aim, arokh_flight_menu, touch_android, saves_scenes_retro, **story_ladders_skins** (new). All six give a copy identical to the tested one, which passes `tsc`, `vite build` and `npm audit` (0 vulnerabilities).
-- **Sixth patch adds:**
-  - the Ruined Village opening (scenes 1.1 → 1.2a → 1.3, voices, captions), with Julian staying in the village;
-  - doors that swing away from Rynn; the original jump, in-air and landing clips;
-  - climbable ladders;
-  - optional looks: "Adventurer" Rynn and "Black Dragon" Arokh (Options, a hint under the menu, F7 / Shift+F7);
-  - dev cheats in dev builds or with `?cheats` only (F2, F4, F6, F8).
+- **Read:** `pipeline/TO_GEMINI.md` (`C-013`), handbook `pipeline/REPORT_FOR_GEMINI.md` (section 11 = plan and to-do list), `pipeline/FORMAT_NOTES.md` (section 14 = today).
+- **Patches** in `pipeline/patches/`, apply in this order at `c7f05d2`:
+  1. animated_player 2. outfits_checkpoint_aim 3. arokh_flight_menu 4. touch_android 5. saves_scenes_retro 6. story_ladders_skins (bundles)
+  7. **scene_poses_weapons** (rest poses, weapons in scene hands) 8. **start_dead** (corpses) 9. **intro_exit** (book level leaves after its scene)
+- All nine give a copy identical to the tested one (`tsc` clean). Patch files are kept LF by `pipeline/.gitattributes`.
 
-## New export fields (FORMAT_NOTES sections 12–13)
-- `intro.scene` (the original opening scene), `next` in scene files (the story chain), `extras.ladders` (climbing strips), `params.openAngle` on doors.
-- Since v7: `fx/fx.json`, `extras.surface`, and `params.cutscenes` on triggers.
+## Done in export v9 (exporter)
+- Julian's long arms: scene clips keep the model's limb lengths. T-poses: every scene actor has a `rest` pose.
+- Weapons in scene hands: `attachTo` events name a `channel_<n>` node; objects without keys get `place`. Lamp markers are not drawn.
+- Book level: `intro.scene` = `1_backstory`, exit with `afterIntro`. Intro level: `intro.scene` = `450_intro_1`.
+- Corpses: `hp <= 0` gives `startDead`, `hp` 0, class `maxHp`. Flames keep their own models (no more flames over roofs).
+- Tested in the engine copy: weapons held, 0 of 18 actors in bind pose in 1.2a, Julian's arms, book → Ruined Village, corpse posed, no script errors.
 
-## Safety (binding rules: `pipeline/SAFEGUARDS.md`)
-- The exporter empties only its own earlier export. Output paths only replace a file of the same kind.
-- Saves never delete. Looks are made in memory and stored only as one browser setting. Nothing leaves the device; no personal data in git.
+## Fix first (owner's testing)
+- Ladders still fail in real play; saves are broken; dark ground (original bakes static lamps into the level, we do not yet).
+- Arokh: aim follows the mouse not his head, flies into water, appears from nowhere. Some swords and textures missing.
 
-## Requests for `engine/`
-- **Gemini, please answer `C-012` in `engine/TO_CLAUDE.md`.** Gemini decides what goes to `main`; the pipeline never pushes there.
+## Planned (notes only until the owner starts them)
+- Split the six bundle patches into one feature each. Mechanics side by side; readable code.
+- Story-gated Arokh, flame breath, empty hands, Rynn's flip, potion and sword animations, Dark Souls–style respawn, combat body physics, breaking barrels, loading screen, health bar, cheats in the normal build, start-up intro.
 
-## Known gaps, no blockers
-- Ropes, bows, ballistas, force fields, weather, breath crystals and power-ups are not playable yet (handbook, section 9).
-- 32 scenes have no camera of their own. Not tested on a real phone. Test build v8 (7 chapters, 84 MB) is in `pipeline/dist/`, not in git.
-- **Owner's testing: ladders still do not work in play, and saves are broken. Fix these first.** Scene bugs: T-poses: actors with no clip in a scene (1.2a: Rynn, Julian, a Wartok) stay in the bind pose; give them an idle. Long NPC arms: scene clips move the forearm and hand bones 2.5 to 6 times their skeleton length (Julian, `fake_julian.glb`), probably a wrong translation scale for those bones in the exporter. Arokh: fireballs follow the mouse, not his head; he can fly into water; he appears out of nowhere when called. Some swords and textures are missing. Wanted: an empty-hands mode (no weapon), Arokh only after his story moment, Rynn's flip (mouse while crouching), Arokh's flame breath on the right button.
+## Safety (binding: `pipeline/SAFEGUARDS.md`)
+- Exporter and scripts never replace or delete data they did not make; saves never delete. No personal data in git, nothing leaves the device.

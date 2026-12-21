@@ -1,0 +1,67 @@
+diff --git a/engine/src/gameplay/EnemyAI.ts b/engine/src/gameplay/EnemyAI.ts
+index fcd463a..a42a45c 100644
+--- a/engine/src/gameplay/EnemyAI.ts
++++ b/engine/src/gameplay/EnemyAI.ts
+@@ -260,6 +260,17 @@ export class EnemyManager {
+       }
+     }
+     this.addEnemies(awake, enemiesBalance);
++    // Placed already dead by the level (params.startDead): a corpse that is not fought, counted or woken.
++    for (const { def } of awake) {
++      const enemy = def.params.startDead === true ? this.enemiesById.get(def.id) : undefined;
++      if (enemy) {
++        enemy.hp = 0;
++        enemy.state = 'dead';
++        enemy.velocity.set(0, 0, 0);
++        enemy.hpBarGroup.visible = false;
++        this.animationSystem.poseDead(enemy.id);
++      }
++    }
+   }
+ 
+   /** Dormant enemies appear when the player enters a trigger that lists them in params.targets. */
+diff --git a/engine/src/gameplay/QuestTracker.ts b/engine/src/gameplay/QuestTracker.ts
+index e2ce977..4dd3c26 100644
+--- a/engine/src/gameplay/QuestTracker.ts
++++ b/engine/src/gameplay/QuestTracker.ts
+@@ -63,7 +63,7 @@ export class QuestTracker {
+         entity.type === 'enemy_scavenger' ||
+         entity.type === 'enemy_wartok'
+       ) {
+-        enemyCount += entity.params.dormant === true ? 0 : 1;
++        enemyCount += entity.params.dormant === true || entity.params.startDead === true ? 0 : 1;
+       } else if (entity.type === 'trigger' && typeof entity.params.event === 'string') {
+         // Triggers without a label are internal level logic, not goals for the player.
+         const label = typeof entity.params.label === 'string' ? entity.params.label.trim() : '';
+diff --git a/engine/src/render/AnimationSystem.ts b/engine/src/render/AnimationSystem.ts
+index 1755cfa..d2cddbb 100644
+--- a/engine/src/render/AnimationSystem.ts
++++ b/engine/src/render/AnimationSystem.ts
+@@ -246,6 +246,27 @@ export class AnimationSystem {
+     }
+   }
+ 
++  /** Show an actor already dead: the death clip on its last frame, without playing it (corpses placed by the level). */
++  poseDead(id: string): void {
++    const entry = this.actors.get(id);
++    if (!entry) {
++      return;
++    }
++    this.playAction(id, 'death', 0.05);
++    const action = entry.activeMixerAction;
++    if (entry.mixer && action) {
++      action.stopFading();
++      action.setEffectiveWeight(1);
++      for (const other of Object.values(entry.clipActions)) {
++        if (other && other !== action) {
++          other.stop();
++        }
++      }
++      action.time = action.getClip().duration;
++      entry.mixer.update(0);
++    }
++  }
++
+   update(dt: number): void {
+     const count = this.actorList.length;
+     for (let i = 0; i < count; i += 1) {

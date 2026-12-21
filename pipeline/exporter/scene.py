@@ -7,7 +7,7 @@ import json
 import re
 
 import srsc
-from characters import Character, read_clip
+from characters import Character, read_clip, read_skeleton
 from gltf_writer import Glb
 
 # RFL class ids whose behaviour is known from their fields, links and placement.
@@ -45,7 +45,7 @@ class Shared:
         self.model_files, self.images, self.characters, self.triangles = {}, {}, {}, {}
         self.sounds, self.sound_info, self.sound_paths = {}, {}, set()
         self.class_keys, self.classes, self.todo = {}, {}, []
-        self.actors, self.actor_names = {}, set()
+        self.actors, self.actor_names, self.rests, self.channel_joints = {}, set(), {}, {}
         # texture digest -> surface name, and surface name -> its material class fields (fx.surfaces writes them out)
         self.surfaces, self.surface_classes = {}, {}
 
@@ -143,8 +143,41 @@ class Shared:
                 name += "_b"
             self.actor_names.add(name)
             self.actors[key] = ("models/cutscene/%s.glb" % name, ex, item, {})
+            idle = self.class_idle(ex, item)
+            self.rests[key] = slug(idle["name"]) if idle else None
+            if idle:
+                self.actors[key][3][self.rests[key]] = idle
         self.actors[key][3].update({slug(k): c for k, c in clips.items()})
         return self.actors[key][0]
+
+    def attach_joint(self, item, channel):
+        """{"joint": glTF node} where a skinned actor holds objects on this attachment channel (channel_<n>, a node
+        under the channel's joint that has the joint's orientation, like weapon_r), or {}."""
+        if not item or not item[4] or not item[4].skinned:
+            return {}
+        key = (item[3].path, item[4].id)
+        if key not in self.channel_joints:
+            channels = []
+            read_skeleton(item[3], item[4].id, channels)
+            self.channel_joints[key] = len(channels)
+        return {"joint": "channel_%d" % channel} if 0 <= channel < self.channel_joints[key] else {}
+
+    def actor_rest(self, item):
+        """Name of the class's own idle clip in the actor's model, or None (most scene actors are plain objects)."""
+        return self.rests.get((item[3].path, item[4].id))
+
+    @staticmethod
+    def class_idle(ex, item):
+        """The idle clip of an actor's class ("Base Idle" for creatures, "Ready" for Rynn), or None."""
+        obj, _, fields = item[:3]
+        db = ex.dbs[obj.cls[1]]
+        for field in ("Base Idle", "Ready", "Idle"):
+            ref = (fields or {}).get(field)
+            if isinstance(ref, tuple) and ref != (0, 0):
+                clip = read_clip(*db.follow(ref))
+                if clip:
+                    return clip
+        return None
 
     def write_actors(self):
         missing = 0

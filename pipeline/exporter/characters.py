@@ -8,6 +8,7 @@ Source rules (measured, see pipeline/FORMAT_NOTES.md section 6):
 glTF nodes get translation-only rest transforms at the pivots, so every inverse bind matrix is a plain translation.
 """
 import math
+import re
 
 # Clip name -> class field, or "=name" for a clip that no field refers to. Engines match these names by substring, so extra clips must avoid the words
 # idle, walk, run, swim, block, attack, dodge, roll, hit, lunge and death.
@@ -40,6 +41,13 @@ FREE_HEIGHT = {"ride", "ride_ground", "mount", "dismount", "climb", "dive", "fly
                "air_strafe_l", "air_strafe_r", "landing", "take_off", "crash", "fall", "fall_start", "fall_loop", "fall_impact", "swim", "tread", "drown", "jump", "in_air", "land", "let_go"}  # every other clip is put on the ground
 
 
+# Arm and leg joints. Some cutscene clips were made for a skeleton with other limb lengths (Julian's forearms move
+# 0.25 m away from the elbow instead of 0.06 m, which stretches the mesh 4 to 9 times). In cutscene clips these joints
+# keep the model's own bone length and take only the rotation from the clip; bodies, weapons and wings keep all motion.
+LIMB = re.compile(r"^(l|r|left|right)?_?(arm|bicep|uparm|forearm|hand\d*|wrist|radius|ulna|finger\w*|forefinger\w*|thumb\w*|"
+                  r"shoulder|collar|hip|thigh|upperleg|lowerleg|leg|femur|tibia|calf|shin|knee|ankle|heel|foot|toe)$")
+
+
 def read_clip(db, aid):
     """-> {name, duration, tracks: [[(time, 12 floats), ...] per joint]} or None."""
     a = db.archive("adb") if db else None
@@ -59,8 +67,10 @@ def find_clip(db, name):
     return next((read_clip(db, e.id) for e in a.of_type(0x0501) if a.body(e).text() == name), None) if a else None
 
 
-def read_skeleton(db, mid):
-    """-> [(name, parent, frame (3x3 rows, joint -> model), pivot, [(vertex, weight)] of LOD 0)] per joint."""
+def read_skeleton(db, mid, channels=None):
+    """-> [(name, parent, frame (3x3 rows, joint -> model), pivot, [(vertex, weight)] of LOD 0)] per joint.
+
+    channels: a list that receives the joint index of each attachment channel."""
     r = db.archive("mod").record(0x0208, mid)
     r.raw(64)
     lods = r.one("H")
@@ -79,12 +89,43 @@ def read_skeleton(db, mid):
         c = j[1]
         while c > 0:
             parent[c], c = i, joints[c][2]
+    if channels is not None:
+        channels.extend(read_channels(r, lods, len(joints)))
     out = []
     for i, (mat, _, _, weights) in enumerate(joints):
         frame = (mat[0:3], mat[3:6], mat[6:9])
         pivot = tuple(-sum(frame[a][b] * mat[9 + b] for b in range(3)) for a in range(3))
         out.append((names.get(i, "joint_%d" % i), parent[i], frame, pivot, weights))
     return out
+
+
+def read_channels(r, lods, joint_count):
+    """Rest of record 0x0208 after the joints -> joint index per channel (attachment points that scenes and classes
+    name by number, such as "Right Weapon Channel"), or [] if the layout is not as expected.
+
+    Layout (as documented by OpenDrakan): per LOD a mesh list (H count, 7 x 4 bytes each), the animation list (H count,
+    4-byte refs), then the channels: H count, each a 4-byte joint index, two 3x4 float matrices and a list of caps
+    (H count; 5 x 4 bytes and an (I, f) vertex list each)."""
+    try:
+        for _ in range(lods):
+            r.raw(28 * r.one("H"))
+        r.raw(4 * r.one("H"))
+        out = []
+        for _ in range(r.one("H")):
+            joint = r.one("I")
+            r.raw(96)
+            for _ in range(r.one("H")):
+                r.raw(20)
+                r.raw(8 * r.one("H"))
+            out.append(joint)
+        return out if all(0 <= j < joint_count for j in out) else []
+    except Exception:  # an unexpected layout must never stop the export
+        return []
+
+
+def joint_node(i, name):
+    """glTF node name of joint i, e.g. j_18_rweapon."""
+    return "j_%02d_%s" % (i, "".join(c if c.isalnum() else "_" for c in name.lower()))
 
 
 def quaternion(m):
@@ -182,7 +223,8 @@ class Character:
 
     def __init__(self, class_db, fields, mdb, model, names, clips=None):
         """names: clip name -> class field. clips: ready-made clips of cutscene actors, exported exactly as stored."""
-        self.joints = read_skeleton(mdb, model.id)
+        self.channels = []
+        self.joints = read_skeleton(mdb, model.id, self.channels)
         self.weights = vertex_weights(self.joints, len(model.verts))
         self.clips, self.missing, self.raw = {}, [], clips is not None
         if self.raw:
@@ -227,7 +269,7 @@ class Character:
     def skin(self, scale):
         """-> dict for Glb.skin. Original weapon models attach to weapon_r unrotated (blade along +Z)."""
         lift = (0.0, -self.foot * scale, 0.0)
-        nodes = [{"name": "j_%02d_%s" % (i, "".join(c if c.isalnum() else "_" for c in name.lower())), "parent": parent,
+        nodes = [{"name": joint_node(i, name), "parent": parent,
                   "translation": [scale * (pivot[a] - (self.joints[parent][3][a] if parent >= 0 else 0)) +
                                   (lift[a] if parent < 0 else 0) for a in range(3)],
                   "bind": [scale * pivot[a] + lift[a] for a in range(3)]}
@@ -239,6 +281,8 @@ class Character:
                 if i == 0 and track[-1][0] < clip["duration"] - 1e-3:
                     track = track + [(clip["duration"], track[-1][1])]
                 keys = local_keys(self.joints, i, track, scale)
+                if self.raw and self.joints[i][1] >= 0 and LIMB.match(self.joints[i][0].lower()):
+                    keys = [(t, list(nodes[i]["translation"]), *rest) for t, _, *rest in keys]
                 if self.joints[i][1] < 0:
                     keys = keys if self.raw or name in KEEP_TRAVEL else in_place(keys)
                     keys = [(t, [p[0], p[1] + lift[1] + scale * self.ground(name, t), p[2]], *rest) for t, p, *rest in keys]
@@ -248,4 +292,8 @@ class Character:
         if self.weapon_joint is not None:
             frame = [(-r[0], r[1], -r[2]) for r in self.joints[self.weapon_joint][2]]  # half a turn: checked on renders
             extra.append({"name": "weapon_r", "parent": self.weapon_joint, "rotation": list(quaternion(frame))})
+        if self.raw:  # cutscene actors: one node per attachment channel, oriented like weapon_r, for held objects
+            for c, j in enumerate(self.channels):
+                frame = [(-r[0], r[1], -r[2]) for r in self.joints[j][2]]
+                extra.append({"name": "channel_%d" % c, "parent": j, "rotation": list(quaternion(frame))})
         return {"nodes": nodes, "extra": extra, "clips": clips}

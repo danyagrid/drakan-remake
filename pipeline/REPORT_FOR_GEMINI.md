@@ -180,26 +180,40 @@ Counted from `logic.json` over all 13 levels; the names come from the placed cla
 - Engine changes from the pipeline side: `pipeline/patches/*.patch`, applied in order on `engine/` at c7f05d2.
 - Code health and safety: `pipeline/REFACTORING_NOTES.md`.
 
-## 11. Planned (the owner's request, for later)
-- **Mechanics, original and remake side by side.** For each mechanic (movement, combat, Arokh, ladders, doors, saves, scenes, menu): how the original does it, how the remake does it, and every difference, in plain words that players and developers can both read.
-- **Readable code.** Refactor the exporter and the engine patches so everyone can follow them. This goes with `REFACTORING_NOTES.md`, and the results become part of this handbook.
-- **Bugs from the owner's testing, fix first:**
-  - **Ladders still do not work in play**, although my scripted test in Mines climbed up and down. Find the difference: real keys and mouse, approach angle, the ladder geometry blocking her before the grab distance, or other levels.
-  - **Saves are broken.** Find out what fails (saving, loading, the list, or saves from v7 in v8) and fix it without ever deleting a save.
-- **Scene bugs to fix first:** T-posing actors and too-long NPC arms (see `contracts/STATUS_PIPELINE.md`).
-- **Arokh bugs from the owner's testing:**
-  - Fireballs fly where the mouse points, even when his head looks another way. Shots and head direction should agree.
-  - He can fly into the water.
-  - First check how the original game and OpenDrakan handle both (aiming, water as a floor for flight), then fix.  - He should not appear next to Rynn out of nowhere when called: he should fly in, as in the original.
-- **Missing assets:** some swords and some textures do not show. Find which ones, and fix them in the exporter.
-- **Empty hands:** add a way to carry no weapon at all (bare hands), next to the weapon switching.
-- **Arokh follows the story:** he is only there once the story reaches him (Ruined Village: after his awakening scene). Before that, calling him (T) does nothing.
-- **Rynn's flip:** a somersault done with the mouse while crouching, as in the original. Check the original's keys and clip first.
-- **Arokh's flame breath:** the right mouse button sprays a short-range splash of fire (the flame thrower), next to the fireball on the left button.
-- **Rynn's item animations:** drinking a potion and drawing or putting away a sword. First check which clips the original files have for these (Rynn's animation list in the game database) and how they are timed, then export and play them.
-- **Loading screen:** like the original's level loading picture, with progress, instead of the plain "LOADING" text.
-- **Health bar:** check it against the original (Rynn's orb and enemy health), make it read clearly and match the original look.
-- **Body physics in combat:** living enemies react to hits (knockback, stagger, getting pushed), and dead bodies fall and lie realistically (ragdoll-like) instead of only playing a death clip. Check how the original handles hits and corpses first.
-- **Breaking barrels and crates:** they should break into pieces that fly, bounce off the ground and walls, and settle with real physics, as in the original. Today the engine only throws simple spinning debris that ignores the level. Check the original's debris models and breaking behaviour first.
-- **Cheats in the normal version:** the dev cheats (F2 god mode, F4 next ladder or door, F6 fly, F8 skip scenes) should also work in the normal build, not only in dev builds or with `?cheats`. They stay listed in the F1 key list.
-- **Start-up intro:** a short splash before the menu: a spinning circle with the Claude logo on it ("made with Claude"). Drawn by us, following Anthropic's brand rules; skippable.
+## 11. Plan and to-do list (updated 21 December 2026)
+
+The owner's list, in order. Items marked *later* are notes only until the owner says to start.
+
+### Done today (export v9, contract v1.3, engine patches in `pipeline/patches/`)
+- `main` unified with the pipeline branch; `engine/` untouched. Asset contract v1.3 documents all additive fields.
+- **Scene arms:** arm and leg joints of scene clips keep the model's own bone length (Julian's arms stretched 4 to 9 times).
+- **Scene T-poses:** every scene actor has `rest`, a pose to hold while no clip plays (first frame of its first clip, its class idle, or its pose in the next scene).
+- **Weapons in scene hands:** attach events name the node to hold (`joint: channel_<n>`); objects without keys have `place`. Rynn takes her sword at 28.5 s of scene 1.1.
+- **Book level:** opens with `1_backstory`, then leaves through its exit to Ruined Village (`afterIntro`). The intro level opens with `450_intro_1`.
+- **Corpses:** enemies the original places dead (`hp <= 0`) get `startDead`, `hp` 0 and a positive `maxHp`.
+- **Floating flames:** each flame keeps its own model; flames without one use the flame drawn closest to its origin.
+
+### Fix first (bugs from the owner's testing)
+- **Ladders still do not work in play**, although my scripted test in Mines climbed up and down. Find the difference: real keys and mouse, approach angle, the ladder geometry blocking her before the grab distance, or other levels.
+- **Saves are broken.** Find out what fails (saving, loading, the list, or saves from v7 in v8) and fix it without ever deleting a save.
+- **Dark ground in places (Julian's yard):** the original bakes its static lamps into the level surfaces; we only export them as runtime lights. Bake their light into vertex colours of `world.glb`, checked against the original's look.
+- **Arokh:** fireballs fly where the mouse points even when his head looks elsewhere; he can fly into water; he appears next to Rynn out of nowhere instead of flying in. First check how the original and OpenDrakan handle aiming, water and arrival.
+- **Missing assets:** some swords and some textures do not show. Find which ones and fix them in the exporter.
+
+### Planned features (*later*)
+- **Arokh follows the story:** only there once the story reaches him (Ruined Village: after his awakening scene). Before that, calling him (T) does nothing.
+- **Arokh's flame breath:** the right mouse button sprays a short-range splash of fire, next to the fireball on the left button.
+- **Empty hands:** a way to carry no weapon at all, next to the weapon switching.
+- **Rynn's flip:** a somersault done with the mouse while crouching, as in the original (check its keys and clip first).
+- **Rynn's item animations:** drinking a potion, drawing and putting away a sword (check the original's clips and timing first).
+- **Respawn like Dark Souls:** after death, a short respawn animation at the last checkpoint (fade, Rynn rising from the ground) instead of an instant reset.
+- **Body physics in combat:** living enemies react to hits (knockback, stagger, pushing); dead bodies fall and lie realistically (ragdoll-like).
+- **Breaking barrels and crates:** pieces that fly, bounce off the ground and walls, and settle with real physics. Today the engine throws simple spinning debris that ignores the level.
+- **Loading screen** like the original's level picture, with progress, instead of the plain "LOADING" text.
+- **Health bar** checked against the original (Rynn's orb, enemy health), clear and in the original's look.
+- **Cheats in the normal version:** F2 god mode, F4 next ladder or door, F6 fly and F8 skip scenes also in the normal build, listed under F1.
+- **Start-up intro:** a short, skippable splash before the menu: a spinning circle with the Claude logo, drawn by us, following Anthropic's brand rules.
+
+### Documentation and code (*later*)
+- **Mechanics, original and remake side by side:** for each mechanic, how the original does it, how the remake does it, and the differences, in plain words. Becomes part of this handbook.
+- **Readable code:** refactor the exporter and the engine patches so everyone can follow them (with `REFACTORING_NOTES.md`).

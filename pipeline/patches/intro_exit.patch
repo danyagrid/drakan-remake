@@ -1,0 +1,20 @@
+diff --git a/engine/src/core/Engine.ts b/engine/src/core/Engine.ts
+index b808f06..8f49e0d 100644
+--- a/engine/src/core/Engine.ts
++++ b/engine/src/core/Engine.ts
+@@ -881,6 +881,15 @@ export class Engine {
+         if (this.disposed || this.activeLevelId !== levelId) {
+           return;
+         }
++        // A level that is only its opening scene leaves through its exit when the scene ends (the book: the backstory,
++        // then back to Ruined Village).
++        const exit = world.level.entities.find((e) => e.type === 'zone_portal' && e.params.afterIntro === true);
++        const target = exit ? String(exit.params.targetLevel) : '';
++        if (exit && this.levelIds.includes(target)) {
++          this.saves.markFinished(levelId);
++          setTimeout(() => void this.switchLevel(target, true), 0);
++          return;
++        }
+         if (rynn && initialMode === 'on_foot') {
+           this.onFootMode.placeAtSpawn(rynn);
+         }
