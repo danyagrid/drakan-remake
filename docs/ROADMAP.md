@@ -37,6 +37,8 @@ Game builds and exported asset bundles are versioned separately so players never
 - [x] **Wave 3.5 — Rynn death animation:** plays `death` clip first and delays the death/respawn overlay by clip duration (~1.5 s fallback) instead of snapping immediately.
 - [x] **Wave 3.5 — Armor parity:** `Inventory.getArmorDamageMultiplier()` applies exact `armorValue` % (20 -> 20% blocked, clamped 0–90%); `EnemyAI` plate armor uses original 40% (`0.60`).
 - [x] **Wave 3.5 — Stairs climbing & descent fix:** raised `MAX_STEP_HEIGHT` to `0.52 m`, widened walkable slope normal to `0.60` (~53°), replaced broken step-up check with 3-stage lifted capsule sweep + 3-point tread probe, and matched downward snap distance to `MAX_STEP_HEIGHT`.
+- [x] **Wave 4A — Real-art level loading screen:** zero-`innerHTML` `engine/src/ui/LoadingScreen.ts` displays `menu/maps/<level_id>.png` -> `menu/loading/1400.png` -> dark fallback with chapter title, rotating tip, `v0.1.0-pre-alpha`, and `0%->100%` progress bar.
+- [x] **Wave 4C — HUD/options polish & standalone FX/respawn modules:** polished obsidian-gold health orb, `ARM %` pill, `V` unarmed badge, `FlightHud`, responsive/touch non-overlap rules, `HudManager` target/boss HP bar (`setEnemyTarget`, Wave 5 wiring), `MainMenu` Options quality selector (`Low`/`Med`/`High`) & skin swatch grid, updated `KeyLegend` (`V`, `F7`/`Shift+F7`, Arokh `RMB` flame breath), plus built standalone `engine/src/render/DebrisFx.ts` and `engine/src/ui/RespawnOverlay.ts` ready for Wave 5 wiring.
 
 ## Broken / Fix First
 - [ ] Remaining partial cutscene actor T-poses (no full bind pose found in 148 s of Ruined Village opening; awaiting specific scene, character, and timestamp).
@@ -53,6 +55,6 @@ Game builds and exported asset bundles are versioned separately so players never
 - [ ] Complete cutscenes (32 scenes lacking cameras).
 - [ ] Ropes, bows, ballistas, force fields, weather, breath crystals, and power-ups.
 - [ ] Web Audio player for `music/` (11 songs) and `atmosphere.json` (3D sounds, currents, music zones).
-- [ ] Modern-retro HUD refinement (enemy target bar) & level loading screen using original level artwork + progress bar.
-- [ ] Combat hit physics (knockback/stagger/corpse fall), colliding barrel/crate debris, and Dark Souls–style checkpoint respawn animation.
+- [ ] Wave 5 wiring for enemy target bar (`HudManager.setEnemyTarget`), `MainMenu.onQuality`/`getQuality`, colliding barrel/crate debris (`engine/src/render/DebrisFx.ts`), and Dark Souls–style checkpoint respawn transition (`engine/src/ui/RespawnOverlay.ts`).
+- [ ] Combat hit physics (knockback/stagger/corpse fall).
 - [ ] Optional PBR `/overrides/` HD texture/mesh pipeline, volumetric atmosphere, and real-device Android polish.

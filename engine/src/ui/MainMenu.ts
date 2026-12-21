@@ -1,7 +1,9 @@
 import pkg from '../../package.json';
 import type { IAssetProvider } from '../assets/IAssetProvider';
 import type { AudioManager } from '../audio/AudioManager';
+import type { QualityPreset } from '../core/types';
 import { MANUAL_SLOTS, type SaveSlotId, type SaveSystem } from '../gameplay/SaveSystem';
+import { getCurrentQualityPreset } from '../render/QualityManager';
 import { SKIN_CATALOG, type SkinTarget } from '../render/SkinCatalog';
 import { loadSkinChoice } from '../render/Skins';
 import { renderKeyLegend } from './KeyLegend';
@@ -52,7 +54,11 @@ export class MainMenu {
   /** Set while a game runs: writes the running game into a slot, false when the browser refused. */
   private saveGame: ((slot: SaveSlotId) => boolean) | null = null;
   private openedAt = 0;
+  private forwardingQualityKey = false;
   private readonly onKeyBound = (e: KeyboardEvent): void => {
+    if (this.forwardingQualityKey) {
+      return;
+    }
     if (this.choose) {
       e.stopPropagation();
       // The Escape that ended pointer lock and opened the menu must not close it again at once.
@@ -388,17 +394,91 @@ export class MainMenu {
 
   /** Called when a look is picked in Options (the engine puts it on Rynn or Arokh). */
   onSkin: ((target: SkinTarget, skin: string) => void) | null = null;
+  /** Called when graphics quality is changed in Options (Wave 5 wires Engine.setQuality). */
+  onQuality: ((preset: QualityPreset) => void) | null = null;
+  /** Optional getter for current graphics quality (defaults to QualityManager's active preset). */
+  getQuality: (() => QualityPreset) | null = null;
 
-  /** Options: looks for Rynn and Arokh, then the key list (the original keeps it here as "Commands"; also F1). */
+  private applyQualityChoice(preset: 'low' | 'medium' | 'high'): void {
+    if (this.onQuality) {
+      this.onQuality(preset);
+      return;
+    }
+    const code = preset === 'low' ? 'Digit1' : preset === 'medium' ? 'Digit2' : 'Digit3';
+    this.forwardingQualityKey = true;
+    try {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code }));
+    } finally {
+      this.forwardingQualityKey = false;
+    }
+  }
+
+  private optionsSectionHeader(list: HTMLElement, title: string, badge: string): void {
+    const row = document.createElement('div');
+    row.className = 'options-section-head';
+    const heading = document.createElement('h3');
+    heading.className = 'menu-heading';
+    heading.textContent = title;
+    const pill = document.createElement('span');
+    pill.className = 'options-hotkey-badge';
+    pill.textContent = badge;
+    row.append(heading, pill);
+    list.appendChild(row);
+  }
+
+  /** Options: graphics quality, looks for Rynn and Arokh, then the key list (also F1). */
   private showKeys(): void {
     const list = this.list('Options');
+    list.classList.add('options-panel');
+
+    // Graphics quality selector (Low / Med / High).
+    this.optionsSectionHeader(list, 'Graphics Quality', 'Keys 1 / 2 / 3');
+    const qualityGroup = document.createElement('div');
+    qualityGroup.className = 'options-quality-group';
+    qualityGroup.setAttribute('role', 'group');
+    qualityGroup.setAttribute('aria-label', 'Graphics Quality');
+    const currentQuality = this.getQuality ? this.getQuality() : getCurrentQualityPreset();
+    const qualityOptions: ReadonlyArray<readonly ['low' | 'medium' | 'high', string, string]> = [
+      ['low', 'Low', '60 FPS · No shadows'],
+      ['medium', 'Med', 'Balanced shadows'],
+      ['high', 'High', '2K soft shadows'],
+    ];
+    for (const [preset, label, desc] of qualityOptions) {
+      const selected =
+        currentQuality === preset || (preset === 'high' && currentQuality === 'ultra');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = selected ? 'options-quality-btn selected' : 'options-quality-btn';
+      btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      const text = document.createElement('span');
+      text.className = 'card-text';
+      text.append(selected ? `\u25C6 ${label}` : label);
+      text.append(Object.assign(document.createElement('small'), { textContent: desc }));
+      btn.appendChild(text);
+      btn.addEventListener('click', () => {
+        this.sound('button_click_sound');
+        this.applyQualityChoice(preset);
+        this.showKeys();
+      });
+      qualityGroup.appendChild(btn);
+    }
+    list.appendChild(qualityGroup);
+
+    // Rynn and Arokh skin swatch cards.
     const chosen = loadSkinChoice();
-    for (const [target, title] of [['rynn', 'Rynn'], ['arokh', 'Arokh']] as const) {
-      this.heading(list, `${title}'s look`);
+    for (const [target, title, hotkey] of [
+      ['rynn', 'Rynn', 'F7'],
+      ['arokh', 'Arokh', 'Shift+F7'],
+    ] as const) {
+      this.optionsSectionHeader(list, `${title}'s look`, hotkey);
+      const grid = document.createElement('div');
+      grid.className = 'options-skin-grid';
       for (const skin of SKIN_CATALOG[target]) {
+        const selected = chosen[target] === skin.id;
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = chosen[target] === skin.id ? 'empty skin-card selected' : 'empty skin-card';
+        btn.className = selected ? 'empty skin-card selected' : 'empty skin-card';
+        btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
         const swatches = document.createElement('span');
         swatches.className = 'skin-swatches';
         swatches.setAttribute('aria-hidden', 'true');
@@ -409,8 +489,7 @@ export class MainMenu {
         }
         const text = document.createElement('span');
         text.className = 'card-text';
-        const mark = chosen[target] === skin.id ? '\u25C6 ' : '';
-        text.append(mark + skin.label);
+        text.append(selected ? `\u25C6 ${skin.label}` : skin.label);
         if (skin.subtitle) {
           text.append(Object.assign(document.createElement('small'), { textContent: skin.subtitle }));
         }
@@ -420,11 +499,17 @@ export class MainMenu {
           this.onSkin?.(target, skin.id);
           this.showKeys();
         });
-        list.appendChild(btn);
+        grid.appendChild(btn);
       }
+      list.appendChild(grid);
     }
-    this.heading(list, 'Keys');
-    list.appendChild(renderKeyLegend());
+
+    // Framed control legend.
+    this.optionsSectionHeader(list, 'Controls', 'F1 in game');
+    const legendCard = document.createElement('div');
+    legendCard.className = 'options-legend-card';
+    legendCard.appendChild(renderKeyLegend());
+    list.appendChild(legendCard);
     this.el.replaceChildren(list);
   }
 

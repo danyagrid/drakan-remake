@@ -1,14 +1,14 @@
 # Engine Status (Antigravity — Architect / Creative & Visual Lead)
 
-- **Game Version:** `v0.1.0-pre-alpha` (`engine/package.json`). Exporter revision labeled `bundle r<N>` in `F3` only.
-- **Build & Brief:** `npm --prefix engine run build` (`tsc --noEmit && vite build`) passes with 0 errors. `npm --prefix engine run brief` writes gitignored `engine/dist/BRIEF.txt` detecting `exportVersion: r9` (`contractVersion: 1.3`, 13 levels).
-- **Workspace Cleanup:** Root extras (`drakan-android.html`, `README.txt`, `source/`) quarantined to gitignored `pipeline/tmp/local_extras/`; `engine/public/export/manifest.json` verified in place.
-- **Export v9 Audit Notes (for Claude):**
-  - `menu/loading/` only has `1400.png` & `1401.png` (128x128); `menu/maps/<level>.png` (640x480) covers 10 levels (`intro`, `riftworld`, `ruined_village_book` lack maps).
-  - `manifest.json` still declares `fallbacks: { animations: "fallback_procedural", cutscenes: "camera_json" }`.
-  - `ruined_village` spawns `wartok_leather_21` ~3.9 m from player spawn and `torch_flame_16` ~5.6 m away.
-- **Geralt & Skins Fixes:**
-  - `EasterEggs.ts`: tuned `ruined_village` spawn offsets to favor clear courtyard-right spots and skip candidates within 2.2 m of `light_torch` or 1.8 m of `enemy_*` entities.
-  - `Skins.ts`: verified all 4 Rynn & 4 Arokh presets against `rynn.glb` (5 materials, 256x256 body + <=128 face/hair) and `arokh.glb` (7 materials, 256x128 2:1 wing sheets); guarded Rynn `roughness`/`metalness` tuning to `>= 256` body sheet so face/hair stay matte.
-- **Loading Screen:** Added zero-`innerHTML` `engine/src/ui/LoadingScreen.ts` (+ `style.css`, `MainMenu.ts`, `Engine.ts` hooks) displaying `menu/maps/<level_id>.png` -> `menu/loading/1400.png` -> dark fallback, `v0.1.0-pre-alpha`, chapter title, rotating tip, and `0%->100%` progress bar.
-- **Git Note:** `git` not on PATH in this shell; commit & push commands provided to project owner.
+- **Wave 4C (21 Dec 2026), `v0.1.0-pre-alpha` on `main`.** `npm --prefix engine run build` (`tsc --noEmit && vite build`) passes, 0 errors.
+- **Strict Boundaries & Audit:** Edited only `engine/src/ui/**`, `engine/src/render/**`, `engine/src/style.css`, `docs/ROADMAP.md`, `contracts/STATUS_ENGINE.md`. Zero `innerHTML`/`outerHTML`/`insertAdjacentHTML` in code; zero per-frame allocations in `DebrisFx` hot paths.
+- **HUD & Orb Polish (`HudManager.ts`, `FlightHud.ts`, `style.css`, `retro.css`, `dragon.css`):** Obsidian-gold base palette, gilded health orb bezel + meniscus + tabular HP digits, `ARM %` pill, `V` unarmed keycap badge, labeled `FlightHud` HP/FIRE rows with low-HP pulse, responsive breakpoints, and `.touch body.retro` cascade fix so mobile never overlaps.
+- **Enemy Target / Boss HP Bar (`HudManager.ts`):** Zero-churn smooth interpolated bar + delayed amber drain trail. All existing `HudManager` signatures preserved.
+  - API: `hud.setEnemyTarget(target: EnemyTargetHealth | null, holdSec?)`, `hud.clearEnemyTarget()`, or optional 14th arg in `hud.update(..., enemyTarget?)`.
+- **Options & Controls (`MainMenu.ts`, `KeyLegend.ts`, `QualityManager.ts`, `dragon.css`):** Updated `KeyLegend` (`V` weapon/unarmed, `F7`/`Shift+F7` skins, Arokh `RMB` flame breath wiring next). Cohesive Options panel with `Low`/`Med`/`High` quality selector, 4-col/2-col skin swatch grid, and framed legend.
+  - API: `menu.onQuality = (preset) => engine.setQuality(preset)`, `menu.getQuality = () => qualityManager.getPreset()` (falls back to `Digit1`/`Digit2`/`Digit3` dispatch + `getCurrentQualityPreset()` until Wave 5 wires).
+- **Destructible Debris (`engine/src/render/DebrisFx.ts`, Wave 5 ready):** Pooled Three.js staves, splinters, lid boards & iron hoops (default pool 72, gravity, air drag, restitution/spin damping, ground settle & cubic fade).
+  - API: `createDebrisFx(scene, options?)` -> `{ group, activeCount, spawnBurst(origin, kind: 'barrel' | 'crate', count?), update(dt, resolveBounce?), clear(), dispose() }` where `resolveBounce(prevPos, nextPos, outHit)` sets `outHit.hit/point/normal` (or returns `true`).
+- **Checkpoint Respawn (`engine/src/ui/RespawnOverlay.ts`, Wave 5 ready):** Non-blocking (`pointer-events: none`) Dark Souls–style dark vignette & medieval serif animations with `prefers-reduced-motion` support.
+  - API: `createRespawnOverlay(parent)` -> `{ element, phase, playFallen(durationMs?), playRise(checkpointLabel?), hide(), dispose() }`.
+- **Roadmap:** `docs/ROADMAP.md` marks Wave 4A loading screen `[x]` and records Wave 4C modules ready for Wave 5 wiring.

@@ -1,5 +1,5 @@
 /** Shared Flight HUD hint string so key hints remain defined in one place. */
-export const FLIGHT_HUD_HINT = 'Space up · C down · Shift faster · LMB fire · E land / dismount';
+export const FLIGHT_HUD_HINT = 'Space up · C down · Shift faster · LMB fireball · RMB flame · E land';
 
 /**
  * The keys of the PC version, in one place: the F1 overlay and the menu's Options screen both show this list.
@@ -18,7 +18,7 @@ export const KEY_GROUPS: readonly { title: string; keys: readonly [string, strin
       ['Alt / C / Ctrl', 'Dodge (Alt or C recommended in Firefox)'],
       ['C', 'Swim down (in water)'],
       ['E', 'Use · pick up · open · ride Arokh'],
-      ['V', 'Next weapon'],
+      ['V', 'Cycle weapon / unarmed'],
       ['Q / H', 'Drink a health potion'],
       ['T', 'Call Arokh'],
     ],
@@ -29,6 +29,7 @@ export const KEY_GROUPS: readonly { title: string; keys: readonly [string, strin
       ['W A S D', 'Fly · steer'],
       ['Mouse', 'Aim'],
       ['Left mouse', 'Fireball'],
+      ['Right mouse', 'Flame breath (wiring next)'],
       ['Space', 'Take off · climb'],
       ['C / Ctrl', 'Descend (use C in Firefox)'],
       ['Shift', 'Fly faster'],
@@ -46,8 +47,8 @@ export const KEY_GROUPS: readonly { title: string; keys: readonly [string, strin
       ['Esc / Space', 'Skip a scene'],
       ['R', 'Continue after death'],
       ['M', 'Sound on / off'],
-      ['F7 / Shift+F7', 'Next look for Rynn / Arokh (also in Options)'],
-      ['1 / 2 / 3', 'Picture quality'],
+      ['F7 / Shift+F7', 'Cycle Rynn / Arokh skins (also in Options)'],
+      ['1 / 2 / 3', 'Quality: Low / Med / High (also in Options)'],
       ['F3', 'Debug info'],
     ],
   },

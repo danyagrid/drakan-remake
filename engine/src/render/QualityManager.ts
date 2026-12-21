@@ -133,6 +133,12 @@ const QUALITY_CONFIGS: Record<QualityPreset, QualityConfig> = {
   },
 };
 
+let activeQualityPreset: QualityPreset = 'medium';
+
+export function getCurrentQualityPreset(): QualityPreset {
+  return activeQualityPreset;
+}
+
 export class QualityManager {
   private readonly eventBus: EventBus;
   private currentPreset: QualityPreset;
@@ -140,6 +146,7 @@ export class QualityManager {
   constructor(eventBus: EventBus, initialPreset: QualityPreset = 'medium') {
     this.eventBus = eventBus;
     this.currentPreset = initialPreset;
+    activeQualityPreset = initialPreset;
   }
 
   getPreset(): QualityPreset {
@@ -159,6 +166,7 @@ export class QualityManager {
       return QUALITY_CONFIGS[this.currentPreset];
     }
     this.currentPreset = preset;
+    activeQualityPreset = preset;
     this.eventBus.emit('quality:changed', { preset });
     return QUALITY_CONFIGS[this.currentPreset];
   }

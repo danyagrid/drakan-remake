@@ -26,7 +26,9 @@ body.retro .hud-badge,
 body.retro .hud-oxygen,
 body.retro .hud-interact,
 body.retro .hud-prompt,
-body.retro .hud-death-card {
+body.retro .hud-death-card,
+body.retro .hud-target-bar,
+body.retro .arokh-hud {
   background:
     linear-gradient(180deg, rgba(40, 28, 10, 0.55), transparent 40%),
     var(--panel-bg);
@@ -44,7 +46,13 @@ body.retro .hud-badge-source,
 body.retro .hud-toast,
 body.retro .hud-prompt,
 body.retro .hud-potion-hint,
-body.retro .hud-interact-key {
+body.retro .hud-interact-key,
+body.retro .hud-weapon-key,
+body.retro .hud-target-name,
+body.retro .hud-target-sub,
+body.retro .hud-target-hp,
+body.retro .arokh-hud-tag,
+body.retro .arokh-bar-label {
   font-family: var(--retro-face);
 }
 
@@ -63,10 +71,21 @@ body.retro .hud-objective.done .hud-objective-mark {
   color: var(--retro-gold);
 }
 
+body.retro .hud-weapon-key {
+  background: linear-gradient(#e9c977, #9a7329);
+  border-color: #5e4212;
+  color: #1a1206;
+  border-radius: 2px;
+}
+
 body.retro .hud-weapon-name {
   color: var(--retro-gold);
   font-size: 15px;
   letter-spacing: 0.04em;
+}
+
+body.retro .hud-weapon-name.unarmed {
+  color: var(--text-muted);
 }
 
 body.retro .hud-key-pill,
@@ -97,12 +116,51 @@ body.retro .hud-interact-key {
   border-radius: 2px;
 }
 
+/* --- enemy target / boss bar --------------------------------------------------------------- */
+
+body.retro .hud-target-bar {
+  padding: 9px 14px 10px;
+}
+
+body.retro .hud-target-bar[data-boss='true'] {
+  border-color: var(--retro-gold);
+  outline-color: rgba(244, 201, 93, 0.7);
+}
+
+body.retro .hud-target-name {
+  color: var(--retro-gold);
+  font-size: 14px;
+  letter-spacing: 0.08em;
+}
+
+body.retro .hud-target-track {
+  height: 10px;
+  border: 1px solid var(--retro-gold-dark);
+  border-radius: 2px;
+  background: #0b0703;
+}
+
+body.retro .hud-target-fill {
+  background: linear-gradient(180deg, #ff6a4a, #a3140a 60%, #5a0804);
+}
+
+body.retro .hud-target-trail {
+  background: linear-gradient(180deg, #f7d989, #b87c1a);
+}
+
 /* --- health: Rynn's red orb held by the gold claw ------------------------------------------- */
 
 body.retro .hud-status-cluster {
   left: 6px;
   bottom: 6px;
   align-items: center;
+  gap: 0;
+}
+
+body.retro .hud-gear-panel {
+  margin-left: -14px;
+  min-width: 162px;
+  max-width: 204px;
 }
 
 body.retro .hud-health-orb {
@@ -181,6 +239,7 @@ body.retro .hud-health-orb.low .hud-health-orb-mask {
 body.retro .hud-armor-pill {
   top: 8px;
   right: 18px;
+  z-index: 4;
 }
 
 /* --- air: the original glass bar, lying down ----------------------------------------------- */
@@ -198,12 +257,21 @@ body.retro .hud-oxygen-fill {
 
 /* --- Arokh: health and fire as gold-framed bars -------------------------------------------- */
 
+body.retro .arokh-hud {
+  padding: 10px 14px;
+}
+
 body.retro .arokh-hud b {
   color: var(--retro-gold);
   font-size: 16px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   text-shadow: 0 2px 4px #000;
+}
+
+body.retro .arokh-hud-tag,
+body.retro .arokh-bar-label {
+  color: var(--text-muted);
 }
 
 body.retro .arokh-hud i {
@@ -219,6 +287,33 @@ body.retro .arokh-hud s {
 
 body.retro .arokh-hud .fire s {
   background: linear-gradient(180deg, #ffe08a, #e88a12 60%, #8a3a04);
+}
+
+@media (max-width: 1080px) {
+  body.retro .hud-status-cluster {
+    transform: scale(0.78);
+    transform-origin: bottom left;
+  }
+}
+
+@media (max-width: 640px) {
+  body.retro .hud-status-cluster {
+    transform: scale(0.56);
+    transform-origin: bottom left;
+  }
+}
+
+/* Keep touch layout dominant even though retro.css loads after touch.css. */
+.touch body.retro .hud-status-cluster {
+  top: calc(env(safe-area-inset-top) + 6px);
+  bottom: auto;
+  left: calc(env(safe-area-inset-left) + 8px);
+  transform: scale(0.54);
+  transform-origin: top left;
+}
+
+.touch body.retro .hud-objectives {
+  top: calc(env(safe-area-inset-top) + 112px);
 }
 
 /* --- death ---------------------------------------------------------------------------------- */

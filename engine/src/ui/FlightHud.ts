@@ -18,27 +18,46 @@ export function createFlightHud(parent: HTMLElement): FlightHudHandle {
   element.className = 'arokh-hud';
   element.style.display = 'none';
 
+  const header = document.createElement('div');
+  header.className = 'arokh-hud-header';
   const title = document.createElement('b');
   title.textContent = 'Arokh';
+  const tag = document.createElement('em');
+  tag.className = 'arokh-hud-tag';
+  tag.textContent = 'MOUNTED';
+  header.append(title, tag);
 
+  const hpRow = document.createElement('div');
+  hpRow.className = 'arokh-bar-row';
+  const hpLabel = document.createElement('em');
+  hpLabel.className = 'arokh-bar-label';
+  hpLabel.textContent = 'HP';
   const hpTrack = document.createElement('i');
   hpTrack.className = 'hp';
   const hpBar = document.createElement('s');
   hpTrack.appendChild(hpBar);
+  hpRow.append(hpLabel, hpTrack);
 
+  const fireRow = document.createElement('div');
+  fireRow.className = 'arokh-bar-row';
+  const fireLabel = document.createElement('em');
+  fireLabel.className = 'arokh-bar-label';
+  fireLabel.textContent = 'FIRE';
   const fireTrack = document.createElement('i');
   fireTrack.className = 'fire';
   const energyBar = document.createElement('s');
   fireTrack.appendChild(energyBar);
+  fireRow.append(fireLabel, fireTrack);
 
   const hint = document.createElement('span');
   hint.textContent = FLIGHT_HUD_HINT;
 
-  element.append(title, hpTrack, fireTrack, hint);
+  element.append(header, hpRow, fireRow, hint);
   parent.appendChild(element);
 
   let lastHp = -1;
   let lastEnergy = -1;
+  let lastLow = false;
   let lastVisible = false;
 
   return {
@@ -51,6 +70,11 @@ export function createFlightHud(parent: HTMLElement): FlightHudHandle {
       if (clampedHp !== lastHp) {
         lastHp = clampedHp;
         hpBar.style.width = `${clampedHp}%`;
+        const isLow = clampedHp > 0 && clampedHp < 25;
+        if (isLow !== lastLow) {
+          lastLow = isLow;
+          hpTrack.classList.toggle('low', isLow);
+        }
       }
       if (clampedEnergy !== lastEnergy) {
         lastEnergy = clampedEnergy;
