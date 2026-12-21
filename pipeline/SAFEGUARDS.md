@@ -9,8 +9,9 @@ within them, stop and ask the project owner.
   This holds under all conditions, also for "just a quick look", for temporary files and for notes.
 - Temporary files and working notes go to `pipeline/tmp/` (ignored by git), never to system temp folders,
   home folders, other drives or other projects.
-- Links (symlinks, junctions) may only point to places inside the project. Remove a link with a command that
-  removes the link alone, never with a recursive delete.
+- No Windows shortcuts (`.lnk`), symlinks or junctions without the project owner's explicit consent, each time
+  (owner's rule, 21 December 2026). Do not open or follow existing ones either. Where consent is given, a link may
+  only point inside the project and is removed with a command that removes the link alone, never a recursive delete.
 - Rule of thumb: if a path does not start with the project folder, do not use it.
 
 ## 2. Never lose data

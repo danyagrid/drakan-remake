@@ -397,13 +397,14 @@ def main():
     ap.add_argument("--package", default="org.drakanremake.game")
     ap.add_argument("--label", default="Drakan Remake")
     ap.add_argument("--version-code", type=int, default=1)
+    ap.add_argument("--version-name", help="version shown to the user, e.g. 0.1.0-pre-alpha (default: the code)")
     a = ap.parse_args()
     if a.out.suffix.lower() != ".apk" or (a.out.exists() and not a.out.is_file()):
         raise SystemExit("--out must be an .apk file; an existing folder or other file is never replaced")
 
     activity = a.package + ".Main"
     files = [
-        ("AndroidManifest.xml", make_manifest(a.package, activity, a.label, a.version_code, str(a.version_code))),
+        ("AndroidManifest.xml", make_manifest(a.package, activity, a.label, a.version_code, a.version_name or str(a.version_code))),
         ("classes.dex", make_dex("L%s;" % activity.replace(".", "/"))),
         ("assets/index.html", a.html.read_bytes()),
     ]

@@ -342,8 +342,12 @@ class Validator:
                           "balance.json: %s.%s" % (where, n))
         for section, names in BALANCE.items():
             wrapped(doc[section], section, names)
+        # A bundle of levels without enemies (e.g. only ruined_village_book) has no enemy values to export.
+        has_enemies = any(isinstance(e, dict) and str(e.get("type", "")).startswith("enemy_")
+                          for rel in self.files if rel.endswith("/level.json")
+                          for e in (self.load(rel) or {}).get("entities", ()))
         for section, names in (("weapons", WEAPON), ("enemies", ENEMY)):
-            self.need(doc[section], "balance.json: %s is empty" % section)
+            self.need(doc[section] or (section == "enemies" and not has_enemies), "balance.json: %s is empty" % section)
             for key, group in doc[section].items():
                 wrapped(group, section + "." + key, names)
         self.need(all(isinstance(n, str) for n in doc["notes"]), "balance.json: notes")
