@@ -17,10 +17,20 @@ Keep it simple. Goal: find what the player would see, before the owner does.
 2. Run the scene checker on the scenes involved (`pipeline/tools/scenecheck/README.md`).
 3. Group the flags by kind and actor; drop known noise (weapons in a hand, replay leftovers).
 4. Freeze the scene at each strong flag, put the camera near the actor, take one screenshot.
-5. Write each bug in `pipeline/PLANS_AND_FIXES.md`: scene, time, actor, what is wrong, seen/measured, cause or
+5. Write each bug in `pipeline/BUGS.md` (bugs only, no fixes): scene, time, actor, what is wrong, seen/measured, cause or
    "unknown", and whether it differs from the original.
 6. Give the owner a numbered list and let them choose what to fix.
-7. After a fix: rerun the same check and look at the same moment again.
+7. After a fix: rerun the same check and look at the same moment again; move the bug to `pipeline/FIXES.md`.
+
+## Character behaviour (after every gameplay fix)
+A fix can break the controls around it (Wave 5D: blocking broke after other fixes). After any change to combat,
+movement or animation, retest Rynn's basic actions in 2-3 levels, with real input (mouse and key events on the
+canvas, not direct calls), and watch her pose over time:
+- block: hold right mouse; the guard stays up, steady, the whole hold, also during and after moving or a dodge;
+- attack: standing and moving; she swings, damage lands, she keeps walking or stays rooted as the original says;
+- move, run, jump, crouch, ladders; switch weapons (wheel, `[` / `]`, V);
+- combinations: block then attack, attack while turning, switch weapon while blocking.
+Record each as pass or fail with the measured values (bone angles over the hold, speed, state flags).
 
 ## When the data is not enough
 Another AI can watch gameplay videos of the original on YouTube. Ask the owner for this only when the original's
