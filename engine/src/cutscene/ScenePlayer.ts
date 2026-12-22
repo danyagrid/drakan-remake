@@ -109,6 +109,8 @@ interface LiveActor {
   standFoot: number;
   lift: number;
   liftSet: boolean;
+  /** Horizontal speed the keys move the actor at right now (m/s; 0 between cut keys). */
+  keySpeed?: number;
 }
 
 /**
@@ -296,11 +298,17 @@ export class ScenePlayer {
       // A key places the actor: movement its clips added since the last key ends here (the original's keys are absolute).
       a.keyIndex = i;
       a.drift.set(0, 0, 0);
+      // A cut key jumps the actor somewhere else: its floor height starts fresh there (a lift built up while following
+      // the terrain must not carry over: 1.2a Heuge Y3 hung 10 m up after his jump at 21.0 s).
+      if (keys[i].curve === 'cut') a.liftSet = false;
     }
     const k0 = keys[i];
     const k1 = keys[Math.min(i + 1, keys.length - 1)];
     // A "cut" key is a jump: hold the previous pose until its time comes.
     const u = k1 === k0 || k1.curve === 'cut' ? 0 : Math.min(1, (t - k0.time) / Math.max(1e-4, k1.time - k0.time));
+    a.keySpeed = u > 0 && u < 1
+      ? Math.hypot(k1.position[0] - k0.position[0], k1.position[2] - k0.position[2]) / Math.max(1e-4, k1.time - k0.time)
+      : 0;
     a.root.position.set(
       k0.position[0] + (k1.position[0] - k0.position[0]) * u,
       k0.position[1] + (k1.position[1] - k0.position[1]) * u,
@@ -326,15 +334,25 @@ export class ScenePlayer {
     // Travelling by its own root motion since the last key (a villager running off for 15 s in 1.2a): the feet follow
     // the ground up and down, as people walk on the terrain in the original (inferred).
     // Only a repeating clip travels like that; a one-off lunge (Rynn's finishing blow in 1.1) keeps its own height.
-    const travel = a.drift.x * a.drift.x + a.drift.z * a.drift.z > 0.25 && a.body !== null && a.body.loop !== THREE.LoopOnce;
+    const keyWalk = (a.keySpeed ?? 0) > KEY_WALK_SPEED && a.body !== null && KEY_TRAVEL_CLIP.test(a.body.getClip().name);
+    const travel = (a.drift.x * a.drift.x + a.drift.z * a.drift.z > 0.25 && a.body !== null && a.body.loop !== THREE.LoopOnce) ||
+      // Walking or running along its keys: the straight line between keys crosses dips and hills, the feet follow the
+      // terrain (owner's 1.2a frame: running Wartocks on the ground; Heuge Y3 hung 8.5 m over a dip; Wave 6).
+      keyWalk;
     if (this.groundAt && a.root && a.standFoot > 0 && !a.heldBy && a.body) {
       const p = a.root.position;
       if (travel) {
         // Searched from just above where the feet are now (not from the keyed origin): a slope that rises more than
         // the search height above the keys no longer hides the ground (1.2a Heuge Y3/Y4 sank uphill; Wave 6 A6).
-        const feetNow = p.y - a.standFoot + (a.liftSet ? a.lift : 0);
+        // Feet below the origin: the clip's own lowest vertex when exported (the rest-pose foot height sank the running
+        // Scavenger), else the standing foot height.
+        // (walk and run clips only, whichever branch moves them, so the foot height cannot flip with the frame rate;
+        // other clips keep the standing foot height: the lowest point of crouch and death clips sank Rynn in 1.1)
+        const clipLow = KEY_TRAVEL_CLIP.test(a.body.getClip().name) ? a.body.getClip().userData?.lowest : undefined;
+        const foot = typeof clipLow === 'number' ? -clipLow * a.root.scale.y : a.standFoot;
+        const feetNow = p.y - foot + (a.liftSet ? a.lift : 0);
         const ground = this.groundAt(p.x, feetNow + TRAVEL_SEARCH_UP, p.z);
-        want = ground === null ? a.lift : ground - (p.y - a.standFoot);
+        want = ground === null ? a.lift : ground - (p.y - foot);
       } else if (GROUNDED.test(a.body.getClip().name)) {
         const ground = this.groundAt(p.x, p.y + 0.3, p.z);
         const lift = ground === null ? 0 : ground - (p.y - a.standFoot);
@@ -657,6 +675,8 @@ const GROUNDED = /idle|walk|run|ready|wait|crch|combat|stand|step|strafe|listen|
 const MIN_DROP_GROUNDED = 0.1; // m: a standing person this little above the floor stays as keyed
 const MAX_DROP_GROUNDED = 1.0; // m: more than this above the floor is a real height (a ledge, a scene prop), kept
 const LIFT_SPEED = 2; // m/s: a lift eases in instead of popping
+const KEY_WALK_SPEED = 0.5; // m/s: keys moving an actor faster than this, with a walk or run clip, count as travelling
+const KEY_TRAVEL_CLIP = /walk|run/i;
 const TRAVEL_SEARCH_UP = 1.5; // m above the current feet where a travelling actor's floor search starts
 const TRAVEL_FOLLOW_MAX = 12; // m/s: a travelling actor's feet follow the ground exactly up to this vertical speed
 const MAX_LIFT = 0.8;
