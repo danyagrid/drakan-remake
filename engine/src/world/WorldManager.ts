@@ -6,6 +6,7 @@ import type {
   LevelData,
   TorchLightSpec,
   WaterQueryResult,
+  WaterVolumeDef,
 } from '../core/types';
 import type { CollisionWorld } from './CollisionWorld';
 import { buildProceduralArena, type ProceduralArenaResult } from './ProceduralArena';
@@ -37,6 +38,36 @@ interface AnimatedFlame {
 interface PlaceholderParts {
   weaponPivot?: THREE.Group;
   handlePivot?: THREE.Group;
+}
+
+/**
+ * Water height of a volume at (x, z), or -Infinity outside it. A volume with corners is one terrain cell whose
+ * surface is the water layer's own triangles (the original reads the layer's height at the point, dragon.rfl
+ * 0x100021d0); a volume without corners is flat at surfaceY.
+ */
+export function waterSurfaceOf(vol: WaterVolumeDef, x: number, z: number): number {
+  const b = vol.bounds;
+  if (x < b[0][0] || x > b[1][0] || z < b[0][2] || z > b[1][2]) {
+    return -Infinity;
+  }
+  const c = vol.corners;
+  if (!c) {
+    return vol.surfaceY;
+  }
+  const u = (x - b[0][0]) / Math.max(1e-6, b[1][0] - b[0][0]);
+  const v = (z - b[0][2]) / Math.max(1e-6, b[1][2] - b[0][2]);
+  const [a, bb, cc, d] = c;
+  const mask = vol.triangles ?? 3;
+  if (vol.diagonal === 'ad') {
+    if (v >= u) {
+      return mask & 1 ? a + (cc - a) * v + (d - cc) * u : -Infinity;
+    }
+    return mask & 2 ? a + (bb - a) * u + (d - bb) * v : -Infinity;
+  }
+  if (u + v <= 1) {
+    return mask & 1 ? a + (bb - a) * u + (cc - a) * v : -Infinity;
+  }
+  return mask & 2 ? d + (cc - d) * (1 - u) + (bb - d) * (1 - v) : -Infinity;
 }
 
 export class WorldManager {
@@ -203,9 +234,9 @@ export class WorldManager {
   waterSurfaceAt(x: number, z: number, belowY: number): number {
     let surface = -Infinity;
     for (const vol of this.activeLevel?.waterVolumes ?? []) {
-      const b = vol.bounds;
-      if (x >= b[0][0] && x <= b[1][0] && z >= b[0][2] && z <= b[1][2] && vol.surfaceY < belowY + 6 && vol.surfaceY > surface) {
-        surface = vol.surfaceY;
+      const s = waterSurfaceOf(vol, x, z);
+      if (s < belowY + 6 && s > surface) {
+        surface = s;
       }
     }
     return surface;
@@ -233,19 +264,13 @@ export class WorldManager {
     for (let i = 0; i < volumes.length; i += 1) {
       const vol = volumes[i];
       const b = vol.bounds;
-      if (
-        x >= b[0][0] &&
-        x <= b[1][0] &&
-        z >= b[0][2] &&
-        z <= b[1][2] &&
-        feetY <= vol.surfaceY &&
-        headY >= b[0][1]
-      ) {
+      const s = waterSurfaceOf(vol, x, z);
+      if (feetY <= s && headY >= b[0][1]) {
         out.inWater = true;
-        out.surfaceY = vol.surfaceY;
+        out.surfaceY = s;
         out.bottomY = b[0][1];
         out.volumeId = vol.id;
-        out.submerged = headY < vol.surfaceY;
+        out.submerged = headY < s;
         return;
       }
     }
@@ -259,15 +284,7 @@ export class WorldManager {
     const volumes = level.waterVolumes;
     for (let i = 0; i < volumes.length; i += 1) {
       const vol = volumes[i];
-      const b = vol.bounds;
-      if (
-        x >= b[0][0] &&
-        x <= b[1][0] &&
-        z >= b[0][2] &&
-        z <= b[1][2] &&
-        y >= b[0][1] &&
-        y < vol.surfaceY
-      ) {
+      if (y >= vol.bounds[0][1] && y < waterSurfaceOf(vol, x, z)) {
         return true;
       }
     }

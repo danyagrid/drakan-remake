@@ -226,6 +226,9 @@ class Validator:
         self.need(all(stats["bboxMin"][i] <= p[i] <= stats["bboxMax"][i] for i in range(3)), rel + ": spawn outside the level")
         for w in doc["waterVolumes"]:
             ok = is_box(w["bounds"]) and w["bounds"][0][1] < w["surfaceY"] <= w["bounds"][1][1] + 1e-6
+            if "corners" in w:  # optional sloped surface: four heights, a diagonal, a triangle mask 1..3
+                ok = ok and isinstance(w["corners"], list) and len(w["corners"]) == 4 and all(is_num(h) for h in w["corners"]) \
+                    and w.get("diagonal") in ("ad", "bc") and w.get("triangles") in (1, 2, 3)
             self.need(ok, "%s: water %s" % (rel, w["id"]))
         ids = [e["id"] for e in doc["entities"]]
         self.need(len(set(ids)) == len(ids), rel + ": duplicate entity ids")

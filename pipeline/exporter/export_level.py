@@ -967,8 +967,15 @@ class Exporter:
         player = self.export_key_models()
         entities = self.build_entities()
         boxes, water = water_volumes(self.layers)
-        volumes = [{"id": "water_%03d" % (i + 1), "bounds": [[m(b[0]), m(b[1]), m(b[2])], [m(b[3]), m(b[4]), m(b[5])]],
-                    "surfaceY": m(b[4])} for i, b in enumerate(sorted(boxes))]
+        volumes = []
+        for i, v in enumerate(sorted(boxes, key=lambda v: v["box"])):
+            b = v["box"]
+            vol = {"id": "water_%03d" % (i + 1), "bounds": [[m(b[0]), m(b[1]), m(b[2])], [m(b[3]), m(b[4]), m(b[5])]],
+                   "surfaceY": m(b[4])}
+            if v["corners"]:  # sloped or half-hole cell: the surface is the layer's own triangles
+                vol.update({"corners": [m(h) for h in v["corners"]], "diagonal": "ad" if v["flip"] else "bc",
+                            "triangles": v["mask"]})
+            volumes.append(vol)
         if player:
             o, foot = player[0], self.model_files[player[3].path, player[4].id][1]
         else:  # the intro level has cameras only

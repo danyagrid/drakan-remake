@@ -132,6 +132,12 @@ export interface WaterVolumeDef {
   id: string;
   bounds: BoundsTuple;
   surfaceY: number;
+  /** Optional, one terrain cell: surface heights at corners a (min x, min z), b (max x), c (max z), d (both max). */
+  corners?: [number, number, number, number];
+  /** Cell diagonal: 'ad' (triangles a-c-d and a-d-b) or 'bc' (a-c-b and b-c-d), as the terrain mesh. */
+  diagonal?: 'ad' | 'bc';
+  /** Which triangles hold water: bit 1 the first, bit 2 the second (the other is a hole in the water layer). */
+  triangles?: number;
 }
 
 export type EntityType =

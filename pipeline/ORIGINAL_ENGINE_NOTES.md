@@ -178,3 +178,14 @@ finding replaces the estimate (or is recorded as an adaptation, with the origina
 | Enemy Defense % / duck (used since part 5: duck when it sees a swing inside Defend Radius, not attacking or flinching; a duck avoids a strike from the front), Hit Reaction Cutoff, Flee Time Limit, Back Stab % | which swings trigger a duck, and that it avoids the strike whole, are estimates | creature class code | to inspect |
 | Boulder rolling: friction meaning, Elasticity 1.5, damage rule | estimates (slowing 0.35 x Friction x g) | pushable class code | to inspect |
 | Combo damage steps 1.0 / 1.1 / 1.35, friendly-fire share 0.85 | engine values, no source | Rynn's / creature attack code | to inspect |
+
+## Water (found 22 Dec 2026, dragon.rfl)
+- Layer finder `0x10002680(start, x, y, z, mode)`: walks the column's layers; mode bits 0x01 skip holes, 0x02 prefer the
+  layer above, 0x04 below-layers must be floors, 0x08 above-layers must be ceilings, 0x10 skip between layers,
+  0x20 skip ceilings. `0x10002010(layer, pos)` returns the nearest vertex (10 bytes; byte 0 = atmosphere).
+- Rynn (`0x10054fcb`): mode 0x21 (water below, sets +0x558) and mode 0x23 (nearest non-ceiling layer above; kind 2 =
+  in water, sets +0x55c); water height from `0x100021d0` into +0x584. The atmosphere byte is not part of this test.
+- Atmosphere names (table at 0x10195a80, 76 entries): 0 Normal, 1 Water Still, 2-25 currents (Slow/Med/Fast x 8
+  directions), 37-44 Water Phase, 45-49 Shallow Water 92-60%, 53-60 Warping, 61-63 Ceiling Water, 64-71 Underwater,
+  72-75 colours. Water effects (shoreline search 0x10024d40) count 1-49 and 61 as water.
+- Open: water carried by objects (`0x100540cc`, property 0xd); what the atmosphere does for currents and wading.

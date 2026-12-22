@@ -141,6 +141,16 @@ PART 1. RULES (all owner decisions, 21-22 Dec 2026)
        the video muted; use them to confirm the route, the order of events and dry/wet/climb/jump sections, never to
        copy anything. The walking check models jumps (game take-off speed and gravity) and safe drops (below the fall
        damage speed); a route with jumps names their take-off points.
+19u. The goal is to match the original (owner, 22 Dec 2026). When the original's behaviour is not known yet, look
+       it up at once in the game data, the program code (class libraries, drakan.exe) or a playthrough; do not stop
+       to ask whether to. Never fill a gap with a rule of my own and present it as the game: anything not yet
+       verified is labelled "inferred, unverified" in code and docs and listed as open until it is checked.
+       Search order: field and enum names in the data files and class libraries first (e.g. the terrain
+       atmosphere names "Water, Still", "Underwater 1".. in dragon.rfl), then the code that reads them, then video.
+19v. Original style (owner, 22 Dec 2026), universal: compare game speed (movement, combat, AI reaction, timers,
+       scene timing), animations (clip choice, speed, blending) and visual style (colours, fog, effects) with the
+       original, from its data and code and side by side with a playthrough at the same moment. Frame rate and
+       graphics quality are the only allowed differences. A mismatch is a bug, not a matter of taste.
 20. Cheats only when a step needs them (&god, &cheats); the default run is without.
 21. Walkthroughs: a normal walkthrough may run at a faster game speed to save time (real input, real walking).
     At the end, play it as a real player who knows where to go, at normal speed, with no cheats.

@@ -23,9 +23,18 @@
     // holds her there; under water her air runs out, so routes stay at the surface). Volumes from the level data.
     const water = opts.water ?? (e.worldManager.getLevel?.()?.waterVolumes ?? []);
     const swimY = (p) => {
-      for (const w of water) {
+      // Sloped cells carry corner heights (WorldManager.waterSurfaceOf); flat volumes are level at surfaceY.
+      const surf = (w) => {
         const [a, b] = w.bounds;
-        if (p.x >= a[0] && p.x <= b[0] && p.z >= a[2] && p.z <= b[2] && p.y <= w.surfaceY && p.y >= a[1] - 0.5) return w.surfaceY - 1.02;
+        if (p.x < a[0] || p.x > b[0] || p.z < a[2] || p.z > b[2]) return -Infinity;
+        if (!w.corners) return w.surfaceY;
+        const u = (p.x - a[0]) / (b[0] - a[0]), v = (p.z - a[2]) / (b[2] - a[2]), [ha, hb, hc, hd] = w.corners, m = w.triangles ?? 3;
+        if (w.diagonal === 'ad') return v >= u ? (m & 1 ? ha + (hc - ha) * v + (hd - hc) * u : -Infinity) : (m & 2 ? ha + (hb - ha) * u + (hd - hb) * v : -Infinity);
+        return u + v <= 1 ? (m & 1 ? ha + (hb - ha) * u + (hc - ha) * v : -Infinity) : (m & 2 ? hd + (hc - hd) * (1 - u) + (hb - hd) * (1 - v) : -Infinity);
+      };
+      for (const w of water) {
+        const s = surf(w);
+        if (p.y <= s && p.y >= w.bounds[0][1] - 0.5) return s - 1.02;
       }
       return null;
     };

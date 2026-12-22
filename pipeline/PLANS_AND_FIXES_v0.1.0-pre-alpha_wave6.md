@@ -88,6 +88,10 @@ for Gemini to decide. The owner gives the go-ahead (hub and spoke); Gemini's vie
   full walk-through by hand; what the weapons stored 390 m up are for (not drops: no enemy refers to them).
 
 ## 3. Planned features (*later*)
+- **Original style (owner, 22 Dec 2026, TODO):** match the original game's style as closely as possible, except frame
+  rate and graphics quality. That includes game speed (movement, combat, AI, timers, scene timing), animations (the
+  original clips, their speed and blending) and visual style (look, colours, fog, effects, UI feel). Every value is
+  taken from the game data or code, or checked against a playthrough; anything not yet verified is listed as open.
 - **Dark ground:** a lamp bake (COLOR_0 from the 100 static lamps, class 0x84, plus night ambient) is shelved in
   `pipeline/tmp/lamp_bake_shelved_v2.diff` (not in git). Next try: same camera spot in both bundles, plus a screenshot
   of the original at night. Lighting itself is Gemini's area.

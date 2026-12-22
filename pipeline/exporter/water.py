@@ -1,17 +1,27 @@
-"""Derive axis-aligned water volumes from level layers.
+"""Derive water volumes from level layers, by the original game's own rule.
 
-Water is stored as a heightfield layer; what lies under it is described by the floor and ceiling layers.
-A flood fill marks every space that is open to a water surface, including submerged tunnels that have a
-ceiling below the surface (only in columns that have a water layer at that level), then cells are merged greedily into few boxes. A box never reaches into a dry
-cave: such cells are left to a separate box.
+The original (dragon.rfl, Rynn's update around 0x10054fcb) asks the level for the nearest layer above a point that
+is not a ceiling and not a hole (layer finder 0x10002680, mode 0x23); the point is in water when that layer is a
+"between" layer (kind 2), and the water height is that layer's height at the point (0x100021d0). The same with
+mode 0x21 finds water below. So, per terrain column:
+
+- water exists only under a between layer of that column, never spread sideways into neighbouring columns;
+- it reaches down to the nearest non-ceiling layer below the surface (a floor, or another between layer); a floor in
+  between makes everything under it dry, a ceiling in between does not;
+- the surface is the layer's real height at the point: per-cell triangles, sloped cells included (no waterfall filter).
+
+The terrain atmosphere byte (first byte of each vertex: "Water, Still", currents, "Shallow Water", "Underwater 1"..)
+is not read by that test; it drives currents and water effects. Water carried by objects (property 0xd at 0x100540e5)
+is not derived here (open).
+
+Flat full cells with the same surface and bottom merge greedily into boxes; every other water cell keeps its own
+volume with its four corner heights, its diagonal and which of its two triangles exist.
 """
-import math
-from collections import defaultdict, deque
+from collections import defaultdict
 
 from srsc import LAYER_BETWEEN, LAYER_CEILING
 
-FLAT_LU = 0.15      # cells with a larger height difference are waterfalls, not swimmable
-NO_FLOOR_DEPTH = 2.0
+FLAT_LU = 0.001     # a cell whose corners differ by more is sloped and keeps its own volume
 MARGIN = 0.05
 
 
@@ -20,71 +30,53 @@ def is_hole(ref):
 
 
 def cell_heights(layer, col, row):
+    """-> heights at corners a (x0 z0), b (x1 z0), c (x0 z1), d (x1 z1), in LU"""
     w = layer.width + 1
     i = row * w + col
     return layer.verts[i], layer.verts[i + 1], layer.verts[i + w], layer.verts[i + w + 1]
 
 
 def water_volumes(layers):
-    """-> ([(x0, y0, z0, x1, surface, z1)] in LU, stats)"""
-    surfaces, floors, ceilings = defaultdict(list), defaultdict(list), defaultdict(list)
-    steep = 0
+    """-> ([{"box": (x0, y0, z0, x1, surface, z1), "corners": (a, b, c, d) | None, "flip": int, "mask": int}] in LU,
+    stats). corners/flip/mask are set for sloped or half-hole cells only; mask bit 1 = triangle "left", 2 = "right";
+    flip 1 = diagonal a-d (triangles a c d / a d b), 0 = diagonal b-c (a c b / b c d), as the terrain mesh."""
+    cols = defaultdict(list)  # (x, z) -> [(kind, avg, corners, flip, mask)]
+    lowest = 0.0
     for layer in layers:
         for i, cell in enumerate(layer.cells):
-            if is_hole(cell.left) and is_hole(cell.right):
+            mask = (0 if is_hole(cell.left) else 1) | (0 if is_hole(cell.right) else 2)
+            if not mask:
                 continue
             row, col = divmod(i, layer.width)
-            key, h = (layer.x + col, layer.z + row), cell_heights(layer, col, row)
-            if layer.kind == LAYER_BETWEEN:
-                if max(h) - min(h) > FLAT_LU:
-                    steep += 1
-                else:
-                    surfaces[key].append(round(sum(h) / 4, 2))
+            h = cell_heights(layer, col, row)
+            lowest = min(lowest, min(h))
+            cols[(layer.x + col, layer.z + row)].append((layer.kind, sum(h) / 4, h, cell.flip, mask))
+
+    flat, single, sloped = defaultdict(dict), [], 0  # flat[surface][cell] = bottom
+    below_bottom = {}  # (cell, surface) -> True when the column has layers under the water's bottom
+    for key, entries in cols.items():
+        for kind, s, h, flip, mask in entries:
+            if kind != LAYER_BETWEEN:
+                continue
+            under = [a for k, a, _, _, _ in entries if k != LAYER_CEILING and a < s - MARGIN]
+            bottom = max(under) if under else lowest - 1.0
+            if max(h) - min(h) <= FLAT_LU and mask == 3:
+                flat[round(s, 3)][key] = bottom
+                below_bottom[key, round(s, 3)] = any(a < bottom - MARGIN for _, a, _, _, _ in entries)
             else:
-                (ceilings if layer.kind == LAYER_CEILING else floors)[key].append(sum(h) / 4)
-
-    spaces = {}
-    for key, fl in floors.items():
-        fl, out = sorted(set(fl)), []
-        for i, f in enumerate(fl):
-            above = [c for c in ceilings.get(key, ()) if c > f + MARGIN] + fl[i + 1:i + 2]
-            out.append((f, min(above) if above else math.inf))
-        spaces[key] = out
-
-    flooded, queue, tunnel = defaultdict(dict), deque(), 0  # flooded[level][cell] = bottom
-    wet = set()
-    for key, levels in surfaces.items():
-        for s in levels:
-            under = [i for i, (f, _) in enumerate(spaces.get(key, ())) if f < s]
-            flooded[s][key] = spaces[key][under[-1]][0] if under else s - NO_FLOOR_DEPTH
-            if under:
-                queue.append((s, key, under[-1]))
-                wet.add((key, under[-1]))
-    while queue:
-        s, key, i = queue.popleft()
-        f, c = spaces[key][i]
-        for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            k2 = (key[0] + dx, key[1] + dz)
-            for j, (f2, c2) in enumerate(spaces.get(k2, ())):
-                # Only into a column that has a water surface at this level itself: a cave under the water's height
-                # with no water layer above it is dry in the game (the Ruined Village temple corridor at y 15 m).
-                if (k2, j) in wet or s not in surfaces.get(k2, ()) or c2 >= s or max(f, f2) >= min(c, c2):
-                    continue
-                wet.add((k2, j))
-                tunnel += 1
-                flooded[s][k2] = min(f2, flooded[s].get(k2, f2))
-                queue.append((s, k2, j))
+                sloped += 1
+                single.append({"box": (key[0], bottom - MARGIN, key[1], key[0] + 1, max(h), key[1] + 1),
+                               "corners": tuple(h), "flip": int(bool(flip)), "mask": mask})
 
     boxes = []
-    for s, cells in flooded.items():
+    for s, cells in flat.items():
         todo = set(cells)
 
-        def clear(key, bottom):
-            """Cell can be inside a box at this level without wetting a dry space."""
-            if any(abs(o - s) > MARGIN for o in surfaces.get(key, ())):
+        def fits(key, low):
+            """Cell can join a box with this bottom without wetting anything dry: same bottom, or nothing under it."""
+            if key not in todo:
                 return False
-            return not any((key, i) not in wet and f < s - MARGIN and c > bottom
-                           for i, (f, c) in enumerate(spaces.get(key, ())))
+            return abs(cells[key] - low) <= MARGIN or (cells[key] > low and not below_bottom[key, s])
 
         while todo:
             x0, z0 = min(todo, key=lambda k: (k[1], k[0]))
@@ -94,13 +86,13 @@ def water_volumes(layers):
                 grew = False
                 for strip, nx, nz in (([(x1 + 1, z) for z in range(z0, z1 + 1)], x1 + 1, z1),
                                       ([(x, z1 + 1) for x in range(x0, x1 + 1)], x1, z1 + 1)):
-                    if not any(k in todo for k in strip):
+                    if not all(k in todo for k in strip):
                         continue
-                    low = min([bottom] + [cells[k] for k in strip if k in cells])
+                    low = min([bottom] + [cells[k] for k in strip])
                     area = [(x, z) for x in range(x0, nx + 1) for z in range(z0, nz + 1)]
-                    if all(clear(k, low) for k in area):
+                    if all(fits(k, low) for k in area):
                         x1, z1, bottom, grew = nx, nz, low, True
                         break
             todo -= {(x, z) for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)}
-            boxes.append((x0, bottom - MARGIN, z0, x1 + 1, s, z1 + 1))
-    return boxes, {"water_cells": len(surfaces), "waterfall_cells": steep, "tunnel_cells": tunnel}
+            boxes.append({"box": (x0, bottom - MARGIN, z0, x1 + 1, s, z1 + 1), "corners": None, "flip": 0, "mask": 3})
+    return boxes + single, {"water_cells": sum(len(c) for c in flat.values()) + sloped, "sloped_cells": sloped}

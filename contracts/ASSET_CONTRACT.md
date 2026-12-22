@@ -168,6 +168,12 @@ This document defines the strict interface between `pipeline/` (offline exporter
   - `id`: Unique string identifier.
   - `bounds`: `[[minX, minY, minZ], [maxX, maxY, maxZ]]`.
   - `surfaceY`: World Y height of the water surface (`number`).
+  - Derived by the original's rule (dragon.rfl 0x10054fcb): a point is in water when the nearest non-ceiling,
+    non-hole layer above it is a water ("between") layer; no sideways spread (22 Dec 2026).
+  - `corners` (optional, one terrain cell): surface heights `[a, b, c, d]` at (minX, minZ), (maxX, minZ), (minX, maxZ),
+    (maxX, maxZ); the surface at a point is the cell's triangle there. `surfaceY` is then the highest corner.
+  - `diagonal` (with `corners`): `"ad"` (triangles a-c-d, a-d-b) or `"bc"` (a-c-b, b-c-d).
+  - `triangles` (with `corners`): bit 1 = first triangle holds water, bit 2 = second (the other is a hole).
 - `extras` (v1.3, optional):
   - `logic`, `atmosphere`: paths of the level's `logic.json` and `atmosphere.json`.
   - `cutscenes`: the scenes of the level (`{ id, file, ... , next? }`).
