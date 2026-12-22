@@ -507,7 +507,7 @@ export class LevelLogicSystem {
         if (plate && plate.down && this.num(node, 'When Triggered', 0) === 2) {
           plate.down = false;
           if (this.num(node, 'Send Off Message When Triggered?', 0) === 1) {
-            this.sendLinks(node, this.num(node, 'Message To Send At Top', MSG_OFF), depth);
+            this.sendPlate(plate, this.num(node, 'Message To Send At Top', MSG_OFF), depth);
           }
         }
         break;
@@ -547,14 +547,17 @@ export class LevelLogicSystem {
       // "Triggered by Rynn Only?" 0: a push block resting on the plate presses it too.
       const byBlock = this.num(p.node, 'Triggered by Rynn Only?', 1) === 0 && this.pushables.some((b) => {
         this._box.setFromObject(b.ent.root);
-        return b.ent.root.visible && this.near(p, (this._box.min.x + this._box.max.x) / 2, this._box.min.y, (this._box.min.z + this._box.max.z) / 2);
+        // Plates are square: the block presses it when its centre is over the plate.
+        const cx = (this._box.min.x + this._box.max.x) / 2 - p.x;
+        const cz = (this._box.min.z + this._box.max.z) / 2 - p.z;
+        return b.ent.root.visible && Math.abs(cx) <= p.radius && Math.abs(cz) <= p.radius && Math.abs(this._box.min.y - p.y) <= 0.8;
       });
       if (!byRynn && !byBlock) continue;
       p.down = true; // "Stay Down When Pressed?" is 1 for every plate of the game's levels we ship
       this.playClassSound(p.node, 'Sink Sound');
       // "Send Message When": 0 at the top, 1 at the bottom, 2 both.
       if (this.num(p.node, 'Send Message When', 2) !== 0) {
-        this.sendLinks(p.node, this.num(p.node, 'Message To Send At Bottom', MSG_ON), 0);
+        this.sendPlate(p, this.num(p.node, 'Message To Send At Bottom', MSG_ON));
       }
     }
   }
@@ -658,6 +661,24 @@ export class LevelLogicSystem {
   }
 
   /** Rynn's body (feet to chest) inside an active death zone's box: it hurts at its rate (10000 hp/s kills). */
+  /**
+   * A plate's message. Plates that lift each other ("Send Off Message When Triggered?" 1; only the Ruined Village temple
+   * feeds a counter this way) reach their counter only once every plate linked to it is down: the original's temple
+   * (video, Gemini H4 decision) raises the floor ring only after the statue and both side plates are down, while its
+   * counter starts at 1. Inferred rule, not decoded from the class code.
+   */
+  private sendPlate(p: Plate, msg: number, depth = 0): void {
+    const gated = this.num(p.node, 'Send Off Message When Triggered?', 0) === 1;
+    for (const id of p.node.links ?? []) {
+      const target = this.nodes.get(id);
+      if (gated && target?.kind === 'counter') {
+        const group = this.plates.filter((q) => (q.node.links ?? []).includes(id));
+        if (!group.every((q) => q.down)) continue;
+      }
+      this.receive(id, msg, depth + 1);
+    }
+  }
+
   private near(p: Plate, x: number, y: number, z: number): boolean {
     const dx = x - p.x;
     const dz = z - p.z;

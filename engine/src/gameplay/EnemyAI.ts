@@ -695,7 +695,9 @@ export class EnemyManager {
           // Timed by the original attack clip (Wartok "attackLow" 0.93 s): it plays at its own length, the strike
           // lands at the same share of it as before (estimate), and the next swing may follow when it ends. The
           // class "Attack Speed" (0.8) is not applied: what it scales in the original is not known.
-          const clipLength = this.animationSystem.getClipDuration(enemy.id, anim);
+          // 'lunge' plays the first of the class "Attack Animations" (attack_1: scavenger "attacklow" 0.60 s, spider
+          // "jumpattack"), so all three kinds are timed by attack_1.
+          const clipLength = this.animationSystem.getClipDuration(enemy.id, 'attack_1');
           if (clipLength && clipLength > 0.1 && !enemy.clipTimed) {
             enemy.attackWindup = clipLength * (enemy.attackWindup / Math.max(0.1, enemy.attackDuration));
             enemy.attackDuration = clipLength;

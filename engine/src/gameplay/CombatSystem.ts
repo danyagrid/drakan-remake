@@ -13,6 +13,9 @@ const DEG_TO_RAD = Math.PI / 180;
 /** Share of swings with a grunt: an estimate, the original picks per attack animation. */
 const GRUNT_CHANCE = 0.6;
 const COMBO_ANIMS: readonly ActionAnimState[] = ['attack_1', 'attack_2', 'attack_3'];
+/** The original's upper-body swings (Rynn's "OneHand UB1-3", "Strafe Attack L/R UB"), for swings from a run or strafe. */
+const UB_SWINGS: readonly string[] = ['ub_swing_1', 'ub_swing_2', 'ub_swing_3'];
+const UB_SIDE_SWINGS = { left: 'ub_side_swing_l', right: 'ub_side_swing_r' } as const;
 const COMBO_MULT: readonly number[] = [1.0, 1.1, 1.35];
 
 export class CombatSystem {
@@ -219,6 +222,7 @@ export class CombatSystem {
     // Also when on-foot mode dropped it by itself (a dodge): held RMB raises the guard again at once.
     if (wantBlock !== this.blocking || wantBlock !== this.onFootMode.isBlocking()) {
       this.blocking = wantBlock;
+      if (wantBlock) this.animationSystem.stopUpperBody('player', 0.1);
       this.onFootMode.setBlocking(this.blocking);
       this.animationSystem.setGuarding('player', this.blocking);
     }
@@ -243,7 +247,13 @@ export class CombatSystem {
       const weapon = this.inventory.getEquippedWeapon();
       // The original times a swing by its attack clip (Rynn's 0.87-0.93 s, measured from the game files): it plays at
       // its own length and the next swing starts when it ends. Older bundles without the clip keep the estimate.
-      const clipLength = this.animationSystem.getClipDuration('player', COMBO_ANIMS[this.comboStep]);
+      // From a run or strafe the original swings with the arms only while the legs keep running (upper-body clips);
+      // from standing, the full-body swing. Bundles without the upper-body clips keep the full-body one.
+      const motion = this.onFootMode.swingMotion();
+      const ubClip = motion === 'forward' ? UB_SWINGS[this.comboStep] : motion === 'planted' ? null : UB_SIDE_SWINGS[motion];
+      const ubLength = ubClip ? this.animationSystem.getClipDuration('player', ubClip) : null;
+      const upperBody = !!ubClip && !!ubLength && ubLength > 0.1;
+      const clipLength = upperBody ? ubLength : this.animationSystem.getClipDuration('player', COMBO_ANIMS[this.comboStep]);
       this.swingDuration = clipLength && clipLength > 0.1 ? clipLength : Math.min(0.42, Math.max(0.24, weapon.attackCooldown * 0.85));
       this.swingTimer = this.swingDuration;
       this.hitActiveStart = this.swingDuration * 0.2; // hit window inside the swing: estimate
@@ -252,7 +262,11 @@ export class CombatSystem {
       this.comboWindowTimer = this.attackCooldownTimer + 0.55;
       this.swingHitIds.clear();
 
-      this.animationSystem.playAction('player', COMBO_ANIMS[this.comboStep], this.swingDuration);
+      if (upperBody && ubClip) {
+        this.animationSystem.playUpperBody('player', ubClip, this.swingDuration);
+      } else {
+        this.animationSystem.playAction('player', COMBO_ANIMS[this.comboStep], this.swingDuration);
+      }
       this.onFootMode.startAttack(this.swingDuration);
       // Empty hands: no blade, so no swoosh and no slash arc (the swing still hits, with the unarmed numbers).
       const armed = weapon.id !== UNARMED_WEAPON_STATS.id;

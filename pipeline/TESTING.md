@@ -11,6 +11,18 @@ Keep it simple. What to notice in characters: `pipeline/BEHAVIOUR_CHECKS.md`. Go
 3. **Look like the player.** Check motion over time, not one frame: poses, feet on the ground, who is in the shot.
 4. **Cheap but complete.** Script over every case first, then look at a few flagged moments on screen.
 5. **Share the link.** Post the local test link (with `&cheats`) whenever testing, so the owner can watch.
+6. **No regressions go through** (owner, 22 Dec 2026). Before every commit, rerun every check that passed before,
+   not only the new one. If one fails, fix it or drop the change: it is never committed or reported as done.
+   Regression set for Ruined Village (grow it with each pass):
+   - validator 0 errors after a re-export; `npm --prefix engine run build` 0 errors;
+   - `stutter.js` on all five scenes (no fpsdiff, no new seam flags) and the scene checker (no new sunk, floating
+     or jump flags);
+   - logic chains as the player plays them: crystal -> all six stair pieces appear and lower; temple floor before
+     680; temple plates -> floor ring (once working);
+   - pickups lie still; doors, ladders and blocking still work (control test);
+   - on-foot camera start view 2.15 m / 0.68 m; Rynn's swings last their clips (0.77-0.93 s); enemy attacks hit;
+   - push block moves with real input and stops at walls and ledges.
+   The browser pane must be showing while testing: a hidden pane gets no frames and the game does not advance.
 
 ## Steps
 1. Serve a bundle: `python pipeline/drakan.py serve --bundle <bundle> --cheats`.
@@ -81,3 +93,23 @@ timing at low frame rates (phone); scenes without their own camera (32, all 12 i
 Another AI can watch gameplay videos of the original on YouTube. Ask the owner for this only when the original's
 look or behaviour can't be read from the files (for example, how a scene looks), one precise question at a time
 (scene, time, what to look at). Don't overuse it.
+
+### Logic puzzles: decode from the files first, the video only confirms (Wave 6, temple plates)
+Goal: no video needed. Method (it worked for the Ruined Village temple; owner, 22 Dec 2026):
+1. List every node in the chain with its own fields over its class defaults (`classes.json` + `logic.json`).
+2. Pin each field where it is unambiguous, in any level (`pipeline/tmp/<all-level bundle>`), then carry the meaning
+   over. Quick tests: a counter's start value vs how many sources feed it (Rift Crystal: always equal, so each plate
+   press reaches its counter once); who sends to a node (Rift's "Initial State" 1 plates are only reached by a
+   counter, Islands' plates by the plate before them, so a message presses or resets a plate; none fire at load).
+3. Use link order: links are delivered in the stored order, and plates list their counter first, so the first press
+   reaches the counter before any plate it resets.
+4. Simulate the chain with the pinned rules (`pipeline/tmp/platesim*.py`), including wrong orders and fewer inputs.
+   One outcome: that is the decoded behaviour. Several: name the one fact that splits them.
+5. Video only to confirm or split, with one precise question (where, when, what to look at). If the video
+   contradicts the decoded result, ask again about exactly that moment before changing the code: a walkthrough's
+   summary is not a frame.
+6. Test the chain like a player (real pushes and steps, wrong order too), then rerun the regression set (rule 6).
+Result for the temple: decoded "the first plate down (normally the statue's) raises the ring; the side plates
+switch on the two cyan lights". Gemini's video summary says all three plates are needed. Asked: does the pit fill
+as soon as the statue reaches its switch? Until answered, the engine follows Gemini's decision (all three, marked
+inferred in `LevelLogicSystem.ts`).

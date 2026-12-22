@@ -27,7 +27,10 @@ ENEMY_CLIPS = {
 PLAYER_CLIPS.update({  # later additions; names again avoid the engine's keywords
     "ride": "Ride (Air)", "ride_ground": "Ride (Ground)", "mount": "Mount", "dismount": "Dismount", "cast": "Use Magic Crystal",
     "push": "Push Rollable", "throw": "Throw", "bow": "Archer Medium", "crouch": "Noncombat Crouched", "climb": "Ladder Up 1",
-    "turn_l": "Turn Left", "turn_r": "Turn Right", "dive": "Swan Dive"})
+    "turn_l": "Turn Left", "turn_r": "Turn Right", "dive": "Swan Dive",
+    # Swings from a run or strafe: the original's upper-body clips, played over the legs' run (Wave 6, A11).
+    "ub_swing_1": "OneHand UB1", "ub_swing_2": "OneHand UB2", "ub_swing_3": "OneHand UB3",
+    "ub_side_swing_l": "Strafe Attack L UB", "ub_side_swing_r": "Strafe Attack R UB"})
 DRAGON_CLIPS = {
     "idle": "Ready", "walk": "Walk", "run": "Run", "walk_back": "Walk Backward", "strafe_l": "Ground Strafe L",
     "strafe_r": "Ground Strafe R", "fly": "Fly", "fly_to_hover": "Fly-->Hover", "hover": "Hover", "hover_back": "Hover Backwards",

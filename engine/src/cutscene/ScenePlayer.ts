@@ -338,6 +338,22 @@ export class ScenePlayer {
         want = lift > 0.03 && lift < MAX_LIFT ? lift : 0;
       }
     }
+    // A person not playing any scene clip yet (its model or held rest pose) stands on the floor below it (1.2a's Mining
+    // slave was keyed 3.5 m above it for 26 s). Wave 6 A7: only while no clip plays.
+    if (this.groundAt && a.root && a.standFoot > 0 && !a.heldBy && !a.body) {
+      const p = a.root.position;
+      const ground = this.groundAt(p.x, p.y + 0.3, p.z);
+      const shift = ground === null ? 0 : ground - (p.y - a.standFoot);
+      // Up as the standing rule (at most MAX_LIFT); down only from well up in the air: a smaller gap may be a scene
+      // prop our collision lacks (1.1 Wartoks 0.6 m, 1.2a Fvillager1 0.87 m: left as keyed, listed for a look).
+      if ((shift > 0.03 && shift < MAX_LIFT) || (shift < -MIN_DROP_CLIPLESS && shift > -MAX_SNAP_CLIPLESS)) {
+        // A held pose has no motion to blend with: it takes its floor height at once, the same at any frame rate.
+        a.lift = shift;
+        a.liftSet = true;
+        a.root.position.y += a.lift;
+        return;
+      }
+    }
     // The first frame takes the lift at once; later changes ease in, so a clip change never pops the body up or down.
     const step = (travel ? 4 * LIFT_SPEED : LIFT_SPEED) * dt;
     a.lift = a.liftSet ? a.lift + Math.max(-step, Math.min(step, want - a.lift)) : want;
@@ -622,6 +638,10 @@ const ONGROUND = /rynn|delon|julian|heuge|huege|wartok|wartock|villager|slave|kn
 const GROUNDED = /idle|walk|run|ready|wait|crch|combat|stand|step|strafe|listen|talk|attack|handed|slash|swing|block|hit|recoil|dodge|duck|taunt|roar|wp|signal/i;
 const LIFT_SPEED = 2; // m/s: a lift eases in instead of popping
 const MAX_LIFT = 0.8;
+/** Farthest a clipless person is moved onto the floor (more: no floor under it, keep the keys). */
+const MAX_SNAP_CLIPLESS = 6;
+/** Nearest a person with no clip playing is lowered onto the floor from (closer: possibly on a prop, keep the keys). */
+const MIN_DROP_CLIPLESS = 1.5;
 
 /** How far the lowest bone lies below the model's origin in its bind pose (standing). */
 function footBelowOrigin(root: THREE.Object3D): number {

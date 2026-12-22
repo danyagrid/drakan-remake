@@ -500,6 +500,22 @@ export class OnFootMode implements IControlMode {
    * A swing started. The original has standing attacks (full body, Rynn stays put) and running or strafing ones whose
    * legs keep moving (its "UB" upper-body clips): standing she is rooted, moving she keeps going at walking pace.
    */
+  /**
+   * How she moves as a swing starts, relative to the way she faces: 'planted' (standing; full-body swing), 'forward'
+   * (running on; upper-body swing over the run) or 'left' / 'right' (strafing; the original's strafe swings).
+   */
+  swingMotion(): 'planted' | 'forward' | 'left' | 'right' {
+    const vx = this.velocity.x;
+    const vz = this.velocity.z;
+    if (this.attackTimer > 0 ? this.attackPlanted : Math.hypot(vx, vz) < PLANTED_SPEED) return 'planted';
+    const fx = -Math.sin(this.facingYaw);
+    const fz = -Math.cos(this.facingYaw);
+    const side = vx * -fz + vz * fx; // + to her right
+    const ahead = vx * fx + vz * fz;
+    if (Math.abs(side) > Math.abs(ahead) * 1.2) return side > 0 ? 'right' : 'left';
+    return 'forward';
+  }
+
   startAttack(seconds: number): void {
     if (this.attackTimer <= 0) {
       // A swing from standing is the full-body one: she stays planted through it, whatever key is pressed meanwhile
@@ -1055,6 +1071,8 @@ export class OnFootMode implements IControlMode {
   /** Hide the model while a scene shows its own actor in its place. */
   setHidden(hidden: boolean): void {
     this.avatarGroup.visible = !hidden;
+    // A hidden actor is not updated, so a running upper-body swing would resume later: drop it (Gemini's 871ec9a note).
+    if (hidden) this.animationSystem.stopUpperBody('player');
   }
 
   dispose(): void {
