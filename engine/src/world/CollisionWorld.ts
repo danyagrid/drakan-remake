@@ -11,6 +11,8 @@ export interface CapsuleResolution {
   hitWall: boolean;
   hitCeiling: boolean;
   groundNormal: THREE.Vector3;
+  /** Touching an upward-facing surface too steep to stand on (the original's slide state); optional. */
+  slideContact?: boolean;
 }
 
 interface CollisionChunk {
@@ -21,7 +23,16 @@ interface CollisionChunk {
 }
 
 const MAX_SOLVE_ITERATIONS = 3;
-const WALKABLE_NORMAL_Y = 0.6; // ~53 degrees (beveled medieval stone stairs)
+// The original's limit (dragon.rfl, Rynn's ground update near 0x1005b67b: a surface whose normal y is below 0.47 is
+// too steep, she slides on it): about 62 degrees. Was 0.6, an estimate.
+const WALKABLE_NORMAL_Y = 0.47;
+/** Original (dragon.rfl 0x1005b5b3-0x1005b5e2): in her ground state Rynn stays on the surface under her while her feet
+ *  are at most 110 wu above it (110/2048 lu = 0.215 m), however steep it is; a steep one (normal y < 0.47) is a slide.
+ *  Higher than that she switches to the air state. */
+const GROUND_FOLLOW_M = (110 / 2048) * 4;
+/** Original (0x10062f14-0x10062fa7): falling in the air state, she lands once her feet are within 105 wu of the surface
+ *  below (0.205 m), however steep; then she is in the ground state (a slide on a steep surface). */
+const AIR_LAND_M = (105 / 2048) * 4;
 const CEILING_NORMAL_Y = -0.5;
 const SLOPE_SNAP_DISTANCE = 0.3;
 const EPSILON = 1e-6;
@@ -251,6 +262,7 @@ export class CollisionWorld {
     outResult.grounded = false;
     outResult.hitWall = false;
     outResult.hitCeiling = false;
+    outResult.slideContact = false;
     outResult.groundNormal.set(0, 1, 0);
 
     if (this.chunkList.length === 0) {
@@ -349,12 +361,29 @@ export class CollisionWorld {
     }
 
     // Snap smoothly down slopes and stair treads without bouncing.
-    if (wasGrounded && !outResult.grounded && velocity.y <= 0) {
+    if (!outResult.grounded && velocity.y <= 0) {
       const snapDist = Math.max(SLOPE_SNAP_DISTANCE, maxStepHeight > 0 ? maxStepHeight + 0.08 : SLOPE_SNAP_DISTANCE);
       this._downRay.origin.set(feetPos.x, feetPos.y + 0.15, feetPos.z);
       this._downRay.direction.set(0, -1, 0);
-      this.raycastInternal(this._downRay, snapDist + 0.15, this._downHit);
-      if (this._downHit.hit && this._downHit.normal.y >= WALKABLE_NORMAL_Y) {
+      this.raycastInternal(this._downRay, Math.max(snapDist, GROUND_FOLLOW_M + radius * 9) + 0.15, this._downHit);
+      if (this._downHit.hit && this._downHit.normal.y < WALKABLE_NORMAL_Y && this._downHit.normal.y > 0) {
+        // Too steep to stand on: on the ground she keeps to it within 110 wu, falling she lands on it within 105 wu,
+        // and she slides (GROUND_FOLLOW_M, AIR_LAND_M). How fast the original slides is not traced: gravity acts
+        // along the slope here.
+        const drop = feetPos.y - this._downHit.point.y;
+        // The original measures from one point at her feet; our capsule rests on a steep slope by the side of its
+        // round bottom, which holds its centre radius * (1 / normal y - 1) higher: added so the distances match.
+        const rest = radius * (1 / this._downHit.normal.y - 1);
+        if (drop >= -0.02 && drop <= (wasGrounded ? GROUND_FOLLOW_M : AIR_LAND_M) + rest) {
+          feetPos.y = this._downHit.point.y + rest;
+          outResult.slideContact = true;
+          outResult.groundNormal.copy(this._downHit.normal);
+          if (velocity) {
+            const into = velocity.dot(this._downHit.normal);
+            if (into < 0) velocity.addScaledVector(this._downHit.normal, -into);
+          }
+        }
+      } else if (wasGrounded && this._downHit.hit && this._downHit.normal.y >= WALKABLE_NORMAL_Y) {
         const drop = feetPos.y - this._downHit.point.y;
         if (drop > 0.05 && this.edgeSupport(feetPos, radius)) {
           // Her centre is past a ledge but the rim of her feet still rests on it (just stepped up onto a sill):
@@ -401,6 +430,7 @@ export class CollisionWorld {
     outResult.grounded = false;
     outResult.hitWall = false;
     outResult.hitCeiling = false;
+    outResult.slideContact = false;
     outResult.groundNormal.set(0, 1, 0);
 
     this._activeRadius = radius;

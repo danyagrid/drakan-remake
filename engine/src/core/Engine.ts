@@ -572,6 +572,8 @@ export class Engine {
   private levelIds: readonly string[] = [];
   /** The level Rynn just left through an exit (for the exit she comes back through: its "Entrance Sequence"). */
   private arrivingFrom: string | null = null;
+  /** Rynn (or Arokh, riding) relative to the exit she took, for the original's "Maintain Player Position". */
+  private keepArrival: { offset: THREE.Vector3; yaw: number; riding: boolean } | null = null;
   /** Screen fader state of a level left for a short visit, restored with the level. */
   private readonly faderStash = new Map<string, ReturnType<ScreenFader['snapshot']>>();
   /** The level now loading is one Rynn left for a short visit, restored as she left it. */
@@ -688,7 +690,8 @@ export class Engine {
       }
     } finally {
       this.sceneDepth -= 1;
-      this.onFootMode.setHidden(false);
+      // Riding Arokh (a level that starts in the saddle), Rynn on foot stays hidden: she is on his back.
+      this.onFootMode.setHidden(this.controlModes.getActiveModeId() !== 'on_foot');
       this.flightMode.setHidden(false);
       document.body.classList.remove('in-scene');
       if (controlsWereOn && !this.disposed) {
@@ -986,6 +989,9 @@ export class Engine {
                 this.faderStash.set(from, this.screenFader.snapshot());
               }
               this.arrivingFrom = from;
+              // Original "Maintain Player Position": she arrives at the same place relative to the matching transition
+              // of the new level as she left this one (Ruined Village -> Wartok Canyons: out of the cave).
+              this.keepArrival = def.params.keepPosition === true ? this.relativeToPortal(def) : null;
               await this.switchLevel(String(targetLevel), true);
             })(), 0);
             return;
@@ -1147,7 +1153,17 @@ export class Engine {
       initialMode = world.level.modesAllowed.includes('on_foot')
         ? 'on_foot'
         : world.level.modesAllowed[0] ?? 'on_foot';
+      if (!save && this.flightMode.hasArokh() && this.flightMode.startsInSaddle()) {
+        // Original: Arokh's Initial Mode 2 starts the level with Rynn riding him (Wartok Canyons).
+        this.flightMode.startInSaddle();
+        initialMode = 'flight';
+      }
+      const keep = save ? null : this.keepArrival;
+      this.keepArrival = null;
+      if (keep && initialMode === 'flight') this.placeAtMatchingPortal(world.level.entities, levelId, keep, true);
       this.controlModes.setMode(initialMode);
+      if (initialMode !== 'on_foot') this.onFootMode.setHidden(true); // no on-foot mode was left, so hide her here
+      if (keep && initialMode === 'on_foot') this.placeAtMatchingPortal(world.level.entities, levelId, keep, false);
       if (save?.player.mode === 'flight' && save.arokh?.riding && this.flightMode.hasArokh()) {
         this.controlModes.setMode('flight'); // back in the saddle where the game was saved
       }
@@ -1211,9 +1227,9 @@ export class Engine {
         this.controlModes.setEnabled(true);
         this.input.setPointerLockEnabled(true);
       });
-    } else if (playIntro && !world.level.intro?.scene) {
-      // The camera flight is made up by the exporter, not from the original: only for a level without an opening of
-      // its own; a finished level with one starts straight in play.
+    } else if (playIntro && !world.level.intro?.scene && world.level.intro?.cutscene) {
+      // An older bundle's camera flight (made up by the exporter, not from the original). New bundles have none: a
+      // level without an opening of its own starts straight in play, as in the original (Wartok Canyons).
       this.controlModes.setEnabled(false);
       this.input.setPointerLockEnabled(false);
       await this.cutscenePlayer.playIntro(
@@ -1236,6 +1252,55 @@ export class Engine {
       this.input.consumeStepEdges();
       this.controlModes.setEnabled(true);
       this.input.setPointerLockEnabled(true);
+    }
+  }
+
+  private static portalYaw(def: { rotation?: readonly number[] }): number {
+    const r = def.rotation ?? [0, 0, 0];
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0] ?? 0, r[1] ?? 0, r[2] ?? 0, 'XYZ'));
+    return new THREE.Euler().setFromQuaternion(q, 'YXZ').y;
+  }
+
+  private relativeToPortal(def: { position: readonly number[]; rotation?: readonly number[] }): {
+    offset: THREE.Vector3; yaw: number; riding: boolean;
+  } {
+    const riding = this.controlModes.getActiveModeId() === 'flight' && this.flightMode.isActive();
+    const pos = new THREE.Vector3();
+    let yaw: number;
+    const arokh = riding ? this.flightMode.getSaveState() : null;
+    if (arokh) {
+      pos.set(arokh.position[0], arokh.position[1], arokh.position[2]);
+      yaw = arokh.yaw;
+    } else {
+      this.onFootMode.getFeetPosition(pos);
+      yaw = this.onFootMode.getFacingYaw();
+    }
+    const portalYaw = Engine.portalYaw(def);
+    const offset = pos.sub(new THREE.Vector3(def.position[0], def.position[1], def.position[2]))
+      .applyAxisAngle(new THREE.Vector3(0, 1, 0), -portalYaw);
+    return { offset, yaw: yaw - portalYaw, riding: !!arokh };
+  }
+
+  /** The new level's transition back to the level she left: she (or Arokh with her) is placed relative to it. */
+  private placeAtMatchingPortal(
+    entities: readonly { type: string; position: readonly number[]; rotation?: readonly number[]; params: Record<string, unknown> }[],
+    levelId: string,
+    keep: { offset: THREE.Vector3; yaw: number; riding: boolean },
+    arokh: boolean,
+  ): void {
+    const from = this.arrivingFrom;
+    const portal = entities.find((e) => e.type === 'zone_portal' && e.params.targetLevel === from && e.params.keepPosition === true);
+    if (!portal || !from || from === levelId) return;
+    const portalYaw = Engine.portalYaw(portal);
+    const at = keep.offset.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), portalYaw)
+      .add(new THREE.Vector3(portal.position[0], portal.position[1], portal.position[2]));
+    const yaw = keep.yaw + portalYaw;
+    if (arokh) {
+      // Before flight mode starts: he is placed there and the next enter() seats her at once, on the ground.
+      const st = this.flightMode.getSaveState();
+      if (st) this.flightMode.applySaveState({ ...st, position: [at.x, at.y, at.z], yaw, riding: 'ground' });
+    } else {
+      this.onFootMode.placeAtSpawn({ position: [at.x, at.y, at.z], rotationY: yaw });
     }
   }
 

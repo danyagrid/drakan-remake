@@ -59,6 +59,8 @@ for Gemini to decide. The owner gives the go-ahead (hub and spoke); Gemini's vie
   effects, walking reachability, progress blockers, cheats only when needed, final no-cheat run as a player).
 - **TODO (owner, later, not blocking Level 1 unless needed to progress):** proper textures, interface (UI/HUD) and
   weapons.
+- **TODO (owner, 22 Dec 2026):** settings for sound level and brightness, matching the original game's options
+  (look up the original's option screen in the game files before building it).
 
 ## 1. Gameplay still missing (engine order agreed in `G-001`)
 - **Level logic:** push blocks; ~~the hidden temple stairs~~ (merged into main 22 Dec 2026: hidden scripted movers
@@ -88,6 +90,19 @@ for Gemini to decide. The owner gives the go-ahead (hub and spoke); Gemini's vie
   full walk-through by hand; what the weapons stored 390 m up are for (not drops: no enemy refers to them).
 
 ## 3. Planned features (*later*)
+
+- **Lair approach, falls and slides (22 Dec 2026, route fixed; two values open).** Correction (method 19ff): the
+  original route to the lair is NOT a drop off the brick floor's rim. After the brick floor Rynn runs on down cave
+  corridors to the lair floor (Pt.02 1096-1124, brightened). Our walk check finds that route (a gentle descent: east
+  side, south, then west round to the floor; no drop over 1.5 m) and a real walk reaches the lair at full health; the
+  awakening starts there. Confirmed from dragon.rfl and in the engine: walkable limit normal y 0.47 (0x1005b67b); in
+  the ground state she keeps to the surface below within 110 wu (0x1005b5b3), falling she lands within 105 wu
+  (0x10062f14-0x10062fa7), steep surface = slide; landing rated by her whole speed, damage round(maxHP x t),
+  t = (speed - start)/(death - start), none at t >= 10 (0x1005cfd8-0x1005d094). Removed (unconfirmed): slide
+  normal 0.1 and the 0.1 s slide grace. Still open, flagged in code: slide speed (gravity along the slope, not
+  traced); the mid-air fatal-fall start (Rynn's class has no air-death animation field); the death-trigger rule.
+- **Wartok Canyons weather (TODO, Level 2):** the original opens in rain under a grey sky (Pt.03 12-45 s); ours shows
+  a clear blue sky. Find the weather and sky settings in the level data before building it.
 - **Detector tasks (from the game files, TODO):** the original Detector's `Task` (RECON 4): Message (8) shows its
   "Message String" on screen, Enable/Disable Saving (1), No-Fly Zone (3), Cave Entrance (7, teleport), Teleport
   Dragon (9). Ruined Village needs none of these on its route (its one Message detector, 455, hangs in the air off
@@ -319,6 +334,22 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
   greens and browns); the original is darker and creepier.
 
 # Part 3. Fixes made (newest first)
+
+## Wave 6, Level 1 end and hand-over (22 Dec 2026, local)
+- Invisible terrain: cells with texture ref 0xfffe (OpenDrakan Layer.cpp: invisible, solid) were drawn untextured
+  (the blue-white line on the lair wall in "Arokh Awakening"; 298 cells in Ruined Village). Now their own node
+  `terrain_invisible`, kept for collision, not drawn.
+- Wartok Canyons starts with Rynn on Arokh (Dragon field Initial Mode 2; Ruined Village has 1), as Pt.03 0-12 s
+  shows; the on-foot Rynn is hidden while riding (also after scenes).
+- Original "Maintain Player Position" of level transitions: she arrives at the same place relative to the new
+  level's matching transition as she left the old one (Wartok: in the cave of "Level Transition 1-2", flying out,
+  as in Pt.03).
+- Removed additions: the exporter's made-up intro camera flights (generic orbit, and Ruined Village's with invented
+  captions); a level without an opening of its own starts straight in play, as Wartok does in the original. Level
+  transitions no longer show a grey stand-in box (no model in the original).
+- Water: sloped and half-water cells are drawn with their own triangles (the renderer drew a flat quad at the
+  highest corner: water hanging in the air in Wartok's cave).
+- Lair: falling Rynn lands and slides on steep ground within the original's 105 wu (0x10062f14-0x10062fa7).
 
 ## Wave 6, deep-parity marathon part 7 (22 Dec 2026): scene floor at any frame rate, slope creep, wall leaks (local)
 - **Checkers made deterministic:** `stutter.js` and `baseline.js` pause the game's own loop while they drive a scene

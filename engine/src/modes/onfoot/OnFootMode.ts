@@ -58,6 +58,10 @@ function shortestAngleDiff(current: number, target: number): number {
   return diff;
 }
 
+function impactSpeedNow(v: THREE.Vector3): number {
+  return v.length();
+}
+
 export class OnFootMode implements IControlMode {
   public readonly id = 'on_foot' as const;
 
@@ -123,6 +127,8 @@ export class OnFootMode implements IControlMode {
    * exist and AnimationSystem can play a named full-body clip (Gemini, C3).
    */
   private fatalFall = false;
+  /** On a surface too steep to stand on: the original keeps her in its ground state and she slides (no landing). */
+  private slideState = false;
   onFatalFall: ((phase: 'start' | 'impact') => void) | null = null;
   private blocking = false;
   /** The swing started from standing: Rynn stays put until it ends. */
@@ -872,8 +878,11 @@ export class OnFootMode implements IControlMode {
     this.velocity.y -= gravity * dt;
 
     const wasGrounded = this.grounded;
+    const wasTouching = wasGrounded || this.slideState;
     const stairGrounded = wasGrounded || (!this.jumped && this.coyoteTimer > 0 && this.velocity.y <= 0.1);
     const fallSpeed = -this.velocity.y;
+    // The original rates a landing by her whole speed, not only its downward part (dragon.rfl 0x1005cfd8).
+    const impactSpeed = this.velocity.length();
     this.feetPos.addScaledVector(this.velocity, dt);
     this.collisionWorld.resolveCapsule(
       this.feetPos,
@@ -881,18 +890,33 @@ export class OnFootMode implements IControlMode {
       CAPSULE_RADIUS,
       CAPSULE_HEIGHT,
       MAX_STEP_HEIGHT,
-      stairGrounded,
+      stairGrounded || this.slideState,
       this._capsuleResult,
     );
     this.grounded = this._capsuleResult.grounded;
+    // Original (dragon.rfl, Rynn's contact handler 0x1005ce40): touching ground from the air is a landing, rated by
+    // her speed, once she has been in the air over 0.1 s; a surface too steep to stand on (normal y < 0.47) keeps
+    // her in the ground state and she slides; reaching walkable ground from a slide is no landing. So a slope she
+    // slides down does not hurt her (the way down to Arokh's lair).
+    const sliding = !this.grounded && !!this._capsuleResult.slideContact;
+    if ((this.grounded || sliding) && !wasTouching) {
+      const landedInWater =
+        this.inWater ||
+        this.worldManager.isPointUnderwater(this.feetPos.x, this.feetPos.y + 0.1, this.feetPos.z);
+      if (!landedInWater && !this.dead && fallSpeed > 0 && this.airTime > 0.1) {
+        this.pendingFallImpactSpeed = Math.max(this.pendingFallImpactSpeed, impactSpeed);
+      }
+      if (sliding && this.fatalFall) {
+        this.fatalFall = false;
+        if (!landedInWater) this.onFatalFall?.('impact');
+      }
+    }
+    this.slideState = sliding;
     if (this.grounded) {
       if (!wasGrounded) {
         const landedInWater =
           this.inWater ||
           this.worldManager.isPointUnderwater(this.feetPos.x, this.feetPos.y + 0.1, this.feetPos.z);
-        if (!landedInWater && !this.dead && fallSpeed > 0) {
-          this.pendingFallImpactSpeed = Math.max(this.pendingFallImpactSpeed, fallSpeed);
-        }
         if (this.fatalFall) {
           this.fatalFall = false;
           if (!landedInWater) this.onFatalFall?.('impact');
@@ -907,7 +931,7 @@ export class OnFootMode implements IControlMode {
     } else {
       this.airTime += dt;
       const deathSpeed = this.balance.fallDeathSpeed?.value ?? Infinity;
-      if (!this.fatalFall && !this.dead && !this.inWater && -this.velocity.y >= deathSpeed) {
+      if (!this.fatalFall && !this.dead && !this.inWater && !this.slideState && impactSpeedNow(this.velocity) >= deathSpeed) {
         this.fatalFall = true;
         this.onFatalFall?.('start');
       }

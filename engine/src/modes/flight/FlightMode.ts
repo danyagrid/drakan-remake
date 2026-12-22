@@ -109,6 +109,7 @@ export class FlightMode implements IControlMode {
   private state: State = 'waiting';
   private timer = 0;
   private known = false; // false while the story still hides him
+  private initialMode = 0; // Dragon field Initial Mode (2: starts with Rynn riding)
   private resume: 'ground' | 'air' | null = null; // a loaded game puts Rynn straight into the saddle
   private active = false;
   private readonly prev = new THREE.Vector3();
@@ -221,6 +222,7 @@ export class FlightMode implements IControlMode {
     this.saddle = bodyPivot.getObjectByName(String(def.params.saddleNode)) ?? null;
     this.jaw = bodyPivot.getObjectByName(String(def.params.jawNode)) ?? null;
     this.riderOffsetY = Number(def.params.riderOffsetY) || 0;
+    this.initialMode = Number(def.params.initialMode) || 0;
     this.known = def.params.hidden !== true;
     root.visible = this.known;
     this.hp = this.stat('maxHp', 200);
@@ -250,6 +252,16 @@ export class FlightMode implements IControlMode {
     this.root = null;
     this.active = false;
     this.hud.setVisible(false);
+  }
+
+  /** The level's Arokh starts with Rynn in the saddle (original: Dragon field Initial Mode 2, e.g. Wartok Canyons,
+   *  confirmed by the original playthrough): the next enter() seats her at once, on the ground. */
+  startsInSaddle(): boolean {
+    return this.initialMode === 2;
+  }
+
+  startInSaddle(): void {
+    this.resume = 'ground';
   }
 
   hasArokh(): boolean {

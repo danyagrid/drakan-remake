@@ -28,6 +28,8 @@ from characters import DRAGON_CLIPS, ENEMY_CLIPS, FLYER_CLIPS, PLAYER_CLIPS, Cha
 from gltf_writer import HELD, Glb  # noqa: E402
 from scene import slug  # noqa: E402
 from water import is_hole, water_volumes  # noqa: E402
+INVISIBLE_TEX = 0xFFFE  # terrain cell texture ref meaning "solid, not drawn" (OpenDrakan Layer.cpp InvisibleTextureRef)
+INVISIBLE_NODE = "terrain_invisible"
 
 M_PER_LU = 4.0  # contract v1.2
 # A2 estimate (not in the data, not located in the binary): seconds between enemy swings at "Attack Speed" 1.0.
@@ -99,13 +101,7 @@ SFX.update({"footstep_rock_%d" % i: ("common/system/system", "Rock Step%d" % i) 
 SFX.update({"rynn_attack_%d" % i: ("common/system/system", "attack%d" % i) for i in range(1, 4)})
 
 # Camera positions and targets in LU, so they can be compared with the level editor.
-CUTSCENES = {"ruined_village": {
-    "keyframes": [
-        (0.0, (121.0, 17.0, 104.0), (110.0, 10.0, 89.0), 60), (5.0, (116.0, 13.0, 98.0), (107.5, 10.2, 90.0), 55),
-        (9.0, (112.0, 11.0, 92.5), (106.5, 10.0, 89.8), 55), (12.0, (110.6, 10.0, 87.4), (107.63, 9.45, 86.23), 50),
-        (15.0, (108.5, 9.62, 86.23), (107.63, 9.4, 86.23), 50)],
-    "subtitles": [(0.5, 4.0, "Night lies over the ruined village."), (5.0, 3.5, "The tavern still stands. Its guests do not."),
-                  (11.0, 3.5, "Rynn is alone, and the Wartoks are close.")]}}
+# (The made-up intro flights and their captions were removed: not in the original.)
 
 
 def display(text):
@@ -296,9 +292,14 @@ class Exporter:
             for corners, ref in tris:
                 if is_hole(ref):
                     continue
-                key, image, _ = self.texture(self.dbs.get(ref[1]), (ref[0], 0))
-                mat = glb.material((key, node), image, **mat_args)
-                b = glb.batch(node, mat)
+                if ref[0] == INVISIBLE_TEX and node != "water_no_collision":
+                    # Invisible cell (texture ref 0xfffe, documented in OpenDrakan Layer.cpp next to the hole 0xffff):
+                    # solid but never drawn. Its own node; the engine keeps it for collision and does not draw it.
+                    b = glb.batch(INVISIBLE_NODE, glb.material(("invisible", INVISIBLE_NODE), None, **mat_args))
+                else:
+                    key, image, _ = self.texture(self.dbs.get(ref[1]), (ref[0], 0))
+                    mat = glb.material((key, node), image, **mat_args)
+                    b = glb.batch(node, mat)
                 for k in (corners[::-1] if down else corners):
                     b.corner(pts[at[k]], nrm[at[k]], (cell.uv[k][0], 1.0 - cell.uv[k][1]))
 
@@ -981,7 +982,7 @@ class Exporter:
         else:  # the intro level has cameras only
             o, foot = next(i[0] for i in self.items if i[1].rfl == 0x1B), 0.0
         ambient = Counter(l.ambient for l in self.layers if l.kind == srsc.LAYER_FLOOR for _ in l.cells).most_common(1)[0][0]
-        self.write_json(root + "cutscene.json", self.cutscene(o))
+        # No made-up intro flight: a level opens the way the original does (its own intro.scene, or straight in play).
         day = min(ambient) >= 0x30 and "night" not in self.level_id and any(i[1].rfl == 0x1A for i in self.items)
 
         def spawn(obj, lift):
@@ -993,7 +994,7 @@ class Exporter:
             # The game stores no time of day: a level under a sky with bright ambient light counts as day (estimate).
             "lighting": {"timeOfDay": "day" if day else "night", "ambientColor": "#%02x%02x%02x" % tuple(min(255, 2 * c) for c in ambient),
                          "fogColor": "#8ba0b4" if day else "#0c111a", "fogNear": 80 if day else 30, "fogFar": 420 if day else 180},
-            "intro": {"video": None, "cutscene": root + "cutscene.json"}, "chunks": chunks,
+            "intro": {"video": None, "cutscene": None}, "chunks": chunks,
             "spawns": {"player": spawn(o, foot),
                        "arokh": spawn(arokh[0], self.model_files[arokh[3].path, arokh[4].id][1]) if arokh else None},
             "waterVolumes": volumes, "entities": entities}
@@ -1037,17 +1038,6 @@ class Exporter:
             "logic_nodes": len(graph["nodes"]), "atmosphere": {k: len(v) for k, v in air.items() if isinstance(v, list)},
             "cutscenes": ["%s %.0fs" % (c["id"], c["duration"]) for c in scenes], "missing_clips": self.missing_clips,
             "cutscene_drafts": drafts, "log": self.log[:5]}
-
-    def cutscene(self, player):
-        spec = CUTSCENES.get(self.level_id)
-        if not spec:  # generic orbit for levels without authored shots
-            x, y, z = player.pos
-            spec = {"keyframes": [(t, (x + 4 * math.cos(a), y + 1.5, z + 4 * math.sin(a)), (x, y, z), 55)
-                                  for t, a in ((0.0, 0.0), (7.5, 1.6), (15.0, 3.2))], "subtitles": []}
-        return {"id": "intro", "duration": spec["keyframes"][-1][0], "skippable": True,
-                "keyframes": [{"time": t, "position": [m(v) for v in p], "lookAt": [m(v) for v in at], "fov": fov}
-                              for t, p, at, fov in spec["keyframes"]],
-                "subtitles": [{"time": t, "duration": d, "text": s} for t, d, s in spec["subtitles"]]}
 
     def export_sounds(self):
         missing = []

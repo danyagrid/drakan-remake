@@ -173,12 +173,65 @@ PART 1. RULES (all owner decisions, 21-22 Dec 2026)
        notes and code comments. Name what was searched. Third-party projects can point the way (Drakan2PC: Drakan 2
        ships subtitle text; for Order of the Flame it makes subtitles by speech recognition of the voice clips,
        because the PC game ships none) but their output is not original content and GPL code or data is not copied.
+19bb. Local differences need local sources first (owner, 22 Dec 2026), universal: when the original behaves
+       differently in one place (Rynn survives a drop that our rules make fatal), check that area's own sources in
+       the original files before calling a game-wide rule wrong or inventing one: the objects there (all classes,
+       including static models that may carry collision such as ramps), detectors and their tasks, the scripts and
+       timers that switch things there, terrain cell flags and materials (density, damage), water (terrain and
+       object). A conclusion without that search is a guess: say "guess", name what is not yet checked, and do not
+       build on it. Only after the local search comes up empty is a game-wide rule questioned, and then from the
+       binary or other areas, not from the one place.
+19cc. Only what the game files confirm (owner, 22 Dec 2026), universal: a fix may only use rules and numbers found
+       in the game files (data or binary, with the address or field named). A number I pick to make it work is
+       marked UNVERIFIED in the code and in the plans file, with what is left to trace, and the bug is not called
+       fixed until it is confirmed or replaced. Video readings of dark frames are brightened before they count.
+19dd. Reading a video clip (owner, 22 Dec 2026), universal: a dark or blurry frame proves nothing. Before a clip
+       counts as evidence, brighten it (video filter brightness 3-4), look at frames every 0.3-0.5 s across the
+       whole event and after it, and say what each frame shows: her pose, what is under her feet, what is around
+       her. A pose (arms out) does not tell a fall from walking, balancing or sliding; a fall needs frames that show
+       open space under her and her height dropping against fixed scenery. Write the reading down and check it
+       against the room map (floor heights, object positions) before building anything on it. If the frames do
+       not settle it, the reading is "unknown", not a guess to work from.
+19ee. Corrections and long traces never end the turn (owner, 22 Dec 2026), universal, adds to 19w: a correction
+       from the owner is applied, the method written, and the work goes straight on in the same turn. An open
+       trace (binary, data) is the next step, never a stopping point; a large remaining job is not a reason to
+       report. Before ending any turn check the task list: if any step is pending and nothing needs the owner's
+       decision (SAFEGUARDS, data loss, a choice only they can make), do not end the turn, continue.
+19ff. Confirm the route before tuning a mechanic to it (owner, 22 Dec 2026), universal, adds to 19cc/19dd: a
+       route my walk checker finds is a guess, not the player's way. Before changing any mechanic (landing,
+       slide, fall damage, triggers) so that a route works or a player survives it, first confirm from the
+       original that this is the route the player takes there: follow the brightened clip to the end of the
+       section (until the player arrives, not only until the first frame that fits), and read the level
+       geometry and objects for the other ways. If the original reaches the place another way, test that way;
+       a route the original never needs must not drive any change. Any change already made for an unconfirmed
+       route is re-checked against the confirmed one and kept only if the game files confirm it on its own.
+       Example: Lair approach, Ruined Village: I tuned landing and sliding to the brick-floor rim drop, while
+       Pt.02 (1096-1124) shows Rynn running down cave corridors to the lair floor.
 20. Cheats only when a step needs them (&god, &cheats); the default run is without.
 21. Walkthroughs: a normal walkthrough may run at a faster game speed to save time (real input, real walking).
     At the end, play it as a real player who knows where to go, at normal speed, with no cheats.
 22. Invent new test methods whenever they make the player's experience better (owner's go-ahead); add each to
     Part 3 the same day.
 23. Major freezes count as bugs; other slow areas are noted, not chased (owner, 22 Dec 2026).
+24. Gemini's test practices (owner, 22 Dec 2026), universal, an ADDITION and FALLBACK to every method above,
+    never a replacement: run them alongside my methods on every test pass (addition), and lean on them where my
+    methods do not cover a case or do not find the cause (fallback). Taken from
+    Gemini's test pass on the project (pipeline/BugsFoundByGemini.md) and the repository history.
+    24a. Test the built release artifact too, not only the dev server: a release build can differ (packed data,
+         missing files, stale bundle). Record the build and bundle tested (version, bundle id).
+    24b. Keep a copy before patching anything (inside the project) and run a syntax check after each patch
+         before the live test.
+    24c. Every bug gets "measured evidence" (numbers at given times: positions, distances, visibility at t=2 s,
+         clip counts) and, once fixed, a "verified" line with the measurement after the fix.
+    24d. Measure what the player sees, not what the code intends: speed from real displacement per frame, not
+         the target speed; an animation state checked against the actual movement (running in place).
+    24e. Status table at the end of a pass: fixed and verified live / fixed in code, live re-test pending /
+         still open (data-baked) / still open (runtime) / blocked or not re-tested, each with a count.
+    24f. A separate "investigated, not a bug / needs original reference" list with the data that cleared it
+         (radius values, flags, slope normals), so nobody chases it again.
+    24g. Check data across all entries, not one: e.g. how many clips carry loop: true (461 of 479), how many
+         actors are missing at t=0.
+    24h. Pair checks: player vs enemy and enemy vs enemy (overlap distance, push-out), not only one side.
 
 
 PART 2. SETTING UP A TEST

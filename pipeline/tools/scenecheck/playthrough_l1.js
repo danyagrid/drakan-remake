@@ -341,6 +341,8 @@
     await step('level exit fires after the scene (Wartok Canyons)', async () => {
       // Logic data: the exit is sent by a detector whose box holds the spot where the scene leaves Arokh, so the
       // level ends right after the awakening.
+      // The level may already have changed (the exit fires as the scene ends): then Wartok Canyons is loaded.
+      if (e.activeLevelId === 'wartok_canyons') return { ok: true, info: 'Wartok Canyons loaded' };
       const ex = ent('exit_wartok_canyons_01'); if (!ex) return { ok: false, info: 'no exit' };
       const by = (ex.def.params || {}).triggeredBy || [];
       const fired = await waitFor(() => by.some((t) => (IS.getState().firedTriggers || []).includes(t)) || e.activeLevelId === 'wartok_canyons', 8000);
@@ -383,7 +385,7 @@
       window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT', key: 't', bubbles: true }));
       await sleep(80); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyT', key: 't', bubbles: true }));
       const P = new V();
-      const came = await waitFor(() => { a.getPosition(P); return P.distanceTo(feet()) < 6; }, 25000, 300);
+      const came = await waitFor(() => { a.getPosition(P); return P.distanceTo(feet()) < 6.5; }, 25000, 300); // he lands about 6 m away
       if (!came) { a.getPosition(P); return { ok: false, info: `called with T: Arokh still ${P.distanceTo(feet()).toFixed(1)} m away` }; }
       await sleep(1500); a.getPosition(P); await goNear([P.x, P.y, P.z], 2.5); await tap('KeyE');
       if (!(await waitFor(() => e.controlModes.getActiveModeId() === 'flight', 8000))) return { ok: false, info: 'came, but no mount' };

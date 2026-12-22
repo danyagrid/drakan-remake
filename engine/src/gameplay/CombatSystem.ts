@@ -159,22 +159,18 @@ export class CombatSystem {
       return;
     }
 
-    // Apply verified fall impact damage on hard dry-ground landings (water excluded).
+    // Fall impact, the original's rule (dragon.rfl 0x1005d016-0x1005d094): above the start speed she loses
+    // round(max HP x t), t = (speed - start) / (death - start); at the death speed that is all of it. A t of 10 or
+    // more is ignored there (no damage). Water landings are excluded before this.
     const fallImpact = this.onFootMode.consumeFallImpactSpeed();
-    if (fallImpact >= this.fallDeathSpeed) {
-      this.applyDirectDamage(Math.max(this.hp, this.maxHp), 'fall', false, 0, 0);
-      if (this.dead) {
-        return;
-      }
-    } else if (fallImpact >= this.fallDamageSpeed) {
-      const t = Math.min(
-        1,
-        (fallImpact - this.fallDamageSpeed) / Math.max(0.1, this.fallDeathSpeed - this.fallDamageSpeed),
-      );
-      const fallDmg = Math.max(5, Math.round(this.maxHp * (0.1 + t * 0.85)));
-      this.applyDirectDamage(fallDmg, 'fall', false, 0, 0);
-      if (this.dead) {
-        return;
+    if (fallImpact > this.fallDamageSpeed) {
+      const t = (fallImpact - this.fallDamageSpeed) / Math.max(0.01, this.fallDeathSpeed - this.fallDamageSpeed);
+      const fallDmg = t < 10 ? Math.round(this.maxHp * t) : 0;
+      if (fallDmg > 0) {
+        this.applyDirectDamage(fallDmg, 'fall', false, 0, 0);
+        if (this.dead) {
+          return;
+        }
       }
     }
 

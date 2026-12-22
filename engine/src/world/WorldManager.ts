@@ -144,6 +144,15 @@ export class WorldManager {
           if ((obj as THREE.Mesh).isMesh) {
             obj.castShadow = true;
             obj.receiveShadow = true;
+            // Original: terrain cells with the invisible texture ref (0xfffe) are solid but never drawn. The exporter
+            // puts them in the `terrain_invisible` node: kept for collision (it reads obj.visible), hidden by material.
+            if (obj.name.startsWith('terrain_invisible') || obj.parent?.name.startsWith('terrain_invisible')) {
+              const mats = Array.isArray((obj as THREE.Mesh).material)
+                ? ((obj as THREE.Mesh).material as THREE.Material[])
+                : [(obj as THREE.Mesh).material as THREE.Material];
+              for (const m of mats) m.visible = false;
+              obj.castShadow = false;
+            }
           }
         });
         this.rootGroup.add(chunkRoot);
@@ -364,11 +373,29 @@ export class WorldManager {
     const normals: number[] = [];
     const indices: number[] = [];
     for (let i = 0; i < level.waterVolumes.length; i += 1) {
-      const { bounds: [lo, hi], surfaceY } = level.waterVolumes[i];
+      const vol = level.waterVolumes[i];
+      const { bounds: [lo, hi], surfaceY } = vol;
       const base = positions.length / 3;
-      positions.push(lo[0], surfaceY, lo[2], lo[0], surfaceY, hi[2], hi[0], surfaceY, hi[2], hi[0], surfaceY, lo[2]);
+      if (!vol.corners) {
+        positions.push(lo[0], surfaceY, lo[2], lo[0], surfaceY, hi[2], hi[0], surfaceY, hi[2], hi[0], surfaceY, lo[2]);
+        normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+        indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        continue;
+      }
+      // A sloped or half-water cell: its own triangles, as the original draws the water layer (and as
+      // waterSurfaceAt reads it). A flat quad at the highest corner drew water in the air (Wartok Canyons' cave).
+      const [ya, yb, yc, yd] = vol.corners;
+      positions.push(lo[0], ya, lo[2], hi[0], yb, lo[2], lo[0], yc, hi[2], hi[0], yd, hi[2]); // a b c d
       normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      const mask = vol.triangles ?? 3;
+      const [a, bb, c, d] = [base, base + 1, base + 2, base + 3];
+      if (vol.diagonal === 'ad') {
+        if (mask & 1) indices.push(a, c, d);
+        if (mask & 2) indices.push(a, d, bb);
+      } else {
+        if (mask & 1) indices.push(a, c, bb);
+        if (mask & 2) indices.push(bb, c, d);
+      }
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -569,6 +596,9 @@ export class WorldManager {
       case 'door':
         this.buildDoorPlaceholder(bodyPivot);
         return {};
+
+      case 'zone_portal':
+        return {}; // a level transition has no model in the original: invisible (the grey box was a stand-in)
 
       case 'prop_destructible': {
         const isCrate = (entity.className ?? '').toLowerCase().includes('crate');
