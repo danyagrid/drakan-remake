@@ -541,14 +541,7 @@ export class InteractableSystem {
     }
     this.elapsed += dt;
 
-    for (let i = 0; i < this.pickups.length; i += 1) {
-      const p = this.pickups[i];
-      if (p.collected) {
-        continue;
-      }
-      p.bodyPivot.position.y = p.baseY + Math.sin(this.elapsed * 2.6 + p.phase) * 0.08;
-      p.bodyPivot.rotation.y += dt * 1.25;
-    }
+    // Pickups lie still where the level placed them, as in the original (no spin, no bob; owner, 22 Dec 2026).
 
     for (let i = 0; i < this.levers.length; i += 1) {
       const lever = this.levers[i];

@@ -140,12 +140,18 @@
     for (const [actor, la] of a) {
       const lb = b.get(actor);
       if (!lb) continue;
-      for (const fa of la.frames) {
-        if (!fa.s) continue;
+      // Frames next to a "cut" key are skipped: the two runs' frame times differ by a few ms and land either side of it.
+      const cuts = (la.a.data.keys || []).filter((k) => k.curve === 'cut').map((k) => k.time);
+      for (let i = 1; i < la.frames.length; i += 1) {
+        const fa = la.frames[i], prev = la.frames[i - 1];
+        if (!fa.s || !prev.s || cuts.some((t) => Math.abs(t - fa.t) < 0.05)) continue;
         const fb = lb.frames.find((x) => Math.abs(x.t - fa.t) < 0.004);
         if (!fb || !fb.s) continue;
+        // The allowance grows with the actor's speed: the two runs' frame times differ by up to 4 ms, which is 0.6 m
+        // for a fast off-screen move (Heuge P4 at 150 m/s in 1.2a) and nothing for someone walking.
+        const speed = fa.s.root.distanceTo(prev.s.root) / Math.max(1e-3, fa.t - prev.t);
         const d = fa.s.root.distanceTo(fb.s.root);
-        if (d > 0.05) { out.push({ actor, kind: 'fpsdiff', t: +fa.t.toFixed(2), info: `root ${d.toFixed(2)} m apart at 30 vs 60 fps` }); break; }
+        if (d > 0.05 + speed * 0.005) { out.push({ actor, kind: 'fpsdiff', t: +fa.t.toFixed(2), info: `root ${d.toFixed(2)} m apart at 30 vs 60 fps` }); break; }
       }
     }
     return out;

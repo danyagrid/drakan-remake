@@ -168,6 +168,25 @@ def local_keys(joints, i, track, scale):
     return out
 
 
+def close_loop(track, duration, root):
+    """Source keys of one joint of a looping clip -> the same keys plus one at the clip's end.
+
+    In the original every track of a looping clip ends a frame before the clip does (0.033-0.067 s, all looping clips
+    checked) and plays on from its last key to its first over that frame. The closing key is the first key again, so the
+    repeat is seamless instead of holding the last pose and then jumping (the stutter the owner saw). The root carries
+    its horizontal travel one frame further (travelling clips keep moving) and its height returns to the start."""
+    t_last, k_last = track[-1]
+    if duration - t_last < 1e-4:
+        return track
+    k = list(track[0][1])
+    if root and len(track) > 1:
+        t_prev, k_prev = track[-2]
+        step = (duration - t_last) / max(1e-6, t_last - t_prev)
+        for a in (9, 11):
+            k[a] = k_last[a] + (k_last[a] - k_prev[a]) * step
+    return track + [(duration, tuple(k))]
+
+
 def in_place(keys):
     """Remove the steady horizontal travel between the first and the last key of the root."""
     if len(keys) < 2 or keys[-1][0] <= keys[0][0]:
@@ -287,7 +306,9 @@ class Character:
         for name, clip in self.clips.items():
             tracks = []
             for i, track in enumerate(clip["tracks"]):
-                if i == 0 and track[-1][0] < clip["duration"] - 1e-3:
+                if clip.get("loop"):
+                    track = close_loop(track, clip["duration"], self.joints[i][1] < 0)
+                elif i == 0 and track[-1][0] < clip["duration"] - 1e-3:
                     track = track + [(clip["duration"], track[-1][1])]
                 keys = local_keys(self.joints, i, track, scale)
                 if self.raw and self.joints[i][1] >= 0 and LIMB.match(self.joints[i][0].lower()):

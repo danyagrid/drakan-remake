@@ -69,6 +69,8 @@ export interface EnemyBalance {
   attackRange: VerifiedNumber;
   attackCooldown: VerifiedNumber;
   aggroRadius: VerifiedNumber;
+  /** m/s², the class's "Acceleration (lu/s^2)" x 4 m (optional: older exports lack it). */
+  acceleration?: VerifiedNumber;
   friendlyFire?: boolean;
 }
 

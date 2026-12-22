@@ -41,6 +41,14 @@ Record each as pass or fail with the measured values (bone angles over the hold,
 Keep the original game in mind in every test: the question is always "is this how the original looks and behaves?",
 not "does it look plausible?". Check the original's own files first (unpacked game data: clip headers and keys, scene
 records, class fields), then the video through the owner, then OpenDrakan docs. No original reference = "unknown".
+- Things we add on top of the original count as bugs too: idle objects (pickups, levers, props) must behave as in the
+  original. Pickups lie still (no spin, no bob; owner, 22 Dec 2026). Check spin, bob, glow and sound of idle objects,
+  and grep for per-frame `rotation.* +=` or `Math.sin(elapsed...)` on objects the original keeps still.
+- Set the level up as the player would before a scene: fire its logic chain first (pick up the crystal, put the
+  book on the altar) so movers, floors and stairs are where the original has them. A "sunk" flag on stairs in 680 was
+  only the temple floor not yet slid open by the probe.
+- Rynn and other actors on stairs and slopes: watch the feet against each step (toe height vs tread), not only the
+  lowest bone; check channel overlays blend in over their own blend time (a full-weight snap reads as a swing).
 
 ## Find new methods yourself (owner, 21 Dec 2026)
 Don't wait for the owner to point out a kind of bug. For every bug found, ask what general check would catch all bugs

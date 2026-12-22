@@ -245,7 +245,7 @@ Every tunable numeric field uses a verified wrapper:
 - `player`: `maxHp`, `walkSpeed`, `runSpeed`, `swimSpeed`, `oxygenSeconds`, `dodgeSpeed`, `dodgeCooldown`, `jumpVelocity`, `gravity`.
 - `flight`: Arokh M2 placeholder stats (`cruiseSpeed`, `boostSpeed`, `turnRateDeg`, `hoverClimbSpeed`, `breathDamage`, `breathCooldown`).
 - `weapons`: Map keyed by `<weapon_id>` containing `damage`, `range`, `attackCooldown`, `arcDeg`, and `verticalReachLow` (supports hitting low targets such as spiders).
-- `enemies`: Map keyed by enemy type/id (`enemy_spider`, `enemy_scavenger`, `enemy_wartok`, etc.) containing `maxHp`, `damage`, `moveSpeed`, `attackRange`, `attackCooldown`, `aggroRadius`, and optional `friendlyFire` (`boolean`, e.g., `true` for Wartoks).
+- `enemies`: Map keyed by enemy type/id (`enemy_spider`, `enemy_scavenger`, `enemy_wartok`, etc.) containing `maxHp`, `damage`, `moveSpeed`, `attackRange`, `attackCooldown`, `aggroRadius`, and optional `friendlyFire` (`boolean`, e.g., `true` for Wartoks) and optional `acceleration` (m/s², the class's "Acceleration (lu/s^2)" x 4 m, `verified: true`; engines fall back to their own default when it is missing).
 - `notes`: Array of strings documenting calibration assumptions.
 
 ---
@@ -296,7 +296,7 @@ Used when intro video is unavailable or for in-engine scripted camera sequences:
 
 - `keyframes`: camera track, as in `cutscene.json`, plus an optional `rotation` quaternion.
 - `subtitles`: captions (`[{ time, duration, text }]`); empty today because the original stores none.
-- `actors[]`: objects that move in the scene. All fields but `name`, `actorId` and `object` are optional. `keys` are timed transforms in meters (`curve`: `cut`, `linear` or `spline`). `clips` name glTF animations of `model`. `sounds` are voice and effect lines. `events` switch visibility (`visible`), AI (`ai`), send messages (`message`), attach to another actor (`attachTo`, `channel`) or change music.
+- `actors[]`: objects that move in the scene. All fields but `name`, `actorId` and `object` are optional. `keys` are timed transforms in meters (`curve`: `cut`, `linear` or `spline`). `clips` name glTF animations of `model`. `sounds` are voice and effect lines. `events` switch visibility (`visible`), AI (`ai`), send messages (`message`), attach to another actor (`attachTo`, `channel`) or change music. Optional `visibleAtStart` (boolean): whether the level placed that object visible; the scene starts the actor so (the original's actor is the level object), and `visible` events change it later.
 - `next` (optional): id of the scene that starts when this one ends, in the same folder.
 - `rest` (optional): the pose while no clip plays: hold clip `clip` paused at `time` from the start, and blend from it into the first clip. It is the first frame of the actor's first clip, its class idle, or its first pose in another scene of the level. After its clips an actor keeps its last pose; an engine must never show the bind (T) pose.
 - `place` (optional): for actors without `keys`, where the level places them (meters, Euler radians as in entities) until a holder takes them.

@@ -9,6 +9,8 @@ camera looks along its own -Z (checked on 96 keys that repeat the placement of t
 """
 import struct
 
+import srsc
+
 ANIM_MODES = ("mesh", "accumulate", "ignore", "mesh")
 CURVES = ("cut", "linear", "spline_in", "spline")
 RUN_STATE = ("keep", "stop_all", "stop_others", "stop_actors")
@@ -84,6 +86,10 @@ def export(ex, db, rid, ids, used):
         entry = {"name": a["name"], "actorId": a["id"], "object": it[0].index if it else None,
                  "class": ex.class_key(it) if it else None, "entity": ids.get(it[0].index) if it else None, "model": None,
                  "keys": [], "clips": [], "sounds": [], "events": []}
+        if it:
+            # The original's actor is the level object itself; a scene starts it as the level placed it (Delon in 1.1 is
+            # visible from the first frame; his "show" at 6.3 s changes nothing).
+            entry["visibleAtStart"] = bool(it[0].flags & srsc.OBJ_VISIBLE)
         clips, keys = {}, []
         for kind, t, v in a["actions"]:
             end = max(end, t)

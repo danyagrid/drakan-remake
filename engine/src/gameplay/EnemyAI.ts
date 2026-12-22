@@ -462,7 +462,7 @@ export class EnemyManager {
         spawnPos: pos.clone(),
         velocity: zeroVel,
         moveSpeed,
-        acceleration: defaults.acceleration,
+        acceleration: bal?.acceleration && bal.acceleration.value > 0 ? bal.acceleration.value : defaults.acceleration,
         attackCooldown,
         aggroRadiusSq: aggroRadius * aggroRadius,
         leashRadiusSq: aggroRadius * aggroRadius * 3.24,

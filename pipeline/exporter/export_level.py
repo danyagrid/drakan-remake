@@ -799,6 +799,7 @@ class Exporter:
             doc["enemies"][enemy_key(c)] = {
                 "maxHp": real(f["Initial Health"]), "damage": real(f.get("Damage To Inflict", f.get("Physical Attack Damage", 0))),
                 "moveSpeed": real(f["Max Speed (lu/s)"] * M_PER_LU), "attackRange": real(f["Attack Radius (lu)"] * M_PER_LU),
+                **({"acceleration": real(f["Acceleration (lu/s^2)"] * M_PER_LU)} if f.get("Acceleration (lu/s^2)") else {}),
                 "attackCooldown": guess(round(1.2 / max(0.2, f.get("Attack Speed", 1)), 2)),
                 "aggroRadius": real(f["Detect Radius (lu)"] * M_PER_LU), "friendlyFire": c.rfl == ORC}
         if "enemy_wartok_leather" in doc["enemies"]:

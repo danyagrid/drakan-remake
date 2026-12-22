@@ -50,6 +50,8 @@ interface SceneActorData {
   actorId?: number;
   /** The level object the actor stands for (one Julian, whatever scene shows him). */
   object?: number;
+  /** Whether the level placed that object visible (the scene starts it so). */
+  visibleAtStart?: boolean;
   /** The level entity id of that object, when the level has it (a door, a club, the Scavenger, Arokh). */
   entity?: string | null;
   class: string;
@@ -101,6 +103,8 @@ interface LiveActor {
   keyIndex: number;
   /** How often the body clip has started over. */
   cycles: number;
+  /** Channel overlays still blending in: their start (scene time) and blend seconds. */
+  overlayIn: Map<THREE.AnimationAction, { start: number; seconds: number }>;
   /** How far the feet hang below the actor's origin when standing (0: not a person kept on the ground). */
   standFoot: number;
   lift: number;
@@ -219,13 +223,16 @@ export class ScenePlayer {
         rest.time = actor.rest.time;
         mixer.update(0);
       }
-      // Seen from the start unless the scene shows the actor later (its first visibility event is "visible").
+      // As the level placed it (the original's actor is that object: Delon in 1.1 is there from the first frame). Older
+      // exports without the flag: seen from the start unless the scene shows the actor later.
       const firstShow = (actor.events ?? []).find((e) => typeof e.visible === 'boolean');
-      const visible = !firstShow || firstShow.visible === false || firstShow.time <= 0;
+      const visible = typeof actor.visibleAtStart === 'boolean'
+        ? actor.visibleAtStart || (firstShow?.visible === true && firstShow.time <= 0)
+        : !firstShow || firstShow.visible === false || firstShow.time <= 0;
       this.actors.push({
         data: actor, root, mixer, actions, nextClip: 0, nextEvent: 0, visible, rest, heldBy: null, holding: new Map(), channelOf: new Map(),
         rootBone: root ? findRootBone(root) : null, body: null, modesOf: new Map(), lastBody: null,
-        lastRoot: new THREE.Vector3(), lastTime: 0, drift: new THREE.Vector3(), keyIndex: -1, cycles: 0, standFoot, lift: 0, liftSet: false,
+        lastRoot: new THREE.Vector3(), lastTime: 0, drift: new THREE.Vector3(), keyIndex: -1, cycles: 0, overlayIn: new Map(), standFoot, lift: 0, liftSet: false,
       });
       for (const s of actor.sounds ?? []) {
         this.sounds.push({ at: s.time, file: s.file, volume: s.volume });
@@ -376,13 +383,33 @@ export class ScenePlayer {
         next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
         next.clampWhenFinished = once; // a one-off holds its last frame instead of starting over
         next.reset().setEffectiveTimeScale(c.speed || 1).setEffectiveWeight(weight).play();
+        // Started where the clip would be by now: a clip that begins between two frames is not late by up to a frame
+        // (33 ms at 30 fps, 17 ms at 60), so scenes play the same at every frame rate.
+        // The mixer advances it by dt right after this, so it is set dt back (or held until its start, within this frame).
+        const late = Math.max(0, t - c.time) * (c.speed || 1);
+        const ahead = dt * (c.speed || 1);
+        if (late >= ahead) {
+          const at = late - ahead;
+          next.time = once ? Math.min(at, next.getClip().duration) : at % Math.max(1e-6, next.getClip().duration);
+        } else if (a.mixer) {
+          next.startAt(a.mixer.time + (ahead - late) / (c.speed || 1));
+        }
         if (channel === 0) {
+          // The clip it replaces travelled on until this clip's start time, part of the way into this frame.
+          if (a.body && a.body !== next && a.lastBody === a.body) this.creditTravel(a, a.body, Math.max(0, Math.min(dt, c.time - (t - dt))));
           a.body = next;
           a.modesOf.set(next, c.rootMotion ?? []);
         }
         if (channel > 0) {
           // A one-off overlay lets the body clip under it show again when it ends.
           next.clampWhenFinished = false;
+          // Blended in over the original's own blend time like a body clip (Rynn's "walkstrafel" over her stair walk
+          // in 680 snapped her upper body 17 degrees in one frame at full weight). three.js averages by weight, so the
+          // share f of the overlay needs the weight f / (1 - f): a plain fade to 40 is half-way after 1 % of the time.
+          if (fade > 0) {
+            a.overlayIn.set(next, { start: c.time, seconds: fade });
+            next.setEffectiveWeight(0);
+          }
           continue; // the held rest pose or the body clip stays under it
         }
         if (a.rest && a.rest !== next) {
@@ -396,6 +423,15 @@ export class ScenePlayer {
         a.rest = null;
       }
     }
+    for (const [action, f] of a.overlayIn) {
+      const share = Math.min(1, Math.max(0, (t - f.start) / f.seconds));
+      if (share >= 1 || !action.isRunning()) {
+        if (action.isRunning()) action.setEffectiveWeight(OVERLAY_WEIGHT);
+        a.overlayIn.delete(action);
+      } else {
+        action.setEffectiveWeight(Math.min(OVERLAY_WEIGHT, share / (1 - share)));
+      }
+    }
     a.mixer?.update(dt);
     this.applyRootMotion(a);
   }
@@ -406,6 +442,25 @@ export class ScenePlayer {
    * the temple, a dying Heuge falling back). Without this, a clip's travel shows on the body only and snaps back when
    * the next clip starts, and "ignore" clips (Rynn on the temple stairs) move the body on top of the keys.
    */
+  /** Root travel of `body` over the next `seconds` of scene time from where it was last sampled, added to the drift. */
+  private creditTravel(a: LiveActor, body: THREE.AnimationAction, seconds: number): void {
+    const bone = a.rootBone;
+    const modes = a.modesOf.get(body) ?? [];
+    if (!bone || !a.root || seconds <= 0 || !modes.includes('accumulate') || a.heldBy || !(a.data.keys?.length)) return;
+    const length = body.getClip().duration;
+    let to = a.lastTime + seconds * body.getEffectiveTimeScale();
+    if (body.loop === THREE.LoopOnce) to = Math.min(to, length);
+    if (to > length) {
+      _v3.subVectors(sampleRoot(body, bone, length, _v2), a.lastRoot).add(sampleRoot(body, bone, to % length, _v2)).sub(sampleRoot(body, bone, 0, _v2));
+    } else {
+      _v3.subVectors(sampleRoot(body, bone, to, _v2), a.lastRoot);
+    }
+    if (modes[0] !== 'accumulate') _v3.x = 0;
+    _v3.y = 0; // vertical accumulate shows on the body (see applyRootMotion)
+    if (modes[2] !== 'accumulate') _v3.z = 0;
+    a.drift.add(_v3.applyQuaternion(a.root.quaternion));
+  }
+
   private applyRootMotion(a: LiveActor): void {
     const bone = a.rootBone;
     const body = a.body;
@@ -422,6 +477,8 @@ export class ScenePlayer {
     _v1.set(0, 0, 0);
     if (a.lastBody !== body) {
       a.cycles = 0;
+      // A new clip: the travel since it started this frame (its start lies between two frames), not none.
+      _v1.subVectors(now, sampleRoot(body, bone, 0, _v2));
     }
     if (a.lastBody === body) {
       if (body.time >= a.lastTime - 1e-6) {
@@ -556,6 +613,7 @@ const _q1 = new THREE.Quaternion();
 const _v0 = new THREE.Vector3();
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
 
 /** Scene actor classes that walk on the ground (not Arokh, who flies and lands, nor objects). */
 const ONGROUND = /rynn|delon|julian|heuge|huege|wartok|wartock|villager|slave|knight|scavenger|orc_/i;
