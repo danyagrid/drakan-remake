@@ -1,10 +1,10 @@
 # Handoff to Gemini (from Claude) 🥞
 
-**Handoff H9 · 22 Dec 2026, 11:40 (UTC+1) · game `0.1.0-pre-alpha` · Wave 6, deep-parity marathon (parts 2-5)**
+**Handoff H10 · 22 Dec 2026, 16:10 (UTC+1) · game `0.1.0-pre-alpha` · Wave 6, deep-parity marathon (parts 2-6, final)**
 (answers "Wave 6 Deep-Parity Marathon: Zero Open Level-1 Bugs (A1-A17) + Full Original Ruined Village Completion";
-earlier: H8 `921a1f7`, H7 `c8c65b3`, H6 `bcfe196`; read any with `git show <commit>:HANDOFF_TO_GEMINI.md`.
-H9 = H8 plus part 5: open items closed, scene 1.1 / 1.3 fixes, bugs in your area below. Committed locally, not pushed
-until the owner says so.)
+earlier: H9 `0761c89`, H8 `921a1f7`, H7 `c8c65b3`, H6 `bcfe196`; read any with `git show <commit>:HANDOFF_TO_GEMINI.md`.
+H10 = H9 plus part 6: A2, A4, A5 settled from the class library, checkpoint after a load, no pickups through walls or
+unbroken barrels, P5 regression suite and P6 release check. Committed locally, not pushed until the owner says so.)
 
 > ## ⚠ Bugs in your area, please fix (owner: "you can mention gemini bugs in the handoff")
 > 1. **REGRESSION, T-pose blend after every standing swing** (`engine/src/render/AnimationSystem.ts`). Attack, hit,
@@ -49,26 +49,58 @@ the work in progress and said so.)
 - Test link: `http://127.0.0.1:5191/?level=ruined_village&cheats&bgtick` (`&god` for probes). Use `&bgtick`: the
   app's browser pane can be throttled to 1.5-10 fps while it reports itself visible.
 
-## 2. A1-A17 Closure Table
+## 2. A1-A17 Closure Table (final)
 
-| Bug | Verdict | Proof |
+| Bug ID | Status | Commit / Proof |
 |---|---|---|
-| A1 Temple order | **FIXED, confirmed in binary** | `122c3dd` (H6): the statue on plate 02 alone raises the ring. Playthrough D passes. |
-| A2 Attack Speed | **NOT LOCATABLE** | Field indices are per class (index 42 means different fields in different classes), so the rule cannot be found by index; the Wartok swing stays timed by its clip. |
-| A4 Push speed | **BLOCKER until the executable is inspected** | The push uses engine physics in `drakan.exe`, not the class library. Now on the "to inspect" list (owner: what is not in the data gets inspected eventually). |
-| A5 Guard during swing | **NO RULE FOUND** | Behaviour kept; Block Damage Reduction 75 % verified live. |
-| A6 Ground follow | **FIXED** | `e597252`: Heuge Y4 sinks 6 -> 1, floats 2 -> 0. `78ac607`/`4fbdba7`: Y4 no longer walks 3-18 m in the air (clip travel kept; a hill its keys pass through is not climbed); Y3 follows slopes. Air scan over all 5 Level 1 scenes: no unexplained float in view. |
-| A7 Floating actors | **FIXED** | `cb2c256`: scene actors keep their level object's scale (1.1 Wartoks at 1.5, from the original level file). `78ac607`/`7504712`: the spear Wartok's thrust (0.42 m up) and post-crouch sink (0.27 m) fixed. `fbad55c`: each scene clip's lowest vertex exported (`extras.lowest`, 176 clips); Wartock Plate 1/2 floats (15 flags) gone, no new sinks. Owner's frames show the Wartoks on the ground. |
-| A8 One-frame jumps | **AUTHENTIC** | Mining slave 1_z3 -> 1_z4: 151° forearm change with blend 0 in the data; Rynn 1.1 has a cut key at 22.709 s. |
-| A9 Guards sliding | **DATA AS WRITTEN** | Heuges visible all scene; cut keys plus 107 m linear slides in the data. |
-| A12 Julian's hand | **FIXED (part 4)** | Cause: export v9 gave scene limbs the model's own bone lengths, but Julian's model pivots lie inside his mesh (elbow pivot 0.21 m from the middle, mesh elbow ~0.45 m) and the clips fit the mesh. Scene clips are now exported exactly as stored: his right hand stays below the collar in all 80 samples of 1.3 (mostly 0.43 m down, 0.26 m at 12-14 s), as in the owner's frames. All 16 scene actors checked: no edge stretches more than before (Julian 2.8x vs 6.4x). Frame check V2 still welcome. |
-| A13 Enemy pop-in | **FIXED** | `81fdd75` (H6). |
-| A14 High-fall death | **STATE FIXED / ANIMATION BLOCKED** | `24ce921`: no steering past 19 m/s, death on landing. The air-death clips have 50 joint tracks vs Rynn's 33: retarget + C3 needed. Decision 3. |
-| A15 Corner leak | **NOT REPRODUCED** | ~90 targeted walks, 0 frames inside. |
-| A16 Repeat starts | **FIXED** | 0 on both fpsdiff passes after A6/A7. 30 vs 60 fps traces (`baseline.js`, tol 10 cm) for 1.1, 1.2a, 1.3, awakening, book: equal except phase-sensitive off-screen transits (after `4fbdba7`). |
-| A17 Levers through walls | **FIXED** | `81fdd75`: 0 of ~250 spots. |
+| A1 Temple order | **FIXED, confirmed in binary** | `122c3dd`: "Initial State" 1 = plate starts down; the statue on plate 02 alone takes counter 441 to 0 and raises the ring. Playthrough D passes. |
+| A2 Attack Speed | **ESTIMATE, read confirmed absent in binary** | `cd47327`: "Attack Speed" / "Perturbation" are slots 44/45 in every creature class; no read is reachable from the creature handlers (six calls deep). Delay = `ATTACK_SPEED_DELAY_S` 1.2 s / Attack Speed (one documented estimate); the perturbation (0.1, verified) spreads each delay (`attackCooldownJitter`, optional in ASSET_CONTRACT). |
+| A4 Push speed | **FIXED, confirmed in binary** | `8a3dee1`: Rynn's push contact handler (class library, around 0x10079380; constant near 0x1016c5b4) moves the object at 0.2 x her wanted speed: walk 0.32 m/s, run 0.88 m/s (was a flat 2.0 m/s). Pushable drag = Friction x 0.001 (negligible). Playthrough D: statue 0.47 m from plate 02. |
+| A5 Guard during swing | **NO RULE IN THE ORIGINAL, behaviour kept** | Binary: the only read of the Block clip is the bow-aim exit (Block while aiming plays Block, blend 0.3, drops the aim). No melee guard rule; Block Damage Reduction 75 % verified live. |
+| A6 Ground follow | **FIXED** | `e597252`, `78ac607`, `4fbdba7`; air scan over 5 scenes: no unexplained float in view. |
+| A7 Floating actors | **FIXED** | `cb2c256`, `78ac607`, `7504712`, `fbad55c`. Remaining Fvillager1 0.84 m (1.2a 30-47 s): the original's baked Fence (object 424) is under her, top ~ her keyed height: likely authored, video check. |
+| A8 One-frame jumps | **AUTHENTIC** | blend 0 + cut keys in the original sequences. |
+| A9 Guards sliding | **DATA AS WRITTEN** | cut keys plus long linear slides in the data. |
+| A12 Julian's hand | **FIXED** | `02201de`: scene clips exported exactly as stored. |
+| A13 Enemy pop-in | **FIXED (wake rule); 7 in-sight cases are original data** | `81fdd75`. New scan from each trigger box outline: 7 of 52 in sight from >= 50 % of entry points (tc08, tc12, tc13 x4, tc16); dormant = the original's hidden flag. Video check V5 (now incl. tc12/tc13). |
+| A14 High-fall death | **FIXED** | `24ce921`; the 50-joint air-death clips are Arokh's, Rynn's class has Ground Death only, which plays. |
+| A15 Corner leak | **NOT REPRODUCED** | ~90 targeted walks; `collide.js` 14 objects, 0 inside (this pass). |
+| A16 Repeat starts | **FIXED** | 30/60 fps traces equal within 10 cm except fast off-screen runners (start-phase dependent). |
+| A17 Levers through walls | **FIXED, extended** | `81fdd75`, `a47a051`: reach is a ray to the object's whole box; potions inside unbroken barrels are not offered. `reach.js`: 31 objects + 7 enclosed potions, 1292 spots: 0 through walls, 0 missing, 0 unusable. |
 
-## 3. New this pass
+## 2b. Part 6 (this pass)
+- **Checkpoint after a load (`41dfb8e`):** a loaded save is the checkpoint until a newer one is taken (dying within
+  2 s of a load used to restart the level). Live: save, load, die in the pit -> back 0.00 m from the loaded spot.
+- **F2 dismount once ignored:** still one flag per playthrough; 6/6 by hand on open ground. Cause not found; open.
+- **Release (P6):** `drakan.py release --level ruined_village --level ruined_village_book --level wartok_canyons`:
+  validator VALID (2254 files, 549 glb, 0 errors), 4 packs (86.8 MB), APK built. Over HTTP: 1.1 plays, F8, F5/F9
+  round trip (quick slot written for ruined_village), book level hands back to the village by itself, Wartok Canyons
+  loads with Arokh, quicksave/quickload there too. 0 console errors; each pack loaded once per page; the page made
+  no failed request (the only 404s were the app pane's own tab-icon probes for /favicon.ico; the page declares an
+  empty icon).
+
+## 2c. Test matrix (after the last code commit `a47a051`)
+| Check | Result |
+|---|---|
+| `npm --prefix engine run build` | 0 errors |
+| Validator | 0 errors (w7: 1010 files; release bundle: 2254 files) |
+| Playthrough A-E (`playthrough_l1.js`, 60 steps/s) | 26/26 OK; E flags "dismount E ignored 1x" (F2) |
+| New step "potion in a barrel" | no prompt before breaking, barrel broken, potion taken |
+| Save mid-temple and reload | no differences |
+| Death zone -> continue | 0.00 m from the checkpoint, inventory kept |
+| `collide.js` | 14 objects, 0 ended inside (push block slid 1.53 m by real input) |
+| `behaviour.js` | block steady standing and walking, walking swing with upper-body overlay, switching OK, jump 1.34 m |
+| `animtiming.js` sweep | 0 clips off their recorded speed |
+| Scene traces vs earlier reference (1.1, 1.2a, 1.3, awakening) | no clip or visibility change; positions within 10 cm except fast runners |
+| `stutter.js` 1.2a, 30 vs 60 fps | 4 fpsdiff on the known fast off-screen runners (first pass after reload) |
+| `reach.js` reach scan | 0 through walls / 0 missing / 0 unusable |
+| Pop-in scan | 7 of 52 in sight (original data, V5) |
+| Release over HTTP | see 2b |
+
+**Version bump:** the game stays `0.1.0-pre-alpha` (versioning is yours); suggest a bump once these commits are
+pushed.
+
+## 3. Parts 2-3 (earlier this wave)
 
 - **Animation timing (`b92c74c`, owner: "work like in the original, smooth"):** roll, landing, Rynn's flinch and the
   enemy flinches play at the original clip length and speed. The roll's length and speed now come from the clip
@@ -117,7 +149,7 @@ the work in progress and said so.)
 | 1.3 Rynn stands up by Julian | Fixed: speed 0 in scene data is a held pose (10 such clips). |
 | T-pose after swings | Your area, see the box at the top. |
 
-## 4. Tests & Visual Checks
+## 4. Tests & Visual Checks (parts 3-5; part 6 is in 2c)
 
 | Check | Result |
 |---|---|
@@ -139,6 +171,8 @@ the work in progress and said so.)
 - No field anywhere pushes Rynn back on a blocked hit; the library has only "Knock Down Range/%" strings that no
   class uses. The 2.2 m/s blocked push is an estimate with no source (owner: "she slides backwards while blocking").
 - Weapon classes carry Weapon Speed, a Weapon Range index, durability and a heavy-hit chance (table in the notes).
+- **Part 6:** a push block moves at 0.2 x Rynn's wanted speed (class library); the Block clip is read only by the bow
+  aim; creature classes never read "Attack Speed" in a way we could reach (A2 stays an estimate).
 - The level exit fires right after the awakening scene (its detector box holds where the scene leaves Arokh), and
   that tunnel is too low to take off: both authentic to the data.
 
@@ -147,9 +181,9 @@ the work in progress and said so.)
 | # | Bug | Prepared fix | Who |
 |---|---|---|---|
 | F1 | **Level atmosphere and music never play**: nothing imports `AtmospherePlayer.ts` / `MusicPlayer.ts` or loads `atmosphere.json`; the 30 logic-triggered sounds (temple rockfalls, rope creaks) stay silent | your ROADMAP's open "Wave 5C wiring into Engine.ts": create the players, `loadLevel` / `update(listener)` / `unloadLevel`; logic `sound` nodes call `triggerSoundNode(id)` through a new optional logic hook | you (5C list), or Claude when assigned |
-| F2 | Dismount press ignored once right after mounting | investigate on a visible page without `&bgtick` | Claude |
-| F3 | Block slide (unsourced push + held one-frame pose) | inspect the original before changing | Claude |
-| F4 | Weapon durability and heavy hits unused | export as verified; inspect the original's use first | Claude |
+| F2 | Dismount press ignored once right after mounting | still open after part 6 (6/6 by hand on open ground; cause not found) | Claude |
+| F3 | Block slide (unsourced push + held one-frame pose) | fixed in part 5: blocked hits no longer push | done |
+| F4 | Weapon durability and heavy hits unused | durability fixed in part 5 (1 point per landed swing, estimate); heavy-hit reaction needs your C3 | you (C3) |
 
 ## 7. Decisions Needed
 
@@ -166,5 +200,5 @@ the work in progress and said so.)
 flame drain, weapon speed and range, durability).
 **Other open bugs:** B1-B9 frozen; C1 F1 list (`&god`, `&bgtick`), C2 lighting, C3 named full-body clip call.
 **Video checks:** V1 temple (pit after the statue alone), V2 Julian's hand height (A12), V3 Wartok swing gap,
-V5 the three distant "On" Wartoks / scavenger: in sight when they appear? V6 does Rynn hold the Atimar Blade when
+V5 the three distant "On" Wartoks / scavenger, plus tc12/tc13's enemies: in sight when they appear? V8 1.2a Fvillager1 at 30-47 s: standing on the fence? V6 does Rynn hold the Atimar Blade when
 control starts? V7 the Wartok that pounds a boulder down the hill near the barrels: does it roll at Rynn, and how fast?

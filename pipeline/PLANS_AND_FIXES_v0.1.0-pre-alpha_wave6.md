@@ -260,6 +260,34 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
 
 # Part 3. Fixes made (newest first)
 
+## Wave 6, deep-parity marathon part 6 (22 Dec 2026): last P1 items, P5 regression (local, not pushed)
+- **A2 (cd47327):** "Attack Speed" / "Attack Speed Perturbation" (slots 44/45) are never read by the creature
+  classes' handlers (binary, six calls deep). Delay stays one estimate (`ATTACK_SPEED_DELAY_S` 1.2 s / Attack Speed);
+  the perturbation (0.1, verified) is exported as `attackCooldownJitter` and spreads each delay.
+- **A4 (8a3dee1): FIXED, confirmed in binary.** Rynn's push contact handler moves a pushed object at 0.2 x her own
+  wanted speed (walk 1.6 -> 0.32 m/s, run 4.4 -> 0.88 m/s). The pushable's drag is Friction x 0.001 (negligible).
+  Was: flat 2.0 m/s estimate (kept only for kicking a free boulder). Playthrough D: statue 0.47 m from plate 02.
+- **A5:** the only read of the Block clip is the bow-aim exit (Block while aiming plays Block and drops the aim). No
+  melee guard rule exists to copy; behaviour kept.
+- **Checkpoint after a load (41dfb8e):** a loaded save is the checkpoint until a newer one is taken. Found by the
+  playthrough: dying within 2 s of a load restarted the level. Live: save, load, die in the pit -> back 0.00 m from
+  the loaded spot.
+- **Use through walls and barrels (a47a051):** reach is a ray to the object's whole box (blocked if a hit lies more
+  than 0.05 m before the box); potions inside unbroken barrels are not offered. New `reach.js`: 31 objects (3 levers,
+  28 pickups) + 7 enclosed potions, 1292 standing spots: 0 through a wall, 0 missing, 0 unusable (before: the mace
+  behind a stone wall, a mace through barrel 17). Playthrough step "potion in a barrel": no prompt before, prompt after.
+- **Pop-in scan from the trigger box outline (`__popinScan`):** 7 of 52 dormant enemies are in sight from >= 50 % of
+  their trigger's entry points (tc08, tc12, tc13 x4, tc16). Dormant = the original's hidden flag, so this is original
+  data; video check V5 now also covers tc12/tc13.
+- **F2 (dismount once ignored):** still flagged once per playthrough; 6/6 by hand on open ground. At the tunnel trigger
+  (tc03) Arokh cannot be called (authentic ceiling). Cause not found; open.
+- **Fvillager1 0.84 m (1.2a, 30-47 s):** the original's baked Fence (object 424) lies there, its top at about her keyed
+  height. Likely authored; video check.
+- **P5 regression (after a47a051):** playthrough A-E 26/26 (one F2 flag); `collide.js` 14 objects, 0 inside;
+  `behaviour.js` unchanged; `animtiming` 0; scene traces of 1.1, 1.2a, 1.3 and the awakening against the earlier
+  reference: no clip or visibility change, positions within 10 cm except fast runners (sample times 3-17 ms apart);
+  `stutter.js` 1.2a 30 vs 60 fps: 4 fpsdiff on the known fast off-screen runners (A16 note), first pass.
+
 ## Wave 6, deep-parity marathon part 2 (22 Dec 2026; Ruined Village only)
 - Fixed: e597252 A6 + A16 (travel ground follow; fpsdiff 0), fbad55c A7 (per-clip lowest vertex exported).
 - Authentic / data as written: A8 (blend 0 + cut keys in the original sequences), A9 (keys as stored).
@@ -313,7 +341,7 @@ Kept local, not pushed (owner: "cache the fixes and don't push immediately").
   Unblocked hits keep their 4.2 m/s (still an estimate). Still open: a Wartok that keeps attacking presses Rynn back
   about 0.085 m/s through body contact (check in the original whether characters push each other).
 - **A4 push speed:** Rynn's "Push Rollable" and "Push Slidable" clips move her root 0.0 m (measured), so they carry no
-  speed; the speed is in the executable. Not closable from the data (2.0 m/s stays an estimate).
+  speed. (Closed in part 6: the class library gives 0.2 x her speed.)
 - **F4 weapon wear:** Initial/Total Durability Points and Chance Of Causing Heavy Hit (%) exported (verified). One
   point per swing that lands (estimate: how much one strike wears is not in the data); at 0 the weapon breaks, leaves
   the inventory, the strongest weapon left is taken up, toast "<weapon> broke". Saved (`weaponWear`). Club 30 points,

@@ -1,13 +1,11 @@
-# STATUS_PIPELINE (Claude) — 22 Dec 2026, Wave 6, scene floor contact (1.1-1.3, awakening, book)
-- Fixed: 1.2a spear Wartok (Heuge P2) hopped 0.42 m in "attacklow" and sank 0.27 m after "duck"; now on the floor (7504712, 78ac607).
-- Fixed: 1.2a Heuge Y4 walked 3-12 m in the air; Heuge Y3 hung 3 m over a slope (78ac607).
-- Fixed: 1.1 Wartok Chain/Plate 1 at the original level-object scale 1.5 (cb2c256; optional actor `scale` in ASSET_CONTRACT).
-- Kept as authored: awakening Rynn 3 m up at 107.7-115.6 s (original cut key, levitation); 1.2a run speeds (A9).
-- Open: 1.2a Fvillager1 keyed 0.84 m over open ground (30-47 s); Julian 0.94 m in 1.2a's last 0.4 s; Julian two heads not reproduced.
-- For Gemini (render/skins): white rabbit in 1.2a at 31-33 s (not in the original); Crimson Knight gold (original blue).
-- New checks: airscan.js (every actor, ground under the lowest skin point, in-picture state), baseline.js (build compare),
-  posewatch re-flags defects when they come into view, letterbox-aware; TESTING.md rules for both.
-- 1.1 posewatch: 8 flags, none on camera. Air scan over 5 scenes: no unexplained in-view float left.
-- REFERENCES_DRAKAN2PC.md: OOTF-relevant files and hints of the Drakan2PC repo (GPL-3.0, hints only).
-- Commits (local, not pushed): cb2c256, 78ac607, 7504712; earlier 4898537, 7e47139, 4492571, 5ce40dc, 355798f, b9a82f9, 81f5013, 93d032e.
-- Next: A16 fpsdiff 30/60, A12, Phase 1 binary verdicts (A2, A4, A5), Phases 3-6.
+# STATUS_PIPELINE (Claude) — 22 Dec 2026, Wave 6 deep-parity marathon, final (handoff H10)
+- A1-A17 closed (table in HANDOFF_TO_GEMINI.md, H10): A4 fixed from the class library (push = 0.2 x Rynn's speed, 8a3dee1).
+- A2: "Attack Speed" never read by creature handlers (binary); one documented estimate + exported perturbation (cd47327).
+- A5: no melee guard rule in the original (Block clip read only by the bow aim); behaviour kept.
+- Save: a loaded save is the checkpoint until a newer one (41dfb8e).
+- Use: reach by ray to the object's box; potions in unbroken barrels not offered (a47a051); new reach.js + pop-in scan.
+- P5: playthrough A-E 26/26 (F2 flag), collide 0 inside, behaviour unchanged, animtiming 0, scene traces = reference.
+- P6: release (3 levels) VALID 0 errors, APK built; HTTP route village/book/village/Wartok + F5/F9: 0 console errors.
+- Open: F2 dismount press; flame energy drain rule; video checks V1-V8; Gemini: T-pose blend, C3, F1 atmosphere.
+- Docs: ORIGINAL_ENGINE_NOTES (A2/A4/A5), plans part 6, H10. Next: handbook txt files (work log, mechanics, testing, references, code-doc plan).
+- Commits local, not pushed (owner decides).

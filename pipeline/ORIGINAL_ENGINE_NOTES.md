@@ -40,8 +40,12 @@ Game data.
   Defense Speed, Missile Reaction Dist (1.5 LU) and Hit Reaction Cutoff. Spiders have a Hit Reaction Cutoff of 0.
 - Flinch clips: Wartok 1.525 s, Scavenger 0.80 s. Since Wave 6 an enemy stays staggered for its clip's length, and
   a hit during a flinch does not restart it.
-- The rule tying Attack Speed to the swing could not be traced (indices are per class); the swing stays timed by
-  its clip (A2).
+- "Attack Speed" and "Attack Speed Perturbation" are field slots 44 and 45 in every creature class, but no read of
+  those slots is reachable from the creature classes' handlers (traced six calls deep); the reads that exist belong to
+  other classes. So the delay between swings stays one documented estimate (`ATTACK_SPEED_DELAY_S` = 1.2 s divided by
+  Attack Speed), and the class's perturbation (0.1 in the five Ruined Village enemy classes) is exported as
+  `attackCooldownJitter` and spreads each delay by up to that share (the use is inferred from the field's name).
+  Confirmed in binary that the read is not there; the formula is an estimate (A2, commit cd47327).
 - Class fields the engine now reads (Wave 6, Phase 3), all in lu or rotations: Break Off Radius (chase give-up:
   Wartok and Scavenger 25 lu, Spider 13), Walk Speed (patrol: Wartok 0.41 lu/s, Scavenger 0.40, Spider 0.5), Max
   Turn Speed (leather 1.5 rot/s, plate 2.0, Scavenger 1.0), Armor % (plate 40, others 0), and the list of Attack
@@ -113,10 +117,40 @@ Game data.
 - **A one-off clip that has ended** holds its last frame only until the next clip on its channel starts; it does not
   stay mixed under it.
 - **Push clips** ("Push Rollable", "Push Slidable") have no root travel (0.0 m measured): the push speed is not in the
-  clips (A4: executable).
+  clips. It is in the class library (next section).
 - **Air-death clips** (Air Death Start / Loop / Impact) belong to Arokh (50-joint skeleton); Rynn has "Ground Death" only.
 - **"Move To When... Player Seen"** waypoints (value 1): the creature walks that chain on first sight before it fights
   (Ruined Village waypoints 1183 -> 1184 -> 1186; 1184 calls two other Wartoks with "Move to WayPoint").
+
+## Pushing objects (A4, deep-parity marathon, 22 Dec 2026)
+Confirmed in binary (class library, read-only).
+- Rynn's push contact handler (the function that also picks the "Push Rollable" / "Push Slidable" clips, around
+  library address 0x10079380) moves a pushed object with Rynn's own velocity scaled by **0.2** (a constant stored near
+  0x1016c5b4). So a push block moves at a fifth of the speed she is trying to move at: walking 1.6 m/s gives 0.32 m/s,
+  running 4.4 m/s gives 0.88 m/s. The remake does the same (`PUSH_VELOCITY_SCALE` in `LevelLogicSystem.ts`, commit
+  8a3dee1); before, it used a flat 2.0 m/s estimate.
+- The pushable class's setup reads its "Friction" field and multiplies it by 0.001 for its drag. For the temple statue
+  (Friction 0.15) that is far too small to change the push speed, so the remake does not divide by it.
+- What happens at a ledge (does the original let a block fall?) was not found; the remake stops it (inferred).
+
+## Blocking (A5)
+Confirmed in binary.
+- The only read of Rynn's "Block" clip field is in the bow code: pressing Block while aiming the bow plays the Block
+  clip (blend 0.3) and drops the aim. That aiming state is set by code that reads the Archer Medium / Low and GunCam
+  fields.
+- No rule was found that keeps or drops the guard during a melee swing, and "Block Damage Reduction %" has no direct
+  read that could be traced. The remake keeps its behaviour (a swing lowers the guard for the swing; blocked hits do
+  a quarter of their damage, verified live).
+
+## Checkpoints and saves (remake decision, 22 Dec 2026)
+- Not from the original: after loading a save, the loaded spot is the checkpoint until a newer one is taken (before,
+  dying within two seconds of a load restarted the whole level). Commit 41dfb8e.
+
+## Picking things up (remake rules checked against the level data, 22 Dec 2026)
+- Seven Ruined Village potions lie inside barrels (barrel -> potion links in the level data). The remake now offers
+  them only once the barrel is broken, and decides "in reach" by a ray to the object's whole box instead of one point,
+  so a mace behind a stone wall is no longer offered (commit a47a051). Whether the original checks walls at all is not
+  known; reaching through a wall is treated as a bug.
 
 ## Not in the data yet: to inspect (owner: "What is not in the data, should be inspected eventually")
 These values are estimates today (`verified: false`). Each gets inspected under the clean-room rules, and the
@@ -129,7 +163,7 @@ finding replaces the estimate (or is recorded as an adaptation, with the origina
 | Gravity | 20 m/s² | executable | to inspect (A4) |
 | Swim speed | 3.4 m/s | executable, or swim clip root travel | to inspect |
 | Dodge cooldown | 0.65 s (at least the roll's length) | executable or Rynn's class code | to inspect |
-| Arokh's flame energy drain | estimate | dragon class code in the library | to inspect |
+| Arokh's flame energy drain | 25 energy/s ("Energy Cost" of Flame Breath Stream read as per second) | dragon class code; the stream class's creator does not lead to its handler by the usual route | to inspect (Wave 6: class fields listed, rule not traced) |
 | What "Weapon Speed" scales; metres per "Weapon Range" index | cooldown 0.5 s / speed; 2.2 / 2.6 / 3.0 m | player attack code (Rynn's class) | to inspect |
 | Durability loss per hit; heavy-hit reaction | 1 point per swing that lands (estimate); heavy hit exported, reaction needs C3 | weapon / Rynn class code (fields are read by position, not by name, so not found by their strings) | to inspect |
 | Armor Piercing (Magic Short Sword 1) vs enemy Armor % | armour always applies | Rynn's attack code | to inspect |
