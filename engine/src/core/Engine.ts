@@ -719,8 +719,11 @@ export class Engine {
   /** Next or previous weapon (V, ] and [, the mouse wheel on foot), empty hands included. */
   private cycleWeapon(step: number): void {
     const cycled = this.inventory.cycleWeapon(step);
-    if (cycled) {
-      this.hud.showToast(cycled.id === 'unarmed' ? 'Empty hands' : `Equipped ${cycled.displayName}`);
+    if (cycled && this.controlModes.getActiveModeId() === 'on_foot') {
+      // Rynn's own "sheathe" clip (one of her original animations) plays on the upper body at its recorded speed; the
+      // weapon box on the HUD shows the new weapon (the original shows no text for it).
+      const len = this.animationSystem.getClipDuration('player', 'sheathe');
+      if (len && len > 0.05) this.animationSystem.playUpperBody('player', 'sheathe', len);
     }
   }
 

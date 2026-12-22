@@ -373,6 +373,17 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
   Land Morph at the Wartok exit; the hidden "Meat" switch; Arokh's Fireball Power Up in the lair (Arokh has fire
   from the start in ours); the interact prompts ("Locked (Priests Key required)") are ours too.
 
+## Gemini's bug log triage (`pipeline/BugsFoundByGemini.md`, r9 copy; checked on the current source, 22 Dec 2026)
+- Fixed or absent here: 1 Delon at t=0 (his first key is 0.0 now); 3 looping clips (the original's play-once flag);
+  5 running in place, 6 overlap, 7 speed spikes (12 s each with an awake Wartok and scavenger: no run-in-place
+  frames, closest 2.46 m, no spikes); 8 linked scene actors (hidden during scenes); 10 root motion; 11 block walk
+  (she does not walk while blocking: no sliding); 12 stair oscillation (not reproduced near 465.2, 36.9); 14-16
+  (our bundle has logic.json; the awakening follows the level's own scripts); 17 (no QA scene mode in our source).
+- Done now: instant weapon switch -> Rynn's own "sheathe" clip plays on V (the "Equipped ..." text was ours).
+- Open: 4 block while unarmed (needs the original: one shared "block" clip only); 9 relativeTo keys (no Level 1
+  scene uses them); 13 debug HUD speed; 18-19 Julian/Huege model distortions and Mvillager 2's leg in 964_1_2a
+  (to re-check against our models); 20 frame-time spikes.
+
 ## Wave 6, deep-parity marathon part 7 (22 Dec 2026): scene floor at any frame rate, slope creep, wall leaks (local)
 - **Checkers made deterministic:** `stutter.js` and `baseline.js` pause the game's own loop while they drive a scene
   (it had advanced the scene while the checker waited, so flags moved between passes). Two passes now agree exactly.
