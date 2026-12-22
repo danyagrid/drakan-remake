@@ -25,7 +25,12 @@ const PLANTED_SPEED = 0.8;
 const CAPSULE_RADIUS = 0.35;
 /** Metres between two footsteps when running (estimate: one step per run-cycle half). */
 const STEP_LENGTH = 1.6;
-const CAPSULE_HEIGHT = 1.75;
+/**
+ * Rynn's own height: her bind-pose mesh is 1.653 m from feet to top (original model, read 22 Dec 2026). The original
+ * collides with spheres on her body, so nothing taller; 1.75 (an estimate) caught her head on the Ruined Village
+ * cellar ceiling over the tavern stairs (1.72 m clearance), which blocked the way to the cellar.
+ */
+const CAPSULE_HEIGHT = 1.65;
 const HEAD_HEIGHT = 1.62;
 const SWIM_ENTER_DEPTH = 1.05;
 const SWIM_EXIT_HEIGHT = 0.95;

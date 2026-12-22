@@ -50,6 +50,15 @@ for Gemini to decide. The owner gives the go-ahead (hub and spoke); Gemini's vie
 - **Don't make things up:** say whether a fact was seen, measured or confirmed; unknown causes stay unknown.
 - **Repeating animations:** may repeat where it fits (walks, idles and the like), but seamlessly (no stutter or jump at
   the loop point) and in place (no snapping back, no sliding).
+- **A fully playable level (owner, 22 Dec 2026):** every sprite, every scene and every script of the original, in
+  the original's order; nothing added or made up by any AI or the owner, only the new engine and bug fixes. Story
+  state is game-wide, not per level: Arokh, and any mention of him (tips, HUD key, toasts), exists only from the last
+  scene of Level 1 (`arokh awakening`) on, and is carried across levels. All of this can be read from the original
+  files: inspect and reverse-engineer them first. The player must be able to follow the storyline and progress by
+  walking (no teleports). Method: `pipeline/handbook/TESTING_GUIDE.txt` rule 19-23 (script chains, scene order and
+  effects, walking reachability, progress blockers, cheats only when needed, final no-cheat run as a player).
+- **TODO (owner, later, not blocking Level 1 unless needed to progress):** proper textures, interface (UI/HUD) and
+  weapons.
 
 ## 1. Gameplay still missing (engine order agreed in `G-001`)
 - **Level logic:** push blocks; ~~the hidden temple stairs~~ (merged into main 22 Dec 2026: hidden scripted movers

@@ -73,6 +73,49 @@ PART 1. RULES (all owner decisions, 21-22 Dec 2026)
     real blocker (missing data, a decision only the owner can take, a broken tool, or a limit the system really
     announces) and name it truthfully. Never call your own choice a limit.
 
+19. A FULLY PORTED LEVEL (owner, 22 Dec 2026). A level counts as playable only when all of these hold:
+    a. Everything the original level places is there: every object by class type, sprites included
+       (pipeline/tools/levelaudit.py lists each placed object and what the export made of it).
+    b. Every script works in the original's order: trace EVERY chain from each trigger to its effect
+       (pipeline/tools/scripttrace.py lists links the engine drops or cannot act on). Not only the ones you hit.
+    c. Every cutscene: what starts it in the original, the order the scenes play in, and what each changes when it
+       ends (objects shown or hidden, doors, enemies released, the next scene, items, Arokh).
+    d. Nothing added or made up: only the new engine and bug fixes. Story state is game-wide, not per level (Arokh,
+       and any mention of him, exists only from the last scene of Level 1 on). All of this can be read from the
+       original files: inspect and reverse-engineer them before deciding anything.
+    e. The player can follow the storyline and make progress BY WALKING. Check each leg with
+       scenecheck/reachwalk.js (flood fill with the engine's own capsule, doors and gates in their real state),
+       never with teleports: the old playthrough placed Rynn next to each target and so missed the blocked cellar.
+    f. Find every other progress blocker along the storyline (stairs, doors, levers, triggers that never fire,
+       prompts, keys), storyline first.
+    g. The change to the next level works.
+19h. Every original mechanic class the level places is audited and wired up, not only scripts and scenes:
+       water zones, river currents, wind, ladders, ropes, fire, push blocks and the like (levelaudit.py lists the
+       classes; atmosphere.json holds currents and zones). Storyline-relevant ones first.
+19i. Every movement ability (jump height and distance, step height, slope limit, climbing, swimming, ledge grab)
+       is compared with the original's values (balance.json, verified) and modelled in the walking check, so gaps that
+       need a jump or a climb are tested too (owner, 22 Dec 2026: the jump was too short for the last area).
+19j. Any game mechanic the player needs to get through a level is implemented with the original game's own
+       properties, read from its files (class fields, animations, binary), never with estimates; an estimate stays
+       only where the files say nothing, marked "verified": false and listed as open (owner, 22 Dec 2026).
+19k. Enemies: the storyline walkthrough may use godmode's fast kill to move on. Separately, every enemy on the route
+       is tested WITHOUT cheats: when it notices Rynn (sight/hearing range, field of view), how it reacts (alert,
+       chase, flee, call others), damage taken and dealt, and its AI (patrols, waypoints, attacks, blocking, death),
+       each compared with the original's class values; differences go into the plans file (owner, 22 Dec 2026).
+19l. Parallel instances: split long checks (reachability legs, real-input walks, enemy tests) across up to 4 browser
+       tabs at once, each with its own state (doors, gates, keys set for its leg). The final no-cheat player run is
+       one single run from the start (owner, 22 Dec 2026).
+19m. Every scene is checked against the original, shot by shot as the player sees it: what starts it, camera keys
+       and cuts, each actor's clips, positions and facing over time (Arokh and Rynn included), voices and their
+       timing, and what the scene changes when it ends (who stays where, mode, objects, next scene). Use the scene
+       checkers (scenecheck/) over every frame first, then watch it (owner, 22 Dec 2026: the dragon scene played wrong).
+20. Cheats only when a step needs them (&god, &cheats); the default run is without.
+21. Walkthroughs: a normal walkthrough may run at a faster game speed to save time (real input, real walking).
+    At the end, play it as a real player who knows where to go, at normal speed, with no cheats.
+22. Invent new test methods whenever they make the player's experience better (owner's go-ahead); add each to
+    Part 3 the same day.
+23. Major freezes count as bugs; other slow areas are noted, not chased (owner, 22 Dec 2026).
+
 
 PART 2. SETTING UP A TEST
 -------------------------

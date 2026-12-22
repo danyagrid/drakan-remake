@@ -569,6 +569,8 @@ export class Engine {
   }
 
   private levelIds: readonly string[] = [];
+  /** The level Rynn just left through an exit (for the exit she comes back through: its "Entrance Sequence"). */
+  private arrivingFrom: string | null = null;
   /** Scenes playing now (a chain counts once); input stays off while it is above 0. */
   private sceneDepth = 0;
 
@@ -938,8 +940,16 @@ export class Engine {
             } else if (this.activeLevelId) {
               this.saves.markFinished(this.activeLevelId);
             }
-            // After this simulation step: the level must not change while its entities are being updated.
-            setTimeout(() => void this.switchLevel(String(targetLevel), true), 0);
+            // The exit's own scene first (original field "ExitSequence": Ruined Village's altar plays "Book 1B"), then
+            // the new level; after this simulation step: the level must not change while its entities are being updated.
+            const exitScene = typeof def.params.exitScene === 'string' ? def.params.exitScene : '';
+            const from = this.activeLevelId;
+            setTimeout(() => void (async () => {
+              if (exitScene) await this.playScene(exitScene);
+              if (this.disposed || this.activeLevelId !== from) return;
+              this.arrivingFrom = from;
+              await this.switchLevel(String(targetLevel), true);
+            })(), 0);
             return;
           }
         }
@@ -1131,6 +1141,15 @@ export class Engine {
     }
     this.levelLogic.startLevelFaders(); // Start Mode 0 faders: the level opens from black as it is first seen
 
+    // Back through an exit: the exit here that leads to the level she left plays its "Entrance Sequence" (Ruined
+    // Village's altar: "Entrance Stomp" on the way back from the book).
+    const cameFrom = this.arrivingFrom;
+    this.arrivingFrom = null;
+    const entrance = cameFrom
+      ? world.level.entities.find((e) => e.type === 'zone_portal' && e.params.targetLevel === cameFrom && typeof e.params.entranceScene === 'string')
+      : undefined;
+    if (entrance) void this.playScene(String(entrance.params.entranceScene));
+
     // The story opening plays once: not again when coming back to a finished level.
     // A level that is only its opening and an exit back (the book) always plays it: it is the only way out.
     const onlyStory = world.level.entities.some((e) => e.type === 'zone_portal' && e.params.afterIntro === true);
@@ -1152,6 +1171,7 @@ export class Engine {
         const target = exit ? String(exit.params.targetLevel) : '';
         if (exit && this.levelIds.includes(target)) {
           this.saves.markFinished(levelId);
+          this.arrivingFrom = levelId;
           setTimeout(() => void this.switchLevel(target, true), 0);
           return;
         }

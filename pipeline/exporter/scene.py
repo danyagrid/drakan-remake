@@ -232,6 +232,11 @@ def is_machine(ex, item):
         return cls.rfl in (0x23, 0x11) and bool(ex.incoming[o.index])
     if cls.rfl == 0x2C:
         return True
+    if cls.rfl == 0x11 and any(ex.by_index[i][1].rfl == 0x79 for i in ex.incoming[o.index] if i in ex.by_index):
+        # Shown and hidden by a visibility toggler while the level runs (Ruined Village: the Tavern's and the houses'
+        # outer shells are hidden once Rynn is inside, interiors shown). Baked, the scripts could not reach them.
+        # Hidden means no collision either, as in the original.
+        return True
     if cls.rfl == 0x10 and f.get("Push Mode") == 0:
         return True  # a push block (the temple statue): pushed as a whole, not rolled like a boulder
     if cls.rfl == 0x10 and f.get("Push Mode") == 1:

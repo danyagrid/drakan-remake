@@ -594,12 +594,15 @@ export class LevelLogicSystem {
         if (node.entity) this.hooks.setDoorOpen(node.entity, msg !== MSG_OFF);
         break;
       case 'visibility_toggler': {
+        // Original class fields: Trigger Mode 0 toggles on every message; 1 shows on the Show Message, hides on the
+        // Hide Message and ignores the rest (defaults: mode 0, both messages 0 = Off).
+        const byMessage = this.num(node, 'Trigger Mode', 0) === 1;
         const show = this.num(node, 'Show Message', 0);
         const hide = this.num(node, 'Hide Message', 0);
         for (const target of node.links ?? []) {
           const ent = this.nodes.get(target)?.entity;
           if (!ent) continue;
-          const visible = show === hide ? this.hiddenIds.has(ent) : msg === show ? true : msg === hide ? false : null;
+          const visible = !byMessage ? this.hiddenIds.has(ent) : msg === show ? true : msg === hide ? false : null;
           if (visible !== null) this.setVisible(ent, visible);
         }
         break;

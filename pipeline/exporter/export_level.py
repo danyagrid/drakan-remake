@@ -572,8 +572,19 @@ class Exporter:
             elif cls.rfl == LEVEL_EXIT:
                 target = f["Transition To..."].replace("/", "\\").split("\\")[-1].lower()
                 if target.endswith(".lvl"):
-                    add(item, "zone_portal", {"targetLevel": slug(target[:-4]), "targetSpawn": "player", "onMessageOnly": True,
-                                              "triggeredBy": self.sources(o.index)}, "exit_" + slug(target[:-4]), False)
+                    portal = {"targetLevel": slug(target[:-4]), "targetSpawn": "player", "onMessageOnly": True,
+                              "triggeredBy": self.sources(o.index)}
+                    # Original class fields: the scene played as Rynn leaves through this exit, and the one played as
+                    # she comes back through it (Ruined Village's altar: "Book 1B" out to the book, "Entrance Stomp"
+                    # on return).
+                    db = self.dbs[o.cls[1]]
+                    for key, field in (("exitScene", "ExitSequence"), ("entranceScene", "Entrance Sequence")):
+                        seq = self.shared.value(db, f.get(field)) if f.get(field) is not None else None
+                        if isinstance(seq, dict) and seq.get("sequence"):
+                            portal[key] = seq["sequence"]
+                    if f.get("Maintain Player Position"):
+                        portal["keepPosition"] = True
+                    add(item, "zone_portal", portal, "exit_" + slug(target[:-4]), False)
             elif scene.is_machine(self, item):
                 add(item, "prop_static", scene.machine_params(self, item))
             elif cls.rfl == CRYSTAL and visible and model and (o.links or self.incoming[o.index]):
