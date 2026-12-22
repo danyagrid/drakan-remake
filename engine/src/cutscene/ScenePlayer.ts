@@ -206,6 +206,7 @@ export class ScenePlayer {
 
   async load(assets: IAssetProvider, data: SceneData): Promise<void> {
     this.data = data;
+    syncCutsToCamera(data);
     this.group.name = `scene:${data.id}`;
     // Someone an earlier scene left standing who is in this scene too: this scene's own copy takes over (the original
     // has one object per person).
@@ -362,7 +363,8 @@ export class ScenePlayer {
     // Only a repeating clip travels like that; a one-off lunge (Rynn's finishing blow in 1.1) keeps its own height.
     const keyWalk = (a.keySpeed ?? 0) > KEY_WALK_SPEED && a.body !== null && KEY_TRAVEL_CLIP.test(a.body.getClip().name);
     // A fallen actor (fallY) lies where its fall ended: the slide of the fall is not walking on the terrain.
-    const travel = a.fallY === 0 && ((a.drift.x * a.drift.x + a.drift.z * a.drift.z > 0.25 && a.body !== null && a.body.loop !== THREE.LoopOnce) ||
+    // (a fall or death that slides the body is not travel either: it keeps its pose on the floor, see DOWN)
+    const travel = a.fallY === 0 && !(a.body !== null && DOWN.test(a.body.getClip().name)) && ((a.drift.x * a.drift.x + a.drift.z * a.drift.z > 0.25 && a.body !== null && a.body.loop !== THREE.LoopOnce) ||
       // Walking or running along its keys: the straight line between keys crosses dips and hills, the feet follow the
       // terrain (owner's 1.2a frame: running Wartocks on the ground; Heuge Y3 hung 8.5 m over a dip; Wave 6).
       keyWalk);
@@ -374,29 +376,46 @@ export class ScenePlayer {
         // Feet below the origin: the clip's own lowest vertex when exported (the rest-pose foot height sank the running
         // Scavenger), else the standing foot height.
         // (walk and run clips only, whichever branch moves them, so the foot height cannot flip with the frame rate;
-        // other clips keep the standing foot height: the lowest point of crouch and death clips sank Rynn in 1.1)
-        const clipLow = KEY_TRAVEL_CLIP.test(a.body.getClip().name) ? a.body.getClip().userData?.lowest : undefined;
-        const foot = typeof clipLow === 'number' ? -clipLow * a.root.scale.y : a.standFoot;
+        // other clips keep the standing foot height, or the clip's lowest vertex when that never reaches as deep: a
+        // clip's deeper lowest point (death falls) sank Rynn in 1.1, while the standing depth under a stand-up after a
+        // lunge (1_1standup, 0.59 m; 1.1 at 46 s, drift kept from 1handedsl) lifted her 0.47 m into the air)
+        const low = a.body.getClip().userData?.lowest;
+        const clipLow = typeof low === 'number' ? -low * a.root.scale.y : undefined;
+        const foot = clipLow === undefined ? a.standFoot
+          : KEY_TRAVEL_CLIP.test(a.body.getClip().name) ? clipLow : Math.min(a.standFoot, clipLow);
         const feetNow = p.y - foot + (a.liftSet ? a.lift : 0);
         const ground = this.groundAt(p.x, feetNow + TRAVEL_SEARCH_UP, p.z);
         want = ground === null ? a.lift : ground - (p.y - foot);
-      } else if (a.fallY !== 0) {
-        // Down after a fall (see fallY): lying, not standing, so the standing foot height would lift her back up;
-        // the lying clip's own lowest vertex rests on the ground instead, within the usual limits.
-        const lowest = a.body.getClip().userData?.lowest;
+      } else if (a.fallY !== 0 || DOWN.test(a.body.getClip().name)) {
+        // Falling, dying or lying (or down after a fall, see fallY): the body's lowest point as posed now rests on the
+        // ground, every frame. A clip's single lowest value is not enough: 1.1's Wartoks sank 0.38 m into the floor
+        // during "deathrear" (its pose reaches 1.06 m below the origin mid-fall, 0.73 m at its end) and popped up 0.3 m
+        // when "deathidle" (0.44 m) followed with no blend (owner: "falling on the ground but then floating"; the
+        // video shows them lying on the ground). Measured from the pose, the floor contact runs on across clips.
         const ground = this.groundAt(p.x, p.y + 0.3, p.z);
-        if (ground !== null && typeof lowest === 'number') {
-          const gap = p.y + lowest * a.root.scale.y - ground;
+        const low = ground === null ? null : lowestSkinY(a.root);
+        if (ground !== null && low !== null) {
+          const gap = low - ground;
           if (Math.abs(gap) < MAX_LIFT) want = -gap;
+          // Follows the pose directly (it changes smoothly with the clip): easing would let the body sink first.
+          if (a.liftSet && Math.abs(want - a.lift) <= TRAVEL_FOLLOW_MAX * dt) {
+            a.lift = want;
+            a.root.position.y += a.lift;
+            return;
+          }
         }
       } else if (GROUNDED.test(a.body.getClip().name)) {
         const ground = this.groundAt(p.x, p.y + 0.3, p.z);
-        const lift = ground === null ? 0 : ground - (p.y - a.standFoot);
+        const lowest = a.body.getClip().userData?.lowest;
+        // Lifted until the feet are on the floor: the standing foot depth, or the clip's own lowest vertex when the clip
+        // never reaches that deep (a crouch or a lunge: 1.1 Rynn's 1handedsl/crchcombatidle/1_1standup reach 0.49-0.59 m
+        // below the origin, her keys put that point on the ground, and the standing depth lifted her 0.5 m into the air).
+        const foot = typeof lowest === 'number' ? Math.min(a.standFoot, -lowest * a.root.scale.y) : a.standFoot;
+        const lift = ground === null ? 0 : ground - (p.y - foot);
         want = lift > 0.03 && lift < MAX_LIFT ? lift : 0;
         // Lowered too when keyed a little above the floor, by the clip's own lowest vertex (exported per clip at fixed
         // times as `lowest`): 1.2a Wartock Plate 1/2 hovered 0.6 m over open ground (visible ground = collision there,
         // no prop). Never past that vertex; more than MAX_DROP_GROUNDED is a real height and stays (Wave 6 A7).
-        const lowest = a.body.getClip().userData?.lowest;
         if (want === 0 && ground !== null && typeof lowest === 'number') {
           const gap = p.y + lowest * a.root.scale.y - ground;
           if (gap > MIN_DROP_GROUNDED && gap < MAX_DROP_GROUNDED) want = -gap;
@@ -775,4 +794,51 @@ function sampleRoot(action: THREE.AnimationAction, bone: THREE.Object3D | null, 
   }
   const v = interp.evaluate(Math.max(0, Math.min(time, clip.duration)));
   return out.set(v[0], v[1], v[2]);
+}
+
+/**
+ * The original shows an actor's jump (a `cut` key) and a camera cut close to it in the same frame: in 1.1 at 39.78 s
+ * Huege Y1's cut key comes 44 ms before the camera's, and the video goes straight from the close-up to the next shot
+ * with no frame of him jumped. Played as keyed, our 60 fps showed him jump 0.9 m in the close-up for 2-3 frames. An
+ * actor cut key within CUT_SYNC of a camera cut therefore takes the camera cut's time (never past the actor's next key
+ * or before its previous one). Changes only the loaded copy; applying it twice changes nothing.
+ */
+const CUT_SYNC = 0.1; // s
+function syncCutsToCamera(data: SceneData): void {
+  const cams = data.actors.filter((a) => a.class === 'camera');
+  const cuts = cams.flatMap((c) => (c.keys ?? []).filter((k) => k.curve === 'cut').map((k) => k.time));
+  if (!cuts.length) return;
+  for (const a of data.actors) {
+    if (a.class === 'camera' || !a.keys) continue;
+    a.keys.forEach((k, i) => {
+      if (k.curve !== 'cut') return;
+      let best: number | null = null;
+      for (const c of cuts) if (Math.abs(c - k.time) <= CUT_SYNC && (best === null || Math.abs(c - k.time) < Math.abs(best - k.time))) best = c;
+      if (best === null) return;
+      const prev = i > 0 ? a.keys![i - 1].time : -Infinity;
+      const next = i + 1 < a.keys!.length ? a.keys![i + 1].time : Infinity;
+      if (best > prev && best < next) k.time = best;
+    });
+  }
+}
+
+/** Clips in which a body falls or lies: its posed lowest point is kept on the floor (see keepOnGround). */
+const DOWN = /death|die|dead|fall|lie|lying|knock|down|collapse/i;
+const _vLow = new THREE.Vector3();
+/** World height of the lowest skinned vertex as the body is posed now (every 3rd vertex: enough for a floor contact). */
+function lowestSkinY(root: THREE.Object3D): number | null {
+  root.updateMatrixWorld(true);
+  let low = Infinity;
+  root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh;
+    if (!m.isSkinnedMesh || !m.visible) return;
+    m.skeleton.update();
+    const n = m.geometry.attributes.position.count;
+    for (let i = 0; i < n; i += 3) {
+      m.getVertexPosition(i, _vLow);
+      _vLow.applyMatrix4(m.matrixWorld);
+      if (_vLow.y < low) low = _vLow.y;
+    }
+  });
+  return low === Infinity ? null : low;
 }

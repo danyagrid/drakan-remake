@@ -19,6 +19,11 @@
 //       on something. Owner, 22 Dec 2026: "the sprites are still flying around".
 //     - footslide: the planted foot slides more than 0.8 m/s for 0.25 s (moonwalk: a walk cycle out of step with the
 //       speed the keys move the actor). Owner, 22 Dec 2026: "you can also try to fix moon walk".
+//     - skinsunk: the lowest skin point more than 0.15 m under the floor for 0.3 s (bones stay above it longer).
+//     - seams (__seamCheck, files only, no playing): a body clip change the scene gives no blend must not move the
+//       pose more than 0.15 m (lowest skin point). Owner: "imagine you hadn't had the video access".
+//     - hover / landfloat: from the lowest skin vertex, not bones (see skinChecks): a body over the floor, or one that
+//       touched it and was lifted again. Owner, 22 Dec 2026: "the enemies are falling on the ground but then floating".
 //     - onscreenjump: an actor's `cut` position key moves it more than 0.3 m while the camera is on it and does not cut
 //       at the same moment: a visible teleport. A cut key off camera is how the original repositions actors (Heuge Y2
 //       1.44 m in 1.1, unseen), so only on-camera ones count. 1.1 review, 22 Dec 2026.
@@ -44,6 +49,61 @@
     }
     return out;
   }
+
+  // Clip seams, from the files alone (no video, no playing): every body clip change the scene gives no blend must not
+  // move the pose. Each actor is posed at the end of the clip it leaves (its time at the switch) and the start of the
+  // clip it switches to; the lowest skin point (height under the origin) and every bone (in the actor's own frame) are
+  // compared. More than 0.15 m is a visible pop (1.1: the Wartoks' "deathrear" ends 0.73 m under the origin,
+  // "deathidle" starts 0.44 m under it, blend 0: they popped up 0.3 m; owner, 22 Dec 2026: "imagine you hadn't had the
+  // video access"). Usage: await __seamCheck('levels/<level>/cutscenes/<id>.json') -> list; stops the scene after.
+  window.__seamCheck = async (scene, limit = 0.15) => {
+    const e = window.__engine, c = e.cutscenePlayer;
+    for (let k = 0; k < 4 && c.isPlaying(); k++) { c.skip(); await new Promise((r) => setTimeout(r, 700)); }
+    e.playSceneChain(scene);
+    await new Promise((r) => { const t = setInterval(() => { if (c.isPlaying() && c.actors && c.actors.actors && c.actors.actors.length) { clearInterval(t); r(); } }, 20); });
+    e.setPaused(true);
+    const out = [];
+    const V = (x) => x.clone();
+    for (const a of c.actors.actors) {
+      if (!a.mixer || !a.root || !a.actions) continue;
+      const body = ((a.data && a.data.clips) || []).filter((x) => (x.channel || 0) === 0).sort((x, y) => x.time - y.time);
+      const inv = a.root.matrixWorld.clone();
+      const pose = (clip, time) => {
+        const act = a.actions.get(clip);
+        if (!act) return null;
+        a.mixer.stopAllAction();
+        act.reset().play(); act.setEffectiveWeight(1);
+        const d = act.getClip().duration;
+        act.time = Math.max(0, Math.min(d, time));
+        a.mixer.update(0);
+        a.root.updateMatrixWorld(true);
+        inv.copy(a.root.matrixWorld).invert();
+        let low = Infinity;
+        const v = a.root.position.clone();
+        const bones = [];
+        a.root.traverse((o) => {
+          if (o.isBone) bones.push(V(o.getWorldPosition(v)).applyMatrix4(inv));
+          if (o.isSkinnedMesh && o.visible) { o.skeleton.update(); const n = o.geometry.attributes.position.count; for (let i = 0; i < n; i += 3) { o.getVertexPosition(i, v); v.applyMatrix4(o.matrixWorld).applyMatrix4(inv); if (v.y < low) low = v.y; } }
+        });
+        return { low, bones, duration: d };
+      };
+      for (let i = 0; i + 1 < body.length; i++) {
+        const A = body[i], B = body[i + 1];
+        if ((B.blend || 0) > 0.05) continue;
+        const speedA = typeof A.speed === 'number' && A.speed > 0 ? A.speed : 1;
+        const pa = pose(A.clip, (A.startAt || 0) + (B.time - A.time) * speedA);
+        const pb = pose(B.clip, B.startAt || 0);
+        if (!pa || !pb) continue;
+        const lowJump = Math.abs(pa.low - pb.low) * a.root.scale.y;
+        let boneJump = 0;
+        for (let j = 0; j < Math.min(pa.bones.length, pb.bones.length); j++) boneJump = Math.max(boneJump, pa.bones[j].distanceTo(pb.bones[j]) * a.root.scale.y);
+        if (lowJump > limit) out.push({ kind: 'seam', t: +B.time.toFixed(2), id: (a.data && a.data.name) || '?', from: A.clip, to: B.clip, lowJump: +lowJump.toFixed(2), boneJump: +boneJump.toFixed(2) });
+      }
+    }
+    e.setPaused(false);
+    for (let k = 0; k < 4 && c.isPlaying(); k++) { c.skip(); await new Promise((r) => setTimeout(r, 700)); }
+    return out;
+  };
 
   function weightOf(mixer) {
     let w = 0;
@@ -80,7 +140,19 @@
       if (!since.has(key)) since.set(key, t);
       if (t - since.get(key) >= seconds && !since.has(key + '!')) { since.set(key + '!', t); sceneFlags.push({ ...flag(), onCamera: seenNow }); }
     };
+    // A screen faded (nearly) to black hides everything: the original hides cut keys behind its fades (1.1 ends in a
+    // fade, and Rynn's 1 m cut key at 59.98 s is inside it). The engine's fader when there is one, else any fixed
+    // full-window element that is almost opaque (a generic fade overlay).
+    const veiled = () => {
+      if (e.screenFader && typeof e.screenFader.opacity === 'number') return e.screenFader.opacity > 0.9;
+      for (const el of document.querySelectorAll('body > div')) {
+        const cs = getComputedStyle(el);
+        if (cs.position === 'fixed' && cs.display !== 'none' && +cs.opacity > 0.9 && el.offsetWidth >= innerWidth && el.offsetHeight >= innerHeight && /rgb\(0, 0, 0\)|#000/.test(cs.backgroundColor)) return true;
+      }
+      return false;
+    };
     const inShot = (root) => {
+      if (veiled()) return false;
       const p = root.getWorldPosition(root.position.clone()).setY(root.getWorldPosition(root.position.clone()).y + 0.8);
       const s2 = p.project(e.rendererManager.camera);
       return s2.z < 1 && Math.abs(s2.x) < 1.05 && Math.abs(s2.y) < 1.05;
@@ -116,9 +188,10 @@
           ((cp.actors.actors.find((x) => x.data && x.data.class === 'camera') || {}).data);
         const camCut = ((camData && camData.keys) || []).some((k) => Math.abs(k.time - nextCut.time) < 0.06 && k.curve === 'cut');
         const s2 = p.clone().setY(p.y + 1).project(e.rendererManager.camera);
-        const seen = s2.z < 1 && Math.abs(s2.x) < 1 && Math.abs(s2.y) < 1;
+        const seen = !veiled() && s2.z < 1 && Math.abs(s2.x) < 1 && Math.abs(s2.y) < 1;
         if (d > 0.3 && d < 50 && seen && !camCut) sceneFlags.push({ kind: 'onscreenjump', t, id: m.id, gap: +d.toFixed(2), clips: names.join(' | '), key: nextCut.time });
       }
+      continuity(m, a, t, names);
       // Foot slide ("moonwalk"): the planted foot (the lower one, hardly moving up or down) should stay where it is.
       if (!a.heldBy && a.root && m.mixer) {
         const feet = bonesOf(m.root).filter((b) => /foot|toe/i.test(b.name));
@@ -157,8 +230,85 @@
           const prop = !bones.length;
           hold(m.id + ':float', gap > (prop ? 0.15 : 0.35) && gap < 6, t, prop ? 0.2 : 0.5, () => ({ kind: 'float', t, id: m.id, gap: +gap.toFixed(2), clips: names.join(' | ') }));
           hold(m.id + ':sunk', gap < -0.25, t, 0.5, () => ({ kind: 'sunk', t, id: m.id, gap: +gap.toFixed(2), clips: names.join(' | ') }));
+          if (bones.length) skinChecks(m, a, t, names, hit.point.y);
         }
       }
+    }
+    // Skin, not bones: the lowest skinned vertex (every 3rd, 10 times a second per actor). Bones sit inside the body,
+    // so a lying body 0.3 m over the floor kept its bones under the float limit (owner, 22 Dec 2026: "the enemies are
+    // falling on the ground but then floating").
+    //  - hover: the lowest skin point more than 0.12 m over the ground for 0.5 s (standing, walking and lying all keep
+    //    some skin on the floor; only a jump or a flight leaves it that long, and those clips are named so);
+    //  - landfloat: it touched the ground (< 0.08 m) and then rose more than 0.2 m for 0.3 s (fell, then was lifted).
+    // Continuity (owner, 22 Dec 2026: "Rynn's movement should be consistent without any unexpected jumps and movements,
+    // like in the original game"): what the viewer sees move must come from the keys or the clips.
+    //  - motionjump: the body (its first bone) moves faster than 6 m/s and over 0.15 m in one frame after moving less
+    //    than a third of that the frame before, with the camera holding still (no camera cut), on camera;
+    //  - engineshift: the engine's own height correction (`lift`) changes more than 0.15 m within 1 s on camera while the
+    //    body stays in place: motion in neither the keys nor the clips (the ground fix lifting a body that fell, easing
+    //    up after a crouch).
+    const cont = new Map();
+    const camLast = { p: null, q: null, t: -1 };
+    function cameraCut(t) {
+      const cam = e.rendererManager.camera;
+      if (camLast.t === t) return camLast.cut;
+      const p = cam.getWorldPosition(cam.position.clone()), q = cam.getWorldQuaternion(cam.quaternion.clone());
+      let cut = false;
+      if (camLast.p) {
+        const dot = Math.min(1, Math.abs(camLast.q.x * q.x + camLast.q.y * q.y + camLast.q.z * q.z + camLast.q.w * q.w));
+        cut = camLast.p.distanceTo(p) > 1 || 2 * Math.acos(dot) * 180 / Math.PI > 15;
+      }
+      camLast.p = p; camLast.q = q; camLast.t = t; camLast.cut = cut;
+      return cut;
+    }
+    function continuity(m, a, t, names) {
+      if (!a.root || a.heldBy) return;
+      const cut = cameraCut(t);
+      const bones = bonesOf(m.root);
+      const pt = (bones[0] || a.root).getWorldPosition(a.root.position.clone());
+      const st = cont.get(m.id) || { p: null, t: -1, v: 0, h: 0, seen: false, lifts: [] };
+      cont.set(m.id, st);
+      if (st.p && t > st.t) {
+        const dt = t - st.t, d = Math.hypot(pt.x - st.p.x, pt.y - st.p.y, pt.z - st.p.z), v = d / dt;
+        // Seen in both frames: an actor arriving from where it waited out of shot is not a jump in view.
+        if (!cut && seenNow && st.seen && v > 6 && d > 0.15 && d < 20 && st.v < v / 3) sceneFlags.push({ kind: 'motionjump', t, id: m.id, gap: +d.toFixed(2), clips: names.join(' | '), onCamera: true });
+        st.v = v;
+        st.h = Math.hypot(pt.x - st.p.x, pt.z - st.p.z) / dt;
+      }
+      st.p = pt; st.t = t; st.seen = !!seenNow;
+      if (typeof a.lift === 'number') {
+        st.lifts.push([t, a.lift]);
+        while (st.lifts.length && t - st.lifts[0][0] > 1) st.lifts.shift();
+        // Only a body that stays in place (standing, kneeling, lying): one moving along keys follows the terrain under
+        // them on purpose (straight keys over hills; owner's 1.2a frame, Wave 6).
+        if (cut || st.h > 0.5 || !seenNow) st.lifts = [[t, a.lift]]; // (only a change the viewer watches)
+        let lo = Infinity, hi = -Infinity;
+        for (const [, l] of st.lifts) { lo = Math.min(lo, l); hi = Math.max(hi, l); }
+        hold(m.id + ':engineshift', seenNow && hi - lo > 0.15, t, 0, () => ({ kind: 'engineshift', t, id: m.id, gap: +(hi - lo).toFixed(2), clips: names.join(' | ') }));
+        if (hi - lo <= 0.15) since.delete(m.id + ':engineshift!');
+      }
+    }
+    const skinLast = new Map();
+    const AIR_CLIP = /jump|fly|hover|swim|leap|fall|thrown|launch/i;
+    function skinChecks(m, a, t, names, groundY) {
+      const st = skinLast.get(m.id) || { at: -1, touched: -1 };
+      if (t - st.at < 0.1 && t >= st.at) return;
+      st.at = t;
+      skinLast.set(m.id, st);
+      let low = Infinity;
+      const v = a.root.position.clone();
+      m.root.traverse((o) => {
+        if (!o.isSkinnedMesh || !o.visible) return;
+        const n = o.geometry.attributes.position.count;
+        for (let i = 0; i < n; i += 3) { o.getVertexPosition(i, v); v.applyMatrix4(o.matrixWorld); if (v.y < low) low = v.y; }
+      });
+      if (low === Infinity) return;
+      const gap = low - groundY;
+      const air = names.some((n) => AIR_CLIP.test(n));
+      if (gap < 0.08) st.touched = t;
+      hold(m.id + ':hover', !air && gap > 0.12 && gap < 6, t, 0.5, () => ({ kind: 'hover', t, id: m.id, gap: +gap.toFixed(2), clips: names.join(' | ') }));
+      hold(m.id + ':skinsunk', gap < -0.15, t, 0.3, () => ({ kind: 'skinsunk', t, id: m.id, gap: +gap.toFixed(2), clips: names.join(' | ') }));
+      hold(m.id + ':landfloat', !air && st.touched >= 0 && gap > 0.2 && gap < 6, t, 0.3, () => ({ kind: 'landfloat', t, id: m.id, gap: +gap.toFixed(2), clips: names.join(' | '), touchedAt: +st.touched.toFixed(2) }));
     }
     const footLast = new Map();
     const prev = new Map(); // id -> Map(bone uuid -> quaternion)
