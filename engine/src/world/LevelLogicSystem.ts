@@ -162,6 +162,8 @@ export interface LogicHooks {
   playSound(file: string): void;
   /** A message reached an enemy (from a pickup, timer, waypoint...): it wakes, and "Move to WayPoint" moves it. */
   enemyMessage?(entityId: string, msg: number): void;
+  /** A Fader (class 0x88) starts its cycle (seconds; hold -1 = until triggered again), or a held one is released. */
+  fade?(spec: { color: string; fadeIn: number; hold: number; fadeOut: number } | 'release'): void;
 }
 
 /** Saved with the game and kept while Rynn visits another level (the book) and comes back. */
@@ -636,6 +638,9 @@ export class LevelLogicSystem {
         if (f && !f.broken && f.timer <= 0) f.timer = f.delay;
         break;
       }
+      case 'fader':
+        this.startFader(node, msg);
+        break;
       default:
         break;
     }
@@ -1114,6 +1119,38 @@ export class LevelLogicSystem {
   private field(node: LogicNode, name: string): unknown {
     if (node.fields && name in node.fields) return node.fields[name];
     return this.classes[node.class]?.fields?.[name];
+  }
+
+  /**
+   * Fader: any message starts its cycle; "off" (4098, as the backstory's second fader gets it 1.3 s after "on") lets a
+   * fader held "until triggered" clear. Fields and defaults from the class (fade in 2 s, held -1, fade out 2 s).
+   */
+  private startFader(node: LogicNode, msg: number): void {
+    if (msg === MSG_PLATE_RELEASE) {
+      this.hooks.fade?.('release');
+      return;
+    }
+    const c = this.field(node, 'Color');
+    const color = typeof c === 'string' ? c : typeof c === 'number' ? `#${c.toString(16).padStart(6, '0')}` : '#000000';
+    this.hooks.fade?.({
+      color,
+      fadeIn: Math.max(0, this.num(node, 'Fade In Time (s)', 2)),
+      hold: this.num(node, 'Faded Time (-1.0s = trigger)', -1),
+      fadeOut: Math.max(0, this.num(node, 'Fade Out Time (s)', 2)),
+    });
+  }
+
+  /** A scene sent message `msg` to level object `id` (only faders act on it for now). */
+  sceneMessage(id: number, msg: number): void {
+    const node = this.nodes.get(id);
+    if (node?.kind === 'fader') this.startFader(node, msg);
+  }
+
+  /** Faders with Start Mode 0 run as the level starts (the opening fade from black). */
+  startLevelFaders(): void {
+    for (const node of this.nodes.values()) {
+      if (node.kind === 'fader' && this.num(node, 'Start Mode', 1) === 0) this.startFader(node, 0);
+    }
   }
 
   private num(node: LogicNode, name: string, fallback: number): number {

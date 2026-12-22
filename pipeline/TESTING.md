@@ -195,6 +195,21 @@ Checks look for the whole family, not only the case seen (owner: "find *similar*
 `posewatch.js` watches every animated character in gameplay and scenes for any weight dip and any unexplained pose
 jump, whatever caused it. Update checks and this file on your own when a new kind turns up (owner, 22 Dec 2026).
 Never edit engine code while a browser test runs: the dev page reloads and the run is lost (happened three times).
+Scene review against the original video (owner, 22 Dec 2026, from the 1.1 review; every rule here came from a miss):
+- **Align by cuts, never by guesswork.** Find the camera cuts in the video (frame difference over 0.1 s steps) and
+  match them to the scene file's `cut` camera keys; the offset between them is the only valid one. (A guessed +65 s
+  offset produced a false "2 s drift" claim; the cuts showed 64.4 s, constant.)
+- **Same frame shape.** YouTube in cinema mode (`t`), and our view resized to the video's aspect ratio before
+  comparing framing. (A near-square pane cropped the lantern post: a false "missing prop".)
+- **Every actor, not only Rynn.** Enemies, villagers and props get the same pass: attacks, recoils, deaths, falls,
+  pop-in, positions. The owner asked "what about the enemies?" because the first pass only looked at Rynn.
+- **A "does this look natural" pass on every frame pair:** arms near a T-pose, limbs snapping, sliding feet, bodies
+  floating or sunk, characters appearing from nothing, a character too near or too far from the camera compared
+  with the video, fades at the start and end.
+- **Prove before listing.** A difference goes into a report only after the data or a measurement confirms it (three
+  of the first seven 1.1 "findings" were wrong: drift, missing post, Delon's arms).
+- **Every confirmed difference gets a file-only check** in `posewatch.js` / `runall` (see the next rule).
+
 Game files first, video second (owner, 22 Dec 2026): every difference found against the video gets a check that
 finds it from the game files alone (what the scene / class data says must happen, compared with what the engine
 does), so the next one of its kind needs no video.

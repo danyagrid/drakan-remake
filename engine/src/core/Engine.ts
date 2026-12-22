@@ -27,6 +27,7 @@ import { CollisionWorld } from '../world/CollisionWorld';
 import { EasterEggManager } from '../world/EasterEggs';
 import { WorldManager } from '../world/WorldManager';
 import { ScenePlayer, type SceneData } from '../cutscene/ScenePlayer';
+import { ScreenFader } from '../cutscene/ScreenFader';
 import { KeyLegendOverlay } from '../ui/KeyLegend';
 import { parseLadders } from '../gameplay/Ladders';
 import { CHEAT_KEYS, Cheats, cheatsAllowed } from '../dev/Cheats';
@@ -148,6 +149,8 @@ export class Engine {
   private readonly interactableSystem: InteractableSystem;
   /** The level's own scripting (logic.json): movers, timers, counters, plates, locks, collapsing floors. */
   private readonly levelLogic: LevelLogicSystem;
+  /** The original's Fader objects: scenes end in black and open from it (1.1 -> 1.2a). */
+  private readonly screenFader: ScreenFader;
   /** Lock Code of each key class (classes.json), so a lock knows its key. */
   private keyLockCodes = new Map<string, number>();
   /** A level Rynn left for a short visit (Ruined Village -> the book) and comes back to as she left it. */
@@ -255,6 +258,7 @@ export class Engine {
       this.audioManager,
       this.eventBus,
     );
+    this.screenFader = new ScreenFader(elements.hudRoot.parentElement ?? document.body);
     this.levelLogic = new LevelLogicSystem(this.collisionWorld, {
       playScene: (id) => void this.playScene(id),
       setDoorOpen: (id, open) => this.interactableSystem.setDoorOpenById(id, open),
@@ -267,6 +271,7 @@ export class Engine {
       toast: (message) => this.hud.showToast(message, 2.5),
       playSound: (file) => this.audioManager.playVoice(file, 0.8),
       enemyMessage: (id, msg) => this.enemyManager.receiveMessage(id, msg),
+      fade: (spec) => (spec === 'release' ? this.screenFader.release() : this.screenFader.start(spec)),
     });
     this.interactableSystem.setTriggerGate((id) => this.levelLogic.isTriggerEnabled(id));
     // Scripted waypoints (a Wartok waving others over, pounding a boulder loose) send their messages into the logic.
@@ -625,6 +630,7 @@ export class Engine {
             this.collisionWorld.raycast(groundFrom, DOWN, 15, groundHit);
             return groundHit.hit ? groundHit.point.y : null;
           },
+          (objectId, msg) => this.levelLogic.sceneMessage(objectId, msg),
         );
         await actors.load(this.assetProvider, data);
         // A scene actor is the level object itself in the original (its door, its club, the Scavenger): the level's
@@ -856,6 +862,7 @@ export class Engine {
 
     this.deathOverlayTimer = -1;
     this.cutscenePlayer.dispose();
+    this.screenFader.dispose();
     this.keyLegend.dispose();
     this.questTracker.dispose();
     this.combatSystem.dispose();
@@ -1029,6 +1036,7 @@ export class Engine {
         await this.assetProvider.loadJson<{ nodes?: [] }>(`levels/${levelId}/logic.json`),
         world.spawnedEntities,
       );
+      this.screenFader.clear();
       // Back from a short visit (the book): the level as Rynn left it, with what she carries now.
       const stashed = keepInventory && !save ? this.levelStash.get(levelId) : undefined;
       if (stashed) {
@@ -1113,6 +1121,7 @@ export class Engine {
     } finally {
       this.loadingScreen.hide();
     }
+    this.levelLogic.startLevelFaders(); // Start Mode 0 faders: the level opens from black as it is first seen
 
     // The story opening plays once: not again when coming back to a finished level.
     // A level that is only its opening and an exit back (the book) always plays it: it is the only way out.
@@ -1435,6 +1444,7 @@ export class Engine {
   private render(alpha: number, frameDt: number): void {
     if (!this.loop.isPaused()) {
       this.flightMode.updateAlways(frameDt);
+      this.screenFader.update(frameDt);
       this.easterEggs.update(frameDt);
       this.animationSystem.update(frameDt);
       if (this.deathOverlayTimer > 0) {

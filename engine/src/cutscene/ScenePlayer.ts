@@ -54,6 +54,8 @@ interface SceneEvent {
   attachTo?: number;
   channel?: number;
   joint?: string;
+  /** A message to the level object this actor stands for (a fader, a timer...). */
+  message?: number;
 }
 
 interface SceneActorData {
@@ -191,6 +193,8 @@ export class ScenePlayer {
     private readonly keepIn: THREE.Group | null = null,
     /** Height of the floor below a point (searching down a few metres), or null: keeps people on the ground. */
     private readonly groundAt: ((x: number, y: number, z: number) => number | null) | null = null,
+    /** Delivers a scene's message to the level object an actor stands for. */
+    private readonly sendMessage: ((objectId: number, msg: number) => void) | null = null,
   ) {}
 
   /** Where an actor of this class stands at the end of the scene: its last key. */
@@ -291,6 +295,9 @@ export class ScenePlayer {
       }
       if (typeof e.attachTo === 'number') {
         this.attach(a, e);
+      }
+      if (typeof e.message === 'number' && typeof a.data.object === 'number' && dt > 0) {
+        this.sendMessage?.(a.data.object, e.message); // not while a skipped scene is wound to its end (dt 0)
       }
     }
     const keys = a.data.keys ?? [];

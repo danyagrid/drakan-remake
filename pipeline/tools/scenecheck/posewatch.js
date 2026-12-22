@@ -15,6 +15,9 @@
 //       the switch (a finished clip held under all later ones: Rynn's root flipped 180 degrees in 1.1);
 //     - float / sunk: a character's lowest bone more than 0.35 m above, or 0.25 m below, the ground under it for
 //       over 0.5 s (Rynn lay 0.9 m up in the air after her fall in 1.1). Riders, flyers and held props are skipped.
+//     - onscreenjump: an actor's `cut` position key moves it more than 0.3 m while the camera is on it and does not cut
+//       at the same moment: a visible teleport. A cut key off camera is how the original repositions actors (Heuge Y2
+//       1.44 m in 1.1, unseen), so only on-camera ones count. 1.1 review, 22 Dec 2026.
 // Result: window.__poseWatchOut = { frames, dips: [...], jumps: [...], scene: [...], summary }.
 (() => {
   const DIP = 0.98;       // total weight below this counts as a dip
@@ -90,6 +93,20 @@
             act.getEffectiveWeight() > 0.05 && cn !== body.clip && t - body.time > 2;
           hold(m.id + ':stale:' + cn, stale, t, 0, () => ({ kind: 'stale', t, id: m.id, clip: cn, weight: +act.getEffectiveWeight().toFixed(2), body: body.clip }));
         }
+      }
+      const keys = (a.data && a.data.keys) || [];
+      const nextCut = keys.find((k) => k.curve === 'cut' && k.time > t && k.time - t < 0.05 && k.position);
+      if (nextCut && a.root && a.visible !== false && !since.has(m.id + ':kd' + nextCut.time)) {
+        since.set(m.id + ':kd' + nextCut.time, t);
+        const p = a.root.getWorldPosition(a.root.position.clone());
+        const d = Math.hypot(p.x - nextCut.position[0], p.z - nextCut.position[2]);
+        const cp = e.cutscenePlayer, track = cp.activeTrack || {};
+        const camData = (track.actors || []).find((x) => x.class === 'camera') ||
+          ((cp.actors.actors.find((x) => x.data && x.data.class === 'camera') || {}).data);
+        const camCut = ((camData && camData.keys) || []).some((k) => Math.abs(k.time - nextCut.time) < 0.06 && k.curve === 'cut');
+        const s2 = p.clone().setY(p.y + 1).project(e.rendererManager.camera);
+        const seen = s2.z < 1 && Math.abs(s2.x) < 1 && Math.abs(s2.y) < 1;
+        if (d > 0.3 && d < 50 && seen && !camCut) sceneFlags.push({ kind: 'onscreenjump', t, id: m.id, gap: +d.toFixed(2), clips: names.join(' | '), key: nextCut.time });
       }
       if (col && !a.heldBy && a.root) {
         let min = Infinity;
