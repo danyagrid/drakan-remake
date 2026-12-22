@@ -330,7 +330,10 @@ export class ScenePlayer {
     if (this.groundAt && a.root && a.standFoot > 0 && !a.heldBy && a.body) {
       const p = a.root.position;
       if (travel) {
-        const ground = this.groundAt(p.x, p.y + 2, p.z);
+        // Searched from just above where the feet are now (not from the keyed origin): a slope that rises more than
+        // the search height above the keys no longer hides the ground (1.2a Heuge Y3/Y4 sank uphill; Wave 6 A6).
+        const feetNow = p.y - a.standFoot + (a.liftSet ? a.lift : 0);
+        const ground = this.groundAt(p.x, feetNow + TRAVEL_SEARCH_UP, p.z);
         want = ground === null ? a.lift : ground - (p.y - a.standFoot);
       } else if (GROUNDED.test(a.body.getClip().name)) {
         const ground = this.groundAt(p.x, p.y + 0.3, p.z);
@@ -355,6 +358,13 @@ export class ScenePlayer {
       }
     }
     // The first frame takes the lift at once; later changes ease in, so a clip change never pops the body up or down.
+    // While travelling over terrain the feet follow the ground exactly (small, continuous changes); only a larger jump
+    // (the travel just started, or a ledge) eases in.
+    if (travel && a.liftSet && Math.abs(want - a.lift) <= TRAVEL_FOLLOW_MAX * dt) {
+      a.lift = want;
+      if (a.root) a.root.position.y += a.lift;
+      return;
+    }
     const step = (travel ? 4 * LIFT_SPEED : LIFT_SPEED) * dt;
     a.lift = a.liftSet ? a.lift + Math.max(-step, Math.min(step, want - a.lift)) : want;
     a.liftSet = true;
@@ -637,6 +647,8 @@ const ONGROUND = /rynn|delon|julian|heuge|huege|wartok|wartock|villager|slave|kn
 /** Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height. */
 const GROUNDED = /idle|walk|run|ready|wait|crch|combat|stand|step|strafe|listen|talk|attack|handed|slash|swing|block|hit|recoil|dodge|duck|taunt|roar|wp|signal/i;
 const LIFT_SPEED = 2; // m/s: a lift eases in instead of popping
+const TRAVEL_SEARCH_UP = 1.5; // m above the current feet where a travelling actor's floor search starts
+const TRAVEL_FOLLOW_MAX = 12; // m/s: a travelling actor's feet follow the ground exactly up to this vertical speed
 const MAX_LIFT = 0.8;
 /** Farthest a clipless person is moved onto the floor (more: no floor under it, keep the keys). */
 const MAX_SNAP_CLIPLESS = 6;
