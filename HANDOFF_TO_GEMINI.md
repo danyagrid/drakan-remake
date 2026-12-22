@@ -6,6 +6,13 @@ earlier: H9 `0761c89`, H8 `921a1f7`, H7 `c8c65b3`, H6 `bcfe196`; read any with `
 H10 = H9 plus part 6: A2, A4, A5 settled from the class library, checkpoint after a load, no pickups through walls or
 unbroken barrels, P5 regression suite and P6 release check. Committed locally, not pushed until the owner says so.)
 
+**H10 addendum, part 7 (`5d7cea3`, 22 Dec 2026):** scene drops onto lower ground are taken at once up to 2 m at every
+frame rate (A16: fpsdiff 0 in 1.1, 1.3, awakening, book 1b; 1.2a keeps 4 differences, all off screen); standing on a
+walkable slope no longer creeps downhill (F3 was this, not hits; `CollisionWorld.ts`); `leak.js` wall-leak scan 295
+walks, 0 crossings (A15); scene checkers pause the game loop (deterministic). Still open: awakening Rynn 0.47 m under
+the floor at 50.8-51.9 s (clip `1_6f`, vertical accumulate from frame 0, blend 0; looks like its start crouch is
+counted twice: root drops 0.41 m at the switch). Details: plans file "part 7". Pushed with the owner's OK.
+
 > ## ⚠ Bugs in your area, please fix (owner: "you can mention gemini bugs in the handoff")
 > 1. **REGRESSION, T-pose blend after every standing swing** (`engine/src/render/AnimationSystem.ts`). Attack, hit,
 >    dodge and lunge clips are `LoopOnce` with `clampWhenFinished = false`. Since the timing pass (b92c74c) each swing
@@ -191,6 +198,15 @@ pushed.
 2. **A12:** fixed without a retarget (exact keys). Owner: a frame check of Julian in 1.3 against the video (V2).
 3. **A14 / C3:** retarget the 50-joint air-death clips to Rynn's 33 joints (exporter), or keep the state only?
 4. **C3:** add the named-clip call so crouch, flips and sheathe can play.
+5. **Questions the owner passed to you (owner: "you can ask gemini in your handoff to gemini. Honestly, I don't know"):**
+   - `pipeline/exporter/Netzwerk - Verknüpfung.lnk`: an untracked Windows shortcut, not made by Claude and never opened
+     or committed. Is it yours? If not needed, the owner can remove it (Claude does not delete files it did not make).
+   - Video checks V1-V8, plus scene 1.1 at 46 s: Rynn's distance to the camera (the data does not settle the
+     root-motion rule: 16 intervals, 8 fit the exported travel, 5 none, 3 flipped). Who checks the original video?
+   - F2 (dismount key ignored once right after mounting): keep hunting it, or park it? Cause not found; 6/6 by hand.
+   - Commit `.claude/settings.json` and Claude's stop-checklist hook (`.claude/hooks/`)? They are untracked; `.claude/`
+     also holds Claude's private memory, which must stay out of git.
+   - Version bump after Wave 6 (your area: versioning).
 
 ## 8. Remaining Work and All Open Bugs
 
