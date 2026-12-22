@@ -411,6 +411,11 @@ export class ScenePlayer {
         if (ground !== null && low !== null) {
           const gap = low - ground;
           if (gap > 0 && gap < MAX_FALL_SETTLE) want = -gap;
+          // Up again only for a body standing after the drop (a clip that is not a fall, death or lying one): the drop of a
+          // vertical-accumulate crouch is kept as a fall height when the next clip starts, and 1.2a Heuge P2 stood in
+          // "ready" with his feet 0.27 m under the ground after "duck", then jumped 0.33 m out at "attacklow". The
+          // original never stands a body below the floor; measured from the live pose, the rise follows the blend.
+          else if (gap < 0 && gap > -MAX_LIFT && !DOWN.test(a.body.getClip().name)) want = -gap;
           // Follows the pose directly (it changes smoothly with the clip): easing would let the body sink first.
           if (a.liftSet && Math.abs(want - a.lift) <= TRAVEL_FOLLOW_MAX * dt) {
             a.lift = want;
@@ -606,9 +611,14 @@ export class ScenePlayer {
     if (body !== a.lastBody && bone) {
       // The clip before ended with a vertical "accumulate" (a fall): the next one starts at the height it reached.
       const prev = a.lastBody ? a.modesOf.get(a.lastBody) ?? [] : [];
+      const fallBefore = a.fallY;
       a.fallY = prev[1] === 'accumulate' && a.lastBody && !a.heldBy
         ? (a.lastRoot.y - sampleRoot(a.lastBody, bone, 0, _v2).y) * (a.root?.scale.y ?? 1)
         : 0;
+      // The fall height and the floor lift are one height: when the fall height changes with the clip, the lift takes
+      // the difference in the same frame and then eases as usual (1.2a Heuge P2 jumped 0.25 m at "attacklow": the
+      // 0.28 m crouch height of "duck" vanished at once while the lift that had stood him on the floor eased out).
+      if (a.liftSet) a.lift += fallBefore - a.fallY;
     }
     const modes = body ? a.modesOf.get(body) ?? [] : [];
     if (!bone || !body || !a.root || !modes.some((m) => m === 'ignore' || m === 'accumulate')) {

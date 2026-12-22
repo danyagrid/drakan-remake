@@ -507,3 +507,15 @@ Older history: `git log` and `git show 4cc9fc9:pipeline/PLANS_AND_FIXES.md`.
   17.39 s: Rynn's key after her fall is at floor level (0.05 m), i.e. the original settles fallen bodies at run time.
   Settling depth is not in the data files: ours keeps the gravity minimum; the ~0.2 frame residual at 1.1 45.74 s
   needs the original binary (clean-room), not a constant.
+
+## Flying Wartoks and the air scan (22 Dec 2026, 78ac607)
+- Owner: "your Wartoks are flying? They aren't magical", "wartok with the spear killing a man is flyer".
+- New check `airscan.js` (every actor, every 0.2 s, lowest skin point vs the ground under it, in-picture state).
+- Fixed: 1.2a Heuge P2 spear thrust (attacklow raises its root 0.5 m; feet were 0.42 m up, now <= 0.2 m; video 157.75-158.25 s shows the feet planted).
+- Fixed: 1.2a Heuge P2 sank 0.27 m into the ground after "duck" (its vertical-accumulate crouch was kept as a fall height) and jumped 0.33 m out at "attacklow"; now feet on the floor throughout, largest one-frame step 0.075 m.
+- Fixed: 1.2a Heuge Y4 walking 3-12 m in the air (clip travel ignored because of a small vertical-accumulate fall offset).
+- Fixed: 1.2a Heuge Y3 hanging 3 m over a slope (feet followed the ground only up to 12 m/s vertical).
+- Authored, kept: awakening Rynn 3 m up at 107.7-115.6 s (an original cut key raises her 3.08 m, then she comes down in steps by 118.6 s: the bonding levitation; video time still to confirm).
+- Open, listed: 1.2a Fvillager1 keyed 0.84 m over open ground at 30-47 s (no collision or drawn prop under her; original frame inconclusive); Julian 0.94 m at the scene's last 0.4 s (no clip); one-sample 0.3-0.7 m peaks in 16 m/s run clips (stride flight phase).
+- For Gemini (render/skins, not ours): a white rabbit stands in 1.2a at 31-33 s where the original has none; the Crimson Knight is gold in ours, blue in the original.
+- Julian's two heads (owner: "Scene 1.3"): all 15 shot midpoints, five video-aligned frames and gameplay after 1.3 show one head; need the owner's time or a screenshot.
