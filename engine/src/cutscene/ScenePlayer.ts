@@ -392,11 +392,15 @@ export class ScenePlayer {
         // during "deathrear" (its pose reaches 1.06 m below the origin mid-fall, 0.73 m at its end) and popped up 0.3 m
         // when "deathidle" (0.44 m) followed with no blend (owner: "falling on the ground but then floating"; the
         // video shows them lying on the ground). Measured from the pose, the floor contact runs on across clips.
+        // Only ever down, as gravity: the original lets part of a falling body dip into the ground (1.1 at 44.06 s the
+        // Wartok's jaw touches the floor mid-fall; lifting him by his lowest vertex held his head 0.33 m up and put the
+        // camera inside him at 45.74 s), while a body the clip leaves above the floor ("deathidle" lies 0.29 m up as
+        // keyed) comes down onto it.
         const ground = this.groundAt(p.x, p.y + 0.3, p.z);
         const low = ground === null ? null : lowestSkinY(a.root);
         if (ground !== null && low !== null) {
           const gap = low - ground;
-          if (Math.abs(gap) < MAX_LIFT) want = -gap;
+          if (gap > 0 && gap < MAX_LIFT) want = -gap;
           // Follows the pose directly (it changes smoothly with the clip): easing would let the body sink first.
           if (a.liftSet && Math.abs(want - a.lift) <= TRAVEL_FOLLOW_MAX * dt) {
             a.lift = want;

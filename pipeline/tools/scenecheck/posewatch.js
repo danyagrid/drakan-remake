@@ -19,6 +19,10 @@
 //       on something. Owner, 22 Dec 2026: "the sprites are still flying around".
 //     - footslide: the planted foot slides more than 0.8 m/s for 0.25 s (moonwalk: a walk cycle out of step with the
 //       speed the keys move the actor). Owner, 22 Dec 2026: "you can also try to fix moon walk".
+//     - antigravity: the lowest skin point rises > 0.2 m within 0.5 s with no jump/flight/magic clip, no lifting key and
+//       no holder (gravity: anything else is a suspect, then judged against the original).
+//     - camclip: an actor's vertices cut by the camera's near plane, or the camera inside its bounds ("the camera going
+//       through them"); gap = share of clipped vertices.
 //     - skinsunk: the lowest skin point more than 0.15 m under the floor for 0.3 s (bones stay above it longer).
 //     - seams (__seamCheck, files only, no playing): a body clip change the scene gives no blend must not move the
 //       pose more than 0.15 m (lowest skin point). Owner: "imagine you hadn't had the video access".
@@ -288,8 +292,40 @@
         if (hi - lo <= 0.15) since.delete(m.id + ':engineshift!');
       }
     }
+    // Camera clipping (owner, 22 Dec 2026: "the camera going through them"): any drawn vertex of an actor that lies in
+    // the camera's view but nearer than the near plane (+5 cm) is cut open on screen; a camera inside an actor's
+    // bounding box is inside the body. Flagged after 0.1 s, with the share of clipped vertices.
+    let _cv = null;
+    function camClip(m, a, t, names) {
+      if (veiled()) return;
+      const cam = e.rendererManager.camera;
+      _cv = _cv || cam.position.clone();
+      cam.updateMatrixWorld();
+      const view = cam.matrixWorldInverse;
+      const near = cam.near + 0.05;
+      const tanY = Math.tan((cam.fov || 60) * Math.PI / 360), tanX = tanY * (cam.aspect || 1);
+      let clipped = 0, total = 0, inside = false;
+      const box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+      m.root.traverse((o) => {
+        if (!o.isSkinnedMesh || !o.visible) return;
+        const n = o.geometry.attributes.position.count;
+        for (let i = 0; i < n; i += 3) {
+          o.getVertexPosition(i, _cv); _cv.applyMatrix4(o.matrixWorld);
+          const w = [_cv.x, _cv.y, _cv.z];
+          for (let k = 0; k < 3; k++) { if (w[k] < box.min[k]) box.min[k] = w[k]; if (w[k] > box.max[k]) box.max[k] = w[k]; }
+          _cv.applyMatrix4(view);
+          total++;
+          const d = -_cv.z;
+          if (d > -0.3 && d < near && Math.abs(_cv.x) < tanX * near + 0.3 && Math.abs(_cv.y) < tanY * near + 0.3) clipped++;
+        }
+      });
+      const cp = cam.getWorldPosition(_cv);
+      inside = cp.x > box.min[0] && cp.x < box.max[0] && cp.y > box.min[1] && cp.y < box.max[1] && cp.z > box.min[2] && cp.z < box.max[2];
+      hold(m.id + ':camclip', clipped > 0 || inside, t, 0.1, () => ({ kind: 'camclip', t, id: m.id, gap: total ? +(clipped / total).toFixed(2) : 0, inside, clips: names.join(' | ') }));
+    }
     const skinLast = new Map();
     const AIR_CLIP = /jump|fly|hover|swim|leap|fall|thrown|launch/i;
+    const MAGIC_CLIP = /magic|spell|cast|levitat|float|teleport|summon|soul|spirit/i;
     function skinChecks(m, a, t, names, groundY) {
       const st = skinLast.get(m.id) || { at: -1, touched: -1 };
       if (t - st.at < 0.1 && t >= st.at) return;
@@ -303,9 +339,22 @@
         for (let i = 0; i < n; i += 3) { o.getVertexPosition(i, v); v.applyMatrix4(o.matrixWorld); if (v.y < low) low = v.y; }
       });
       if (low === Infinity) return;
+      camClip(m, a, t, names);
       const gap = low - groundY;
       const air = names.some((n) => AIR_CLIP.test(n));
       if (gap < 0.08) st.touched = t;
+      // Gravity (owner, 22 Dec 2026: "that's how gravity works in real life too ... unless it's magical, should be
+      // considered as suspicious"): the lowest skin point rising more than 0.2 m within 0.5 s while no jump, flight or
+      // magic clip plays, no key lifts the actor (keyed height) and nobody holds it. A suspect, not a verdict: the
+      // original (files, then video at the same time) decides, and where it does the same, ours stays as it is.
+      const keyedY = a.root.position.y - (a.lift || 0) - (a.fallY || 0) - (a.drift ? a.drift.y : 0);
+      st.hist = (st.hist || []).filter((h) => t - h[0] <= 0.5 && t >= h[0]);
+      st.hist.push([t, low, keyedY]);
+      const h0 = st.hist[0];
+      const magic = names.some((n) => AIR_CLIP.test(n) || MAGIC_CLIP.test(n)) || /magic|spell|soul|spirit|ghost/i.test(m.id);
+      const rise = low - h0[1], keyRise = keyedY - h0[2];
+      hold(m.id + ':antigravity', !magic && !a.heldBy && rise > 0.2 && keyRise < rise - 0.15, t, 0, () => ({ kind: 'antigravity', t, id: m.id, gap: +rise.toFixed(2), clips: names.join(' | '), keyRise: +keyRise.toFixed(2) }));
+      if (rise <= 0.2) since.delete(m.id + ':antigravity!');
       hold(m.id + ':hover', !air && gap > 0.12 && gap < 6, t, 0.5, () => ({ kind: 'hover', t, id: m.id, gap: +gap.toFixed(2), clips: names.join(' | ') }));
       hold(m.id + ':skinsunk', gap < -0.15, t, 0.3, () => ({ kind: 'skinsunk', t, id: m.id, gap: +gap.toFixed(2), clips: names.join(' | ') }));
       hold(m.id + ':landfloat', !air && st.touched >= 0 && gap > 0.2 && gap < 6, t, 0.3, () => ({ kind: 'landfloat', t, id: m.id, gap: +gap.toFixed(2), clips: names.join(' | '), touchedAt: +st.touched.toFixed(2) }));
