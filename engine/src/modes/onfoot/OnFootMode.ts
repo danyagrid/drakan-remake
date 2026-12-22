@@ -113,8 +113,9 @@ export class OnFootMode implements IControlMode {
   private pendingFallImpactSpeed = 0;
   /**
    * Falling faster than the original's "Fall Death Speed": the landing will kill her, and as in the original she can
-   * no longer steer. The original plays its air-death clips here (exported as sky_plunge_start / _loop / _impact);
-   * `onFatalFall` is the hook for them once AnimationSystem can play a named full-body clip (Gemini, C3).
+   * no longer steer. The original plays its air-death clips here (airdeathstart / loop / impact); they are made for a
+   * 50-joint skeleton, not Rynn's 33, so they need retargeting first. `onFatalFall` is the hook for them, once they
+   * exist and AnimationSystem can play a named full-body clip (Gemini, C3).
    */
   private fatalFall = false;
   onFatalFall: ((phase: 'start' | 'impact') => void) | null = null;
