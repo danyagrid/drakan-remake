@@ -795,6 +795,14 @@ export class Engine {
       rotationY: Number.isFinite(game.player.rotationY) ? game.player.rotationY : 0,
     });
     this._lastGround.valid = false;
+    // The loaded place is where a death goes on from until a newer checkpoint is taken (it was none: dying in the
+    // first seconds after a load restarted the level and lost what the save restored). Saves hold firm ground.
+    this.checkpoint.valid = true;
+    this.checkpoint.position[0] = game.player.position[0];
+    this.checkpoint.position[1] = game.player.position[1] + 0.05;
+    this.checkpoint.position[2] = game.player.position[2];
+    this.checkpoint.rotationY = Number.isFinite(game.player.rotationY) ? game.player.rotationY : 0;
+    this.checkpointTimer = 0;
     if (game.arokh && this.flightMode.hasArokh()) {
       this.flightMode.applySaveState(game.arokh);
     }

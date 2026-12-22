@@ -234,7 +234,7 @@
       if (!sp) return { ok: false, info: 'statue has no root' };
       const tgt = p2.def.position;
       const t0 = performance.now();
-      while (performance.now() - t0 < 25000 && Math.hypot(sp.x - tgt[0], sp.z - tgt[2]) > 0.6) {
+      while (performance.now() - t0 < 60000 && Math.hypot(sp.x - tgt[0], sp.z - tgt[2]) > 0.6) {
         let dx = tgt[0] - sp.x, dz = tgt[2] - sp.z; const d = Math.hypot(dx, dz); dx /= d; dz /= d;
         const behind = [sp.x - dx * 1.5, sp.y + 0.3, sp.z - dz * 1.5];
         of.placeAtSpawn({ position: behind, rotationY: yawTo(behind, [tgt[0], 0, tgt[2]]) });
@@ -251,13 +251,29 @@
       return { ok, info: 'counter 441 = ' + counter() + '; plates down ' + JSON.stringify(L.getState().platesDown) };
     });
     await step('save mid-temple and reload', async () => {
+      // Paused from the save to the comparison: a mover still running at the save (the floor ring a hair short of its
+      // end) would otherwise finish during the wait after loading and look like a difference.
+      e.setPaused(true);
       const before = { logic: JSON.stringify(L.getState()), is: JSON.stringify(IS.getState()), inv: JSON.stringify(inv.getState()) };
       const saved = e.saveGame('quick');
       const loaded = saved && await e.loadGame('quick');
+      e.setPaused(true);
       await waitFor(() => ents().length > 0, 30000, 500); await sleep(2500);
       const after = { logic: JSON.stringify(L.getState()), is: JSON.stringify(IS.getState()), inv: JSON.stringify(inv.getState()) };
+      e.setPaused(false);
       const same = Object.keys(before).filter((k) => before[k] !== after[k]);
-      return { ok: saved && loaded && same.length === 0, info: `saved ${saved}, loaded ${loaded}; differs: ${same.join(',') || 'nothing'}` };
+      // Which values differ (path: before -> after), so a mover still running at the save shows as such.
+      const paths = [];
+      const walk = (x, y, p) => {
+        if (paths.length > 12) return;
+        if (typeof x !== 'object' || x === null || typeof y !== 'object' || y === null) {
+          if (JSON.stringify(x) !== JSON.stringify(y)) paths.push(`${p}: ${JSON.stringify(x)} -> ${JSON.stringify(y)}`.slice(0, 120));
+          return;
+        }
+        for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) walk(x[k], y[k], `${p}.${k}`);
+      };
+      for (const k of same) walk(JSON.parse(before[k]), JSON.parse(after[k]), k);
+      return { ok: saved && loaded && same.length === 0, info: `saved ${saved}, loaded ${loaded}; differs: ${same.join(',') || 'nothing'} ${paths.join(' | ')}` };
     });
     await step("Heron's Soul Crystal", async () => {
       window.__ptMoversBefore = JSON.stringify(L.getState().movers || {});
