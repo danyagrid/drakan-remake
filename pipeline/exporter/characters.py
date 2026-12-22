@@ -201,6 +201,9 @@ def in_place(keys):
             for t, p, *rest in keys]
 
 
+RAW_LOW_SAMPLES = 9  # fixed times per scene clip for its lowest point (start, end and 7 between)
+
+
 def lowest_point(joints, verts, weights, clip, at):
     """Height (LU) of the lowest skinned vertex at one time of a clip."""
     world = []
@@ -258,6 +261,13 @@ class Character:
             self.clips = {k: c for k, c in clips.items() if len(c["tracks"]) == len(self.joints) and all(c["tracks"])}
             self.missing = sorted(set(clips) - set(self.clips))
             self.low, self.foot, self.weapon_joint = {}, 0.0, None
+            # Lowest drawn vertex of each scene clip (LU below the model origin, at RAW_LOW_SAMPLES fixed times): lets
+            # the engine set people on the floor by their real pose, the same at any frame rate (Wave 6 A7).
+            drawn = drawn_vertices(model)
+            verts, weights = [model.verts[i] for i in drawn], [self.weights[i] for i in drawn]
+            self.raw_low = {name: min(lowest_point(self.joints, verts, weights, clip, clip["duration"] * i / (RAW_LOW_SAMPLES - 1))
+                                      for i in range(RAW_LOW_SAMPLES))
+                            for name, clip in self.clips.items()} if verts else {}
             return
         for name, field in names.items():
             field, n = field if isinstance(field, tuple) else (field, 0)
@@ -331,4 +341,5 @@ class Character:
             for c, j in enumerate(self.channels):
                 frame = [(-r[0], r[1], -r[2]) for r in self.joints[j][2]]
                 extra.append({"name": "channel_%d" % c, "parent": j, "rotation": list(quaternion(frame))})
-        return {"nodes": nodes, "extra": extra, "clips": clips}
+        lowest = {name: round(low * scale, 4) for name, low in getattr(self, "raw_low", {}).items()}
+        return {"nodes": nodes, "extra": extra, "clips": clips, "clipExtras": {n: {"lowest": v} for n, v in lowest.items()}}

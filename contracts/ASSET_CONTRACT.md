@@ -298,6 +298,11 @@ Used when intro video is unavailable or for in-engine scripted camera sequences:
 }
 ```
 
+Optional (Wave 6): each animation in a scene actor model (`models/cutscene/*.glb`) may carry glTF `extras.lowest`:
+the clip's lowest drawn vertex in metres relative to the model origin (negative = below), the minimum over 9 fixed
+clip times. Engines may use it to set a standing actor keyed a little above the floor onto it; without it, keep the
+keyed height.
+
 - `keyframes`: camera track, as in `cutscene.json`, plus an optional `rotation` quaternion.
 - `subtitles`: captions (`[{ time, duration, text }]`); empty today because the original stores none.
 - `actors[]`: objects that move in the scene. All fields but `name`, `actorId` and `object` are optional. `keys` are timed transforms in meters (`curve`: `cut`, `linear` or `spline`). `clips` name glTF animations of `model`. `sounds` are voice and effect lines. `events` switch visibility (`visible`), AI (`ai`), send messages (`message`), attach to another actor (`attachTo`, `channel`) or change music. Optional `visibleAtStart` (boolean): whether the level placed that object visible; the scene starts the actor so (the original's actor is the level object), and `visible` events change it later.

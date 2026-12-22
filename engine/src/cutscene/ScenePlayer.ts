@@ -339,6 +339,14 @@ export class ScenePlayer {
         const ground = this.groundAt(p.x, p.y + 0.3, p.z);
         const lift = ground === null ? 0 : ground - (p.y - a.standFoot);
         want = lift > 0.03 && lift < MAX_LIFT ? lift : 0;
+        // Lowered too when keyed a little above the floor, by the clip's own lowest vertex (exported per clip at fixed
+        // times as `lowest`): 1.2a Wartock Plate 1/2 hovered 0.6 m over open ground (visible ground = collision there,
+        // no prop). Never past that vertex; more than MAX_DROP_GROUNDED is a real height and stays (Wave 6 A7).
+        const lowest = a.body.getClip().userData?.lowest;
+        if (want === 0 && ground !== null && typeof lowest === 'number') {
+          const gap = p.y + lowest * a.root.scale.y - ground;
+          if (gap > MIN_DROP_GROUNDED && gap < MAX_DROP_GROUNDED) want = -gap;
+        }
       }
     }
     // A person not playing any scene clip yet (its model or held rest pose) stands on the floor below it (1.2a's Mining
@@ -646,6 +654,8 @@ const ONGROUND = /rynn|delon|julian|heuge|huege|wartok|wartock|villager|slave|kn
 
 /** Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height. */
 const GROUNDED = /idle|walk|run|ready|wait|crch|combat|stand|step|strafe|listen|talk|attack|handed|slash|swing|block|hit|recoil|dodge|duck|taunt|roar|wp|signal/i;
+const MIN_DROP_GROUNDED = 0.1; // m: a standing person this little above the floor stays as keyed
+const MAX_DROP_GROUNDED = 1.0; // m: more than this above the floor is a real height (a ledge, a scene prop), kept
 const LIFT_SPEED = 2; // m/s: a lift eases in instead of popping
 const TRAVEL_SEARCH_UP = 1.5; // m above the current feet where a travelling actor's floor search starts
 const TRAVEL_FOLLOW_MAX = 12; // m/s: a travelling actor's feet follow the ground exactly up to this vertical speed

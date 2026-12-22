@@ -212,7 +212,10 @@ class Glb:
                         ks = ks[:1]
                     samplers.append(track(ks, width, kind))
                     channels.append({"sampler": len(samplers) - 1, "target": {"node": first + i, "path": path}})
-            animations.append({"name": name, "samplers": samplers, "channels": channels})
+            animation = {"name": name, "samplers": samplers, "channels": channels}
+            if name in self.skin.get("clipExtras", {}):
+                animation["extras"] = self.skin["clipExtras"][name]
+            animations.append(animation)
         return {"skins": [skin], "animations": animations} if animations else {"skins": [skin]}
 
     def to_bytes(self):
