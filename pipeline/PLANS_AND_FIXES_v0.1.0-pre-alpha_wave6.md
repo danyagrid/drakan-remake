@@ -373,6 +373,27 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
   Land Morph at the Wartok exit; the hidden "Meat" switch; Arokh's Fireball Power Up in the lair (Arokh has fire
   from the start in ours); the interact prompts ("Locked (Priests Key required)") are ours too.
 
+## Wave 6, Level 1 sprites, effects and sound audit (22 Dec 2026)
+- **Invisible walls:** the 7 visible "Bounding Box" buildings (lair overlook, temple seal, priests door) carry a fully
+  transparent 64x64 texture: solid, not drawn (84 triangles in the invisible collision node). Reach walk overlook ->
+  brick floor -> lair still passes.
+- **Level sound was never played:** Gemini's `AtmospherePlayer` / `MusicPlayer` (wave 5b) were not wired into the engine.
+  Now wired and corrected against the original data:
+  - Play Mode 0 Once, 1 Looping, 2 Intermittent, 4 Looping+Triggered; mode 3 stays with LevelLogicSystem.
+  - Each sound record's own Volume (millibel, 10^(mb/2000)) and Dropoff (0-30) are exported. Dropoff is read as the
+    range in LU (torch 4, drip 6-8, waterfall 22, thunder 30) with a linear fall-off to silence [estimate, the
+    reading is not confirmed in the binary]. Replaces Gemini's flat 28 m / inverse fall-off.
+  - Ambient transitions and music zones use the class model's own box (was 4 m x scale, twice too big). Front is the
+    local -z side (temple door: inside interior_1, outside wind; crypt door the same). Music 1 front, Music 2 back,
+    0 = fade out; tested: temple door song 8 outside / none inside, crypt door song 3 inside / none outside.
+  - Zones test Rynn's body centre, the listener is the camera. The update can no longer break a frame.
+- **Water Properties (common/fx, game-wide):** under-water camera filter #5788ec at alpha 0.25 (a full-screen tint;
+  replaces the invented dark teal fog colour) and "Under-water looped sound" underwater_loop.wav while under water.
+- **Open:** no music at the level start (no zone covers the spawn; the original's start song is not found yet);
+  "Initial State" of music zones (all 0) not used; MAX_ACTIVE_LOOPS 12 picks by list order, not distance;
+  Water Droplet x13 (Type 0, Period 2 s, Deviation 6 s) still left out; Soul Lightning / Flare / Blow Up Dragon
+  Generator effects; river currents (`sampleCurrentAt` uses a made-up radius, not used by movement yet).
+
 ## Gemini's bug log triage (`pipeline/BugsFoundByGemini.md`, r9 copy; checked on the current source, 22 Dec 2026)
 - Fixed or absent here: 1 Delon at t=0 (his first key is 0.0 now); 3 looping clips (the original's play-once flag);
   5 running in place, 6 overlap, 7 speed spikes (12 s each with an awake Wartok and scavenger: no run-in-place

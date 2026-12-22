@@ -14,6 +14,10 @@ export interface AtmosphereSoundSpec {
   periodDeviation: number;
   location?: number | string | null;
   triggered: boolean;
+  /** Per file: the sound record's Volume in millibel (0 = full, -5000 = silent). */
+  volumes?: number[];
+  /** Per file: the sound record's Dropoff (0-30), read as the range in LU (1 LU = 4 m). */
+  dropoffs?: number[];
 }
 
 export interface AtmosphereReverbSpec {
@@ -35,6 +39,8 @@ export interface AtmosphereAmbientTransitionSpec {
   scale: Vec3Tuple;
   front: string | null;
   back: string | null;
+  /** Local, scaled box of the class model in metres (scene.py). */
+  box?: { min: Vec3Tuple; max: Vec3Tuple } | null;
 }
 
 export interface AtmosphereCurrentSpec {
@@ -56,6 +62,8 @@ export interface AtmosphereMusicZoneSpec {
   fadeIn: [number, number];
   fadeOut: [number, number];
   initialState?: number | string | null;
+  /** Local, scaled box of the class model in metres (scene.py). */
+  box?: { min: Vec3Tuple; max: Vec3Tuple } | null;
 }
 
 export interface AtmosphereData {
@@ -67,6 +75,7 @@ export interface AtmosphereData {
   music: AtmosphereMusicZoneSpec[];
   sky?: unknown | null;
   layers?: unknown[];
+  water?: AtmosphereWaterSpec | null;
 }
 
 export interface ActiveMusicZone {
@@ -89,9 +98,17 @@ export interface AtmospherePlayerOptions {
   muted?: boolean;
 }
 
+export interface AtmosphereWaterSpec {
+  filterColor: string;
+  filterAlpha: number;
+  loopSound: string | null;
+}
+
 export interface AtmospherePlayerHandle {
   readonly levelId: string;
   readonly loaded: boolean;
+  /** The game-wide Water Properties (under-water camera filter and loop), or null. */
+  readonly water: AtmosphereWaterSpec | null;
   loadLevel(levelId: string): Promise<boolean>;
   unloadLevel(): void;
   update(
@@ -99,6 +116,8 @@ export interface AtmospherePlayerHandle {
     listenerPos: Readonly<THREE.Vector3>,
     listenerForward?: Readonly<THREE.Vector3>,
     listenerUp?: Readonly<THREE.Vector3>,
+    /** Where the zones (ambient transitions, music) are tested: the player; the listener when left out. */
+    zonePos?: Readonly<THREE.Vector3>,
   ): void;
   triggerSoundNode(nodeId: number): void;
   sampleCurrentAt(position: Readonly<THREE.Vector3>, outVelocity: THREE.Vector3): boolean;
@@ -113,6 +132,12 @@ export interface AtmospherePlayerHandle {
 interface SoundRuntime {
   spec: AtmosphereSoundSpec;
   isLoop: boolean;
+  /** Linear gain from the record's millibel volume. */
+  level: number;
+  /** Audible range in metres (Dropoff in LU x 4); the sound is silent beyond it. */
+  range: number;
+  /** At the effect site (Location 0) rather than at the player or camera. */
+  positional: boolean;
   timer: number;
   active: boolean;
   loading: boolean;
@@ -136,9 +161,6 @@ interface CurrentRuntime {
   radiusSq: number;
 }
 
-const LOOP_ACTIVATE_DIST_SQ = 28 * 28;
-const LOOP_STOP_DIST_SQ = 34 * 34;
-const ONESHOT_MAX_DIST_SQ = 30 * 30;
 const SOUND_CHECK_INTERVAL_SEC = 0.2;
 const DEFAULT_ZONE_HALF_EXTENT = 4.0;
 const MAX_ACTIVE_LOOPS = 12;
@@ -342,16 +364,16 @@ export function createAtmospherePlayer(
 
         const gain = ctx.createGain();
         gain.gain.setValueAtTime(0, ctx.currentTime);
-        gain.gain.linearRampToValueAtTime(0.65, ctx.currentTime + 0.35);
+        gain.gain.linearRampToValueAtTime(rt.level, ctx.currentTime + 0.35);
 
         let panner: PannerNode | null = null;
-        if (typeof ctx.createPanner === 'function') {
+        if (rt.positional && typeof ctx.createPanner === 'function') {
           panner = ctx.createPanner();
           panner.panningModel = 'equalpower';
-          panner.distanceModel = 'inverse';
-          panner.refDistance = 3;
-          panner.maxDistance = 32;
-          panner.rolloffFactor = 1.2;
+          panner.distanceModel = 'linear';
+          panner.refDistance = 1;
+          panner.maxDistance = rt.range;
+          panner.rolloffFactor = 1;
           panner.positionX.value = rt.spec.position[0];
           panner.positionY.value = rt.spec.position[1];
           panner.positionZ.value = rt.spec.position[2];
@@ -396,15 +418,15 @@ export function createAtmospherePlayer(
         source.buffer = buffer;
 
         const gain = ctx.createGain();
-        gain.gain.value = 0.65;
+        gain.gain.value = rt.level;
 
-        if (typeof ctx.createPanner === 'function') {
+        if (rt.positional && typeof ctx.createPanner === 'function') {
           const panner = ctx.createPanner();
           panner.panningModel = 'equalpower';
-          panner.distanceModel = 'inverse';
-          panner.refDistance = 3;
-          panner.maxDistance = 32;
-          panner.rolloffFactor = 1.2;
+          panner.distanceModel = 'linear';
+          panner.refDistance = 1;
+          panner.maxDistance = rt.range;
+          panner.rolloffFactor = 1;
           panner.positionX.value = rt.spec.position[0];
           panner.positionY.value = rt.spec.position[1];
           panner.positionZ.value = rt.spec.position[2];
@@ -563,13 +585,24 @@ export function createAtmospherePlayer(
       if (!spec || !Array.isArray(spec.files) || spec.files.length === 0) {
         continue;
       }
-      const isLoop = !spec.triggered && (spec.period <= 0 || !Number.isFinite(spec.period));
-      const initialTimer = isLoop
+      // Play Mode (original Sound Effect class): 0 Once, 1 Looping, 2 Intermittent, 3 Triggered, 4 Looping and
+      // Triggered. Triggered plays come from LevelLogicSystem (a message), so mode 3 has nothing to do here.
+      const mode = Number(spec.playMode ?? 1);
+      if (mode === 3) {
+        continue;
+      }
+      const isLoop = mode === 1 || mode === 4;
+      const initialTimer = isLoop || mode === 0
         ? 0
         : Math.max(0.5, spec.period + (Math.random() * 2 - 1) * (spec.periodDeviation || 0));
+      const mb = Number(spec.volumes?.[0] ?? 0);
+      const drop = Number(spec.dropoffs?.[0] ?? 0);
       const rt: SoundRuntime = {
         spec,
         isLoop,
+        level: Math.pow(10, Math.min(0, mb) / 2000),
+        range: drop > 0 ? drop * 4 : 32,
+        positional: Number(spec.location ?? 0) === 0,
         timer: initialTimer,
         active: false,
         loading: false,
@@ -629,11 +662,17 @@ export function createAtmospherePlayer(
     center: Vec3Tuple,
     rotation: Vec3Tuple,
     scale: Vec3Tuple,
+    box?: { min: Vec3Tuple; max: Vec3Tuple } | null,
   ): boolean => {
     _delta.set(pos.x - center[0], pos.y - center[1], pos.z - center[2]);
     _euler.set(rotation[0] || 0, rotation[1] || 0, rotation[2] || 0, 'YXZ');
     _invQuat.setFromEuler(_euler).invert();
     _local.copy(_delta).applyQuaternion(_invQuat);
+    if (box) {
+      // The class model's own box (exported, already scaled).
+      return _local.x >= box.min[0] && _local.x <= box.max[0] && _local.y >= box.min[1] && _local.y <= box.max[1]
+        && _local.z >= box.min[2] && _local.z <= box.max[2];
+    }
 
     const hx = Math.max(DEFAULT_ZONE_HALF_EXTENT, Math.abs(scale[0] || 1) * DEFAULT_ZONE_HALF_EXTENT);
     const hy = Math.max(DEFAULT_ZONE_HALF_EXTENT, Math.abs(scale[1] || 1) * DEFAULT_ZONE_HALF_EXTENT);
@@ -646,6 +685,8 @@ export function createAtmospherePlayer(
     listenerPos: Readonly<THREE.Vector3>,
     listenerForward?: Readonly<THREE.Vector3>,
     listenerUp?: Readonly<THREE.Vector3>,
+    /** Where the zones (ambient transitions, music) are tested: the player; the listener when left out. */
+    zonePos?: Readonly<THREE.Vector3>,
   ): void => {
     if (disposed || !loaded || !data || dt <= 0) {
       return;
@@ -659,19 +700,28 @@ export function createAtmospherePlayer(
     // Advance periodic sound countdowns each frame (zero allocations).
     for (let i = 0; i < soundRuntimes.length; i += 1) {
       const rt = soundRuntimes[i];
-      if (rt.isLoop || rt.spec.triggered) {
+      if (rt.isLoop || rt.timer === Infinity) {
         continue;
       }
       rt.timer -= dt;
       if (rt.timer <= 0) {
+        const dx = listenerPos.x - rt.spec.position[0];
+        const dy = listenerPos.y - rt.spec.position[1];
+        const dz = listenerPos.z - rt.spec.position[2];
+        const inRange = !rt.positional || dx * dx + dy * dy + dz * dz <= rt.range * rt.range;
+        if (Number(rt.spec.playMode) === 0) {
+          // Once: the first time it can be heard.
+          if (inRange) {
+            playOneShotSound(rt);
+            rt.timer = Infinity;
+          }
+          continue;
+        }
         rt.timer = Math.max(
           0.5,
           rt.spec.period + (Math.random() * 2 - 1) * (rt.spec.periodDeviation || 0),
         );
-        const dx = listenerPos.x - rt.spec.position[0];
-        const dy = listenerPos.y - rt.spec.position[1];
-        const dz = listenerPos.z - rt.spec.position[2];
-        if (dx * dx + dy * dy + dz * dz <= ONESHOT_MAX_DIST_SQ) {
+        if (inRange) {
           playOneShotSound(rt);
         }
       }
@@ -692,10 +742,11 @@ export function createAtmospherePlayer(
       const dx = listenerPos.x - rt.spec.position[0];
       const dy = listenerPos.y - rt.spec.position[1];
       const dz = listenerPos.z - rt.spec.position[2];
-      const distSq = dx * dx + dy * dy + dz * dz;
-      if (!rt.active && distSq <= LOOP_ACTIVATE_DIST_SQ) {
+      const distSq = rt.positional ? dx * dx + dy * dy + dz * dz : 0;
+      const stopAt = rt.range + 4;
+      if (!rt.active && distSq <= rt.range * rt.range) {
         startLoopSound(rt);
-      } else if (rt.active && distSq >= LOOP_STOP_DIST_SQ) {
+      } else if (rt.active && distSq >= stopAt * stopAt) {
         stopSoundRuntime(rt);
       }
     }
@@ -704,10 +755,11 @@ export function createAtmospherePlayer(
     if (Array.isArray(transitions)) {
       for (let i = 0; i < transitions.length; i += 1) {
         const tr = transitions[i];
-        if (!isInsideOrientedBox(listenerPos, tr.position, tr.rotation, tr.scale)) {
+        if (!isInsideOrientedBox(zonePos ?? listenerPos, tr.position, tr.rotation, tr.scale, tr.box)) {
           continue;
         }
-        const chosen = _local.z >= 0 ? tr.front : tr.back;
+        // Front is the local -z side (checked at the temple door: inside interior_1, outside the wind).
+        const chosen = _local.z < 0 ? tr.front : tr.back;
         if (chosen) {
           switchAmbientSlot(tr.slot, chosen);
         }
@@ -718,21 +770,25 @@ export function createAtmospherePlayer(
     if (Array.isArray(zones)) {
       for (let i = 0; i < zones.length; i += 1) {
         const z = zones[i];
-        if (!isInsideOrientedBox(listenerPos, z.position, z.rotation, z.scale)) {
+        if (!isInsideOrientedBox(zonePos ?? listenerPos, z.position, z.rotation, z.scale, z.box)) {
           continue;
         }
-        const songId = z.songs[0] > 0 ? z.songs[0] : z.songs[1];
-        if (songId <= 0) {
-          continue;
-        }
-        if (!hasActiveZone || _activeZone.node !== z.node || _activeZone.songId !== songId) {
+        // Like the ambient transitions: Music 1 on the front (local -z) side, Music 2 on the back; 0 = none (the
+        // music fades out). The choice holds after leaving the zone, until another zone changes it.
+        const side = _local.z < 0 ? 0 : 1;
+        const songId = z.songs[side] > 0 ? z.songs[side] : 0;
+        if (!hasActiveZone || _activeZone.songId !== songId) {
           hasActiveZone = true;
           _activeZone.node = z.node;
           _activeZone.songId = songId;
-          _activeZone.fadeInSec = z.songs[0] > 0 ? z.fadeIn[0] : z.fadeIn[1];
-          _activeZone.fadeOutSec = z.songs[0] > 0 ? z.fadeOut[0] : z.fadeOut[1];
+          _activeZone.fadeInSec = z.fadeIn[side];
+          _activeZone.fadeOutSec = z.fadeOut[side];
           if (musicPlayer) {
-            void musicPlayer.playSong(songId, _activeZone.fadeInSec, _activeZone.fadeOutSec);
+            if (songId > 0) {
+              void musicPlayer.playSong(songId, _activeZone.fadeInSec, _activeZone.fadeOutSec);
+            } else {
+              musicPlayer.stop(_activeZone.fadeOutSec);
+            }
           }
           onMusicZoneChange?.(_activeZone);
         }
@@ -820,6 +876,9 @@ export function createAtmospherePlayer(
     },
     get loaded(): boolean {
       return loaded;
+    },
+    get water(): AtmosphereWaterSpec | null {
+      return data?.water ?? null;
     },
     loadLevel,
     unloadLevel,

@@ -254,8 +254,14 @@ export class AudioManager {
 
   private lastSource: AudioBufferSourceNode | null = null;
 
+  /** A looping file (the under-water loop); the returned function stops it. */
+  playLoop(path: string, volume = 0.8): () => void {
+    const stop = this.playVoice(path, volume, true);
+    return stop;
+  }
+
   /** Like playFile, but the returned function stops the sound (used for voice lines of a skipped scene). */
-  playVoice(path: string, volume = 1): () => void {
+  playVoice(path: string, volume = 1, loop = false): () => void {
     let stopped = false;
     let node: AudioBufferSourceNode | null = null;
     const ctx = this.disposed || this.muted ? null : this.ensureContext();
@@ -269,6 +275,7 @@ export class AudioManager {
         if (buffer && !stopped && !this.disposed && !this.muted && this.ctx === ctx) {
           this.triggerBuffer(ctx, buffer, volume, 0, 1);
           node = this.lastSource;
+          if (node && loop) node.loop = true;
         }
       });
     }

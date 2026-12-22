@@ -78,12 +78,19 @@ export class RendererManager {
 
   private readonly baseFogColor = new THREE.Color('#0c111a');
   private readonly baseBgColor = new THREE.Color('#0a0f18');
-  private readonly underwaterFogColor = new THREE.Color('#0d3b4c');
+  /** Under-water fog takes the original camera filter colour (Water Properties, common/fx) once it is known. */
+  private readonly underwaterFogColor = new THREE.Color('#5788ec');
+  /** The original under-water camera filter: a full-screen tint (colour and alpha from Water Properties). */
+  private readonly underwaterFilter: HTMLDivElement;
   private readonly ambientColorTmp = new THREE.Color();
   private readonly keyOffset = new THREE.Vector3(18, 28, 16);
 
   constructor(canvas: HTMLCanvasElement, initialQuality: QualityConfig) {
     this.currentQuality = initialQuality;
+    this.underwaterFilter = document.createElement('div');
+    this.underwaterFilter.style.cssText =
+      'position:absolute;inset:0;pointer-events:none;display:none;background:#5788ec;opacity:0.25;';
+    canvas.insertAdjacentElement('afterend', this.underwaterFilter);
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -430,7 +437,22 @@ export class RendererManager {
       return;
     }
     this.underwater = active;
+    this.underwaterFilter.style.display = active ? 'block' : 'none';
     this.syncFogAndBackground();
+  }
+
+  isUnderwaterEffect(): boolean {
+    return this.underwater;
+  }
+
+  /** The original under-water camera filter (Water Properties: "Underwater Camera Filter Color" / "Alpha (0-1)"). */
+  setUnderwaterFilter(color: string, alpha: number): void {
+    this.underwaterFilter.style.background = color;
+    this.underwaterFilter.style.opacity = String(Math.max(0, Math.min(1, alpha)));
+    this.underwaterFogColor.set(color);
+    if (this.underwater) {
+      this.syncFogAndBackground();
+    }
   }
 
   updateShadowFocus(targetPos: THREE.Vector3): void {

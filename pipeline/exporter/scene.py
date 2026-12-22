@@ -86,7 +86,8 @@ class Shared:
             self.sound_paths.add(path)
             self.sounds[key] = path
             self.sound_info[path] = {"name": s.name, "seconds": round(len(s.pcm) / (s.rate * s.channels * s.bits / 8), 3),
-                                     "volume": round(s.volume, 2) if isinstance(s.volume, float) else s.volume}
+                                     "volume": round(s.volume, 2) if isinstance(s.volume, float) else s.volume,
+                                     "dropoff": round(s.dropoff, 3), "priority": s.priority}
         return self.sounds[key]
 
     def class_key(self, db, cid):
@@ -326,14 +327,38 @@ def sounds(ex):
             out.append({"node": o.index, "class": cls.name, "position": [ex.m(c) for c in o.pos], "files": files,
                         "playMode": f.get("Play Mode"), "period": round(f.get("Average Period (sec)", 0), 3),
                         "periodDeviation": round(f.get("Period random deviation", 0), 3), "location": f.get("Location"),
-                        "triggered": bool(ex.incoming[o.index])})
+                        "triggered": bool(ex.incoming[o.index]),
+                        # Each sound record's own Volume (millibel, 0 = full) and Dropoff (0-30; it grows with how far the
+                        # sound should carry: torch 4, drip 6-8, waterfall 22, thunder 30, so read as a range in LU).
+                        "volumes": [ex.shared.sound_info[x]["volume"] for x in files],
+                        "dropoffs": [ex.shared.sound_info[x]["dropoff"] for x in files]})
     return out
 
 
+def water_properties(ex):
+    """The game-wide "Water Properties" class (common/fx; no level places it): the under-water camera filter and the
+    looped under-water sound. -> dict or None."""
+    db = ex.pool.get("common/fx/fx")
+    cls = next((c for c in db.classes().values() if c.rfl == 0x5E), None) if db else None
+    if cls is None:
+        return None
+    f = cls.fields
+    col = f.get("Underwater Camera Filter Color", 0)
+    return {"filterColor": "#%06x" % (int(col) & 0xFFFFFF), "filterAlpha": round(f.get("Underwater Camera Filter Alpha (0-1)", 0), 3),
+            "loopSound": ex.shared.sound(db, f["Under-water looped sound"]) if f.get("Under-water looped sound", (0, 0))[0] else None}
+
+
 def atmosphere(ex):
-    doc = {"sounds": sounds(ex), "lights": [], "reverb": [], "ambientTransitions": [], "currents": [], "music": [], "sky": None, "layers": []}
+    doc = {"sounds": sounds(ex), "lights": [], "reverb": [], "ambientTransitions": [], "currents": [], "music": [], "sky": None, "layers": [],
+           "water": water_properties(ex)}
+    def box(o, model):
+        # The volume is the class model's box, local and scaled (as the detectors and death triggers), in metres.
+        if not model or not model.verts:
+            return None
+        return {"min": [ex.m(min(v[a] for v in model.verts) * o.scale[a]) for a in range(3)],
+                "max": [ex.m(max(v[a] for v in model.verts) * o.scale[a]) for a in range(3)]}
     for item in ex.items:
-        o, cls, f, _, _ = item
+        o, cls, f, _, model = item
         db, at = ex.dbs[o.cls[1]], [ex.m(c) for c in o.pos]
         if cls.rfl in (0x84, 0x85):
             doc["lights"].append({"node": o.index, "position": at, "color": ex.shared.value(db, f["Color"]), "radius": ex.m(f["Radius (lu)"]),
@@ -344,7 +369,8 @@ def atmosphere(ex):
                                   "damping": round(f["Damping"], 3), "localized": bool(f.get("Localized?"))})
         elif cls.rfl == 0x83:
             doc["ambientTransitions"].append({"node": o.index, "position": at, "rotation": ex.euler(o), "slot": f["Slot"],
-                                              "scale": [round(s, 4) for s in o.scale], "front": ex.shared.sound(db, f["Front Sound"]), "back": ex.shared.sound(db, f["Back Sound"])})
+                                              "scale": [round(s, 4) for s in o.scale], "front": ex.shared.sound(db, f["Front Sound"]), "back": ex.shared.sound(db, f["Back Sound"]),
+                                              "box": box(o, model)})
         elif cls.rfl == 0x6F:
             doc["currents"].append({"node": o.index, "class": cls.name, "position": at, "rotation": ex.euler(o),
                                     "speed": ex.m(f["Speed (lu/s)"]), "usage": f.get("Usage"), "next": [i for i in o.links if i in ex.by_index]})
@@ -352,7 +378,7 @@ def atmosphere(ex):
             doc["music"].append({"node": o.index, "position": at, "rotation": ex.euler(o), "scale": [round(s, 4) for s in o.scale],
                                  "songs": [f["Music 1 ID (0=none)"], f["Music 2 ID (0=none)"]],
                                  "fadeIn": [round(f["Music %d Fade In Time" % n], 2) for n in (1, 2)],
-                                 "fadeOut": [round(f["Music %d Fade Out Time" % n], 2) for n in (1, 2)], "initialState": f.get("Initial State")})
+                                 "fadeOut": [round(f["Music %d Fade Out Time" % n], 2) for n in (1, 2)], "initialState": f.get("Initial State"), "box": box(o, model)})
         elif cls.rfl == 0x1A and doc["sky"] is None:
             doc["sky"] = {"class": ex.class_key(item), "fields": ex.shared.fields(db, f)}
     for layer in ex.layers:

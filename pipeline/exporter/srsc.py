@@ -19,7 +19,7 @@ LevelObject = namedtuple("LevelObject", "index id cls pos flags links rot scale 
 ClassDef = namedtuple("ClassDef", "id name model rfl fields")
 Model = namedtuple("Model", "id name shading verts polys textures skinned")
 Texture = namedtuple("Texture", "id width height rgba has_alpha")
-Sound = namedtuple("Sound", "id name channels bits rate volume pcm")
+Sound = namedtuple("Sound", "id name channels bits rate volume pcm dropoff priority")
 
 LAYER_FLOOR, LAYER_CEILING, LAYER_BETWEEN = 0, 1, 2
 OBJ_VISIBLE, OBJ_SCALED = 0x001, 0x100
@@ -371,9 +371,9 @@ def parse_sound(srsc, sid):
     if r is None:
         return None
     name = r.text()
-    _, channels, bits, rate, volume, _, _, size, level = r.get("IHHIifIII")
+    _, channels, bits, rate, volume, dropoff, priority, size, level = r.get("IHHIifIII")
     pcm = zlib.decompress(r.raw(r.one("I"))) if level else r.raw(size)
-    return Sound(sid, name, channels, bits, rate, volume, pcm)
+    return Sound(sid, name, channels, bits, rate, volume, pcm, dropoff, priority)
 
 
 def encode_wav(sound):

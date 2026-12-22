@@ -35,6 +35,8 @@ import type { RaycastHit, SpawnTransform } from './types';
 import { EventBus } from './EventBus';
 import { LevelLogicSystem, type LogicState } from '../world/LevelLogicSystem';
 import { FixedLoop } from './FixedLoop';
+import { createAtmospherePlayer, type AtmospherePlayerHandle } from '../audio/AtmospherePlayer';
+import { createMusicPlayer, type MusicPlayerHandle } from '../audio/MusicPlayer';
 import { InputManager } from './InputManager';
 import type {
   BalanceData,
@@ -137,6 +139,14 @@ export class Engine {
   private readonly canvas: HTMLCanvasElement;
   private readonly input: InputManager;
   private readonly assetProvider: LayeredAssetProvider;
+  /** The level's own sound: placed 3D sounds, ambient transitions, music zones (atmosphere.json) and the songs. */
+  private readonly music: MusicPlayerHandle;
+  private readonly atmosphere: AtmospherePlayerHandle;
+  private readonly _listenerFwd = new THREE.Vector3();
+  private readonly _zonePos = new THREE.Vector3();
+  private atmosphereWarned = false;
+  /** Stops the under-water loop (Water Properties "Under-water looped sound") while the camera is under water. */
+  private stopUnderwaterLoop: (() => void) | null = null;
   private readonly qualityManager: QualityManager;
   private readonly rendererManager: RendererManager;
   private readonly animationSystem: AnimationSystem;
@@ -231,6 +241,10 @@ export class Engine {
     this.rendererManager = new RendererManager(this.canvas, this.qualityManager.getConfig());
     this.animationSystem = new AnimationSystem();
     this.audioManager = new AudioManager(this.assetProvider, this.eventBus);
+    this.music = createMusicPlayer(this.assetProvider, { getContext: () => this.audioManager.getContext(), muted: this.audioManager.isMuted() });
+    this.atmosphere = createAtmospherePlayer(this.assetProvider, {
+      getContext: () => this.audioManager.getContext(), musicPlayer: this.music, muted: this.audioManager.isMuted(),
+    });
     this.collisionWorld = new CollisionWorld();
     this.worldManager = new WorldManager(
       this.rendererManager.scene,
@@ -1027,6 +1041,8 @@ export class Engine {
       }),
       this.eventBus.on('audio:muted', ({ muted }) => {
         this.hud.setMuted(muted);
+        this.atmosphere.setMuted(muted);
+        this.music.setMuted(muted);
       }),
       this.eventBus.on('quest:updated', () => {
         this.hud.setObjectives(this.questTracker.getObjectives());
@@ -1057,6 +1073,11 @@ export class Engine {
     this.loadingScreen.show(levelId);
     this.loadingScreen.setProgress(15, 'Loading world chunks...');
     this.activeLevelId = levelId;
+    this.music.unloadLevel();
+    void this.atmosphere.loadLevel(levelId).then(() => {
+      const w = this.atmosphere.water;
+      if (w) this.rendererManager.setUnderwaterFilter(w.filterColor, w.filterAlpha);
+    });
     this.scenesSeen.clear();
     this.sceneNpcs.clear();
     this.checkpoint.valid = false;
@@ -1585,6 +1606,30 @@ export class Engine {
       this.controlModes.updateCamera(this.rendererManager.camera, alpha, frameDt);
     }
 
+    const cam = this.rendererManager.camera;
+    cam.getWorldDirection(this._listenerFwd);
+    // Zones test Rynn's body centre (feet + half her 1.65 m capsule), the listener is the camera.
+    this._zonePos.copy(this._playerPos).y += 0.825;
+    // Sound never stops the frame: a bad position (NaN) or a browser audio error only skips this update.
+    if (Number.isFinite(cam.position.x + cam.position.y + cam.position.z + this._zonePos.x + this._zonePos.y + this._zonePos.z)) {
+      try {
+        this.atmosphere.update(frameDt, cam.position, this._listenerFwd, cam.up, this._zonePos);
+        this.music.update(frameDt);
+      } catch (err) {
+        if (!this.atmosphereWarned) {
+          this.atmosphereWarned = true;
+          console.warn('[Atmosphere] update failed', err);
+        }
+      }
+    }
+    const under = this.rendererManager.isUnderwaterEffect();
+    if (under && !this.stopUnderwaterLoop) {
+      const loop = this.atmosphere.water?.loopSound;
+      this.stopUnderwaterLoop = loop ? this.audioManager.playLoop(loop, 0.8) : () => undefined;
+    } else if (!under && this.stopUnderwaterLoop) {
+      this.stopUnderwaterLoop();
+      this.stopUnderwaterLoop = null;
+    }
     this.rendererManager.render();
     this.rendererManager.getStats(this._renderStats);
     this.controlModes.getDebugInfo(this._modeDebug);
