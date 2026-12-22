@@ -1,6 +1,6 @@
 /**
  * Developer cheats for quick testing. Only on in dev builds (npm run dev) or with ?cheats in the address,
- * so the normal game is unchanged. They change nothing outside the running game (no saves, no files).
+ * so the normal game is unchanged. `&god` as well starts with god mode on. They change nothing outside the running game (no saves, no files).
  */
 
 export const CHEAT_KEYS: readonly [string, string][] = [
@@ -30,7 +30,13 @@ export class Cheats {
   private skipScenes = false;
   private next = 0;
 
-  constructor(private readonly targets: CheatTargets) {}
+  constructor(private readonly targets: CheatTargets) {
+    // `&god` in the address starts with god mode on (no damage from anything), for test sessions.
+    if (new URLSearchParams(location.search).has('god')) {
+      this.god = true;
+      targets.setGodMode(true);
+    }
+  }
 
   /** -> true if the key was a cheat key. */
   handleKey(code: string): boolean {

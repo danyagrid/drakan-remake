@@ -8,12 +8,17 @@ import type {
   EntityDef,
   EntityType,
   InteractPromptState,
+  RaycastHit,
 } from '../core/types';
 import type { CollisionWorld } from '../world/CollisionWorld';
 import type { SpawnedEntity, WorldManager } from '../world/WorldManager';
 import { formatItemName, type Inventory } from './Inventory';
 
 const INTERACT_RADIUS = 2.65;
+const REACH_CHEST = 1.2; // ray starts above her feet
+const REACH_KNEE = 0.5;
+const REACH_SLACK = 0.4; // free distance at the object's end of the ray
+const REACH_AIM_UP = 0.4; // aim above the object's origin, clear of the floor it stands on
 const DOOR_ANIM_DURATION = 1.1;
 const LEVER_ANIM_DURATION = 0.35;
 const DEBRIS_POOL_SIZE = 24;
@@ -694,7 +699,7 @@ export class InteractableSystem {
         continue;
       }
       const score = this.scoreCandidate(playerPos, playerForward, p.root.position, maxSq);
-      if (score < bestScore) {
+      if (score < bestScore && this.canReach(playerPos, p.root.position)) {
         bestScore = score;
         bestKind = 'pickup';
         bestIndex = i;
@@ -706,7 +711,7 @@ export class InteractableSystem {
     for (let i = 0; i < this.levers.length; i += 1) {
       const l = this.levers[i];
       const score = this.scoreCandidate(playerPos, playerForward, l.root.position, maxSq);
-      if (score < bestScore) {
+      if (score < bestScore && this.canReach(playerPos, l.root.position)) {
         bestScore = score;
         bestKind = 'lever';
         bestIndex = i;
@@ -755,6 +760,31 @@ export class InteractableSystem {
     this._promptState.text = bestText;
     this._promptState.targetId = bestTargetId;
   }
+
+  /**
+   * Nothing solid between Rynn's chest and the object: a lever or pickup behind a wall cannot be used (found in Ruined
+   * Village: about a third of the spots in reach of each lever were through a wall). The original has no use-range
+   * field; she has a "Can't Reach" line, and its objects are used by touch, so a wall blocks (inferred). The last
+   * REACH_SLACK metres are free: the object's own mount or the wall it sits on.
+   */
+  private canReach(playerPos: THREE.Vector3, target: THREE.Vector3): boolean {
+    // From her chest or her knees: a steep ray from the chest can clip the edge of the crate or table a pickup lies by.
+    return this.clearRay(playerPos, target, REACH_CHEST) || this.clearRay(playerPos, target, REACH_KNEE);
+  }
+
+  private clearRay(playerPos: THREE.Vector3, target: THREE.Vector3, fromHeight: number): boolean {
+    this._reachFrom.set(playerPos.x, playerPos.y + fromHeight, playerPos.z);
+    this._reachDir.set(target.x, target.y + REACH_AIM_UP, target.z).sub(this._reachFrom); // origins sit at floor level
+    const dist = this._reachDir.length();
+    if (dist <= REACH_SLACK) return true;
+    this._reachDir.multiplyScalar(1 / dist);
+    this.collisionWorld.raycast(this._reachFrom, this._reachDir, dist, this._reachHit);
+    return !this._reachHit.hit || this._reachHit.distance >= dist - REACH_SLACK;
+  }
+
+  private readonly _reachFrom = new THREE.Vector3();
+  private readonly _reachDir = new THREE.Vector3();
+  private readonly _reachHit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
 
   private scoreCandidate(
     playerPos: THREE.Vector3,

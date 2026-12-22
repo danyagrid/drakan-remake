@@ -23,6 +23,13 @@ Keep it simple. What to notice in characters: `pipeline/BEHAVIOUR_CHECKS.md`. Go
    - on-foot camera start view 2.15 m / 0.68 m; Rynn's swings last their clips (0.77-0.93 s); enemy attacks hit;
    - push block moves with real input and stops at walls and ledges.
    The browser pane must be showing while testing: a hidden pane gets no frames and the game does not advance.
+   - use through walls: for every lever and pickup, place Rynn at each standing spot in reach (rings of 0.6-2.2 m)
+     and compare the engine's prompt with a chest-to-object ray; no prompt through a wall, and a prompt at every
+     clear spot within 1.4 m; every pickup usable from 0.6-1 m;
+   - enemy pop-in: for every creature trigger, the dormant enemies it wakes should not appear in plain sight of
+     someone standing in the trigger (ray from eye height in the trigger to the enemy's chest);
+   - start test sessions with `&god` (god mode from the start; F2 toggles it): teleporting Rynn around for probes
+     otherwise gets her killed, and a dead Rynn gets no prompts (a false "everything broke").
 
 ## Steps
 1. Serve a bundle: `python pipeline/drakan.py serve --bundle <bundle> --cheats`.
