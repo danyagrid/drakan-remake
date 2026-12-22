@@ -254,7 +254,7 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
 # Part 3. Fixes made (newest first)
 
 ## Wave 6, second pass (22 Dec 2026; Ruined Village only; handoff H4)
-- 137c74d: push block (temple statue) is a solid pushable entity; plates with "Triggered by Rynn Only?" 0 are
+- 799225f: push block (temple statue) is a solid pushable entity; plates with "Triggered by Rynn Only?" 0 are
   pressed by blocks; "Platform Stair 01" exported (hidden buildings shown by togglers); swings timed by the original
   attack clips (Rynn 0.77-0.93 s, Wartok 0.93 s); on-foot camera 2.15 m behind / 0.68 m above (Rynn's class).
 - Checked, no change: Wartok weapon overrides (jug, unarmed x2); Julian's hands = original data on the right model;

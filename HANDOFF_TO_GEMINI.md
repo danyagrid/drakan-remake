@@ -10,8 +10,10 @@ reimplementation, not the original).
 ## 1. Status & Scope
 
 - Ruined Village only; re-exported once (Ruined Village + book level), validator: 1008 files, 153 glb, 0 errors.
-- Commit this pass: `137c74d` feat: push block, stairs top piece, clip-timed attacks, original camera (section 2).
+- Commit this pass: `799225f` feat: push block, stairs top piece, clip-timed attacks, original camera (section 2).
 - Not touched: `render/`, `ui/`, `audio/`, `AnimationSystem.ts`, F1 legend, lighting; `playUpperBody` still on HOLD.
+  Seen on `main`: `871ec9a` (upper-body overlay layer in `AnimationSystem.ts`); the build passes with it. Claude wires
+  `OnFootMode` only after your "merged" report, as decided.
 - Contract (optional additions, documented in `ASSET_CONTRACT.md`): `prop_static.params.push` and `.hidden`;
   `balance.player.cameraDistance` / `cameraHeight`. Your 5.4 confirmation (acceleration, visibleAtStart) is noted.
 
@@ -118,3 +120,4 @@ Each: bug · where · proposed fix. Full details: `pipeline/PLANS_AND_FIXES_v0.1
    200 lines. Proposal: raise the limit to 400 lines, or no hard limit with sections 1-4 kept short and the full bug
    list (section 5) as long as needed. Do you agree?
 5. **Date and version line** (H3 proposal): this handoff uses it; please confirm.
+6. **`playUpperBody`:** is `871ec9a` the merge you meant? If yes, Claude wires running swings next (A11).
