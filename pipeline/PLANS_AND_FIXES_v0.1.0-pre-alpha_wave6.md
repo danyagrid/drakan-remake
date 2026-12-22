@@ -519,3 +519,6 @@ Older history: `git log` and `git show 4cc9fc9:pipeline/PLANS_AND_FIXES.md`.
 - Open, listed: 1.2a Fvillager1 keyed 0.84 m over open ground at 30-47 s (no collision or drawn prop under her; original frame inconclusive); Julian 0.94 m at the scene's last 0.4 s (no clip); one-sample 0.3-0.7 m peaks in 16 m/s run clips (stride flight phase).
 - For Gemini (render/skins, not ours): a white rabbit stands in 1.2a at 31-33 s where the original has none; the Crimson Knight is gold in ours, blue in the original.
 - Julian's two heads (owner: "Scene 1.3"): all 15 shot midpoints, five video-aligned frames and gameplay after 1.3 show one head; need the owner's time or a screenshot.
+- Fixed (4fbdba7): 1.2a Heuge Y4 climbed a hill its keys pass through (17.8 m) and then floated 16 m over flat ground; key-walking actors now follow the ground at most 4 m off their keys (MAX_KEY_TRAVEL_LIFT, inferred).
+- A16 frame-rate parity: `__sceneTrace(..., { fps: 30, compare, tol: 10 })` on all 5 Level 1 scenes: equal within 10 cm; only fast off-screen transits differ with the run's start phase (Heuge P4 130 m/s), identical when started in phase.
+- Note: the Crimson Knight's -0.89 m in 1.2a at 3 s is the bridge wall beside his foot (air-scan artefact; on the deck in ours and the original).

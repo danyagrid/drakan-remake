@@ -57,15 +57,15 @@ the work in progress and said so.)
 | A2 Attack Speed | **NOT LOCATABLE** | Field indices are per class (index 42 means different fields in different classes), so the rule cannot be found by index; the Wartok swing stays timed by its clip. |
 | A4 Push speed | **BLOCKER until the executable is inspected** | The push uses engine physics in `drakan.exe`, not the class library. Now on the "to inspect" list (owner: what is not in the data gets inspected eventually). |
 | A5 Guard during swing | **NO RULE FOUND** | Behaviour kept; Block Damage Reduction 75 % verified live. |
-| A6 Ground follow | **FIXED** | `e597252`: Heuge Y4 sinks 6 -> 1, floats 2 -> 0. |
-| A7 Floating actors | **FIXED** | `fbad55c`: each scene clip's lowest vertex exported (`extras.lowest`, 176 clips); Wartock Plate 1/2 floats (15 flags) gone, no new sinks. Owner's frames show the Wartoks on the ground. |
+| A6 Ground follow | **FIXED** | `e597252`: Heuge Y4 sinks 6 -> 1, floats 2 -> 0. `78ac607`/`4fbdba7`: Y4 no longer walks 3-18 m in the air (clip travel kept; a hill its keys pass through is not climbed); Y3 follows slopes. Air scan over all 5 Level 1 scenes: no unexplained float in view. |
+| A7 Floating actors | **FIXED** | `cb2c256`: scene actors keep their level object's scale (1.1 Wartoks at 1.5, from the original level file). `78ac607`/`7504712`: the spear Wartok's thrust (0.42 m up) and post-crouch sink (0.27 m) fixed. `fbad55c`: each scene clip's lowest vertex exported (`extras.lowest`, 176 clips); Wartock Plate 1/2 floats (15 flags) gone, no new sinks. Owner's frames show the Wartoks on the ground. |
 | A8 One-frame jumps | **AUTHENTIC** | Mining slave 1_z3 -> 1_z4: 151° forearm change with blend 0 in the data; Rynn 1.1 has a cut key at 22.709 s. |
 | A9 Guards sliding | **DATA AS WRITTEN** | Heuges visible all scene; cut keys plus 107 m linear slides in the data. |
 | A12 Julian's hand | **FIXED (part 4)** | Cause: export v9 gave scene limbs the model's own bone lengths, but Julian's model pivots lie inside his mesh (elbow pivot 0.21 m from the middle, mesh elbow ~0.45 m) and the clips fit the mesh. Scene clips are now exported exactly as stored: his right hand stays below the collar in all 80 samples of 1.3 (mostly 0.43 m down, 0.26 m at 12-14 s), as in the owner's frames. All 16 scene actors checked: no edge stretches more than before (Julian 2.8x vs 6.4x). Frame check V2 still welcome. |
 | A13 Enemy pop-in | **FIXED** | `81fdd75` (H6). |
 | A14 High-fall death | **STATE FIXED / ANIMATION BLOCKED** | `24ce921`: no steering past 19 m/s, death on landing. The air-death clips have 50 joint tracks vs Rynn's 33: retarget + C3 needed. Decision 3. |
 | A15 Corner leak | **NOT REPRODUCED** | ~90 targeted walks, 0 frames inside. |
-| A16 Repeat starts | **FIXED** | 0 on both fpsdiff passes after A6/A7. |
+| A16 Repeat starts | **FIXED** | 0 on both fpsdiff passes after A6/A7. 30 vs 60 fps traces (`baseline.js`, tol 10 cm) for 1.1, 1.2a, 1.3, awakening, book: equal except phase-sensitive off-screen transits (after `4fbdba7`). |
 | A17 Levers through walls | **FIXED** | `81fdd75`: 0 of ~250 spots. |
 
 ## 3. New this pass
