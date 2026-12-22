@@ -19,6 +19,7 @@ const REACH_CHEST = 1.2; // ray starts above her feet
 const REACH_KNEE = 0.5;
 const REACH_SLACK = 0.4; // free distance at the object's end of the ray
 const REACH_AIM_UP = 0.4; // aim above the object's origin, clear of the floor it stands on
+const BOX_REACH_TOLERANCE = 0.05; // m: a hit this close to the item's box is its own surface or the floor under it
 const DOOR_ANIM_DURATION = 1.1;
 const LEVER_ANIM_DURATION = 0.35;
 const DEBRIS_POOL_SIZE = 24;
@@ -89,6 +90,8 @@ interface DestructibleRecord extends DestructibleTarget {
   hitShakeTimer: number;
   drops: DestructibleDropSpec[];
   collisionChunkId: string;
+  /** World box of the intact prop: a pickup inside it (a potion in a barrel) waits until it is broken. */
+  box: THREE.Box3;
 }
 
 interface TriggerBox {
@@ -337,6 +340,7 @@ export class InteractableSystem {
             hitShakeTimer: 0,
             drops,
             collisionChunkId,
+            box: new THREE.Box3().setFromObject(spawned.root),
           });
           break;
         }
@@ -734,7 +738,7 @@ export class InteractableSystem {
         continue;
       }
       const score = this.scoreCandidate(playerPos, playerForward, p.root.position, maxSq);
-      if (score < bestScore && this.canReach(playerPos, p.root.position, true)) {
+      if (score < bestScore && this.canReach(playerPos, p.root, true) && !this.insideIntactProp(p.root)) {
         bestScore = score;
         bestKind = 'pickup';
         bestIndex = i;
@@ -746,7 +750,7 @@ export class InteractableSystem {
     for (let i = 0; i < this.levers.length; i += 1) {
       const l = this.levers[i];
       const score = this.scoreCandidate(playerPos, playerForward, l.root.position, maxSq);
-      if (score < bestScore && this.canReach(playerPos, l.root.position, false)) {
+      if (score < bestScore && this.canReach(playerPos, l.root, false)) {
         bestScore = score;
         bestKind = 'lever';
         bestIndex = i;
@@ -802,12 +806,68 @@ export class InteractableSystem {
    * field; she has a "Can't Reach" line, and its objects are used by touch, so a wall blocks (inferred). The last
    * REACH_SLACK metres are free: the object's own mount or the wall it sits on.
    */
-  private canReach(playerPos: THREE.Vector3, target: THREE.Vector3, lowItem: boolean): boolean {
+  /**
+   * A pickup lying inside an unbroken barrel, jug or crate (the original puts potions in barrels; its pickups are
+   * taken by touch, so the prop must be broken first). The reach rays let the last REACH_SLACK metres through, which
+   * passed a barrel's wall: found by reach.js (two potions in the temple-yard barrels prompted from every side).
+   */
+  private insideIntactProp(item: THREE.Object3D): boolean {
+    // The whole item must be inside (a mace leaning on a barrel stays usable).
+    const box = this.itemBox(item);
+    if (box.isEmpty()) return false;
+    for (const d of this.destructibles) {
+      if (!d.alive || !d.root.visible) continue;
+      this._propBox.copy(d.box).expandByScalar(0.03); // the potion's base sits level with the barrel's bottom
+      if (this._propBox.containsBox(box)) return true;
+    }
+    return false;
+  }
+
+  /** World box of a pickup or lever, kept from its first use: pickups lie still and a lever only tilts in place. */
+  private itemBox(item: THREE.Object3D): THREE.Box3 {
+    let box = this._itemBoxes.get(item);
+    if (!box) {
+      box = new THREE.Box3().setFromObject(item);
+      this._itemBoxes.set(item, box);
+    }
+    return box;
+  }
+
+  private readonly _itemBoxes = new WeakMap<THREE.Object3D, THREE.Box3>();
+  private readonly _propBox = new THREE.Box3();
+
+  private canReach(playerPos: THREE.Vector3, item: THREE.Object3D, lowItem: boolean): boolean {
     // From her chest or her knees: a steep ray from the chest can clip the edge of the crate or table a pickup lies by.
     // The knee ray is only for items lying on the floor (a crate edge can block the chest ray to a potion); a lever
     // needs a clear line from her chest, or the knee ray would reach it through gaps under walls.
-    return this.clearRay(playerPos, target, REACH_CHEST) || (lowItem && this.clearRay(playerPos, target, REACH_KNEE));
+    const box = this.itemBox(item);
+    if (box.isEmpty()) {
+      return this.clearRay(playerPos, item.position, REACH_CHEST) || (lowItem && this.clearRay(playerPos, item.position, REACH_KNEE));
+    }
+    return this.clearToBox(playerPos, box, REACH_CHEST) || (lowItem && this.clearToBox(playerPos, box, REACH_KNEE));
   }
+
+  /**
+   * Nothing solid on the line from her (chest or knee) to the middle of the item before the line enters the item's
+   * own box. Replaces the free last REACH_SLACK metres, which let a mace lying behind a 0.4 m wall and a mace on the
+   * far side of a barrel be taken (found by reach.js: 27 such spots in Ruined Village). The lever's mount and the
+   * wall it is fixed to lie inside or behind its box, so they still do not block.
+   */
+  private clearToBox(playerPos: THREE.Vector3, box: THREE.Box3, fromHeight: number): boolean {
+    this._reachFrom.set(playerPos.x, playerPos.y + fromHeight, playerPos.z);
+    box.getCenter(this._reachDir).sub(this._reachFrom);
+    const dist = this._reachDir.length();
+    if (dist < 1e-3) return true;
+    this._reachDir.multiplyScalar(1 / dist);
+    this._reachRay.set(this._reachFrom, this._reachDir);
+    const entry = this._reachRay.intersectBox(box, this._reachEntry) ? this._reachEntry.distanceTo(this._reachFrom) : dist;
+    if (entry < 0.05) return true; // she stands in its box
+    this.collisionWorld.raycast(this._reachFrom, this._reachDir, entry, this._reachHit);
+    return !this._reachHit.hit || this._reachHit.distance >= entry - BOX_REACH_TOLERANCE;
+  }
+
+  private readonly _reachRay = new THREE.Ray();
+  private readonly _reachEntry = new THREE.Vector3();
 
   private clearRay(playerPos: THREE.Vector3, target: THREE.Vector3, fromHeight: number): boolean {
     this._reachFrom.set(playerPos.x, playerPos.y + fromHeight, playerPos.z);

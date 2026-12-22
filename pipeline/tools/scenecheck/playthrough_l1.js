@@ -148,10 +148,24 @@
     });
     await step('melee: a Wartok', async () => fight(nearestOf('enemy_wartok')[0]?.def.id));
     await step('melee: a Scavenger', async () => fight(nearestOf('enemy_scavenger')[0]?.def.id));
+    // A potion inside an unbroken barrel (the original keeps some there) is not taken until the barrel is broken.
+    const rec = (id) => IS.pickups.find((x) => x.id === id);
+    const enclosed = (x) => { const r = rec(x.def.id); return !!r && IS.insideIntactProp(r.root); };
     await step('pick up a potion', async () => {
-      const p = nearestOf('pickup_potion')[0]; if (!p) return { ok: false, info: 'none' };
+      const p = nearestOf('pickup_potion', 40).find((x) => !enclosed(x)); if (!p) return { ok: false, info: 'none' };
       const r = await interact(p.def.id, () => (IS.getState().collected || []).includes(p.def.id)); await sleep(300);
       return { ok: r.ok && (IS.getState().collected || []).includes(p.def.id), info: r.info };
+    });
+    await step('potion in a barrel: break the barrel first', async () => {
+      const p = nearestOf('pickup_potion', 40).find(enclosed); if (!p) return { ok: false, info: 'no potion inside a barrel' };
+      const pr = rec(p.def.id).root.position;
+      const barrel = IS.destructibles.find((d) => d.alive && d.box.containsPoint(new pr.constructor(pr.x, pr.y + 0.1, pr.z)));
+      await goNear([pr.x, pr.y, pr.z], 1.0); await sleep(300);
+      const ps = IS.getPromptState(), early = ps.visible && ps.targetId === p.def.id;
+      for (let i = 0; i < 10 && barrel && barrel.alive; i++) { await click(0); await sleep(450); }
+      const r = await interact(p.def.id, () => (IS.getState().collected || []).includes(p.def.id)); await sleep(300);
+      const got = (IS.getState().collected || []).includes(p.def.id);
+      return { ok: !early && barrel && !barrel.alive && got, info: `${p.def.id} in ${barrel ? barrel.id : '?'}: prompt before breaking ${early}; barrel broken ${barrel && !barrel.alive}; taken ${got}` };
     });
     await step('pull lever_01', async () => {
       const before = (IS.getState().activeLevers || []).length;
