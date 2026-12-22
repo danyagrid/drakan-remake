@@ -11,4 +11,5 @@
 - Left: keyed jumps from the original data in 1.1/1.2a/awakening (same in every seed; video check V9);
   awakening 51.8-56.5 s Rynn steps in some seeds (same stretch as the 0.47 m under-floor bug).
 - Level 1 re-exported to `pipeline/tmp/w8` (validator 0 errors). Build 0 errors.
-- Open: F2 dismount press; flame drain rule; video checks V1-V9; Gemini: T-pose blend, C3; F1 atmosphere (owner).
+- Pushed (96dec1b, handoff H11 c4ab564). Open: awakening 51.8-56.5 s; video checks V1-V9; owner: audio/ OK for F1,
+  .claude settings commit; Gemini: T-pose blend, C3.
