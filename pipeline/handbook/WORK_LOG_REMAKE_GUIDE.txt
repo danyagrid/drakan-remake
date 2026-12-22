@@ -1,0 +1,661 @@
+DRAKAN REMAKE - COMPLETE WORK LOG AND GUIDE
+==========================================
+How the original game was read, decoded, exported, rebuilt and checked, step by step
+
+Version: 22 Dec 2026 (game 0.1.0-pre-alpha, end of Wave 6). Author: Claude (Anthropic), tech lead for the export
+pipeline and the game systems, working for the project owner. Written so that a person or an AI with no other
+context can follow every step. Sources: the project's git history (149 commits, 20-22 Dec 2026), the project's own
+notes (FORMAT_NOTES.md, ORIGINAL_ENGINE_NOTES.md, the plans files, the handoffs to Gemini, Claude's session logs and
+problem log), and what each step measured. Nothing here is invented: where a cause or a rule is not known, it says
+"unknown"; estimates say "estimate".
+
+Companion files (same folder):
+  GAME_MECHANICS_AND_DECISIONS.txt   how the game works (original and remake) and why each design choice was made
+  TESTING_GUIDE.txt                   the one testing guide (rules, tools, regression set)
+  EXTERNAL_REFERENCE_NOTES.txt        what the two outside projects (OpenDrakan, Drakan2PC) document, in our words
+  CODE_DOCUMENTATION_PLAN.txt         first step of documenting every file, class and function for a refactor
+
+Evidence words used throughout
+  [measured]   read from the original game files by our own probe or script
+  [binary]     read in the original class library dragon.rfl (read-only, clean-room; Chapter 12)
+  [video]      seen in a recording of the original game (through the owner)
+  [docs]       taken from OpenDrakan's format documents (GPL-3.0; facts only, no code)
+  [inferred]   reasoned from the above, not proven
+  estimate     a value the remake needs that no source gives; always one named constant, "verified": false
+
+
+CONTENTS
+  1.  The project: goal, people, rules
+  2.  Step 1 - recon: what is on the disc
+  3.  Step 2 - the SRSC container and databases
+  4.  Step 3 - terrain and water
+  5.  Step 4 - textures
+  6.  Step 5 - models, handedness and units
+  7.  Step 6 - skeletons and animations
+  8.  Step 7 - classes, placed objects and their fields
+  9.  Step 8 - level logic: the message graph
+  10. Step 9 - scenes (STOMP sequences)
+  11. Step 10 - sound, music, texts, menu, effects, Arokh
+  12. Step 11 - reading the original class library (the binary), with worked examples
+  13. Step 12 - the bundle, the contract, the validator and the release
+  14. Step 13 - building the game systems (engine waves 1-5)
+  15. Step 14 - Wave 6: the Ruined Village parity passes and the deep-parity marathon
+  16. Step 15 - how testing grew (summary; details in TESTING_GUIDE.txt)
+  17. Mistakes made and lessons kept
+  18. Open items at the end of Wave 6
+  19. Where everything is
+
+
+1. THE PROJECT: GOAL, PEOPLE, RULES
+-----------------------------------
+Goal: a faithful fan remake of Drakan: Order of the Flame (Surreal Software, 1999) that plays in any browser and as
+an Android app, using the player's own copy of the original game. The original game files are never shipped or
+committed: the exporter reads them on the owner's machine and writes an open bundle that the engine plays.
+
+People and areas (hub and spoke, decided by the owner):
+- The project owner assigns every task and is the only hub; agents do not message each other.
+- Gemini / Antigravity (architect, visuals, creative): docs/, versioning, engine/src/ui (HUD, menus),
+  engine/src/render (rendering, lighting, skins, AnimationSystem), audio.
+- Claude: pipeline/ (exporter, formats, validator, tools), contracts/RECON.md, contracts/STATUS_PIPELINE.md, and the
+  technical systems in engine/: world/, gameplay/, modes/, cutscene/, save and wiring logic in core/.
+- contracts/ASSET_CONTRACT.md is the interface between export and engine; additions stay optional.
+
+Binding rules (pipeline/SAFEGUARDS.md, the owner's decision; they override every other request):
+- Never touch anything outside the project folder; temporary files go to pipeline/tmp/.
+- Never lose data: tools delete or overwrite only their own earlier output; saves are never deleted.
+- Privacy first: no personal data in git, commits or requests to outside services.
+- No shortcuts, symlinks or junctions; installs only inside the project and from trusted sources.
+- Original game files, binaries, disassembly and dumps never go into git.
+- OpenDrakan and Drakan2PC are GPL-3.0: documentation and hints only, never copy their code.
+Standing quality rules (owner, 21-22 Dec 2026): original first; don't make things up; check motion like the player;
+repeating animations seamless and in place; no regressions; original data first for every gameplay value.
+
+Timeline in short
+- 20 Dec 2026: repo set up; Wave 1 recon (Chapter 2); stdlib exporter and validator (contract v1.2); Gemini's
+  engine waves 1-2 (core, collision, on-foot and swim modes, combat, AI, HUD); skeletons and animations exported;
+  the whole campaign (13 levels), menu, music, scenes, a rideable Arokh as engine patches; safeguards made binding.
+- 21 Dec 2026: export v7-v9 (scene actors, ladders, doors, rest poses, held weapons, book level, corpses, flames);
+  the nine engine patches merged into main (hub-and-spoke workflow, v0.1.0-pre-alpha); Ruined Village story logic
+  playable end to end (Wave 5A); first testing method and scene checker; multi-file release.
+- 22 Dec 2026: Wave 6 - Level 1 parity passes and the deep-parity marathon (bugs A1-A17, F1-F4), the first reading of
+  the original class library, the Level 1 playthrough script, and these documents.
+
+
+2. STEP 1 - RECON: WHAT IS ON THE DISC
+--------------------------------------
+Goal: find out how the game stores its data before writing any exporter. Result in contracts/RECON.md.
+1. The owner's disc image DRAKAN.mdx (714,408,384 bytes) is a 64-byte header followed by a plain ISO9660/Joliet
+   image with 2048-byte sectors (volume "DRAKAN", 841 files) [measured]. No mounting is needed: the exporter reads
+   the ISO directly. After the ISO lie about 305 MB that look like CD audio (16-bit stereo PCM, ~28 min) [inferred].
+2. All game data sits in Setup/data1.cab (280.9 MB). It is an InstallShield 5 cabinet, NOT a Microsoft CAB: chunks
+   are "u16 size + raw deflate" [measured]. Our Python-only extractor unpacked 218 of 218 data files with the right
+   sizes and magic numbers (22 entries with invalid name offsets were skipped).
+3. File types found: sdb 19 (sounds), adb 12 (animations), txd 38 (textures), mod 29 (models), lvl 23 (levels), odb
+   39 (object classes), ssd 16 (sequences), db 39 (database definitions), rrc 2 (resources), rfl 1 (dragon.rfl,
+   the class library, a Windows DLL).
+4. An unofficial "AiO patch" changes some files (Ruined Village has 1858 objects retail vs 1859 patched); the
+   export uses the retail files as its baseline.
+5. Scale: Rynn's mesh is 0.41 units tall, a door 0.51: so 1 unit ("LU") is about 4 m [measured + inferred]. The
+   project fixed 1 LU = 4 m. Positions are stored in "world units", 2048 per LU [docs, measured].
+6. Ruined Village: a 256 x 256 grid, 346 terrain layers (188 floor, 56 ceiling, 102 "between"), 1858 objects of
+   364 classes and 46 class types; dependencies on its own database, Mountain World Common and the common
+   NPC / Resources / FX / System databases. Player start: one "Rynn" object.
+7. No video files on the disc: the opening "movie" is made of in-engine scenes.
+8. Tools: Python 3 only at first (no numpy, Pillow or glTF libraries), so the exporter was written with the Python
+   standard library: zlib, struct, and hand-written PNG and glTF writers. (numpy and the disassembly libraries were
+   later installed inside pipeline/tmp/pylib with the owner's permission, for analysis only.)
+How to repeat: python pipeline/drakan.py export (it extracts the disc into pipeline/tmp/game on first use).
+
+
+3. STEP 2 - THE SRSC CONTAINER AND DATABASES
+--------------------------------------------
+Every asset file (lvl, mod, adb, ssd, odb, sdb, txd, rrc) uses one container that OpenDrakan calls "SRSC" [docs,
+measured]. Reader: pipeline/exporter/srsc.py.
+- Header: the magic "SRSC", a 16-bit version (0x0100), a 32-bit offset of the directory, a 16-bit record count.
+- Directory: one entry per record: record type (16 bit), record id (16 bit), group id (16 bit), offset and size
+  (32 bit each). The record type decides the layout of the body.
+- Strings: 16-bit length prefix, ASCII, padded to an even length. Everything is little-endian.
+- A database is a plain-text .db file listing its dependencies with 1-based indices; index 0 means "this database".
+- A reference to another record is "16-bit record id + 16-bit database index"; the index is looked up in the
+  dependency table of the database that holds the referring record.
+- Important finding [measured]: references inside a placed object resolve through the database of the object's
+  CLASS, not of the level.
+- Record type ranges: level 0x0000-0x0020, texture 0x0030/0x0040, class 0x0100-0x0102, model 0x0200-0x0209,
+  sound 0x0301/0x0302, sequence 0x0310-0x0313, strings 0x0400-0x0402, animation 0x0501-0x0503.
+
+
+4. STEP 3 - TERRAIN AND WATER
+-----------------------------
+Record 0x0001 of a .lvl holds all layers. Full layout: pipeline/FORMAT_NOTES.md section 1. How it was decoded:
+1. Layer headers come first (id, size in cells, kind, origin, base height, name, flags, light direction and colour,
+   visible-layer list), then one zlib block per layer.
+2. Each block holds (width+1) x (height+1) vertices of 4 bytes; the height is a biased 16-bit value:
+   height in LU = (layer base height + (h - 0x8000) x 2) / 2048 [docs, checked].
+3. Then width x height cells of 26 bytes: flags, a texture reference for each of the two triangles, and four UV
+   pairs. Bit 0 of the flags picks the diagonal (5632 cells one way, 14223 the other in Ruined Village).
+4. Texture id 65535 means a hole (no triangle). There is no rotation flag: rotated or mirrored tiles exist only
+   through the four UV pairs. Terrain V counts bottom-up; the right orientation was picked by colour continuity
+   across tile edges (mean error 0.33; mirrored or rotated variants were worse) [measured].
+5. Solid or water: the layer "kind" decides, not names or flags. All textured "between" cells use the one water
+   texture (15,710 triangles, no exception), while names are unreliable (7 floor layers have water-like names).
+   Result: floor and ceiling layers go to world.glb (with collision), "between" layers to world_visual.glb (drawn,
+   no collision) and to water volumes. Cells with more than 0.15 LU height difference are waterfalls (drawn only).
+6. Light: each layer has one directional light and an ambient colour; OpenDrakan's notes say the engine bakes them
+   into vertex colours [docs]. Baking the 100 static lamps of Ruined Village was tried and shelved (lighting is
+   Gemini's area).
+
+
+5. STEP 4 - TEXTURES
+--------------------
+Record 0x0040 (palette 0x0030). Layout in FORMAT_NOTES.md section 2.
+- Formats found in Ruined Village (612 textures): RGB565 (435), ARGB4444 (117), 8-bit palette (59, 7 with a colour
+  key), ARGB1555 (1). Rows are stored bottom-up. Pixel data is zlib-compressed when the compression level is above 0.
+- A texture record carries a 4-byte reference to a material class after its flags (record 0x4b "Standard", 0x72
+  "Blended") with fields such as "Rynn Foot Sounds", "Weapon Hit Sounds", "Damage (hp/s)" and "Landable?"; these are
+  exported as surfaces (fx.json).
+- PNG files are written by our own code (signature, IHDR, IDAT with filter byte 0 per row, IEND, CRC-32).
+
+
+6. STEP 5 - MODELS, HANDEDNESS AND UNITS
+----------------------------------------
+Records 0x0200-0x0209 of a .mod. Layout in FORMAT_NOTES.md section 5.
+- 0x0203 vertices (in LU), 0x0204 polygons (flags, vertex count, texture, then vertex index + U + V per corner),
+  0x0206 texture list, 0x0208 character data (skeleton, LODs, channels).
+- glTF position = (4x, 4y, 4z): no axis swap, no mirroring. Object yaw in glTF = stored Y rotation - 90 degrees.
+- Winding: stored faces are clockwise, so they are reversed (signed volume of a barrel -0.317 m3 as stored,
+  +0.317 after) [measured].
+- Handedness: named joints put the right side at +X while the face points to -Z on every character: right-handed
+  like glTF [measured].
+- Texture V counts upward for models as for terrain: glTF needs 1 - V. Exports before v3 had every model texture
+  upside down; checked on Rynn's face, the chain mail, torch flames and bottles.
+- Armour classes name a whole body in "Armor Model"; all Rynn bodies share one skeleton.
+
+
+7. STEP 6 - SKELETONS AND ANIMATIONS
+------------------------------------
+Record 0x0208 (skeleton) and the .adb records 0x0501-0x0503 (clips). FORMAT_NOTES.md section 6. This was the hardest
+format; the rule below was found by trying each convention and measuring the result.
+1. Skeleton: bounding data, LOD names, named joints, then per joint a 3x4 matrix, a mesh, first child and next
+   sibling, and per LOD the vertex weights.
+2. A clip: info (name, duration, frame counts, flags, node count, channels, thresholds), keys (time + 12 floats),
+   and a lookup (first key and key count per joint). Looping when bit 0 of the flags is 0 [docs, then checked:
+   1624 of 1720 clips in the game loop].
+3. The rule that works [measured]: keys are offsets from the rest pose in MODEL space with the joint pivot already
+   in the translation; the skin matrix = parent's skin matrix x own key; the nine rotation values are for row
+   vectors (transpose them for column vectors); do not apply the 0x0208 matrix (it maps model space to joint space;
+   its inverse gives the pivot). Check: median edge length stays at 0.995-1.000 of the rest pose, and Rynn stands
+   1.63 m tall (1.65 m at rest). Other conventions distorted the meshes.
+4. Keys can contain scale (Rynn's thighs are 4 % longer in every clip). Clip height is free (the Scavenger's run
+   sits 0.6 m too low), so ground clips are placed on the ground by the exporter.
+5. "... Channel" class fields are joint indices for gameplay (Rynn's right weapon is joint 18, a Wartok's 24); the
+   record also has a channel list (channel number -> joint) that scene "attach" actions use (Rynn's channel 4 is
+   her right weapon).
+6. Exported per character: Rynn, both Wartok classes, Scavenger, Spider and later every scene actor, as skinned glTF
+   with their original clips.
+7. Fixes found later, each from a visible bug:
+   - Loop seams: in the original each track's last key is one frame before the clip's end and the engine plays on
+     to the first key. We held the last key, then jumped. The exporter now adds a closing key equal to the first
+     (Wave 6, 385daaf).
+   - Block: Rynn's block02 is play-once (header flag) and holds its last frame; the engine looped it and waved the
+     guard every 0.64 s. Exported as the held last frame (HOLD_LAST in characters.py).
+   - Scene clips are exported exactly as stored (A12, 02201de): an earlier rule (export v9) gave scene limbs the
+     model's own bone lengths, which raised Julian's hand above his shoulder, because Julian's model pivots lie
+     inside his mesh while his clips fit the mesh.
+   - Each scene clip carries its lowest drawn vertex (min over 9 sample times) as glTF animation extras "lowest",
+     so the engine can stand an actor on the floor by its real feet (A7, fbad55c).
+   - Clip names that contain engine match words are refused (a "crouch_guard" clip was taken as the block).
+   - The airborne death clips have 50 joint tracks; Rynn has 33. They belong to Arokh's 50-joint skeleton (A14).
+8. Measured clip facts used by gameplay: Rynn's roll 0.857 s with 3.15 m root travel (3.675 m/s), landing 0.50 s,
+   hit 1.03 s; Wartok flinch 1.525 s, Scavenger 0.80 s; Rynn's swings 0.77-0.93 s; the push clips have 0.0 m root
+   travel; walk and run move Rynn's root 1.86 m and 2.97 m per cycle, enemy cycles stay in place.
+
+
+8. STEP 7 - CLASSES, PLACED OBJECTS AND THEIR FIELDS
+----------------------------------------------------
+Record 0x0102 of an .odb is a class; record 0x0020 of a .lvl holds the placed objects [docs, measured].
+1. A class has a name, a model reference, a class-type id in dragon.rfl (for example 0x31 Wartok/"Orc", 0x29
+   Scavenger, 0x28 Spider, 0x1C Dragon, 0x3d Detector, 0x1d pressure plate), and a list of fields with types
+   (integer, float, class, model, sound, boolean, enum, channel, animation, string, sequence, layer, texture,
+   colour; arrays marked in the second byte). Field NAMES are stored in the file, so every field can be read by
+   name. Our exporter's "logic probe" writes all classes with their fields to classes.json.
+2. A placed object stores: id, class reference, lighting layer, position (world units), flags (0x01 visible in
+   game, 0x100 scaled), a list of linked objects (by INDEX in the object list, not by id), rotation in degrees,
+   scale if flagged, and only the fields it overrides.
+3. Mapping to the remake's entity types was done by class type: Orc Plate / Orc Leather (0x31) = Wartoks (22 / 21
+   in Ruined Village), Health Potion Red / Blue (0x0a), weapons (0x0e), doors (0x13), detectors (0x3d), Priests Key
+   (0x21), and later ladders (0x0F; once mislabelled "ammo"), boulders and push blocks, faders (0x88) and more.
+4. Placed objects can override class fields (Ruined Village's Battle Hammer: damage 15 instead of the class's 30;
+   Wartoks override their weapon per object; an enemy with Initial Health <= 0 is placed dead).
+
+
+9. STEP 8 - LEVEL LOGIC: THE MESSAGE GRAPH
+------------------------------------------
+How the original scripts its levels [measured, docs; FORMAT_NOTES.md sections 3 and 7]: objects send messages along
+their links. Messages (as ordinals in fields): 0 Off, 1 On, 2 Lock, 3 Unlock, 4 Play Sequence, 5 Blow Up,
+6 Triggered, 7 Move To WayPoint (decoded from the class library's message list), 8 I'm Dead, 9 Gib. Scenes
+(sequence action 7) use a separate numbering for messages: 4097 On, 4098 Off, 4353 Lock, 4354 Unlock, 4257 Play
+Sequence, 4259 Blow Up, 4103 Triggered (Drakan2PC's notes; our scenes only use them to start faders so far).
+Steps:
+1. Export every logic node with its own field overrides and links to logic.json, with class defaults in
+   classes.json (pipeline/exporter, "logic probe").
+2. Decode each class's behaviour from its fields, by finding cases where a field's meaning is unambiguous, and
+   carry the meaning over. Example chain (Ruined Village):
+   - Priests door: key 718 (Lock Code 1) -> SilverLock 644 sends Unlock -> door 373 (Locked = 1).
+   - Altar: the Flamebook (Lock Code 8) opens altarlock 693, which sends On to the temple floor and two cogs; a
+     timer loads the book level.
+   - Temple: three pressure plates and a push block feed counter 441, which raises the Rising Floor Ring 12 m.
+   - Lift 434: 37.7 m up in 8 s, waits 4 s, loops; started by a detector.
+   - Swing blades, rope blades, a collapsing floor of 37 bricks, death zones.
+   - Detector 451 loads Wartok Canyons; the book level returns to the village through its own exit.
+   - Hidden enemies (48) are woken by detectors (39), timers, keys and locks.
+3. The engine's LevelLogicSystem (engine/src/world/LevelLogicSystem.ts, Wave 5A) runs this graph with the class
+   defaults: detectors, timers, counters, movers that carry Rynn, ropes, damage, visibility togglers, item locks,
+   pickups, pressure plates, collapsing floors, scene players, faders, scripted waypoints, boulders and push blocks.
+4. Rules that the data could not settle were later read in the binary: what a plate's "Initial State" means and how
+   counters count (A1, Chapter 12).
+5. Later finds in the data (Wave 6, Phase 4 logic audit): scripted waypoints (a waypoint linked to objects stops
+   its walker for its "Anim to Play" clips, then sends "Message to send": Wartoks waving others over, starting a
+   timer, pounding a boulder loose); "Move To When... Player Seen" waypoint chains; boulders (Push Mode 1) that roll
+   when freed; visibility togglers over 101 trees and houses that are the original's area culling (authentic, no
+   gameplay); barrel -> potion links (potions inside barrels).
+
+
+10. STEP 9 - SCENES (STOMP SEQUENCES)
+-------------------------------------
+Record 0x0311 of an .ssd. Layout in FORMAT_NOTES.md sections 6 and 11, OpenDrakan's database document [docs].
+A sequence has actors; each actor has timed actions: 0 transform key, 1 start animation, 3 sound, 4 attach,
+5 AI on/off, 6 show/hide, 7 message, 8 music.
+Decoded and applied step by step (each from a visible bug):
+1. Transform keys: a quaternion (the inverse of the glTF orientation; 83 % of 96 checked keys within 3 degrees of
+   placed objects), a position in world units, options: bits 4-5 interpolation (0 cut, linear, two splines). A cut
+   key is a jump: the pose holds until its time. Scene keys are absolute positions. Camera keys play as stored
+   (linear, spline or cut, original rotation); field of view is not stored (60 is our estimate).
+2. Animation actions: channel, clip, start time, blend ("transition") time, speed, flags. Channel 0 is the body;
+   higher channels are overlays that move only the joints from that channel's joint down (Rynn's talk overlay on
+   her neck). Flags bits 0-5 are the root motion per axis: mesh (body only), accumulate (moves the actor until its
+   next key), ignore [docs, applied 1df6a53].
+3. Repeat: a clip repeats when its header loop flag says so (bit 0 clear), until the next clip on its channel
+   (b7c2abd: background guards and villagers moved again; "frozen" flags 30 -> 4).
+4. Speed 0 means a held pose on the start frame (10 clips in the Ruined Village scenes; Rynn kneeling by Julian).
+5. Vertical accumulate moves the actor: a fall clip leaves the body at the height it reached, and the lying pose
+   after it rests there (Rynn in 1.1 no longer floats after her fall).
+6. A finished one-off clip holds its last frame only until the next clip on its channel starts.
+7. Attach: action 4 means "this actor takes actor id into channel n"; id 0 lets go. Held weapons have no keys until
+   dropped.
+8. Actor "entity" link: a scene actor IS a level object. The level's own copy is hidden while the scene plays
+   (6b4edc6; the "ship inside a ship" and doubled doors, clubs, Arokh). Actors start visible as their level object
+   was placed (Delon visible from the first frame of 1.1). Actors keep their level object's scale (1.1's Wartoks are
+   placed at scale 1.5 in the original level file; the lead came from Drakan2PC's notes, confirmed in our data).
+9. Story chain: a scene starts the next by sending a message to a scene player that is one of its actors
+   (Ruined Village: 1.1 -> 1.2a -> 1.3). The level's opening scene is the one scene player switched on from the
+   start with no incoming links.
+10. Faders (class 0x88): scenes and logic fade the screen (1.1 ends in black from 57.15 s, 1.2a opens from it).
+11. Floor contact is run-time behaviour, not in the keys: over all 13 levels the original keys crouching and dying
+    bodies at standing height (restrule.py). The remake keeps bodies on the floor: grounded poses never rise over
+    their clip's deepest stance unless the clip is a jump, flight, magic or ride clip; dying bodies only move down;
+    walkers moved by their keys follow the terrain, at most 4 m off their keys; travelling actors follow the ground
+    from their current feet.
+12. Sound effects in scenes are not captioned; voice lines are (the original shows no subtitles; ours are an
+    addition for speech).
+
+
+11. STEP 10 - SOUND, MUSIC, TEXTS, MENU, EFFECTS, AROKH
+-------------------------------------------------------
+- Sounds (.sdb 0x0302): name, channels, bits, rate, volume, then PCM (zlib when compressed). 1137 sounds in the
+  four common databases, all mono, mostly 16 bit 22,050 Hz. Exported as WAV at their own rate.
+- Music (music.rrc): DirectMusic segments with DLS instruments, 11 songs; segment n plays with DLS n + 255, plus a
+  volume record [docs, measured]. Rendered by our own player (music.py), drier than the original (no reverb).
+- Texts (dragon.rrc): 425 strings XOR-encrypted with 0x5FDD390D, the key rotating left 3 bits per 32-bit word
+  [measured]. The main menu is a 512 x 512 picture with seven holes holding spinning crystals; 10 level maps in tiles.
+- Effects: the dragon's Fire Ball (class 0x30) parts (ball, trail, light, ring, explosions, smoke, flash, splash,
+  burn) exported to fx/fx.json with animated strips.
+- Arokh (class 0x1C "Dragon", 50 joints; Rynn on joint 49, fire from joint 22): flight speeds, accelerations,
+  damping, camera, health 200, energy recharge 10/s, Fire Ball 15 damage / 5 energy, all converted to metres
+  (FORMAT_NOTES.md section 8). Mounting: Rynn's mount clip travels from his left shoulder to the saddle and turns
+  180 degrees.
+
+
+12. STEP 11 - READING THE ORIGINAL CLASS LIBRARY (THE BINARY)
+-------------------------------------------------------------
+Why: some rules are not in any data file (what a field means, the order of events, a constant in a formula). The
+owner allowed reading the original class library dragon.rfl (from the owner's disc image), read-only, targeted,
+clean-room: understand the mechanic, then write our own code from the exported fields. Nothing from the binary goes
+into git: no bytes, no disassembly, no dumps. Findings are cited as "confirmed in binary" with a short description
+and an address clue, and written in our own words into pipeline/ORIGINAL_ENGINE_NOTES.md.
+
+12.1 Tools (all inside the project)
+- pefile and capstone installed with "pip install --target pipeline/tmp/pylib" (trusted registry, inside the
+  project, per SAFEGUARDS section 5). Run with PYTHONPATH=pipeline/tmp/pylib.
+- pipeline/tmp/binlib.py (our own small helper, git-ignored): loads the DLL (image base 0x10000000), converts
+  between addresses and file offsets, finds strings and their references, disassembles a short range, finds the
+  case of the class-creation switch for a class id and the vtables a class installs.
+- pipeline/tmp/a2_graph.py: a cached call graph (which function calls which), function boundaries, "reach" (all
+  functions reachable from a set of roots to a given depth), vtable entries.
+- pipeline/tmp/cls_code.py: for a class id and a list of field slots, finds the reads of those slots inside code
+  reachable from that class's vtables.
+- Output always goes to files in pipeline/tmp/bin/, read in slices of 100 lines or less (never printed in bulk).
+
+12.2 How the class library is organised [binary]
+- dragon.rfl is a Windows DLL. A switch over class-type ids creates objects: each case calls the class's
+  constructor, which installs the class's vtable (a table of function addresses). The class's behaviour is in the
+  vtable's functions: one of them is an event handler that switches over events (load, frame tick, message received,
+  touched...).
+- Every class reads its editable fields through one accessor, called with a field SLOT number: the pattern is
+  "push -1, push <slot>, call the accessor through the object's vtable". The slot is the field's position in that
+  class's own field list (the order of the fields in the class record, which our exporter lists).
+- Slot numbers are PER CLASS: slot 42 is a channel in Rynn's class, a sound in several others and "Attack Speed" in
+  the Wartok class. A search for one slot over the whole library finds unrelated fields: a rule must be traced
+  inside one class's handlers.
+- Linear disassembly of the whole code section loses sync in places (data between functions); the call-graph helper
+  re-synchronises at known function starts.
+- Strings the code really uses are the fastest anchors: a counter's warning "Counter ... equals zero!" led straight
+  to the counter's handler. Enum option names (the message list, waypoint and detector options) are stored as
+  resources inside dragon.rfl.
+- Dead ends noted: some creation switches only load per-object save data; there is no RTTI (no class names in the
+  code); physics constants for jumping and gravity are not in the class library (they live in the engine).
+
+12.3 Worked example A1 - pressure plates and counters (commit 122c3dd)
+- Question: in the temple, does the statue on its plate alone raise the floor ring, or are all three plates needed?
+  The data decode said "the first plate down"; a summary of the video said "all three"; Gemini decided "all three"
+  for a while (66738bf).
+- Method: anchor on the counter's warning string, find its handler, list the field slots it reads; then the plate
+  class's handler and its slots, mapped to field names through the class records.
+- Found [binary]: a plate has four states (up, sinking, down, rising) with the class's sink and rise speeds;
+  "Initial State" 1 means the plate STARTS pressed down; "When Triggered" enables it by message (1) and lets the
+  release message lift it (0, 2); "Send Message When" top / bottom / both; "Stay Down When Pressed?" 0 rises after
+  release; a rising plate passes the release on ("Send Off Message When Triggered?"). A counter has no floor at
+  zero; with "When Triggered?" 0 it counts any message; only a count of exactly zero sends.
+- Result: both side plates start down, so the statue on plate 02 alone takes counter 441 to zero and raises the
+  ring. The data-only decode had been right; the one missing fact was the meaning of "Initial State".
+
+12.4 Worked example A4 - how fast does Rynn push a block? (commit 8a3dee1)
+- The data had no answer: the push clips ("Push Rollable", "Push Slidable") move her root 0.0 m. The remake used a
+  flat 2.0 m/s estimate.
+- Method: the player class reads its push clip fields (slots 86 and 87) in exactly one function: the push contact
+  handler (around 0x10079380). Reading that function: it takes Rynn's velocity and multiplies it by a stored
+  constant (near 0x1016c5b4) whose value is 0.2, and hands it to the pushed object. The pushable class's setup
+  (around 0x10043811 / 0x1004386c) only configures the engine's physics object: its "Friction" field x 0.001 as
+  drag, Elasticity, Push Mode and Rigid Body as flags.
+- Result: a pushed block moves at 0.2 x the speed Rynn wants to move: walking 1.6 m/s -> 0.32 m/s, running
+  4.4 m/s -> 0.88 m/s. Our code: PUSH_VELOCITY_SCALE = 0.2 in LevelLogicSystem.ts, using her wanted speed from
+  OnFootMode.getWantedSpeed(). Friction x 0.001 is far too small to matter (statue 0.15), so it is not applied.
+  Playthrough stage D still passes (statue 0.47 m from plate 02).
+
+12.5 Worked example A5 - does a guard drop during a swing?
+- Method: find every read of Rynn's "Block" clip field (slot 160). There is exactly one, at about 0x10060ad1, in the
+  function that ends bow aiming: bit 2 of a state word is "aiming the bow", set by code that reads the Archer Medium /
+  Low and GunCam fields; pressing Block while aiming plays the Block clip (blend 0.3) and drops the aim.
+- "Block Damage Reduction %" (slot 162) has no direct read that could be traced.
+- Result: the original has no melee guard rule to copy; the remake keeps its behaviour (verified 75 % reduction live).
+
+12.6 Worked example A2 - "Attack Speed" (a negative result is a result)
+- "Attack Speed" and "Attack Speed Perturbation" are slots 44 and 45 in every creature class. No read of these slots
+  is reachable from the creature classes' vtables, six calls deep; the reads that exist belong to other classes
+  (Arokh's animation fields).
+- Result: the swing delay stays one documented estimate (ATTACK_SPEED_DELAY_S = 1.2 s / Attack Speed); the
+  perturbation (0.1) is exported as verified data and spreads each delay by up to that share (the use is inferred
+  from the name) (cd47327).
+
+12.7 Other binary findings
+- A13: message 7 is "Move to WayPoint" (from the message list resource); enemies take their "Message Received"
+  waypoint chain when woken (81fdd75).
+- No field anywhere pushes Rynn back on a blocked hit; the only related strings ("Knock Down Range", "Knock Down %")
+  are used by no class. The blocked-hit push was removed (F3).
+- Not yet traced: Arokh's flame energy drain (the stream class's creator did not lead to its handler by the usual
+  route), jump velocity, gravity, swim speed, dodge cooldown, what "Weapon Speed" scales, metres per "Weapon Range"
+  index, durability loss per hit, armour piercing, boulder rolling. They are listed under "to inspect" in
+  ORIGINAL_ENGINE_NOTES.md and stay estimates until read.
+
+
+13. STEP 12 - THE BUNDLE, THE CONTRACT, THE VALIDATOR AND THE RELEASE
+---------------------------------------------------------------------
+- The bundle (contracts/ASSET_CONTRACT.md, now v1.3, every addition optional): manifest.json (export version,
+  levels, fallbacks), balance.json (every gameplay value with "verified": true/false), classes.json, menu/, fx/,
+  audio/, music/, models/, and per level levels/<id>/ level.json (entities and their params), world.glb,
+  world_visual.glb, logic.json, atmosphere.json, cutscenes/*.json. Paths are lowercase ASCII with "/".
+- Validator (pipeline/validator/validate_bundle.py): checks every file and reference against the contract; it runs
+  after every export. End of Wave 6: 0 errors (Level 1 bundle 1010 files, 155 glb; three-level release bundle 2254
+  files, 549 glb).
+- One CLI: python pipeline/drakan.py export | check | pack | engine | serve | release | all. It refuses paths
+  outside the project and never deletes anything but its own earlier output.
+- Release (4305f7e, then 23f6dbe): a folder with index.html (classic scripts, so it runs from file:// by
+  double-click), assets/ (the built engine), data/index.js and data packs (a zip as base64 in a script file: one
+  shared pack plus one per level, loaded by script tag when first needed; at most two level packs kept), an Android
+  APK built by our own Python builder (no permissions, not even internet), and a README. It replaced one 158 MB page.
+- Release check at the end of Wave 6: three levels (Ruined Village, the book, Wartok Canyons), 4 packs 86.8 MB, APK
+  87 MB; over HTTP the opening plays, F5/F9 works in two levels, the book hands back to the village, Wartok Canyons
+  loads with Arokh; 0 console errors; each pack loaded once.
+
+
+14. STEP 13 - BUILDING THE GAME SYSTEMS (ENGINE WAVES 1-5)
+----------------------------------------------------------
+- Waves 1-2 (Gemini): modular core, BVH collision, on-foot and swim modes, combat, AI, inventory, interactables,
+  audio, HUD.
+- Claude's nine engine patches (20-21 Dec, merged into main on 21 Dec with the owner's approval): animated Rynn with
+  her weapon; outfits, checkpoint continue, attack aim; Arokh riding and flight, fireballs, enemy dragons, main menu,
+  level exits; touch controls, dormant enemies, water, phone build; running, footsteps, sword sounds, fireball
+  effects, Esc menu with saves, autosave, retro HUD, key list, NPC scenes; Ruined Village opening, doors, jump clips,
+  ladders, looks, cheats; scene rest poses and held weapons; corpses; the book level.
+- Step 2A: exact save positions, flight and Arokh in saves, scene input lock, ladders, doors with solid boxes.
+- Wave 4B: enemy senses (cone plus line of sight, hearing when Rynn runs), patrols, fleeing, drops, Arokh's flame
+  breath (original Flame Breath Stream: 28 m/s, 20 m), Mines cell gates.
+- Wave 5A: LevelLogicSystem; Ruined Village completable from the opening to the Wartok Canyons exit.
+- Wave 5D (owner's retest): steady block, attacking while moving by the original S / R / UB attack sets, weapon keys,
+  weaker bare hands (estimate), no floating enemy health bars (the original shows none), scene cameras on the
+  original keys, scene clips on channels with original blend times, fresh New Game, pit death zones.
+
+
+15. STEP 14 - WAVE 6: RUINED VILLAGE PARITY AND THE DEEP-PARITY MARATHON (22 Dec 2026)
+-------------------------------------------------------------------------------------
+Scope locked to Level 1. Gemini's prompt listed bugs A1-A17; Claude's bug hunt added F1-F4.
+Parity passes before the marathon:
+- Scene root motion modes, repeat flags, channel overlays, entity links, captions (1df6a53, b7c2abd, 6b4edc6,
+  93f1b81); enemy spacing and acceleration, Rynn planted in standing swings (1510c5b).
+- Loop-seam closing keys, Delon visible from the start, no 30/60 fps drift, still pickups (385daaf).
+- Push block as a solid pushable, temple stairs top piece, clip-timed swings, original camera 2.15 m / 0.68 m
+  (799225f); running swings with the original upper-body clips (66738bf).
+- No use through walls; &god (7475245).
+Marathon verdicts (final table in HANDOFF_TO_GEMINI.md, H10):
+- A1 temple order: fixed, confirmed in binary (122c3dd).
+- A2 attack speed: read confirmed absent in the binary; estimate plus exported perturbation (cd47327).
+- A4 push speed: fixed from the binary, 0.2 x Rynn's speed (8a3dee1).
+- A5 guard during swing: no rule in the original; behaviour kept.
+- A6 ground follow, A16 frame-rate parity: fixed (e597252, 78ac607, 4fbdba7).
+- A7 floating actors: fixed (cb2c256, 78ac607, 7504712, fbad55c); one remaining case is likely authored (a villager
+  standing on the original's baked fence).
+- A8 one-frame jumps, A9 sliding guards: authentic (blend 0 and cut keys, long linear slides in the data).
+- A12 Julian's hand: fixed by exporting scene clips exactly as stored (02201de).
+- A13 enemy pop-in: wake rules fixed (81fdd75); 7 of 52 enemies are in sight of their trigger in the original data.
+- A14 high-fall death: fixed (24ce921); the air-death clips are Arokh's.
+- A15 corner leak: not reproduced (~90 walks).
+- A17 levers through walls: fixed (81fdd75), extended to all pickups and barrels (a47a051).
+- F1 atmosphere and music never wired: in Gemini's area (prepared fix in the plans file).
+- F2 dismount press sometimes ignored right after mounting: open, cause not found.
+- F3 blocked hit pushed Rynn: removed (no data gives it). F4 weapon durability: exported and used.
+Other marathon work: enemy class audit (chase give-up, patrol walk, turn speed, armour, attack choice: 0afe4a2),
+item audit (placed weapon damage: 6fe62f8), scripted waypoints and boulders (81f8cb5), enemy ducking and the "Player
+Seen" waypoint chain, weapon wear, scene fixes (speed 0, finished clips, vertical fall) (0761c89), original Fader
+objects (b9a82f9), dying bodies only move down, cut sync (4898537, 7e47139), checkpoint after a load (41dfb8e).
+
+
+16. STEP 15 - HOW TESTING GREW (summary)
+----------------------------------------
+Early scripted checks said "fixed" while the owner still saw bugs. The method that replaced them (21 Dec): original
+first, look over time like the player, script over every case, then look at flagged moments. Each new kind of bug
+got a universal check: scene checker, control test, overlap scan, walk-into test, enemy test, stutter checker,
+animtiming, posewatch, airscan, baseline traces, reach and pop-in scans, and the Level 1 playthrough script that
+plays New Game to the level exit through the real systems (26 steps, all OK at the end of Wave 6, one known flag).
+Everything is in TESTING_GUIDE.txt.
+
+
+17. MISTAKES MADE AND LESSONS KEPT (from Claude's problem log)
+--------------------------------------------------------------
+- An exporter edit reused a loop variable name; the export failed halfway and the test bundle lost balance.json
+  (test link down ~15 min). Lesson: check the export result before saying it worked; say so at once.
+- Engine edits during browser tests reloaded the page and lost runs (three times). Rule: edit, build, then test.
+- The marathon was stopped early and called a "session limit" when no limit had been reached. Corrected openly;
+  rule: never describe your own choice as a limit.
+- Silent stretches during long work: the owner had to ask. Rule: a short line before long steps.
+- The app's transcript outside the project was read twice to recover details, without asking. Stopped; a copy was
+  made into the project's memory logs only with the owner's explicit OK.
+- A test backup was written to the system temp folder once (outside the project): removed at once after checking
+  it was identical. Rule: backups only in .claude/memory/backup/.
+- A14: air-death clips were exported before checking they fit Rynn (they don't). Reverted to a note.
+- A crouch-block clip was taken as the block by name matching; caught by behaviour.js the same pass.
+- Release defaulted to all 13 levels with a 2-level bundle; fixed by naming the levels.
+- A regression set claimed "0 fpsdiff" when a scene had 5 (found by a before/after run). Lesson: rerun the whole
+  set every pass, and judge fpsdiff on a second pass.
+- Four runtime variants for floating scene actors each regressed something; the fix moved to the exporter.
+- A throttled browser pane made fights look broken (1.5 fps). Lesson: measure steps per second first; &bgtick.
+
+
+18. OPEN ITEMS AT THE END OF WAVE 6
+-----------------------------------
+- F2 dismount press occasionally ignored once right after mounting (cause not found).
+- Estimates still to inspect in the binary: flame energy drain, jump, gravity, swim speed, dodge cooldown, knockback
+  on unblocked hits, weapon speed and range, durability loss, armour piercing, boulder rolling, enemy defence details.
+- Video checks V1-V8 (temple pit timing, Julian's hand, Wartok swing gap, distant enemies in sight, the Atimar
+  Blade at the start, the boulder, a villager on the fence).
+- Gemini's area: T-pose blend after standing swings (prepared fix), named-clip call C3 (crouch, flips, sheathe,
+  heavy hits), level atmosphere and music wiring (F1), the F1 key list, lighting.
+- Not playable yet: ropes, bows, ballistas, force fields, weather, power-ups; 32 scenes have no camera of their own;
+  never tested on a real phone.
+
+
+19. WHERE EVERYTHING IS
+-----------------------
+pipeline/drakan.py               the one command line (export, check, serve, release)
+pipeline/exporter/               cab_extract.py (disc + InstallShield cabinet), srsc.py (container), export_level.py
+                                 (levels, entities, logic), characters.py (skeletons, clips), scene.py (class kinds),
+                                 sequences.py (scenes), gltf_writer.py, fx.py, menu.py, music.py, water.py,
+                                 pack_bundle.py
+pipeline/validator/validate_bundle.py): checks every file and reference against the contract; it runs
+  after every export. End of Wave 6: 0 errors (Level 1 bundle 1010 files, 155 glb; three-level release bundle 2254
+  files, 549 glb).
+- One CLI: python pipeline/drakan.py export | check | pack | engine | serve | release | all. It refuses paths
+  outside the project and never deletes anything but its own earlier output.
+- Release (4305f7e, then 23f6dbe): a folder with index.html (classic scripts, so it runs from file:// by
+  double-click), assets/ (the built engine), data/index.js and data packs (a zip as base64 in a script file: one
+  shared pack plus one per level, loaded by script tag when first needed; at most two level packs kept), an Android
+  APK built by our own Python builder (no permissions, not even internet), and a README. It replaced one 158 MB page.
+- Release check at the end of Wave 6: three levels (Ruined Village, the book, Wartok Canyons), 4 packs 86.8 MB, APK
+  87 MB; over HTTP the opening plays, F5/F9 works in two levels, the book hands back to the village, Wartok Canyons
+  loads with Arokh; 0 console errors; each pack loaded once.
+
+
+14. STEP 13 - BUILDING THE GAME SYSTEMS (ENGINE WAVES 1-5)
+----------------------------------------------------------
+- Waves 1-2 (Gemini): modular core, BVH collision, on-foot and swim modes, combat, AI, inventory, interactables,
+  audio, HUD.
+- Claude's nine engine patches (20-21 Dec, merged into main on 21 Dec with the owner's approval): animated Rynn with
+  her weapon; outfits, checkpoint continue, attack aim; Arokh riding and flight, fireballs, enemy dragons, main menu,
+  level exits; touch controls, dormant enemies, water, phone build; running, footsteps, sword sounds, fireball
+  effects, Esc menu with saves, autosave, retro HUD, key list, NPC scenes; Ruined Village opening, doors, jump clips,
+  ladders, looks, cheats; scene rest poses and held weapons; corpses; the book level.
+- Step 2A: exact save positions, flight and Arokh in saves, scene input lock, ladders, doors with solid boxes.
+- Wave 4B: enemy senses (cone plus line of sight, hearing when Rynn runs), patrols, fleeing, drops, Arokh's flame
+  breath (original Flame Breath Stream: 28 m/s, 20 m), Mines cell gates.
+- Wave 5A: LevelLogicSystem; Ruined Village completable from the opening to the Wartok Canyons exit.
+- Wave 5D (owner's retest): steady block, attacking while moving by the original S / R / UB attack sets, weapon keys,
+  weaker bare hands (estimate), no floating enemy health bars (the original shows none), scene cameras on the
+  original keys, scene clips on channels with original blend times, fresh New Game, pit death zones.
+
+
+15. STEP 14 - WAVE 6: RUINED VILLAGE PARITY AND THE DEEP-PARITY MARATHON (22 Dec 2026)
+-------------------------------------------------------------------------------------
+Scope locked to Level 1. Gemini's prompt listed bugs A1-A17; Claude's bug hunt added F1-F4.
+Parity passes before the marathon:
+- Scene root motion modes, repeat flags, channel overlays, entity links, captions (1df6a53, b7c2abd, 6b4edc6,
+  93f1b81); enemy spacing and acceleration, Rynn planted in standing swings (1510c5b).
+- Loop-seam closing keys, Delon visible from the start, no 30/60 fps drift, still pickups (385daaf).
+- Push block as a solid pushable, temple stairs top piece, clip-timed swings, original camera 2.15 m / 0.68 m
+  (799225f); running swings with the original upper-body clips (66738bf).
+- No use through walls; &god (7475245).
+Marathon verdicts (final table in HANDOFF_TO_GEMINI.md, H10):
+- A1 temple order: fixed, confirmed in binary (122c3dd).
+- A2 attack speed: read confirmed absent in the binary; estimate plus exported perturbation (cd47327).
+- A4 push speed: fixed from the binary, 0.2 x Rynn's speed (8a3dee1).
+- A5 guard during swing: no rule in the original; behaviour kept.
+- A6 ground follow, A16 frame-rate parity: fixed (e597252, 78ac607, 4fbdba7).
+- A7 floating actors: fixed (cb2c256, 78ac607, 7504712, fbad55c); one remaining case is likely authored (a villager
+  standing on the original's baked fence).
+- A8 one-frame jumps, A9 sliding guards: authentic (blend 0 and cut keys, long linear slides in the data).
+- A12 Julian's hand: fixed by exporting scene clips exactly as stored (02201de).
+- A13 enemy pop-in: wake rules fixed (81fdd75); 7 of 52 enemies are in sight of their trigger in the original data.
+- A14 high-fall death: fixed (24ce921); the air-death clips are Arokh's.
+- A15 corner leak: not reproduced (~90 walks).
+- A17 levers through walls: fixed (81fdd75), extended to all pickups and barrels (a47a051).
+- F1 atmosphere and music never wired: in Gemini's area (prepared fix in the plans file).
+- F2 dismount press sometimes ignored right after mounting: open, cause not found.
+- F3 blocked hit pushed Rynn: removed (no data gives it). F4 weapon durability: exported and used.
+Other marathon work: enemy class audit (chase give-up, patrol walk, turn speed, armour, attack choice: 0afe4a2),
+item audit (placed weapon damage: 6fe62f8), scripted waypoints and boulders (81f8cb5), enemy ducking and the "Player
+Seen" waypoint chain, weapon wear, scene fixes (speed 0, finished clips, vertical fall) (0761c89), original Fader
+objects (b9a82f9), dying bodies only move down, cut sync (4898537, 7e47139), checkpoint after a load (41dfb8e).
+
+
+16. STEP 15 - HOW TESTING GREW (summary)
+----------------------------------------
+Early scripted checks said "fixed" while the owner still saw bugs. The method that replaced them (21 Dec): original
+first, look over time like the player, script over every case, then look at flagged moments. Each new kind of bug
+got a universal check: scene checker, control test, overlap scan, walk-into test, enemy test, stutter checker,
+animtiming, posewatch, airscan, baseline traces, reach and pop-in scans, and the Level 1 playthrough script that
+plays New Game to the level exit through the real systems (26 steps, all OK at the end of Wave 6, one known flag).
+Everything is in TESTING_GUIDE.txt.
+
+
+17. MISTAKES MADE AND LESSONS KEPT (from Claude's problem log)
+--------------------------------------------------------------
+- An exporter edit reused a loop variable name; the export failed halfway and the test bundle lost balance.json
+  (test link down ~15 min). Lesson: check the export result before saying it worked; say so at once.
+- Engine edits during browser tests reloaded the page and lost runs (three times). Rule: edit, build, then test.
+- The marathon was stopped early and called a "session limit" when no limit had been reached. Corrected openly;
+  rule: never describe your own choice as a limit.
+- Silent stretches during long work: the owner had to ask. Rule: a short line before long steps.
+- The app's transcript outside the project was read twice to recover details, without asking. Stopped; a copy was
+  made into the project's memory logs only with the owner's explicit OK.
+- A test backup was written to the system temp folder once (outside the project): removed at once after checking
+  it was identical. Rule: backups only in .claude/memory/backup/.
+- A14: air-death clips were exported before checking they fit Rynn (they don't). Reverted to a note.
+- A crouch-block clip was taken as the block by name matching; caught by behaviour.js the same pass.
+- Release defaulted to all 13 levels with a 2-level bundle; fixed by naming the levels.
+- A regression set claimed "0 fpsdiff" when a scene had 5 (found by a before/after run). Lesson: rerun the whole
+  set every pass, and judge fpsdiff on a second pass.
+- Four runtime variants for floating scene actors each regressed something; the fix moved to the exporter.
+- A throttled browser pane made fights look broken (1.5 fps). Lesson: measure steps per second first; &bgtick.
+
+
+18. OPEN ITEMS AT THE END OF WAVE 6
+-----------------------------------
+- F2 dismount press occasionally ignored once right after mounting (cause not found).
+- Estimates still to inspect in the binary: flame energy drain, jump, gravity, swim speed, dodge cooldown, knockback
+  on unblocked hits, weapon speed and range, durability loss, armour piercing, boulder rolling, enemy defence details.
+- Video checks V1-V8 (temple pit timing, Julian's hand, Wartok swing gap, distant enemies in sight, the Atimar
+  Blade at the start, the boulder, a villager on the fence).
+- Gemini's area: T-pose blend after standing swings (prepared fix), named-clip call C3 (crouch, flips, sheathe,
+  heavy hits), level atmosphere and music wiring (F1), the F1 key list, lighting.
+- Not playable yet: ropes, bows, ballistas, force fields, weather, power-ups; 32 scenes have no camera of their own;
+  never tested on a real phone.
+
+
+19. WHERE EVERYTHING IS
+-----------------------
+pipeline/drakan.py               the one command line (export, check, serve, release)
+pipeline/exporter/               srsc.py (container), export_level.py (levels, entities, logic), characters.py
+                                 (skeletons, clips), scene.py (sequences, class kinds), gltf_writer.py, music.py
+pipeline/validator/              validate_bundle.py
+pipeline/android/                make_packs.py, build_apk.py
+pipeline/tools/scenecheck/       all checker scripts (TESTING_GUIDE.txt Part 3)
+pipeline/FORMAT_NOTES.md         every format detail with evidence marks
+pipeline/ORIGINAL_ENGINE_NOTES.md  what the binary and data taught us, and the "to inspect" list
+pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md  plans, open bugs, fixes made (newest first)
+pipeline/SAFEGUARDS.md           binding safety rules
+contracts/ASSET_CONTRACT.md      the bundle format; contracts/RECON.md the first recon
+HANDOFF_TO_GEMINI.md             the latest handoff (H10) with the A1-A17 closure table and test matrix
+engine/src/world/                LevelLogicSystem (logic graph), WorldManager (level loading), CollisionWorld
+engine/src/gameplay/             EnemyAI, EnemyDragons, CombatSystem, InteractableSystem, Inventory, Ladders,
+                                 QuestTracker, SaveSystem
+engine/src/modes/                ControlModeManager, onfoot/OnFootMode (walking, swimming), flight/FlightMode
+                                 (Arokh), flight/Fireballs, flight/ClipPlayer
+engine/src/cutscene/             CutscenePlayer, ScenePlayer, ScreenFader
+engine/src/core/                 Engine.ts (wiring, saves), FixedLoop (game loop, &bgtick), InputManager, EventBus

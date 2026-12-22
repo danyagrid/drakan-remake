@@ -1,4 +1,4 @@
-// Use-through-walls and enemy pop-in scans (TESTING.md rules; A13 / A17). Reads the game, changes nothing but Rynn's
+// Use-through-walls and enemy pop-in scans (testing guide rules; A13 / A17). Reads the game, changes nothing but Rynn's
 // place. Load like probe.js (README.md) on a fresh `&cheats&god&bgtick` page with the opening scenes skipped.
 //
 //   __reachScan({ radii, angles })   -> window.__reachOut, poll window.__reachDone

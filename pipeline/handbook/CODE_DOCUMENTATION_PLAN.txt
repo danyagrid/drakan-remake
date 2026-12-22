@@ -1,0 +1,89 @@
+DRAKAN REMAKE - CODE DOCUMENTATION PLAN (first step toward the full refactor and a possible rewrite)
+=====================================================================================================
+
+Version: 22 Dec 2026. Author: Claude. Status: step 1 done (inventory tool and baseline numbers); steps 2-6 are TODO
+(listed in pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md, Part 1 section 4).
+
+Goal (the owner's words, verbatim):
+  "Write documentation every single on of files, functions, variables and classes. Write corresponding comments"
+
+Why: the codebase was written fast over three days by two AI agents (Claude and Gemini) in waves. A full refactor,
+and maybe a rewrite, needs every file, class, function and variable explained first, so that nobody (person or AI)
+has to re-discover what a piece of code does or why a number is what it is. Rule A4 holds throughout: documenting
+and refactoring never change gameplay, timings, animations or looks.
+
+
+1. STEP 1 (DONE): AN INVENTORY THAT CAN BE RE-RUN
+-------------------------------------------------
+Tool: pipeline/tools/docinventory.py (read-only; refuses output outside the project).
+  python pipeline/tools/docinventory.py --root <dir or file> [--root ...] [--exclude <part>] --out <report.md>
+      [--json <inventory.json>]
+It lists, per file: the file header, classes, interfaces, types, enums, functions, class methods and fields, and
+top-level variables / constants, each with its line and whether it has a doc comment:
+  TypeScript / JavaScript: a /** ... */ JSDoc block directly above; a file header = a leading comment block.
+  Python: a docstring for modules, classes, functions and methods; a # comment on or above top-level variables.
+Known limits (it is an inventory, not a compiler): interface members, local variables and object-literal keys are not
+listed; a JSDoc counts, a // line above does not; the browser checker scripts (one wrapping function each) show as one
+item. Odd formatting can hide an entry.
+
+Baseline, 22 Dec 2026 (commit after 41c578a), reports in pipeline/tmp/docinv/ (git-ignored):
+  Claude's areas (engine world, gameplay, modes, cutscene, core; pipeline exporter, validator, android, tools,
+  drakan.py):                               61 files, 1771 items, 397 documented (22 %)
+  Gemini's areas (engine ui, render, audio, dev, main.ts): 23 files, 576 items, 77 documented (13 %)
+Lowest shares in Claude's areas: WorldManager.ts 2 %, CollisionWorld.ts 4 %, InputManager.ts 5 %, EnemyDragons.ts 5 %,
+types.ts 0 %, EventBus.ts 0 %, ControlModeManager.ts 0 %, ProceduralArena.ts 0 %. Best: Ladders.ts 75 %,
+characters.py 76 %, music.py 71 %, fx.py 100 %.
+Ownership: Claude documents only Claude's areas. Gemini's areas (engine/src/ui, engine/src/render, audio, docs/) are
+listed for the owner; Gemini documents them, or the owner assigns them.
+
+
+2. CONVENTIONS (apply to every file touched)
+--------------------------------------------
+File header (first lines of every file):
+  - What the file is for, in one or two sentences, in plain words.
+  - Which original-game mechanic or format it implements, with the evidence mark (verified data / binary / estimate)
+    and a pointer to the notes (FORMAT_NOTES.md, ORIGINAL_ENGINE_NOTES.md, handbook files).
+  - Who owns it (Claude or Gemini) and what it must not do (for example "never deletes files": SAFEGUARDS).
+Class: what one instance represents, who creates it, its lifetime (per level, per game), what it owns.
+Function / method: what it does, each parameter (with units: metres, seconds, degrees, LU, world units), the return
+  value, side effects (sends messages, changes saves, plays sounds), and when it is called (per frame, on load, on
+  event). One line is enough for obvious getters.
+Variable / constant: meaning and unit; for every gameplay number: where it comes from - an original class field (by
+  its exact name), the binary (with the address clue), a measurement, or "estimate" (and then it must be one named
+  constant, as rule A2 says).
+Comments inside functions: only where the WHY is not obvious (an original quirk kept on purpose, an adaptation, a
+  workaround and its bug id). No comments that repeat the code.
+Language: English, plain words, complete names (no private abbreviations), same terms as the handbook (LU, world
+  units, scene, class field, level object, actor, clip).
+TypeScript uses JSDoc (/** ... */, @param, @returns); Python uses docstrings (one summary line, then details).
+
+
+3. ORDER OF WORK (steps 2-6, TODO)
+----------------------------------
+Step 2. Core contracts first: engine/src/core/types.ts, EventBus.ts, FixedLoop.ts, InputManager.ts, Engine.ts
+        (wiring, saves) and contracts/ASSET_CONTRACT.md cross-links. Everything else depends on these.
+Step 3. Game systems by risk: LevelLogicSystem.ts, EnemyAI.ts, CombatSystem.ts, InteractableSystem.ts, OnFootMode.ts,
+        FlightMode.ts, Fireballs.ts, ScenePlayer.ts, CutscenePlayer.ts, SaveSystem.ts, WorldManager.ts,
+        CollisionWorld.ts, then the small files.
+Step 4. Exporter and tools: srsc.py, export_level.py, characters.py, sequences.py, scene.py, gltf_writer.py, the rest
+        of pipeline/exporter, validator, android, drakan.py, and the checker scripts (each with a header naming its
+        window functions and outputs, as TESTING_GUIDE.txt Part 3 describes).
+Step 5. A generated reference: from the JSON inventory plus the doc comments, a per-module reference page in the
+        handbook (what each module exports and who calls it), so a refactor can be planned from it.
+Step 6. Refactor plan: with everything documented, write the refactor / rewrite plan (module boundaries, the large
+        files to split as REFACTORING_NOTES.md suggests, shared math and ground helpers, a typed level-logic node
+        table), owner-approved before any code moves.
+Each step: comments and docs only (no behaviour change); build (npm --prefix engine run build), re-run the
+inventory and record the new share, run the Level 1 regression set (TESTING_GUIDE.txt Part 5) as proof that nothing
+changed, commit per folder with the share in the message.
+Done = every item in the inventory of Claude's areas documented (100 %), the reference generated, the refactor plan
+written.
+
+
+4. WHAT TO AVOID
+----------------
+- No mass reformatting or renaming in the documentation steps (it hides real changes in the diff). Renames belong to
+  the refactor, one at a time, with the regression set.
+- No comments copied from OpenDrakan or Drakan2PC (GPL-3.0) or from the original binaries.
+- No guessing in comments: an unknown is written as unknown, an estimate as an estimate.
+- Never edit Gemini's areas (engine/src/ui, engine/src/render, docs/, GEMINI.md) or contracts/STATUS_ENGINE.md.

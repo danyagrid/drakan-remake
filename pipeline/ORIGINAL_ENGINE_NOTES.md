@@ -3,7 +3,7 @@
 Findings from read-only inspection of the retail game's files (class data, clips and the class library
 `dragon.rfl`), written in our own words for other models and humans. No code, bytes or dumps from the binaries are
 kept here or anywhere in git. How this work is done (clean-room rules, original data first) is a guideline and lives
-in [`TESTING.md`](TESTING.md), section "Original binaries: read for mechanics, write our own code".
+in [`handbook/TESTING_GUIDE.txt`](handbook/TESTING_GUIDE.txt), Part 8 "Reading the original binaries".
 
 Each entry: what we learned, where it came from, and what the remake does with it. "Confirmed in binary" means read
 in the class library; "game data" means read from the exported class fields or clips.

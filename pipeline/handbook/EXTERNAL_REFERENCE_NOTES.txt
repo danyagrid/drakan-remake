@@ -1,0 +1,140 @@
+DRAKAN REMAKE - NOTES FROM THE EXTERNAL PROJECTS IN THE PROJECT FOLDER
+======================================================================
+
+Version: 22 Dec 2026. Author: Claude. What two outside projects document about the original game, restated in our
+own words as facts, with where each fact is and whether our own work confirmed it. No code, no long quotes.
+
+LICENCE RULE (binding, owner + CLAUDE.md): both projects are GPL-3.0. They are read as DOCUMENTATION ONLY: targeted
+files, never the whole repository, never copy their code or text into the remake. A fact from them is a hint until our
+own reading of the original files confirms it; then it is cited as confirmed by us.
+
+The two projects (both unpacked by the owner into this project folder, untracked by git):
+1. OpenDrakan  - opendrakan-master/opendrakan-master/  (an open re-implementation of the Riot engine that Drakan: Order
+   of the Flame uses; C++). Its doc/ folder holds format notes. Its source tree was not read.
+2. Drakan2PC   - Drakan/Drakan2PC-main/  (recompiles the PS2 sequel "Drakan: The Ancients' Gates" for PC; its authors
+   also import Order of the Flame (they write "OOTF") into that engine, so its journals contain measured facts about our
+   game's data). Only its notes about OOTF data were read (docs/journal/*/ootf-*.md and a few related journal pages).
+   Its own CLAUDE.md / AGENTS.md are rules for THAT project's agents, not for this one.
+   The full list of its files that concern our game, with a short note on each, is pipeline/REFERENCES_DRAKAN2PC.md
+   (written 22 Dec 2026 on the owner's request: mark only first-game files as relevant).
+
+Evidence marks: [OD] OpenDrakan doc, [D2] Drakan2PC journal, [ours] confirmed by our own exporter or probes,
+[hint] not confirmed by us.
+
+
+PART 1. OPENDRAKAN DOCUMENTATION (opendrakan-master/opendrakan-master/doc/)
+--------------------------------------------------------------------------
+Files: riot_database_format.txt, lvl_format.txt, savegame_format.txt, dragon_rfl_classtypes.txt, lighting.md,
+music.md, volume.md (also network protocol notes and a build guide, not relevant to us).
+
+1.1 riot_database_format.txt - databases and the SRSC container
+- A database is described by a small text file (.db): a version, then a list of dependencies, each "index path".
+  Indices are 1-based; index 0 means the database itself. [OD][ours]
+- Each asset file (.adb .mod .odb .sdb .ssd .txd ...) is an SRSC container: a header with magic, version, the offset of
+  a directory and a record count; each directory entry gives type, id, group, offset and size. [OD][ours]
+- Strings are a 16-bit length followed by characters, padded to an even length. [OD][ours]
+- References are pairs {record id, database index}, the index resolved through the dependency list. [OD][ours: and
+  the class's database is the one that resolves a placed object's references]
+- Textures (records 0x0030 palette, 0x0040 texture): size, bits per pixel, alpha and colour-key flags, mip and
+  compression fields; zlib pixel data. [OD][ours, FORMAT_NOTES.md section 2]
+- Classes (0x0102): name, model reference, class-type id in dragon.rfl, then fields. Field types 0x01-0x0f (integer,
+  float, class, model, sound, enum, char channel, animation, sequence, ...), and 0x10 marks an array. [OD][ours]
+- Models (0x0200-0x0209): name, vertices, faces, textures, LODs, character data (skeleton). [OD][ours]
+- Sequences (0x0311): actors with timed actions. The transform-key options hold "relative to" bits, an
+  interpolation choice in bits 4-5 (none / linear / two spline kinds) and flags to ignore position or rotation. The
+  animation action's flags choose root translation per axis: from the mesh, from the frame (accumulate), or none.
+  [OD][ours: applied in 1df6a53]
+- Sound records hold volume in millibels (see 1.7).
+
+1.2 lvl_format.txt - level files
+- Record 0x0000: level name and the databases it uses. [OD][ours]
+- Record 0x0001: layers. Each layer header: id, width and height in cells, kind (floor / ceiling / between), origin,
+  base height, name, flags, light direction, colour and ambient, visible-layer list; then one zlib block per layer with
+  vertices and cells. Vertex height = (base + (h - 0x8000) x 2) / 2048 LU. Cells are 26 bytes: 2 bytes of flags (the low bit
+  picks the triangle diagonal), two texture references (left and right triangle), then eight 16-bit texture
+  coordinates (0x0000 = 0.0, 0xFFFF = 1.0): the four U values, then the four V values, each in corner order c, d, b, a
+  for a cell drawn a-b over c-d. [OD][ours, terrain export]
+- Record 0x0002: layer groups (the doc thinks it is an editor feature). [OD]
+- Record 0x0020: placed objects: id, class (id + database index), lighting layer, position, flags (0x01 visible in
+  game, 0x100 has a scale), links to other objects, rotation in degrees, scale, then the class fields this object
+  overrides. [OD][ours: links are indices into the object list]
+
+1.3 savegame_format.txt - the original's save files (.rsg)
+- The save time comes from the file's modification time. Records: 0x400 level name, 0x401 save name (appears three
+  times, two copies of the name and one unknown), 0x21 general info (counts; partly unknown), 0x22 list of loaded
+  databases, 0x102 one per object state: 8 unknown bytes, position in world units, a 3x3 matrix (rotation and scale),
+  then more unknown values. [OD]
+- Use for us: confirms that the original saves every object's transform, which is what our save does for movers and
+  pushables. We do not read or write .rsg files.
+
+1.4 dragon_rfl_classtypes.txt - the class library's class types
+- Lists the classes in dragon.rfl by category with their fields and defaults: the Item base (display name, quantity,
+  icon, player slot, pick-up and drop sounds, "Fade Time when dropped"), Durability (Initial and Total Durability
+  Points, warning sound, destruction generator), Basic Weapon (Damage Maximum, health given to the wielder, ...), and
+  type ids such as Health Pack 0x0A and Key 0x21. [OD][ours: matches the field names in the class records]
+
+1.5 lighting.md - how layer lights look
+- Each terrain layer has one directional light and an ambient part; the ambient part appears to count about twice.
+- Where vertices of two layers are within 2 world units of each other vertically, their lighting is blended.
+- The author concludes the engine bakes layer lights into vertex colours. [OD, measured by its author]
+- Static lights: intensity is a plain linear factor; the falloff with d = distance / radius fits
+  a = -0.82824 d^2 - 0.13095 d + 1.01358 (a least-squares fit). [OD]
+- Use for us: lighting is Gemini's area (engine/src/render); a bake was tried on our side and shelved.
+
+1.6 music.md - the music file
+- Music.rrc records are type 0x401: ids 0x01-0xFF are DirectMusic segments, 0x100 upward are DLS instrument sets, and
+  0x1001 upward hold one 32-bit volume each. [OD][ours: segment n uses DLS n + 255]
+
+1.7 volume.md - volumes
+- Volumes are millibels: 0 is full volume, -5000 is nearly silent; amplitude factor = 10^(volume / 2000). [OD][ours,
+  used for sounds and music]
+
+
+PART 2. DRAKAN2PC JOURNALS ABOUT ORDER OF THE FLAME (Drakan/Drakan2PC-main/docs/journal/)
+---------------------------------------------------------------------------------------
+Read: 2026-10-31/ootf-sequences.md, ootf-classes.md (first part), and related pages found by search
+(2026-11-01/ootf-campaign-walkthrough.md, 2026-11-04/implementation-followup.md, 2026-11-15/ootf-final-check.md,
+2026-11-15/ootf-ground-placement.md, journal pages on awakening, breath and state proofs read earlier).
+
+2.1 Messages
+- Level object fields ("Trigger Message", "Message To Send") store ordinals: 0 Off, 1 On, 2 Lock, 3 Unlock,
+  4 Play Sequence, 5 Blow Up, 6 Triggered; the same ordinals are used by the sequel. [D2][ours: same list, plus 7 Move
+  To WayPoint, 8 I'm Dead, 9 Gib from the class library's message list]
+- Scenes (sequence action 7) use another numbering: 4097 On, 4098 Off, 4353 Lock, 4354 Unlock, 4257 Play Sequence,
+  4259 Blow Up, 4103 Triggered. [D2][hint; our scenes so far only use them to start faders]
+- A scene's message goes to the actor's OWN level object, not along that object's links. [D2][ours: the scene chain
+  1.1 -> 1.2a -> 1.3 works this way]
+
+2.2 Exit detectors
+- Two detector classes with different defaults exist (one in the System database, one in FX); an exit detector built
+  from the wrong one sends the wrong message and the exit does not fire (their bug, fixed by setting the trigger
+  fields explicitly). [D2] Use for us: read every detector's own fields over its class defaults (we do).
+
+2.3 Scenes
+- Scene 1.1's two big Wartoks ("Wartok Chain 1", "Wartok Plate 1") are placed at scale 1.5 and every key keeps that
+  scale; with it their feet rest on the grass. [D2][ours: the scale is in the original Ruined Village level file;
+  fixed in cb2c256]
+- The fireball's impact flash can fill a close camera (a known look of the original). [D2][hint]
+
+2.4 Methods we took over (as ideas, written fresh)
+- State proofs: dump the world state (positions, flags, logic) at fixed moments and compare runs, instead of judging
+  screenshots. Our baseline.js scene traces and the paused save/reload compare in playthrough_l1.js come from this
+  idea.
+- Replay with frame hashes: replay the same input and compare a hash of every Nth frame to catch any change. Our
+  equivalent compares per-actor traces (baseline.js), which also says WHAT changed.
+- A class census: count every class and class type over all levels before deciding what to support. [D2] We have the
+  equivalent in classes.json and the logic probe.
+
+2.5 Things they state that we have NOT confirmed
+- Engine-level behaviours of the sequel's engine (enum fields whose defaults differ between the games: Level Type,
+  Seek Type, Follow Mode, Open Direction). These may differ from the PC original and are not used by us.
+- Anything about the PS2 renderer, sound or controls: not relevant to the PC original.
+
+
+PART 3. HOW TO USE THESE SOURCES SAFELY
+---------------------------------------
+1. Read only the doc or journal file that answers the question (search first, then read a slice).
+2. Write the fact in our own words with its source mark; never paste code or long text.
+3. Confirm it in the original files with our exporter or a probe before code depends on it; then mark it [ours].
+4. If a hint and our data disagree, our data wins; note the disagreement in FORMAT_NOTES.md or
+   ORIGINAL_ENGINE_NOTES.md.

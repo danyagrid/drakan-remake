@@ -1,0 +1,228 @@
+DRAKAN REMAKE - GAME MECHANICS AND DEVELOPMENT DECISIONS
+=======================================================
+
+Version: 22 Dec 2026 (game 0.1.0-pre-alpha, end of Wave 6). Author: Claude, from the exported game data
+(balance.json, classes.json, logic.json of the Level 1 bundle), pipeline/ORIGINAL_ENGINE_NOTES.md, the plans files
+and the git history. Readable without other context.
+
+How to read each entry
+  ORIGINAL   what the original game does, and how we know: [data] = read from the original game files,
+             [binary] = read in the original class library dragon.rfl (read-only), [video] = seen in a recording,
+             [docs] = OpenDrakan documentation. "unknown" where no source says.
+  REMAKE     what this remake does, with the code location.
+  WHY        the decision and who made it (owner = the project owner; Gemini = architect; Claude = tech lead).
+Units: 1 LU (the original's length unit) = 4 m. Speeds in m/s. "verified" = the value comes from the original
+files (balance.json "verified": true); "estimate" = no source gives it.
+
+
+PART A. GENERAL DECISIONS (apply to everything below)
+-----------------------------------------------------
+A1. Original first. The original game files are the reference, then the class library, then video, then
+    OpenDrakan / Drakan2PC as hints. Owner, 21 Dec 2026.
+A2. Original data first for every gameplay value (owner, 22 Dec 2026): before a value is changed or kept, it is
+    looked up in the data and, where needed, the binary. A value found nowhere is an estimate: one named constant,
+    "verified": false, said so in reports. Exception: a value may be adapted where our engine works differently;
+    the original value, the adaptation and the reason are then written down.
+A3. Where the remake differs, the original's behaviour wins, except features added on purpose: cheats, the save
+    menu with slots, touch controls, optional looks, the start-up intro, speech captions, the Geralt bunny
+    (Gemini's easter egg).
+A4. Refactors and build work never change gameplay, timings, animations or looks.
+A5. Clean-room: the original binaries and GPL projects are read to understand; our code is written fresh from the
+    exported fields. Nothing from them goes into git.
+A6. Faithful look before modern look: original feel and numbers first, comfort on top; one engine for PC and phone
+    (vision agreed with Gemini, C-007 / G-001).
+A7. Every additive data field is optional in the contract, so older bundles keep working.
+
+
+PART B. RYNN ON FOOT (engine/src/modes/onfoot/OnFootMode.ts, gameplay/CombatSystem.ts)
+-------------------------------------------------------------------------------------
+B1. Speeds. ORIGINAL [data]: walk 0.4 LU/s, run 1.1, strafe 0.5, walk back -0.27. REMAKE: walk 1.6 m/s, run 4.4
+    (verified). Running is the default, Shift walks. WHY: running default follows the original's controls.
+B2. Health 100 (verified). Potions: Red +25, Blue +100 [data]; Q or H drinks one.
+B3. Jump and gravity. ORIGINAL: not in the class data; not yet found in the binary. REMAKE: jump 7.5 m/s, gravity
+    20 m/s2 (estimates; jump rises 1.34 m). WHY: on the "to inspect" list until read.
+B4. Fall damage. ORIGINAL [data]: "Fall Start Dmg Speed" and "Fall Death Speed". REMAKE: damage from 12.4 m/s,
+    death at 19 m/s (verified); past 19 m/s she can no longer steer and the landing kills her; her class has only a
+    "Ground Death" clip, which plays (2.1 s). No fall damage into water.
+B5. Roll (dodge). ORIGINAL [data]: the roll clip lasts 0.857 s and its own root travels 3.15 m. REMAKE: 0.857 s at
+    3.675 m/s (verified); cooldown 0.65 s (estimate, at least the roll's length). WHY: the owner asked that timings
+    "work like in the original, while providing smooth experience"; before, the roll was 0.3 s at 11.5 m/s with the
+    clip sped up 2.9x.
+B6. Block. ORIGINAL [data]: "Block Damage Reduction %" 75; the block clip is play-once and holds its last frame.
+    [binary]: the only read of the Block clip is the bow-aim exit; no melee guard rule. REMAKE: hold right mouse, the
+    guard stays up and steady; a blocked hit does a quarter of its damage; blocking holds her in place; a swing
+    lowers the guard for the swing, then it comes back. A blocked hit does not push her (F3: no data gives a push).
+    An unblocked hit knocks Rynn back with an engine scale of 4.2 (CombatSystem.ts; no source, to inspect).
+B7. Attacks. ORIGINAL [data]: Rynn's class has standing ("S") full-body attacks and running / strafing ("R", "UB")
+    upper-body attacks; "Re-attack Window" 0.06 s. [video]: running up, she attacks in a lunge or planted stance.
+    REMAKE: a swing from standing roots her; a swing while moving plays the original upper-body clips over moving
+    legs at walking pace. Each swing lasts its original clip (0.77-0.93 s). Combo damage steps 1.0 / 1.1 / 1.35
+    (CombatSystem.ts COMBO_MULT, no source). Bare hands: the original gives Rynn no bare-hand attack, so the
+    remake's 3 damage is an estimate below the weakest blade (5).
+B8. Weapons [data]: Damage Maximum Short Sword 5, Magic Short Sword 10, Atimar Blade 5, Mace 10, Long Sword 15,
+    Battle Axe 25, 2-Handed 20, Battle Hammer 30 (the placed Ruined Village hammer has 15, and keeps it). Reach from
+    the "Weapon Range" index (2.2 / 2.6 / 3.0 m) and the swing cooldown from "Weapon Speed" (0.45-0.62 s in
+    balance.json; 1.0 s for the Troll Axe) are estimates: the metres per index and the speed formula are not known.
+    Bare hands: 3 damage, 1.7 m reach (Inventory.ts UNARMED_WEAPON_STATS). Durability
+    (Initial / Total Durability Points, verified) wears 1 point per landed swing (estimate) and the weapon breaks
+    at 0; the Atimar Blade has none and never breaks. Heavy-hit chance exported; its reaction clip needs Gemini's
+    named-clip call (C3).
+B9. Weapon switching: mouse wheel, [ and ], V (V also cycles to empty hands). [video]: the original swaps the
+    weapon in her hand instantly from the inventory; ours too.
+B10. Camera on foot. ORIGINAL [data]: 2.15 m behind, 0.68 m above (Rynn's class). REMAKE: starts there (verified).
+B11. Swimming: speed 3.4 m/s (estimate), air 40 s (verified).
+B12. Pushing. ORIGINAL [binary]: Rynn's push contact handler moves the object with 0.2 x her velocity; the
+    pushable's drag is Friction x 0.001. REMAKE: a push block moves at 0.2 x her wanted speed (walk 0.32 m/s,
+    run 0.88 m/s), one axis, stops at walls, other objects and ledges (the ledge rule is inferred). WHY: A4,
+    replaced a flat 2.0 m/s estimate.
+B13. Using things (E). REMAKE: a lever or pickup needs a clear line from Rynn's chest (or knees for floor items) to
+    the object's box (blocked if anything solid lies more than 0.05 m before the box); an item wholly inside an
+    unbroken barrel or jug is not offered until it breaks (7 potions in Ruined Village sit in barrels by the
+    original's barrel -> potion links). WHY: the original data puts potions in barrels; reaching through walls is
+    treated as a bug (whether the original checks walls is unknown).
+B14. Pickups lie still (no spin, no bob). WHY: owner, 22 Dec 2026, "as in the original".
+B15. Ladders: grab at an angle, climb up onto the ledge and back down; W from the ledge climbs down.
+
+
+PART C. ENEMIES (engine/src/gameplay/EnemyAI.ts)
+------------------------------------------------
+C1. Classes in Ruined Village [data]: Wartok Leather (hp 20), Wartok Plate (hp 25, armour 40 %), Scavenger (hp 35),
+    Spider (hp 15). Damage 5 / 5 / 10 / 7. Max speed Wartoks 4.6 m/s, Scavenger 12.8, Spider 5.6. Acceleration from
+    the class: Wartok 20 m/s2, Scavenger 8, Spider 12.
+C2. Senses [data]: "Detect Radius" inside "Field of Vision" (Wartok 100, Scavenger 110, Spider 140-210 degrees);
+    "Hearing Distance" 4-32 m. REMAKE: sight is a cone plus a line of sight; hearing only when Rynn runs; always
+    noticed within 2.2 m (estimate).
+C3. Chase and give-up [data]: "Break Off Radius" (Wartok and Scavenger 25 LU = 100 m, Spider 13 LU = 52 m).
+    Before Wave 6 the remake gave up at 180 m (an invented 1.8 x detect radius).
+C4. Patrols [data]: waypoint chains (loop or one-way), "Walk Speed" (Wartok 1.64 m/s, Scavenger 1.6, Spider 2.0),
+    "Max Turn Speed" (leather 540, plate 720, Scavenger 360 degrees/s). Enemies without a path stand guard.
+C5. Attacks [data]: each class lists its attack clips (Wartok attackLow, attackMed, attack2; Spider jumpattack,
+    groundattack); one is chosen per swing and the swing lasts its clip. Between swings an enemy holds at 85 % of its
+    attack radius (Wartoks ran on the spot against Rynn before). Delay between swings: 1.2 s / "Attack Speed"
+    (ATTACK_SPEED_DELAY_S, estimate: [binary] the creature classes never read "Attack Speed" in a way we could
+    trace), spread by "Attack Speed Perturbation" (0.1, verified).
+C6. Flinch: an enemy stays staggered for its flinch clip's length (Wartok 1.525 s, Scavenger 0.80 s); a hit during
+    a flinch does not restart it.
+C7. Ducking [data]: Defense % (leather 50, plate 100), Defense Speed, Defense Attack %, Defend Radius (6 m). REMAKE:
+    a Wartok that sees a swing coming inside its Defend Radius, not attacking or flinching, may duck (its duck clip,
+    1.24 s); a strike from the front passes over; afterwards Defense Attack % to strike back. Which swings it reacts
+    to is an estimate.
+C8. Fleeing below "Flee Health Limit" (Wartok 2, Scavenger 20, Spider 0). Not used yet: Flee Time Limit, Back Stab %,
+    Taunt, Seek Cover, Hit Reaction Cutoff (meaning not certain).
+C9. Dormant enemies [data]: hidden at the start (the original's hidden flag) and woken by any level message that
+    reaches them: detectors (exported as their model's box, not a circle), timers, pickups, waypoints. A woken enemy
+    takes its "Message Received" waypoint chain. 7 of 52 dormant enemies in Ruined Village are in sight of their
+    trigger in the original data (kept as authored; video check).
+C10. Scripted waypoints: a walker stops, plays the waypoint's clip and sends its message (waving others over,
+    starting a timer, pounding a boulder loose). "Player Seen" chains run first on first sight.
+C11. Death: death clip, body stays, "Death Items Discarded" dropped. Enemies placed with Initial Health <= 0 start
+    dead. No floating health bars (the original shows none); hp kept for a possible HUD target bar.
+C12. Body contact: a Wartok that keeps attacking presses Rynn back about 0.085 m/s through contact (open: does the
+    original let characters push each other?).
+
+
+PART D. AROKH AND FLIGHT (engine/src/modes/flight/)
+--------------------------------------------------
+D1. Values [data] (verified, metres): cruise 18 m/s, reverse 13, strafe 18, climb 16; accelerations 10 / 60 / 40;
+    damping pitch 6, roll 8, turn 8; climb factor 0.5, dive 3.0; camera 8.44 m behind, 2.37 m above; health 200;
+    bite 20. Boost speed 27 m/s and turn rate 75 degrees/s are estimates (no such class fields).
+D2. Fireball [data]: 15 damage, 0.3 s reload, 5 of 100 energy, 15 LU/s = 60 m/s, 6 s life; energy recharges
+    10 per second.
+D3. Flame breath [data]: the "Flame Breath Stream" (top speed 7 LU/s = 28 m/s, length 5 LU = 20 m, a link every
+    0.05 s doing 1 damage). Energy: the stream class's "Energy Cost" is 25; read as 25 energy per second
+    (RETAIL_FLAME in FlightMode.ts; how the original drains it is not yet traced: estimate). Hold right mouse.
+D4. Story gate: Arokh can be called with T only once the story reaches him (the awakening scene), in a level Rynn has
+    finished, or with cheats. Mounting uses the original mount clip, which ends exactly on the saddle joint.
+D5. Arokh stays above water; a 4.4 m tunnel ceiling refuses take-off (authentic to the level geometry).
+
+
+PART E. LEVEL LOGIC AND RUINED VILLAGE (engine/src/world/LevelLogicSystem.ts)
+-----------------------------------------------------------------------------
+E1. Messages travel along object links in stored order: 0 Off, 1 On, 2 Lock, 3 Unlock, 4 Play Sequence, 5 Blow Up,
+    6 Triggered, 7 Move To WayPoint, 8 I'm Dead, 9 Gib.
+E2. Pressure plates [binary]: up / sinking / down / rising; "Initial State" 1 starts down; "Stay Down When
+    Pressed?" 0 rises after release; a rising plate passes the release on; plates whose "Triggered by Rynn Only?" is
+    0 are pressed by a block resting on them. Counters [binary]: no floor at zero; a count of exactly zero sends.
+E3. Ruined Village route [data]: scenes 1.1 -> 1.2a -> 1.3 at the start; village, iron gates, Priests Key and door;
+    the Flamebook opens the altar lock (temple floor and cogs move, the book level plays its backstory and returns
+    Rynn by the altar with the village as she left it); temple: the statue pushed onto plate 02 raises the floor
+    ring 12 m (both side plates start down); the Heron's Soul Crystal starts the lift (37.7 m) and shows and lowers
+    the hidden stairs; blades, collapsing floors and death zones; a detector starts Arokh's awakening (149 s); the
+    exit after it loads Wartok Canyons.
+E4. Movers carry Rynn; doors swing away from her around their hinge; iron gates with Open Direction 3 slide down.
+E5. Boulders [data]: pushables with Push Mode 1; they roll downhill once pushed or freed by a message ("Wait For
+    Trigger?"), bounce, and hurt Rynn by speed ("Damage (per lu/s)") only when rolling into her. Rolling physics are
+    estimates.
+E6. Death zones kill (pit zones 10000 hp/s); the lift's guard zone turns off with the crystal's timer.
+E7. Visibility togglers over trees and houses are the original's area culling: no gameplay, left alone.
+E8. Faders darken and open the screen where the original places them.
+E9. Not wired yet: the 30 level sounds triggered by logic, ambient sounds and music zones (F1, Gemini's area).
+
+
+PART F. SCENES (engine/src/cutscene/)
+-------------------------------------
+F1. Played from the original sequence data: keys (cuts and interpolation as stored), clips on channels with the
+    original blend times, root motion per axis, repeat flags, speed 0 = held pose, vertical accumulate carries into
+    the next clip, finished one-off clips give way, attach and release of held objects, show/hide, messages to the
+    actor's own level object, music, faders. Camera keys as stored (field of view 60: estimate, not stored).
+F2. A scene actor is its level object: the level's copy hides while the scene plays; actors start visible as the
+    object was placed and keep its scale.
+F3. Floor contact is ours (the original's keys hold no resting rule): grounded bodies stay on the floor, dying
+    bodies only move down, key-walkers follow the terrain (at most 4 m off their keys), travelling actors follow the
+    ground from their feet; a cut key starts the floor height fresh; actor cut keys within 0.1 s of a camera cut
+    take the camera cut's time.
+F4. Input is locked during scenes; Esc or Space skips; New Game always plays the opening.
+F5. Captions: speech only (an addition; the original shows no subtitles). Sound effects are never captioned.
+F6. Kept as the original data has them (judged authentic): one-frame limb snaps with blend 0 and cut keys (A8),
+    guards sliding along long linear keys (A9), Rynn's levitation in the awakening (an original key raises her 3 m).
+
+
+PART G. SAVES, CHECKPOINTS AND SAFETY (engine/src/gameplay/SaveSystem.ts, core/Engine.ts)
+----------------------------------------------------------------------------------------
+G1. Saves: an Esc menu with slots, F5 quick save, F9 quick load, autosave. A save holds the level, play time, Rynn's
+    exact place (the last firm ground if she is in the air), Arokh and flight state, inventory, weapon wear, the
+    world (logic state, movers, plates, pushables, woken enemies, scenes seen) and quests. Old saves still load.
+G2. Safety (owner's rules): no save is ever deleted (the game has no delete); overwriting a used slot asks YES / NO;
+    saves of another version are kept untouched; damaged storage is copied aside once before anything is written;
+    the game stores only two browser storage entries of its own and sends nothing anywhere.
+G3. Checkpoints: a death checkpoint is taken after 2 s on safe ground with no enemy within 14 m; Continue after death
+    returns Rynn there with her inventory. After loading a save, the loaded spot is the checkpoint until a newer one
+    is taken. WHY: found by the playthrough (41dfb8e): dying right after a load restarted the whole level and lost
+    what the save had restored. Not from the original (its checkpoint objects are not used yet).
+G4. Save input lock during scenes.
+
+
+PART H. PRESENTATION AND PLATFORMS
+----------------------------------
+H1. The release is a folder (index.html, engine, data packs) that runs by double-click, over HTTP and as an Android
+    app; the page loads the shared pack and the level being played and keeps at most two level packs. WHY: replaced
+    one 158 MB page (owner and Gemini, 21 Dec 2026).
+H2. Cheats (F2 god, F4 next ladder or door, F6 fly, F8 skip scenes) only in dev builds or with ?cheats; they never
+    write saves. &god and &bgtick are test switches.
+H3. Graphics quality keys 1 / 2 / 3; optional looks (F7 / Shift+F7) from the owner's references.
+H4. Lighting, HUD, menus, skins and the animation blending system are Gemini's area; Claude reports bugs there to
+    the owner instead of changing them.
+
+
+PART I. DECISIONS LOG (date, decision, by whom, reason)
+-------------------------------------------------------
+20 Dec  1 LU = 4 m (Rynn 0.41 LU tall).                                        recon, agreed
+20 Dec  Exporter in pure Python standard library (no tools on the machine).   Claude
+20 Dec  Safeguards binding for every session.                                  owner
+21 Dec  Hub and spoke; engine patches merged into main; v0.1.0-pre-alpha.      owner, Gemini
+21 Dec  Multi-file release instead of one page; one-page build retired.       owner
+21 Dec  Original files first; check motion like the player; seamless repeats. owner
+21 Dec  Plans, bugs and fixes in one file, renamed per wave and version.       owner
+22 Dec  No regressions: rerun every earlier check before every commit.         owner
+22 Dec  Pickups lie still.                                                     owner
+22 Dec  Binary reading allowed, read-only and clean-room.                      owner
+22 Dec  Temple: the statue alone raises the ring (binary), replacing the       Claude from binary, after
+        "all three plates" gate.                                               Gemini's interim decision
+22 Dec  Animation timers follow the original clip lengths.                     owner ("like the original, smooth")
+22 Dec  Original data first for every gameplay value; estimates named.         owner
+22 Dec  Blocked hits no longer push Rynn (no source).                          Claude, from data
+22 Dec  Scene clips exported exactly as stored (A12).                          Claude, from measurement
+22 Dec  Push speed 0.2 x Rynn's speed (A4, binary).                            Claude, from binary
+22 Dec  A loaded save is the checkpoint.                                       Claude (remake decision)
+22 Dec  No pickups through walls or unbroken barrels.                          Claude, from data
+22 Dec  One testing guide; handbook txt files; code documentation planned.     owner

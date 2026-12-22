@@ -1,0 +1,394 @@
+DRAKAN REMAKE - TESTING GUIDE (the one file for testing)
+=======================================================
+
+Version: 22 Dec 2026, end of Wave 6 (game 0.1.0-pre-alpha). Written by Claude (tech lead for the pipeline and the
+game systems) from the owner-approved method, merged from the earlier files pipeline/TESTING.md,
+pipeline/BEHAVIOUR_CHECKS.md, pipeline/PLAYTEST.txt (scripted part), pipeline/tools/scenecheck/README.md and
+Claude's memory note "testing-guidelines". Those files now point here; their old text is in git history and in
+Claude's backup (.claude/memory/backup/). When a rule changes, change it HERE.
+
+Who this is for: any AI agent or person who tests the remake, with no other context. Read AI_CONTEXT.md (project
+map) and pipeline/SAFEGUARDS.md (safety rules) first. How to play and the key list: pipeline/PLAYTEST.txt.
+
+Words used below
+  Original      Drakan: Order of the Flame (Surreal Software, 1999), the retail game. The reference for everything.
+  Remake        this project: a Python exporter turns the original game files into an open "bundle" (glTF models,
+                JSON, WAV), and a TypeScript + three.js engine plays the bundle in a browser or an Android app.
+  Bundle        one export folder: manifest.json, balance.json, classes.json, models/, levels/<id>/... (format in
+                contracts/ASSET_CONTRACT.md).
+  LU            the original's length unit. 1 LU = 4 m in the remake.
+  Level 1       Ruined Village (level id ruined_village), plus its short "book" level (ruined_village_book).
+  Scene         a scripted cutscene (the original calls them STOMP sequences). Ruined Village has five:
+                1.1 (381_1_1), 1.2a (964_1_2a), 1.3 (390_1_3), the book scene (1052_book_1a / 1054_book_1b)
+                and Arokh's awakening (201_arokh_awakening).
+  Class field   a named value of an original object class (for example a Wartok's "Walk Speed").
+  Seen / measured / confirmed   how a fact was found: on screen / by a script / read in the data or code.
+
+
+PART 1. RULES (all owner decisions, 21-22 Dec 2026)
+---------------------------------------------------
+1. Original first. Every check asks "is this how the ORIGINAL looks and behaves?", never "does it look
+   plausible?". Reference order: (a) the original game files, read through our exporter (clip headers and keys,
+   scene records, class fields, level logic); (b) the original class library dragon.rfl, read-only, when the data
+   leaves a rule open (Part 8); (c) a video of the original, through the owner; (d) OpenDrakan and Drakan2PC
+   documentation (GPL-3.0: hints only, never copy code or text). No reference = "unknown", not a pass.
+2. Don't make things up. Label every fact seen, measured or confirmed. An unknown cause stays "unknown". Never
+   write "fixed" without checking it the same way the bug was found. Prove a difference before listing it.
+3. Look like the player. Check motion over time, not one frame: poses, feet on the ground, who is in the shot.
+   Set the level up as the player would before a scene (fire its logic chain first: pick up the crystal, put the
+   book on the altar), so movers, floors and stairs are where the original has them.
+4. Cheap but complete. A script over every case first, then a few targeted looks at flagged moments on screen.
+   One sample is never proof that something is fixed.
+5. Share the link. Post the local test link (with &cheats) whenever testing, so the owner can watch.
+6. No regressions go through. Before every commit, rerun every check that passed before (Part 5), not only the
+   new one. If one fails, fix it or drop the change: it is never committed or reported as done.
+7. New kind of problem -> new check, automatically, the same day. Every new kind of problem (found by us, the
+   owner or a video frame) gets a check that would have caught it, added here and to the regression set in the
+   same task, unasked. Checks look for the whole family, not only the case seen.
+8. Checks are universal. A check never names one character, scene, id or time. It runs over every actor, model,
+   prop and scene, reads only the exported files and generic engine state, and could be reused in other projects.
+   When writing one, also list related failures nobody reported yet (two heads -> any doubled part, extra limbs,
+   overlapping meshes, missing parts) and cover them.
+9. Find it without the video first. Every visual bug class gets a check that reads only the game files and the
+   engine state. The video is the final comparison, not the detector.
+10. Things we add count as bugs too. Idle objects behave as in the original: pickups lie still (no spin, no bob),
+    no glow or sound the original does not have. Grep for per-frame "rotation.* +=" or "Math.sin(elapsed...)" on
+    objects the original keeps still.
+11. "Test only" means test only. When the owner says so, don't fix. The bug list holds bugs only.
+12. Never edit engine source while a browser test runs: the dev server reloads the page and the run is lost.
+    Edit everything first, build, then test.
+13. Keep the browser pane showing while testing. A hidden pane gets no frames and the game stands still. A pane the
+    app throttles can report itself visible and still run at 1.5-10 frames per second: load test pages with
+    &bgtick and check game steps per second before judging timings or fights.
+14. Always inspect the original too: for every bug, read the original files (model, scene, class, logic records)
+    and look at the original at the cut-aligned time (video, or the game itself) before comparing with ours.
+15. Prove before listing: a difference goes into a report only after the data or a measurement confirms it (three of
+    the first seven scene 1.1 "findings" were wrong: drift, a missing post, Delon's arms).
+16. Game files first, video second: every difference found against a video gets a check that finds it from the game
+    files alone (what the scene or class data says must happen vs what the engine does), so the next one needs no
+    video.
+17. Reference repositories are hints: OpenDrakan and Drakan2PC (GPL-3.0) give leads, never code; a lead becomes a
+    fix only once the original files or binary confirm it (pipeline/handbook/EXTERNAL_REFERENCE_NOTES.txt).
+18. Long tasks: write a detailed log as you go (Claude: .claude/memory/logs/, git-ignored). A long conversation is no reason to stop (it is summarised automatically). Stop early only for a
+    real blocker (missing data, a decision only the owner can take, a broken tool, or a limit the system really
+    announces) and name it truthfully. Never call your own choice a limit.
+
+
+PART 2. SETTING UP A TEST
+-------------------------
+Serve a bundle (development, the engine is exposed to page scripts as window.__engine):
+    python pipeline/drakan.py serve --bundle <bundle folder> --cheats
+    open http://127.0.0.1:5191/?level=ruined_village&cheats&god&bgtick
+Make a bundle:
+    python pipeline/drakan.py export --level ruined_village --level ruined_village_book --out pipeline/tmp/<name>
+    (validation runs automatically; the exporter refuses an out folder holding files it did not write, so move
+    checker copies zz_*.js out first)
+A release (what players get; no window.__engine there, test it like a player):
+    python pipeline/drakan.py release --level ruined_village --level ruined_village_book --level wartok_canyons
+        --out pipeline/tmp/<bundle> --release-dir pipeline/tmp/<rel>
+    (name every level for a partial bundle; the default is all 13), then serve the release folder with
+    python -m http.server <port> --bind 127.0.0.1 --directory <release folder>
+
+Address switches (dev server, or a release page with &cheats):
+  ?level=<id>   start there. Ids: ruined_village, ruined_village_book, wartok_canyons, mines, grotto, islands,
+                islands_night, alwarren, riftworld, rift_crystal, volcano, succubus_lair, intro.
+  &cheats       dev cheats on.   &god   god mode from the start (F2 toggles it).
+  &bgtick       a small Web Worker keeps stepping the game while the page is hidden or its frames stall
+                (> 100 ms). Test switch only; off in normal play.
+Cheat keys: F2 god mode, F4 jump to the next ladder or door, F6 fly / no-clip (WASD, Space up, C down),
+  F8 skip all scenes. Turn F6 off before testing collisions; turn F8 off when testing scenes.
+Use cheats freely, they make tests fast (owner). Start probe sessions with &god: teleporting Rynn around for
+probes otherwise gets her killed, and a dead Rynn gets no prompts (a false "everything broke"). Turn god mode off
+for tests about damage, death or falls.
+
+Page scripts: window.__engine gives the systems: onFootMode.placeAtSpawn(pos, yaw) to place Rynn, levelLogic
+(receive, getState), enemyManager.getEnemies(), interactableSystem (pickups, levers, destructibles,
+getPromptState()), collisionWorld.raycast(from, dir, len, hit), worldManager.getSpawnedEntities(),
+cutscenePlayer (isPlaying, skip, update), playSceneChain(path), saveGame / loadGame('quick'), setPaused(bool),
+combatSystem (getHp, setHp, isBlocking), inventory (addWeapon, getSnapshot).
+Arokh is called with T through a real DOM KeyboardEvent keydown; virtual keys go through input.pressVirtualKey.
+
+Loading a checker script: copy it from pipeline/tools/scenecheck/ into the bundle folder as zz_<name>.js (served
+under /export/), then in the page: eval(await (await fetch('/export/zz_<name>.js')).text()). Remove the copies
+before re-exporting into that folder.
+Page script calls time out after 45 s: start long runs without awaiting them, store results in a window variable
+(window.__result) and poll it.
+
+Parallel instances (method from Gemini Antigravity, the project's architect, via the owner): split a long sweep
+over several tabs of the local game, each with a disjoint slice of the cases (i % n === k), each from a fresh load
+with &god, results in window.__result, merged afterwards. List every instance (tab, link, slice) for the owner.
+Background tabs keep running while the pane shows; for a hidden pane use &bgtick. A probe that steps the systems
+directly with a fixed time step needs no frames at all and runs faster than real time: prefer that where possible.
+
+
+PART 3. THE TOOLS (pipeline/tools/scenecheck/ unless noted)
+-----------------------------------------------------------
+probe.js         Scene checker. __sceneCheck('<level>', '<first scene id>'), flags in window.__sceneCheckResult.
+                 Plays a scene chain frame by frame at a fixed step and flags: late (hidden while present), frozen
+                 (no pose change > 1 s while a repeating clip should play), jitter, swing (root yaw reversing), snap
+                 (root jump > 0.5 m outside cut keys), body snap (> 0.35 m), sunk (< -0.2 m) / float (> 0.6 m),
+                 carrier (object moves, actor near it does not), end position vs last key, duplicates. Ground rays
+                 start at head height, so low roofs can read as sunk. Replaying a scene in one session can leave
+                 a kept actor and show a false duplicate. Held weapons swinging in a hand are noise.
+runall.js        Runs probe.js over a list of scenes: __runAll('<level>', [ids]); poll window.__runAllDone.
+stutter.js       Small hitches the scene checker misses. __stutterCheck(level, id): bone angular-speed pops and
+                 jerk, loop-seam pops, clip time rewind/stall, root stop-go, planted-foot skate, and a 30 vs 60 fps
+                 rerun ("fpsdiff": motion that depends on the frame rate). __stutterLive(level, id, seconds): real
+                 frame times and per-frame pixel change (repeated frames, long frames, picture jumps). The skate
+                 detector is noisy on root-motion clips: read it per actor. Judge fpsdiff only on a SECOND full pass
+                 in the same order (the first pass after a reload is noisy), against a baseline measured the same way.
+                 It keeps the previous result when a scene does not play: use the return value.
+baseline.js      "Did anything change that I did not mean to change?" __sceneTrace(level, id, {save: 'ref'}) records
+                 one line per actor every 0.25 s (position, lowest skin point, visible, clip and time) at fixed 1/60 s
+                 steps; {compare: 'ref'} lists samples that differ; {fps: 30, compare, tol: 10} checks frame-rate
+                 parity within 10 cm. Traces live in the browser's localStorage ("sceneTrace:" keys). Compare runs
+                 recorded with the same sampling step ("every"): a reference at 0.5 s against a run at 0.25 s
+                 differs in every sample. Fast off-screen runners differ with the run's start phase.
+airscan.js       Every actor every 0.2 s: lowest skin point against the ground straight under that point (collision
+                 and drawn terrain, searched from 1 m above it so a roof is not a floor), with whether it was in the
+                 picture (letterbox bars and fades count as hidden). Stretches above 0.25 m are flagged.
+posewatch.js     __poseWatch({seconds: 20}) in gameplay, or {seconds: 75, scene: '<scene json>'} for a scene.
+                 Flags: weight dips (applied clips add up to < 1, so the body blends toward the bind pose),
+                 unexplained pose jumps, motionjump (> 0.15 m in a frame with no camera cut), engineshift (our
+                 height fix moving a body > 0.15 m within 1 s on camera), hover / landfloat / skinsunk (lowest skin
+                 vertex), antigravity (rising with no jump, flight or magic clip, key or holder), camclip (near-plane
+                 cut or camera inside an actor), footslide (planted foot > 0.8 m/s for 0.25 s), cut jumps on camera,
+                 and from the scene file alone: speed (a speed-0 clip must hold its frame), stale (a clip that should
+                 have stopped keeps weight 2 s after a switch), float / sunk. Props and sprites are measured by their
+                 box. Every flag says whether the actor was in the shot. __seamCheck: no-blend clip changes that move
+                 the pose > 0.15 m, from the files alone.
+behaviour.js     Rynn's controls with real mouse and key events: __behav(). Block standing (arm range ~0 deg),
+                 block while walking, attack standing (moved 0 m) and walking (upper-body overlay), block then
+                 attack, weapon switching (wheel, [ ], V), switch while blocking, jump height (1.34 m).
+enemy.js         One enemy next to Rynn: __enemyTest(i). Flags a run clip at ~0 speed, speed without a moving clip,
+                 distance 0 (inside Rynn), floating.
+collide.js       Walks Rynn with the real W key at doors and solid props: __collideTest(n); poll window.__collideOut.
+                 She must stop at the surface, never end inside the box. Pushables are judged at their current box.
+animtiming.js    Every clip the game plays vs its recorded length: __animTimingSweep() (or Start / play / Report).
+                 No clip may play more than 10 % faster or slower than recorded, none cut off. Run once with &god and
+                 once without.
+playthrough_l1.js  Ruined Village from New Game to the level exit through the real systems, stages A-E:
+                 __playthroughL1({fastScenes: true}) on &cheats&bgtick (or {from: 'E'}); poll window.__pt and
+                 window.__ptDone. It measures game steps per second first and refuses to judge below 20. Movement
+                 shortcut: Rynn is placed next to each target; every action uses normal input and systems.
+                 Stages: A scenes and start state; B weapon, barrel, Wartok and Scavenger melee, potion, potion in a
+                 barrel, lever, Priests Key and door, Flamebook; C altar lock, book scene, book level and automatic
+                 return with state kept; D statue push, plates, floor ring, save/reload (paused, lists differing
+                 values), Heron's Soul Crystal, stairs, death zone -> checkpoint; E detector 454, awakening scene,
+                 level exit, mount, dismount, call Arokh with T, take off, fireball, flame.
+reach.js         __reachScan(opts) -> window.__reachOut / __reachDone: every lever and pickup from rings of standing
+                 spots (radii 0.6, 0.8, 1.0, 1.4, 1.8, 2.2 m x 8 directions, floor found by a downward ray). Compares
+                 the engine's prompt with a clear line to the object's box: "throughWall" (prompt through a wall),
+                 "missing" (no prompt at a clear spot within 1.4 m), "unusable" (no spot at 0.6-1 m works),
+                 "enclosed" (items wholly inside an unbroken barrel or jug).
+                 __popinScan({maxDist: 80}): from points along the outline of each creature trigger (eye height
+                 1.6 m) to each dormant enemy's chest it wakes; flags an enemy seen from >= 50 % of the points.
+overlaps.py      (Python) --bundle <dir>: large placed level objects inside each other, every level.
+restrule.py      (Python, pipeline/tmp) resting heights of scene keys against the ground, from the files alone.
+modelcheck.py    (Python) doubled triangles or parts, stretched triangles, far-bound vertices in every model.
+Validator        python pipeline/drakan.py check --bundle <dir> (also runs after every export).
+
+
+PART 4. WHAT TO NOTICE (characters, enemies, NPCs, scene actors, props)
+-----------------------------------------------------------------------
+"Natural" means what the original does. Where the original is unknown, ask the owner; don't invent.
+Movement
+- Speed matches the clip that plays and the original class fields (Rynn: walk 0.4, run 1.1, strafe 0.5, walk back
+  -0.27 LU/s). Moving with no leg clip, or faster or slower than the legs, is sliding.
+- Starting and stopping use the original's transition clips where they exist (walk2ready, run2ready, NC2run).
+- Turning is smooth; turning on the spot does not slide the feet. Strafe and backwards moves use their own clips.
+- Jump, fall and land use take-off, air and landing clips; fall damage from "Fall Start Dmg Speed" and the fatal
+  fall from "Fall Death Speed" (about 19 m/s); no floating after landing.
+- Slopes, stairs and steps: feet on the surface (watch toe height against each tread, not only the lowest bone).
+- Crouch, ladders, swimming: right clip, right speed, clean entry and exit. Moving platforms carry without jitter.
+Collisions
+- Nobody passes through walls, doors, gates, props or each other; no jitter while pushing against a wall.
+- No sinking into floors, no floating above them; no falling through the level; not stuck on small edges.
+- Weapons stay in the hand. The camera stays inside the level and keeps the character in view.
+- Pushed objects move as the original allows (Rynn pushes at a fifth of her own speed), never through walls.
+- Level objects don't sit inside each other unless the data places them so on purpose; a scene's copy of a level
+  object (actor "entity" link) never shows next to the level's own copy.
+- Nothing can be used through a wall: no lever or pickup prompt without a clear line to the object's box; nothing
+  inside an unbroken barrel is offered.
+Animations
+- The clip fits the state and the original's choice for that state. Repeats are seamless and in place (no stutter
+  at the loop point, no snapping back). Switches blend without pops.
+- No T-pose or bind pose, no stretched or twisted limbs, no limbs through the body, no weight dips.
+- Overlays (talking heads, upper-body attacks) move only their own body part.
+- Idle characters keep moving a little, as in the original; no long frozen stretches.
+- Deaths: the body falls where it stood and stays lying ON the ground (gravity: only down).
+- Clips play at their recorded speed and length (animtiming).
+Combat
+- Block holds the whole time the button is held, guard steady; a blocked hit does a quarter of its damage
+  ("Block Damage Reduction %" 75); a blocked hit does not push Rynn (no data gives a push).
+- Standing swings root Rynn; running and strafing swings use the original upper-body clips over moving legs.
+- Hits land in range and arc; damage from the balance data; no hits through walls.
+- Enemies: attack timing, reach and cooldowns from their classes; they hold at 85 % of their attack radius between
+  swings; they duck swings they see coming (Defense %); they give up the chase at "Break Off Radius".
+- Deaths and drops: death clip, body stays, "Death Items Discarded" dropped. Weapons wear and break.
+World and NPCs
+- Pickups once, in sensible range, with feedback; potions in barrels only after the barrel breaks.
+- Doors, gates, levers, plates, keys and locks open only as the original allows and block while closed.
+- Level logic fires as the original says; movers carry the player; scripted waypoints play their clip and message.
+- Enemies see (cone plus line of sight), hear (only when Rynn runs), patrol, chase, flee and wake as the original.
+  Dormant enemies should not appear in plain sight of the trigger that wakes them (pop-in), unless the original
+  data places them so.
+- Scenes start where the original starts them; controls are locked during scenes and come back after.
+Scenes
+- Every actor present from the moment the original shows them, where the original puts them, at the original
+  level-object scale.
+- Root motion as the clip says (mesh / accumulate / ignore per axis); speed-0 clips hold a pose; vertical
+  accumulate (a fall) carries into the next clip; finished one-off clips give way to the next clip.
+- Carried objects move with their carrier; held objects are attached, keyed, or resting: nothing hangs in the air
+  (characters, enemies, props and sprites alike).
+- Camera shots and cuts at the original times; fades where the original has Fader objects.
+- No subtitles for sound effects (the original shows no subtitles at all; ours caption speech only, an addition).
+- Movement is continuous: everything that moves comes from keys or clips; no moonwalking (planted feet stay).
+Sound with motion (Gemini's area: note only)
+- Footsteps match steps and surface; swooshes match the swing; voices in sync.
+
+
+PART 5. THE REGRESSION SET FOR LEVEL 1 (run before every commit; grow it with each pass)
+---------------------------------------------------------------------------------------
+1. npm --prefix engine run build: 0 errors (when engine/ changed). Validator 0 errors after a re-export.
+2. playthrough_l1.js on &cheats&bgtick: every step A-E OK (known flag F2: "dismount E ignored 1x").
+3. Scenes: baseline.js compare of 1.1, 1.2a, 1.3 and the awakening against the last reference (no clip or
+   visibility change; positions within 10 cm except fast runners); stutter.js on all five scenes, fpsdiff judged
+   on a second full pass; the scene checker: no new sunk, floating or jump flags; posewatch on the five scenes:
+   speed, stale, float, sunk all 0; airscan: no unexplained in-view float.
+4. Logic chains as the player plays them: crystal -> all stair pieces appear and lower; temple floor before 680;
+   statue on plate 02 -> floor ring rises.
+5. Pickups lie still; doors, ladders and blocking still work.
+6. animtiming.js: 0 flags (with &god and without).
+7. posewatch.js in gameplay: 0 weight dips while fighting, rolling, jumping, mounting.
+8. behaviour.js: block steady, swings as before, jump 1.34 m.
+9. collide.js: 0 ended inside; the push block moves with real input and stops at walls and ledges.
+10. reach.js: 0 through a wall, 0 missing, 0 unusable; pop-in scan unchanged (7 of 52, original data).
+11. On-foot camera starts 2.15 m behind, 0.68 m above; Rynn's swings last their clips (0.77-0.93 s); enemy
+    attacks hit.
+12. Before a release: the release folder over HTTP, village -> book -> village -> Wartok Canyons, F5/F9 save and
+    load in two levels, 0 console errors, no failed request from the page (the app pane's own /favicon.ico probe
+    does not count; the page declares an empty icon).
+Before/after runs: compare with the change set aside (git stash) on the same page; the dev page reloads on every
+source save, so start runs after edits.
+
+
+PART 6. STEPS OF A TEST PASS
+----------------------------
+1. Serve a bundle with cheats; post the link.
+2. Run the checks that cover the change (Part 3), then the regression set (Part 5).
+3. Group flags by kind and actor; drop known noise (weapons in a hand, replay leftovers).
+4. Freeze at each strong flag (replace update with a no-op after stepping), put the camera near the actor, one
+   screenshot.
+5. Compare each item with the original: matches / differs / unknown.
+6. Write each bug in Part 2 of pipeline/PLANS_AND_FIXES_*.md (bugs only): scene or place, time, actor, what is
+   wrong, seen/measured/confirmed, cause or "unknown", and whether it differs from the original.
+7. Give the owner a numbered list; let them choose what to fix (unless the task already says to fix).
+8. After a fix: rerun the same check, look at the same moment again, rerun the regression set; move the bug to
+   Part 3 (fixes made) of the plans file with how it was checked.
+How to inspect one character or behaviour:
+  a. Know the original first: class fields, clip flags (loop, blend, channel, root motion), scene data through the
+     exporter; ask for a video check only if that is not enough.
+  b. Measure with real input: mouse and key events on the canvas, not direct function calls (behaviour.js for Rynn,
+     probe.js for scenes). Log over time: position, speed, clips, bone angles, ground gap, state flags.
+  c. Look: freeze at each flagged moment, one screenshot near the character; watch a few moments at real speed.
+  d. Compare: matches the original / differs / unknown; label facts seen, measured or confirmed.
+  e. Cover cheaply: Rynn plus one enemy type plus one NPC, in 2-3 levels; all scenes of a level by script.
+Character behaviour after every gameplay fix: retest Rynn's basic actions with real input (block, attack standing
+and moving, move, run, jump, crouch, ladders, weapon switching, and the combinations) in 2-3 levels and watch her
+pose over time. A fix can break the controls around it (Wave 5D: blocking broke silently).
+
+
+PART 7. VIDEO AND SCENE REVIEW AGAINST THE ORIGINAL
+---------------------------------------------------
+Reference video: YouTube longplay of Ruined Village (Pt. 1/4, https://www.youtube.com/watch?v=jOsNUij8-Cg).
+Another AI (Gemini) can watch it through the owner. Ask only when the files can't answer, one precise question at
+a time (scene, time, what to look at); videos sampled at 1 frame per second can't show jerks.
+- Align by cuts, never by guesswork: find camera cuts in the video (frame difference over 0.1 s steps) and match
+  them to the scene file's cut camera keys. (A guessed offset produced a false "2 s drift"; the cuts gave 64.4 s.)
+- Same frame shape: YouTube in cinema mode, our view resized to the video's aspect ratio. (A near-square pane
+  cropped a lantern post: a false "missing prop".)
+- Every actor, not only Rynn: enemies, villagers and props get the same pass.
+- A "does this look natural" pass on every frame pair: arms near a T-pose, limbs snapping, sliding feet, bodies
+  floating or sunk, characters appearing from nothing, camera distance vs the video, fades.
+- Resting heights from the files (restrule.py): over all 13 levels the original keys crouching and dying bodies at
+  standing height, so floor contact is run-time behaviour, not in the keys.
+- Gravity rule: anything not held, not flying and not magical that rises with nothing to explain it, or stays in
+  the air, is a suspect; judge it against the original's files, then the video. Where the original does the same,
+  ours stays as the original has it.
+- A defect is reported where it is seen: a flag first raised out of view is raised again when the actor comes into
+  view; checks never cap a gap at a "plausible" size.
+- Find it without the video first: clip seams (__seamCheck: a no-blend clip change that moves the pose > 0.15 m),
+  skin contact (skinsunk / hover / landfloat from the lowest skin vertex), camera-cut sync (an actor cut key near a
+  camera cut lands in the same frame), fades (a cut hidden by a fade is not seen). A seam hit is then confirmed in
+  world space while playing (the floor contact may absorb it).
+- Nothing hangs in the air: weapons, spears, carts, effect sprites and every character's lowest point are each held
+  (attached), on a key path, or resting on the ground; anything else is a bug until the scene file shows a key or a
+  holder for it.
+- Evidence levels: every verdict states what is established (files, binary or video, with where) and what still
+  needs gameplay evidence.
+- Logic puzzles: decode from the files first, the video only confirms. (1) List every node in the chain with its
+  own fields over its class defaults. (2) Pin each field where it is unambiguous in any level, then carry the
+  meaning over. (3) Links are delivered in stored order. (4) Simulate the chain with the pinned rules, including
+  wrong orders; one outcome = the decoded behaviour, several = name the one fact that splits them. (5) Video only
+  to confirm or split. (6) Test the chain like a player, then the regression set. Example: the temple plates were
+  decoded correctly from data; the missing fact ("Initial State" 1 = plate starts down) came from the binary.
+
+
+PART 8. READING THE ORIGINAL BINARIES (clean-room, owner's rules)
+-----------------------------------------------------------------
+When the data files leave a rule open, the original class library (dragon.rfl from the disc image) may be read,
+read-only and targeted, to learn how a mechanic behaves.
+1. Read to understand, never to take over the original's code, layout or style. Write the behaviour fresh, in
+   readable TypeScript or Python, driven by the exported class fields.
+2. No hardcoding: no level-specific ids or special cases; any number the mechanic needs is one named, documented
+   constant or comes from a field.
+3. Nothing from the binary goes into git: no binaries, no disassembly, no dumps. Work files stay in pipeline/tmp/,
+   read in slices of 100 lines or less. Cite findings as "confirmed in binary" with a one-line description and an
+   address clue.
+4. Tools install inside the project only (pip install --target pipeline/tmp/pylib).
+5. Original data first: before any gameplay value is changed or kept, look it up in the data (class fields, clips,
+   level data) and in the binary where needed. A value found nowhere is an estimate: "verified": false, one named
+   constant, and said so in the report. Adaptation exception: record the original value, what was adapted and why.
+6. Write what was learned into pipeline/ORIGINAL_ENGINE_NOTES.md in your own words.
+How to find a class's behaviour: anchor on strings the code really uses (for example a counter's warning), or on
+the field slots a class reads together (each class reads fields by slot number = position in its own field list;
+slot numbers are per class). A class's event handler switches over the event (load, frame tick, message, touch).
+The full method, with examples, is in pipeline/handbook/WORK_LOG_REMAKE_GUIDE.txt (chapter "Reading the binary").
+
+
+PART 9. METHODS FOUND SO FAR, AND THE BUG THAT TAUGHT EACH
+----------------------------------------------------------
+- Scene checker per frame: the owner's scene report (Rynn swinging, Delon late, sunk actors).
+- Control test with real input and pose over time: blocking broke after other fixes.
+- Speeds and clips vs class fields: sliding block and attack.
+- Object overlap scan: the owner's "ship inside a ship".
+- Scene actor vs level object link: the same ship, any doubled level object.
+- Walk-into test: Rynn against doors and solid props.
+- Enemy test: a Wartok running on the spot, a Scavenger inside Rynn.
+- Stutter checker: the owner saw "a little stuttery" animations; found the loop-seam hold.
+- animtiming: the owner said animations were "not exactly like the original"; clips were sped up to 7.6x.
+- posewatch: a T-pose blend after every standing swing; a paused finished clip held under later ones.
+- airscan: "your Wartoks are flying? They aren't magical": a walking Wartok floated 3-12 m.
+- baseline traces: before/after compare of whole scenes (idea after Drakan2PC's frame-hash replay check).
+- Use-through-wall scan, then reach.js: a lever usable through a wall; a mace behind a stone wall and potions
+  inside barrels offered.
+- Pop-in scan from trigger outlines: enemies appearing in sight.
+- playthrough_l1.js: the save/load checkpoint bug (dying right after a load restarted the level).
+Gaps not covered yet: enemies against walls, doors and props; physics objects (barrels, debris); level switches
+beyond Level 1; water, swimming, drowning; flight and Arokh collisions; ladders after the latest fixes; touch
+controls; timing at low frame rates (phone); the 32 scenes without a camera of their own.
+
+
+PART 10. KNOWN TRAPS (each cost a run once)
+-------------------------------------------
+- Editing engine code during a browser test reloads the page (lost runs three times).
+- A throttled pane runs the game at 1.5-10 fps while reporting itself visible (83 swings for one Wartok).
+- The exporter refuses an out folder with foreign files (zz_* checker copies).
+- Release defaults to all 13 levels; a partial bundle needs --level for each.
+- stutter.js repeats the previous result when a scene does not play.
+- baseline.js references must be compared with the same sampling step.
+- A save taken while a mover is still moving differs after the reload unless the test pauses first.
+- The scene checker's ground ray is fooled by roofs, eaves and house interiors.
+- Engine name matching: an exported clip named "crouch_guard" was used as the block (matches "guard"); the
+  exporter now refuses such names.

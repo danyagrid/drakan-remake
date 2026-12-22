@@ -2,7 +2,7 @@ DRAKAN REMAKE - HOW TO PLAY-TEST (for AI agents and testers)
 ==============================================================
 
 Short guide to start the game, move around, and use the test cheats. Read AI_CONTEXT.md first
-(project map, rules). How to find and write down bugs: pipeline/TESTING.md, pipeline/BEHAVIOUR_CHECKS.md;
+(project map, rules). How to find and write down bugs: pipeline/handbook/TESTING_GUIDE.txt (the one testing guide);
 bugs go to Part 2 of pipeline/PLANS_AND_FIXES_*.md. Keys below are read from the code
 (engine/src/dev/Cheats.ts, engine/src/ui/KeyLegend.ts, Wave 5D notes), 21 Dec 2026.
 
@@ -90,6 +90,6 @@ Ready-made test scripts: pipeline/tools/scenecheck/ (README.md there explains ho
   collision bugs.
 - Test scenes and NPCs with cheats F8 off; watch over time, not one frame (animations, sliding,
   sinking, freezing show only in motion).
-- Compare with the original game, not with what seems right (pipeline/TESTING.md, video reference).
+- Compare with the original game, not with what seems right (pipeline/handbook/TESTING_GUIDE.txt).
 - Write down what you saw, measured or confirmed, never a guess. Don't fix while testing unless told.
 - Saves stay in the browser; the test cheats never write saves themselves.

@@ -9,7 +9,7 @@ backups and in git history: `git show 4305f7e:pipeline/BUGS.md`, `git show 4305f
 
 How each fact was found: **seen** (on screen), **measured** (script), **confirmed** (read in data or code), **[M]**
 measured in the original files, **[I]** inferred. A cause not found yet says **unknown**. *later* = note only until
-the owner starts it. How to test: `pipeline/TESTING.md` and `pipeline/BEHAVIOUR_CHECKS.md`.
+the owner starts it. How to test: `pipeline/handbook/TESTING_GUIDE.txt`.
 
 # Part 0. Test results and request to fix (Claude, 21 Dec 2026)
 
@@ -96,7 +96,15 @@ for Gemini to decide. The owner gives the go-ahead (hub and spoke); Gemini's vie
   level does not use (heap reached 440-500 MB after three levels; also lets the 2-pack LRU drop packs truthfully).
 
 ## 4. Documentation and code (*later*)
-- Mechanics, original and remake side by side, in plain words; part of the handbook.
+- **TODO: document the whole codebase** (owner, 22 Dec 2026: "Write documentation every single on of files,
+  functions, variables and classes. Write corresponding comments"). Plan: `pipeline/handbook/CODE_DOCUMENTATION_PLAN.txt`.
+  Step 1 done: `pipeline/tools/docinventory.py` (baseline: Claude's areas 61 files, 1771 items, 22 % documented;
+  Gemini's areas 23 files, 576 items, 13 %). Next: step 2 core (types, EventBus, FixedLoop, InputManager, Engine),
+  step 3 game systems, step 4 exporter and tools, step 5 generated reference, step 6 refactor plan (owner approves).
+  Gemini's areas go to Gemini through the owner.
+- Handbook (22 Dec 2026, `pipeline/handbook/`): work log and guide, mechanics and decisions, the one testing guide,
+  external reference notes, the documentation plan. Keep them current with each wave.
+- Mechanics, original and remake side by side, in plain words: done in `pipeline/handbook/GAME_MECHANICS_AND_DECISIONS.txt`.
 - Readable code: refactor exporter and engine (see `pipeline/REFACTORING_NOTES.md`).
 - Vision (`C-007`, agreed in `G-001`): original feel and numbers first, comfort on top; one engine for PC and phone;
   finish Ruined Village → Arokh and flight → campaign → modern PBR look.

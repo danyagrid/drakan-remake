@@ -1,5 +1,7 @@
 # Scene checker
 
+Full testing method, every tool and the regression set: `pipeline/handbook/TESTING_GUIDE.txt`.
+
 Plays a scene chain frame by frame in the running game and flags motion bugs: late or missing actors, frozen poses,
 jitter, whole-body swing, root and body snaps, sunk or floating actors, objects moving while their carrier stands still,
 end positions and duplicates. It reads the game only and writes nothing.
@@ -29,3 +31,6 @@ Other tools here (same loading: copy into the bundle folder, `eval` the fetched 
   `window.__ptDone`). Load the page with `&cheats&bgtick`: the script measures game steps per second first and stops
   below 20. Movement shortcut: Rynn is placed next to each target; every action uses the normal input and systems.
 - `overlaps.py` (Python): `--bundle <dir>` lists large level objects inside each other in every level.
+- `reach.js`: levers and pickups from rings of standing spots (`__reachScan()`: through-wall, missing, unusable,
+  enclosed) and dormant enemies seen from their trigger's outline (`__popinScan()`).
+- `baseline.js`, `airscan.js`, `posewatch.js`: scene traces, air scan, pose watch (see the testing guide, Part 3).

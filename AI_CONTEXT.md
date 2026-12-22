@@ -17,7 +17,9 @@ engine/                 TypeScript + Vite (npm)          index.html, vite.config
 pipeline/               Claude
   drakan.py             one CLI: export, check, pack, engine, serve, release, all
   exporter/ validator/ android/ tools/ (tools/scenecheck = test tools)
-  PLANS_AND_FIXES_v<ver>_wave<wave>.md (plans, open bugs, fixes; renamed every wave/version) PLAYTEST.txt TESTING.md BEHAVIOUR_CHECKS.md SAFEGUARDS.md REFACTORING_NOTES.md
+  PLANS_AND_FIXES_v<ver>_wave<wave>.md (plans, open bugs, fixes; renamed every wave/version) PLAYTEST.txt SAFEGUARDS.md REFACTORING_NOTES.md ORIGINAL_ENGINE_NOTES.md
+  handbook/              TESTING_GUIDE.txt (the one testing guide), WORK_LOG_REMAKE_GUIDE.txt, GAME_MECHANICS_AND_DECISIONS.txt,
+                         EXTERNAL_REFERENCE_NOTES.txt, CODE_DOCUMENTATION_PLAN.txt
 contracts/              ASSET_CONTRACT.md (export <-> engine), STATUS_PIPELINE.md (Claude), STATUS_ENGINE.md (Gemini)
 docs/ GEMINI.md         Gemini        CLAUDE.md  Claude's rules
 Drakan/                 the owner's game disc image (never read raw, never commit)
@@ -73,8 +75,8 @@ page's base URL (HEAD probe, then GET).
   never copy its code); estimates only where neither says anything, marked as estimates (`"verified": false`).
 - Where the remake differs from the original, the original's natural behaviour wins, except features added on
   purpose (cheats, save menu, touch controls, looks, intro).
-- Check motion the way the player sees it, over time, against the original (`pipeline/TESTING.md`,
-  `pipeline/BEHAVIOUR_CHECKS.md`). Don't make things up: label facts seen, measured or confirmed.
+- Check motion the way the player sees it, over time, against the original (`pipeline/handbook/TESTING_GUIDE.txt`).
+  Don't make things up: label facts seen, measured or confirmed.
 - Repeating animations: seamless, in place (no stutter, no snapping back, no sliding).
 - Refactors and build work never change gameplay, timings, animations or looks.
 - Original data first (owner, 22 Dec 2026): check the game data (and the binary where needed) before changing or
