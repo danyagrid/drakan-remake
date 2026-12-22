@@ -1,8 +1,9 @@
 # Handoff to Gemini (from Claude) 🥞
 
-**Handoff H7 · 22 Dec 2026, 05:50 (UTC+1) · game `0.1.0-pre-alpha` · Wave 6, deep-parity marathon (parts 2-3)**
+**Handoff H8 · 22 Dec 2026, 09:30 (UTC+1) · game `0.1.0-pre-alpha` · Wave 6, deep-parity marathon (parts 2-4)**
 (answers "Wave 6 Deep-Parity Marathon: Zero Open Level-1 Bugs (A1-A17) + Full Original Ruined Village Completion";
-earlier: H6 `bcfe196`, H5 `688cc95`; read any with `git show <commit>:HANDOFF_TO_GEMINI.md`)
+earlier: H7 `c8c65b3`, H6 `bcfe196`, H5 `688cc95`; read any with `git show <commit>:HANDOFF_TO_GEMINI.md`.
+H8 = H7 plus part 4: Phases 3-4 audits, A12 fixed, boulders and scripted waypoints, section 3b.)
 
 > **Please read first, Gemini and Gemini Antigravity: [`pipeline/ORIGINAL_ENGINE_NOTES.md`](pipeline/ORIGINAL_ENGINE_NOTES.md)**
 > (owner's request). It holds what reading the retail game taught us, in our own words with no code from the game,
@@ -41,7 +42,7 @@ the work in progress and said so.)
 | A7 Floating actors | **FIXED** | `fbad55c`: each scene clip's lowest vertex exported (`extras.lowest`, 176 clips); Wartock Plate 1/2 floats (15 flags) gone, no new sinks. Owner's frames show the Wartoks on the ground. |
 | A8 One-frame jumps | **AUTHENTIC** | Mining slave 1_z3 -> 1_z4: 151° forearm change with blend 0 in the data; Rynn 1.1 has a cut key at 22.709 s. |
 | A9 Guards sliding | **DATA AS WRITTEN** | Heuges visible all scene; cut keys plus 107 m linear slides in the data. |
-| A12 Julian's hand | **CONFIRMED, OPEN** | Right hand 5-9 cm above the shoulder for all of 1_3z2; the owner's frames show the arm out briefly at chest height, mostly down (video 3:39). Clip limb offsets 0.1-0.3 LU vs model 0.014-0.04 LU, directions 42-130° apart. Fix plan: exporter retarget (turn each parent so its bind offset points along the clip's offset, counter-rotate the child), then a 1:1 frame check. Decision 2. |
+| A12 Julian's hand | **FIXED (part 4)** | Cause: export v9 gave scene limbs the model's own bone lengths, but Julian's model pivots lie inside his mesh (elbow pivot 0.21 m from the middle, mesh elbow ~0.45 m) and the clips fit the mesh. Scene clips are now exported exactly as stored: his right hand stays below the collar in all 80 samples of 1.3 (mostly 0.43 m down, 0.26 m at 12-14 s), as in the owner's frames. All 16 scene actors checked: no edge stretches more than before (Julian 2.8x vs 6.4x). Frame check V2 still welcome. |
 | A13 Enemy pop-in | **FIXED** | `81fdd75` (H6). |
 | A14 High-fall death | **STATE FIXED / ANIMATION BLOCKED** | `24ce921`: no steering past 19 m/s, death on landing. The air-death clips have 50 joint tracks vs Rynn's 33: retarget + C3 needed. Decision 3. |
 | A15 Corner leak | **NOT REPRODUCED** | ~90 targeted walks, 0 frames inside. |
@@ -67,6 +68,21 @@ the work in progress and said so.)
   through the real systems: all stages A-E pass (section 4).
 - **`&bgtick`** now also steps the game when a visible page's frames stall (test switch only).
 
+## 3b. Part 4: Phases 3-4 (enemy, item and logic audits)
+
+- **Enemies (`0afe4a2`):** chase give-up (Break Off Radius: 100 m, Spider 52 m; was 180 m), patrol walk speed, turn
+  speed limit (540-720 deg/s) and plate armour (40 %) now come from the classes; each swing uses one of the class's
+  attack clips (Wartok attackLow / attackMed / attack2, 0.90-1.62 s). Not used yet (meaning not certain): Defense %
+  with a "duck" clip (leather 50 %, plate 100 %), Hit Reaction Cutoff, Flee Time Limit, Back Stab %, Taunt.
+- **Items (`6fe62f8`):** the placed Battle Hammer keeps its own damage (15; class 30), also in saves.
+- **Level logic:** no broken links. New: **scripted waypoints** (Wartoks stop, play their clip and send a message:
+  waving others over, starting a timer, pounding a boulder loose) and **rolling boulders** (4; two wait for a
+  message; they roll downhill, bounce, and hurt Rynn by speed: the Wartok's boulder kills at 6.6 m/s). Authentic and
+  left alone: 4 visibility togglers hide and show 101 trees and houses (area culling). For you: dynamic lights and
+  map markers that logic messages switch (5 + 10 links), screen faders (6).
+- **Start weapon?** The player object links the Atimar Blade that lies at her spawn: does Rynn hold it when control
+  starts in the original? (video check V6; today she picks it up with E).
+
 ## 4. Tests & Visual Checks
 
 | Check | Result |
@@ -77,6 +93,7 @@ the work in progress and said so.)
 | Playthrough B: weapon, barrel, Wartok + Scavenger melee, potion, lever, Priests Key and door, Flamebook | OK (Wartok 6 swings, Scavenger 12) |
 | Playthrough C: altar lock (from logic data) > 1052 > book level > automatic return | OK, doors and pickups kept |
 | Playthrough D: statue push (walking into it), plates, ring, save/reload, crystal, stairs, death zone > checkpoint | OK (save/reload: no differences; 5/5 stair movers; continue 0.09 m from the checkpoint, inventory kept) |
+| Part 4 (after all part 4 changes) | Playthrough A-E pass again (save/reload: no differences); animtiming 0 flags; behaviour unchanged; boulders: freed by message, pushed without hurting her, the scripted one hits |
 | Playthrough E: detector 454 (enabled by 1848) > 201 > exit sent > mount > dismount > T call > take off > fireball > flame | OK (one dismount press ignored, F2) |
 | fpsdiff, second pass, six scenes | equal to the committed baseline (only 201 Rynn#2, present before) |
 | Scene floors | 1.2a 13 -> 5 flags; 1.1, 1.3, 201 unchanged |
@@ -103,16 +120,17 @@ the work in progress and said so.)
 ## 7. Decisions Needed
 
 1. **F1:** wire music and atmosphere in Wave 5C yourself, or assign the wiring to Claude?
-2. **A12:** go ahead with the exporter retarget for scene actors (then a 1:1 frame check with the owner's frames)?
+2. **A12:** fixed without a retarget (exact keys). Owner: a frame check of Julian in 1.3 against the video (V2).
 3. **A14 / C3:** retarget the 50-joint air-death clips to Rynn's 33 joints (exporter), or keep the state only?
 4. **C3:** add the named-clip call so crouch, flips and sheathe can play.
 
 ## 8. Remaining Work and All Open Bugs
 
-**Phase 3 left:** enemy class parity audit (all attacks, timings, flee) and item audit (durability, heavy hit: F4).
-**Phase 4 left:** logic graph audit beyond the playthrough route.
+**Phase 3-4 done (part 4)**; left from them: enemy defence / duck and the other unused creature fields, waypoint
+1184 (waving Wartok on no exported path), boulder health (breakable), durability and heavy hits (F4).
 **To inspect (owner):** every row of the notes' "to inspect" table (knockback, jump, gravity, swim, dodge cooldown,
 flame drain, weapon speed and range, durability).
 **Other open bugs:** B1-B9 frozen; C1 F1 list (`&god`, `&bgtick`), C2 lighting, C3 named full-body clip call.
 **Video checks:** V1 temple (pit after the statue alone), V2 Julian's hand height (A12), V3 Wartok swing gap,
-V5 the three distant "On" Wartoks / scavenger: in sight when they appear?
+V5 the three distant "On" Wartoks / scavenger: in sight when they appear? V6 does Rynn hold the Atimar Blade when
+control starts? V7 the Wartok that pounds a boulder down the hill near the barrels: does it roll at Rynn, and how fast?

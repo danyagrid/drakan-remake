@@ -297,6 +297,22 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
 - Still open: Julian's hands (left hand keyed 155° in all his 1.3 clips: data, not conversion; decision asked);
   680 not started by any logic node; scene leftovers from keys (see the handoff, section 4).
 
+## Wave 6, deep-parity marathon part 4 (22 Dec 2026): Phases 3-4 and A12
+- **Enemy audit (0afe4a2):** Break Off Radius, Walk Speed, Max Turn Speed, Armor % now from the classes; one of the
+  class's attack clips per swing; plate Wartoks no longer 8 % slower. Not used yet (to inspect): Defense % (duck),
+  Hit Reaction Cutoff, Flee Time Limit, Back Stab %, Taunt, Seek Cover.
+- **Item audit (6fe62f8):** the placed Battle Hammer's own damage (15, class 30). Durability, heavy hit and Armor
+  Piercing: rules not in the data (to inspect). Potions and Chain Mail match their classes.
+- **Logic audit:** no link points at a missing node. Ignored targets: 4 visibility togglers over 101 buildings with no
+  entity are the original's area culling (authentic, no gameplay); sound (F1), dynamic lights and map markers
+  (Gemini's areas), faders (screen fades); scripted waypoints and boulders (fixed, below); the player node links the
+  Atimar Blade at her spawn (starting weapon in hand? video check V6). Barrel -> potion links: potions inside barrels.
+- **Scripted waypoints and boulders:** 8 of 9 waypoint stops exported and played (the waving Wartok at waypoint
+  1184 is on no exported path yet); 4 boulders roll (2 free, 2 held for a message: the Wartok's, which kills at
+  6.6 m/s, and one freed by detector 1354). Pushing a boulder does not hurt Rynn.
+- **A12 fixed:** scene clips exported exactly as stored (the v9 bone-length rule raised Julian's hand); his right
+  hand stays below the collar for all of 1_3z2. All 16 scene actors: the exact keys stretch no edge more.
+
 ## Wave 6 bug hunt: found bugs and their prepared fixes (22 Dec 2026)
 | # | Found | Proof | Prepared fix | Owner of the fix |
 |---|---|---|---|---|

@@ -42,6 +42,32 @@ Game data.
   a hit during a flinch does not restart it.
 - The rule tying Attack Speed to the swing could not be traced (indices are per class); the swing stays timed by
   its clip (A2).
+- Class fields the engine now reads (Wave 6, Phase 3), all in lu or rotations: Break Off Radius (chase give-up:
+  Wartok and Scavenger 25 lu, Spider 13), Walk Speed (patrol: Wartok 0.41 lu/s, Scavenger 0.40, Spider 0.5), Max
+  Turn Speed (leather 1.5 rot/s, plate 2.0, Scavenger 1.0), Armor % (plate 40, others 0), and the list of Attack
+  Animations (Wartok attackLow, attackMed, attack2; Spider jumpattack, groundattack). Both Wartok classes have the
+  same Max Speed (1.15 lu/s).
+- In the data but not used yet (meaning not certain, to inspect): Defense % (leather 50, plate 100) with a "duck"
+  clip and Defense Attack %, Hit Reaction Cutoff (2), Flee Time Limit (leather 10 s, plate 5), Flee / Cower
+  Percentage (5), Seek Cover %, Taunt %, Retaliate, Back Stab % (leather 100, plate 80, Scavenger 20), Bleeding
+  Damage, Turn Acceleration, Approach / Defend Radius.
+- Placed objects can override class fields: Ruined Village's Battle Hammer has Damage Maximum 15 (class 30).
+
+## Scripted waypoints and boulders (Wave 6, Phase 4 logic audit)
+Game data.
+- A waypoint linked to other objects is a scripted stop: the walker plays the waypoint's "Anim to Play" clips, then
+  sends "Message to send" to the linked objects. Ruined Village has nine: Wartoks waving others over (message 7,
+  Move to WayPoint), creatures acting out attacks for others (message 5), a Wartok starting a timer, and one
+  pounding a boulder loose (clip 1_2b, message 1). A waypoint's "Ignore Player?" lets it walk without turning on Rynn.
+- Boulders are pushables with Push Mode 1 (push blocks have 0). Fields: Friction (0.125-0.2), Elasticity (1.5),
+  Wait For Trigger? (held until a message), Damage (per lu/s) (50; the Wartok's boulder 100), Damage Player, Health
+  (40: breakable), Bounce and Looped Roll sounds. Rolling, bounce and hit rules are the engine's own (estimates).
+
+## Scene actors' skeletons (A12)
+Game data.
+- Julian's model pivots lie far inside his mesh (T-pose; elbow pivot 0.21 m from the middle, mesh elbow about
+  0.45 m), while his scene clips move the joints along the mesh's real lengths. The clips are right as stored; the
+  original skins each vertex with the clip's matrices, so the pivots do not matter. All 16 scene actors were checked.
 
 ## Weapons (player weapon classes)
 Game data (Wave 6 bug hunt).
@@ -92,3 +118,7 @@ finding replaces the estimate (or is recorded as an adaptation, with the origina
 | Arokh's flame energy drain | estimate | dragon class code in the library | to inspect |
 | What "Weapon Speed" scales; metres per "Weapon Range" index | cooldown 0.5 s / speed; 2.2 / 2.6 / 3.0 m | player attack code (Rynn's class) | to inspect |
 | Durability loss per hit; heavy-hit reaction | not used | weapon / Rynn class code | to inspect |
+| Armor Piercing (Magic Short Sword 1) vs enemy Armor % | armour always applies | Rynn's attack code | to inspect |
+| Enemy Defense % / duck, Hit Reaction Cutoff, Flee Time Limit, Back Stab % | not used | creature class code | to inspect |
+| Boulder rolling: friction meaning, Elasticity 1.5, damage rule | estimates (slowing 0.35 x Friction x g) | pushable class code | to inspect |
+| Combo damage steps 1.0 / 1.1 / 1.35, friendly-fire share 0.85 | engine values, no source | Rynn's / creature attack code | to inspect |
