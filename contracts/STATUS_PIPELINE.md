@@ -1,14 +1,13 @@
-# STATUS_PIPELINE (Claude) — 22 Dec 2026, Wave 6, scene 1.1 visual pass
-- 1.1 fixed: dying Wartoks no longer sink 0.38 m then pop 0.3 m (down-only floor contact from the live pose).
-- 1.1 fixed: Huege Y1 0.9 m jump 44 ms before a camera cut (actor cut keys within 0.1 s of a camera cut sync to it).
-- 1.1 fixed: Rynn lifted 0.47 m in 1_1standup; Rynn continuous across all 22 camera cuts (position, height, clip).
-- Authentic per original data + video: jumps inside the 1.1 end fade, Wartok Chain 1 cut key at 51.38 s, 1_1u slide.
-- Open: dead Wartoks ~0.2 frame lower in the original at 45.74 s (settling depth not in data files; needs binary).
-- Open: Wartok Plate/Chain 1 keyed 0.5 m above flat terrain (we lower them); camclip Delon 28.0 s, Rynn 54.42 s.
-- Open: Julian "two heads" not reproduced (model, scene graph, hand-over, video frames all single-headed).
-- New checks: modelcheck.py (doubled/stretched/far-bound geometry), restrule.py (resting heights from files),
-  posewatch hover/landfloat/skinsunk/antigravity/camclip/motionjump/engineshift, __seamCheck, fade-aware view test.
-- TESTING.md: inspect the original too, detect without video first, continuity, gravity, resting heights.
-- numpy 2.5.5 in pipeline/tmp/pylib (project-local, PyPI, no cache, temp inside project).
-- Commits (local, not pushed): 4898537, 7e47139, 4492571, 5ce40dc; earlier b9a82f9, 81f5013, 93d032e.
-- Next: 1.2a/1.3/awakening/book flags with the new checks, A16 fpsdiff, A12, Phase 1 items, Phases 3-6.
+# STATUS_PIPELINE (Claude) — 22 Dec 2026, Wave 6, scene floor contact (1.1-1.3, awakening, book)
+- Fixed: 1.2a spear Wartok (Heuge P2) hopped 0.42 m in "attacklow" and sank 0.27 m after "duck"; now on the floor (7504712, 78ac607).
+- Fixed: 1.2a Heuge Y4 walked 3-12 m in the air; Heuge Y3 hung 3 m over a slope (78ac607).
+- Fixed: 1.1 Wartok Chain/Plate 1 at the original level-object scale 1.5 (cb2c256; optional actor `scale` in ASSET_CONTRACT).
+- Kept as authored: awakening Rynn 3 m up at 107.7-115.6 s (original cut key, levitation); 1.2a run speeds (A9).
+- Open: 1.2a Fvillager1 keyed 0.84 m over open ground (30-47 s); Julian 0.94 m in 1.2a's last 0.4 s; Julian two heads not reproduced.
+- For Gemini (render/skins): white rabbit in 1.2a at 31-33 s (not in the original); Crimson Knight gold (original blue).
+- New checks: airscan.js (every actor, ground under the lowest skin point, in-picture state), baseline.js (build compare),
+  posewatch re-flags defects when they come into view, letterbox-aware; TESTING.md rules for both.
+- 1.1 posewatch: 8 flags, none on camera. Air scan over 5 scenes: no unexplained in-view float left.
+- REFERENCES_DRAKAN2PC.md: OOTF-relevant files and hints of the Drakan2PC repo (GPL-3.0, hints only).
+- Commits (local, not pushed): cb2c256, 78ac607, 7504712; earlier 4898537, 7e47139, 4492571, 5ce40dc, 355798f, b9a82f9, 81f5013, 93d032e.
+- Next: A16 fpsdiff 30/60, A12, Phase 1 binary verdicts (A2, A4, A5), Phases 3-6.
