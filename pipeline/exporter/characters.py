@@ -19,7 +19,10 @@ PLAYER_CLIPS = {
     "attack_1": "OneHand RM1", "attack_2": "OneHand RH", "attack_3": "OneHand RL",
     "dodge": "Roll Forward", "hit": "=hitrxn_FSL", "death": ("Ground Death", 0),
     "jump": "Jump", "in_air": "In Air", "land": "Landing", "strafe_l": "Strafe Left OneHanded",
-    "strafe_r": "Strafe Right OneHanded", "backpedal": "Run Backwards", "tread": "Tread Water", "drown": "Drown"}
+    "strafe_r": "Strafe Right OneHanded", "backpedal": "Run Backwards", "tread": "Tread Water", "drown": "Drown",
+    # The original's high-fall death (limbs spread in the air, then the impact); no class field names them. Neutral
+    # keys, so the engine's clip matching never picks them for anything else.
+    "sky_plunge_start": "=airdeathstart", "sky_plunge_loop": "=airdeathloop", "sky_plunge_impact": "=airdeathimpact"}
 ENEMY_CLIPS = {
     "idle": "Base Idle", "walk": "Walk", "run": "Run", "block": "Defense Animations",
     "attack_1": ("Attack Animations", 0), "attack_2": ("Attack Animations", 1), "attack_3": ("Attack Animations", 2),

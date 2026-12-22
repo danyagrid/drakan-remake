@@ -111,6 +111,13 @@ export class OnFootMode implements IControlMode {
   private airTime = 0;
   private jumped = false;
   private pendingFallImpactSpeed = 0;
+  /**
+   * Falling faster than the original's "Fall Death Speed": the landing will kill her, and as in the original she can
+   * no longer steer. The original plays its air-death clips here (exported as sky_plunge_start / _loop / _impact);
+   * `onFatalFall` is the hook for them once AnimationSystem can play a named full-body clip (Gemini, C3).
+   */
+  private fatalFall = false;
+  onFatalFall: ((phase: 'start' | 'impact') => void) | null = null;
   private blocking = false;
   /** The swing started from standing: Rynn stays put until it ends. */
   private attackPlanted = false;
@@ -382,6 +389,7 @@ export class OnFootMode implements IControlMode {
     this.airTime = 0;
     this.jumped = false;
     this.pendingFallImpactSpeed = 0;
+    this.fatalFall = false;
     this.facingYaw = spawn.rotationY;
     this.prevFacingYaw = spawn.rotationY;
     this.cameraYaw = spawn.rotationY;
@@ -592,6 +600,7 @@ export class OnFootMode implements IControlMode {
     if (inputLenSq > 1e-5) {
       this._moveInput.divideScalar(Math.sqrt(inputLenSq));
     }
+    if (this.fatalFall) this._moveInput.set(0, 0, 0);
 
     const headY = this.feetPos.y + HEAD_HEIGHT;
     this.worldManager.queryWater(this.feetPos.x, this.feetPos.y, headY, this.feetPos.z, this._waterResult);
@@ -857,6 +866,10 @@ export class OnFootMode implements IControlMode {
         if (!landedInWater && !this.dead && fallSpeed > 0) {
           this.pendingFallImpactSpeed = Math.max(this.pendingFallImpactSpeed, fallSpeed);
         }
+        if (this.fatalFall) {
+          this.fatalFall = false;
+          if (!landedInWater) this.onFatalFall?.('impact');
+        }
         if ((this.jumped || this.airTime > AIR_POSE_DELAY) && fallSpeed > 2) {
           this.animationSystem.playAction('player', 'land', 0.3); // knees bend as she lands
         }
@@ -865,6 +878,11 @@ export class OnFootMode implements IControlMode {
       this.jumped = false;
     } else {
       this.airTime += dt;
+      const deathSpeed = this.balance.fallDeathSpeed?.value ?? Infinity;
+      if (!this.fatalFall && !this.dead && !this.inWater && -this.velocity.y >= deathSpeed) {
+        this.fatalFall = true;
+        this.onFatalFall?.('start');
+      }
     }
 
     if (this.dodgeTimer <= 0) {

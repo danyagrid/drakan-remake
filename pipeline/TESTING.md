@@ -138,7 +138,7 @@ How to find a class's behaviour quickly: anchor on strings the code really uses 
 equals zero!"), or on the field indices a class reads together (its field order from the class record); a class's
 event handler switches over the event (load, frame tick, message received, touched).
 
-### Parallel game instances for long sweeps (method from Gemini, via the owner, 22 Dec 2026)
+### Parallel game instances for long sweeps (method from Gemini Antigravity, our architect, via the owner, 22 Dec 2026)
 Split a long scripted sweep (corner walks, reach scans, pop-in scans) over several instances of the local game,
 each running its own share of the cases, and merge the results. Notes for our setup:
 - measured in the app's browser pane: background tabs keep getting frames while the pane is showing (a second tab
