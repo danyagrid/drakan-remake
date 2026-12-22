@@ -74,6 +74,8 @@ interface EnemyInternal extends EnemyActor {
   /** m/s²: how fast it gets up to moveSpeed (the class's "Acceleration (lu/s^2)"). */
   acceleration: number;
   attackCooldown: number;
+  /** Share (0-1) by which each delay between swings varies (class "Attack Speed Perturbation"). */
+  attackCooldownJitter: number;
   aggroRadiusSq: number;
   leashRadiusSq: number;
   patrolRadius: number;
@@ -596,6 +598,7 @@ export class EnemyManager {
         moveSpeed,
         acceleration: bal?.acceleration && bal.acceleration.value > 0 ? bal.acceleration.value : defaults.acceleration,
         attackCooldown,
+        attackCooldownJitter: bal?.attackCooldownJitter ? Math.min(1, Math.max(0, bal.attackCooldownJitter.value)) : 0,
         aggroRadiusSq: aggroRadius * aggroRadius,
         leashRadiusSq: breakOff !== null ? breakOff * breakOff : aggroRadius * aggroRadius * 3.24,
         patrolRadius,
@@ -949,7 +952,8 @@ export class EnemyManager {
           onAttack(enemy);
         }
         if (enemy.stateTimer >= enemy.attackDuration) {
-          enemy.attackCooldownTimer = enemy.attackCooldown;
+          // A2: the class's perturbation spreads the delay between swings (inferred use; the delay itself is an estimate).
+          enemy.attackCooldownTimer = enemy.attackCooldown * (1 + (Math.random() * 2 - 1) * enemy.attackCooldownJitter);
           enemy.state = playerAlive ? 'chase' : 'idle';
           enemy.stateTimer = 0;
         }

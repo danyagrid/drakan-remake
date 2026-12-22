@@ -78,6 +78,8 @@ export interface EnemyBalance {
   moveSpeed: VerifiedNumber;
   attackRange: VerifiedNumber;
   attackCooldown: VerifiedNumber;
+  /** Class "Attack Speed Perturbation" (0-1): each delay between swings varies by up to this share (use inferred, A2). */
+  attackCooldownJitter?: VerifiedNumber;
   aggroRadius: VerifiedNumber;
   /** m/s², the class's "Acceleration (lu/s^2)" x 4 m (optional: older exports lack it). */
   acceleration?: VerifiedNumber;

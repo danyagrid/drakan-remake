@@ -30,6 +30,8 @@ from scene import slug  # noqa: E402
 from water import is_hole, water_volumes  # noqa: E402
 
 M_PER_LU = 4.0  # contract v1.2
+# A2 estimate (not in the data, not located in the binary): seconds between enemy swings at "Attack Speed" 1.0.
+ATTACK_SPEED_DELAY_S = 1.2
 CONTRACT = "1.3"
 
 # RFL class ids
@@ -895,7 +897,10 @@ class Exporter:
                 "maxHp": real(f["Initial Health"]), "damage": real(f.get("Damage To Inflict", f.get("Physical Attack Damage", 0))),
                 "moveSpeed": real(f["Max Speed (lu/s)"] * M_PER_LU), "attackRange": real(f["Attack Radius (lu)"] * M_PER_LU),
                 **({"acceleration": real(f["Acceleration (lu/s^2)"] * M_PER_LU)} if f.get("Acceleration (lu/s^2)") else {}),
-                "attackCooldown": guess(round(1.2 / max(0.2, f.get("Attack Speed", 1)), 2)),
+                # A2: "Attack Speed" / "Attack Speed Perturbation" are read per class slot (44/45 in every creature
+                # class) but their use was not located in dragon.rfl (see PLANS A2); one documented estimate.
+                "attackCooldown": guess(round(ATTACK_SPEED_DELAY_S / max(0.2, f.get("Attack Speed", 1)), 2)),
+                **({"attackCooldownJitter": real(f["Attack Speed Perturbation"])} if "Attack Speed Perturbation" in f else {}),
                 "aggroRadius": real(f["Detect Radius (lu)"] * M_PER_LU), "friendlyFire": c.rfl == ORC}
         if "enemy_wartok_leather" in doc["enemies"]:
             doc["enemies"]["enemy_wartok"] = doc["enemies"]["enemy_wartok_leather"]
