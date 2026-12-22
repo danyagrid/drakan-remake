@@ -60,9 +60,11 @@ FREE_HEIGHT = {"ride", "ride_ground", "mount", "dismount", "climb", "dive", "fly
                "air_strafe_l", "air_strafe_r", "landing", "take_off", "crash", "fall", "fall_start", "fall_loop", "fall_impact", "swim", "tread", "drown", "jump", "in_air", "land", "let_go"}  # every other clip is put on the ground
 
 
-# Arm and leg joints. Some cutscene clips were made for a skeleton with other limb lengths (Julian's forearms move
-# 0.25 m away from the elbow instead of 0.06 m, which stretches the mesh 4 to 9 times). In cutscene clips these joints
-# keep the model's own bone length and take only the rotation from the clip; bodies, weapons and wings keep all motion.
+# Arm and leg joints. Export v9 gave these joints the model's own bone length in cutscene clips (Julian's forearm
+# pivot sits 0.06 m from his elbow pivot, the clip moves it 0.25 m). Wave 6 A12 measured that Julian's model pivots
+# lie far inside his mesh (elbow pivot 0.21 m from the middle, mesh elbow ~0.45 m) and that the clip's lengths fit the
+# mesh: the exact keys stretch no edge more than the shortened ones in any scene clip (Julian 2.8x vs 6.4x) and keep
+# his hand where the original shows it. Scene clips are now exported exactly as stored; LIMB is kept for checks.
 LIMB = re.compile(r"^(l|r|left|right)?_?(arm|bicep|uparm|forearm|hand\d*|wrist|radius|ulna|finger\w*|forefinger\w*|thumb\w*|"
                   r"shoulder|collar|hip|thigh|upperleg|lowerleg|leg|femur|tibia|calf|shin|knee|ankle|heel|foot|toe)$")
 
@@ -338,8 +340,6 @@ class Character:
                 elif i == 0 and track[-1][0] < clip["duration"] - 1e-3:
                     track = track + [(clip["duration"], track[-1][1])]
                 keys = local_keys(self.joints, i, track, scale)
-                if self.raw and self.joints[i][1] >= 0 and LIMB.match(self.joints[i][0].lower()):
-                    keys = [(t, list(nodes[i]["translation"]), *rest) for t, _, *rest in keys]
                 if self.joints[i][1] < 0:
                     keys = keys if self.raw or name in KEEP_TRAVEL else in_place(keys)
                     keys = [(t, [p[0], p[1] + lift[1] + scale * self.ground(name, t), p[2]], *rest) for t, p, *rest in keys]
