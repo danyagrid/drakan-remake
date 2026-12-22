@@ -122,6 +122,7 @@ export class OnFootMode implements IControlMode {
   private cameraYaw = 0;
   private cameraPitch = 0.28;
   private targetCamDist = ZOOM_DEFAULT;
+  private zoomMin = ZOOM_MIN;
   private currentCamDist = ZOOM_DEFAULT;
   private blendActive = false;
   private blendElapsed = 0;
@@ -385,6 +386,14 @@ export class OnFootMode implements IControlMode {
     this.prevFacingYaw = spawn.rotationY;
     this.cameraYaw = spawn.rotationY;
     this.cameraPitch = 0.28;
+    // The original's start view: 2.15 m behind and 0.68 m above (Rynn's class fields), as an orbit distance and pitch.
+    const camBack = this.balance.cameraDistance?.value;
+    const camUp = this.balance.cameraHeight?.value;
+    if (camBack && camBack > 0.5) {
+      this.cameraPitch = Math.atan2(camUp ?? 0, camBack);
+      this.targetCamDist = this.currentCamDist = Math.hypot(camBack, camUp ?? 0);
+      this.zoomMin = Math.min(ZOOM_MIN, this.targetCamDist);
+    }
     this.grounded = false;
     this.swimming = false;
     this.submerged = false;
@@ -412,6 +421,11 @@ export class OnFootMode implements IControlMode {
     this.blendElapsed = 0;
     this.blendDuration = Math.max(0.05, durationSec);
     this.blendActive = true;
+  }
+
+  /** The walking direction the player asks for this frame (unit or zero), e.g. for pushing blocks. */
+  getMoveInput(out: THREE.Vector3): THREE.Vector3 {
+    return out.copy(this._moveInput);
   }
 
   isGrounded(): boolean {
@@ -965,7 +979,7 @@ export class OnFootMode implements IControlMode {
     const zoomIn = this.input.isKeyDown('PageUp') || this.input.isKeyDown('NumpadAdd');
     const zoomOut = this.input.isKeyDown('PageDown') || this.input.isKeyDown('NumpadSubtract');
     if (zoomIn !== zoomOut) {
-      this.targetCamDist = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, this.targetCamDist + (zoomOut ? 1 : -1) * 6 * frameDt));
+      this.targetCamDist = Math.max(this.zoomMin, Math.min(ZOOM_MAX, this.targetCamDist + (zoomOut ? 1 : -1) * 6 * frameDt));
     }
 
     this._interpFeet.lerpVectors(this.prevFeetPos, this.feetPos, alpha);

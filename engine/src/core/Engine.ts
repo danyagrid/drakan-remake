@@ -200,6 +200,7 @@ export class Engine {
 
   // Pooled structs & vectors for zero-allocation hot paths.
   private readonly _renderStats: RenderStats = { drawCalls: 0, triangles: 0, dpr: 1 };
+  private readonly _pushDir = new THREE.Vector3();
   private readonly _playerPos = new THREE.Vector3();
   private readonly _playerForward = new THREE.Vector3();
   private readonly _blast = new THREE.Vector3();
@@ -1176,7 +1177,8 @@ export class Engine {
       if (onFoot) {
         this.onFootMode.getFeetPosition(this._playerPos);
       }
-      this.levelLogic.fixedUpdate(dt, onFoot ? this._playerPos : null, onFoot && this.onFootMode.isGrounded());
+      this.levelLogic.fixedUpdate(dt, onFoot ? this._playerPos : null, onFoot && this.onFootMode.isGrounded(),
+        onFoot ? this.onFootMode.getMoveInput(this._pushDir) : null);
     }
     this.worldManager.update(this.elapsedSec);
     this.rendererManager.updateTorches(this.elapsedSec);

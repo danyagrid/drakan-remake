@@ -241,12 +241,15 @@ export class CombatSystem {
       }
 
       const weapon = this.inventory.getEquippedWeapon();
-      this.swingDuration = Math.min(0.42, Math.max(0.24, weapon.attackCooldown * 0.85));
+      // The original times a swing by its attack clip (Rynn's 0.87-0.93 s, measured from the game files): it plays at
+      // its own length and the next swing starts when it ends. Older bundles without the clip keep the estimate.
+      const clipLength = this.animationSystem.getClipDuration('player', COMBO_ANIMS[this.comboStep]);
+      this.swingDuration = clipLength && clipLength > 0.1 ? clipLength : Math.min(0.42, Math.max(0.24, weapon.attackCooldown * 0.85));
       this.swingTimer = this.swingDuration;
-      this.hitActiveStart = this.swingDuration * 0.2;
+      this.hitActiveStart = this.swingDuration * 0.2; // hit window inside the swing: estimate
       this.hitActiveEnd = this.swingDuration * 0.68;
-      this.attackCooldownTimer = weapon.attackCooldown;
-      this.comboWindowTimer = weapon.attackCooldown + 0.55;
+      this.attackCooldownTimer = clipLength && clipLength > 0.1 ? this.swingDuration : weapon.attackCooldown;
+      this.comboWindowTimer = this.attackCooldownTimer + 0.55;
       this.swingHitIds.clear();
 
       this.animationSystem.playAction('player', COMBO_ANIMS[this.comboStep], this.swingDuration);

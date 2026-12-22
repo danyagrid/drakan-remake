@@ -779,7 +779,10 @@ class Exporter:
                 "dodgeCooldown": guess(0.65), "jumpVelocity": guess(7.5), "gravity": guess(20.0),
                 "blockDamageReduction": real(pf["Block Damage Reduction %"] / 100.0),
                 "fallDamageSpeed": real(pf["Fall Start Dmg Speed (lu/s)"] * M_PER_LU),
-                "fallDeathSpeed": real(pf["Fall Death Speed (lu/s)"] * M_PER_LU)}, "flight": self.flight(real, guess), "weapons": {}, "enemies": {}})
+                "fallDeathSpeed": real(pf["Fall Death Speed (lu/s)"] * M_PER_LU),
+                # On-foot camera behind and above Rynn ("Camera Horz/Vert Distance", 1/2048 LU): 2.15 m / 0.68 m.
+                "cameraDistance": real(pf["Camera Horz Distance"] / 2048 * M_PER_LU),
+                "cameraHeight": real(pf["Camera Vert Distance"] / 2048 * M_PER_LU)}, "flight": self.flight(real, guess), "weapons": {}, "enemies": {}})
         weapons = {}
         for db in {d.path: d for d in self.dbs.values() if d}.values():
             for c in db.classes().values():

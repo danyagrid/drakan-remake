@@ -61,6 +61,8 @@ interface EnemyInternal extends EnemyActor {
   staggerDuration: number;
 
   attackCooldownTimer: number;
+  /** Attack timing taken from the original clip length (set at the first swing). */
+  clipTimed: boolean;
   stateTimer: number;
   losCheckTimer: number;
   patrolAngle: number;
@@ -475,6 +477,7 @@ export class EnemyManager {
         staggerDuration: defaults.stagger,
 
         attackCooldownTimer: 0,
+        clipTimed: false,
         stateTimer: 0,
         losCheckTimer: Math.random() * LOS_CHECK_INTERVAL,
         patrolAngle: Math.random() * Math.PI * 2,
@@ -689,6 +692,16 @@ export class EnemyManager {
           enemy.velocity.x = 0;
           enemy.velocity.z = 0;
           const anim = enemy.type === 'enemy_wartok' ? 'attack_1' : 'lunge';
+          // Timed by the original attack clip (Wartok "attackLow" 0.93 s): it plays at its own length, the strike
+          // lands at the same share of it as before (estimate), and the next swing may follow when it ends. The
+          // class "Attack Speed" (0.8) is not applied: what it scales in the original is not known.
+          const clipLength = this.animationSystem.getClipDuration(enemy.id, anim);
+          if (clipLength && clipLength > 0.1 && !enemy.clipTimed) {
+            enemy.attackWindup = clipLength * (enemy.attackWindup / Math.max(0.1, enemy.attackDuration));
+            enemy.attackDuration = clipLength;
+            enemy.attackCooldown = 0;
+            enemy.clipTimed = true;
+          }
           this.animationSystem.playAction(enemy.id, anim, enemy.attackDuration);
         } else {
           this._moveDir.copy(this._toPlayer);

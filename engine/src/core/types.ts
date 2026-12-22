@@ -43,6 +43,9 @@ export interface PlayerBalance {
   blockDamageReduction?: VerifiedNumber;
   fallDamageSpeed?: VerifiedNumber;
   fallDeathSpeed?: VerifiedNumber;
+  /** On-foot camera: metres behind and above Rynn (original "Camera Horz/Vert Distance"). */
+  cameraDistance?: VerifiedNumber;
+  cameraHeight?: VerifiedNumber;
 }
 
 export interface FlightBalance {

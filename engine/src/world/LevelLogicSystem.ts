@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CollisionWorld } from './CollisionWorld';
 import type { SpawnedEntity } from './WorldManager';
+import type { RaycastHit } from '../core/types';
 
 /**
  * The level's own scripting, from levels/<id>/logic.json: the original's placed objects and the messages they send
@@ -91,6 +92,14 @@ interface Timer {
   flip: boolean;
 }
 
+/** A push block (original class "Push Block", Push Mode 0): Rynn pushes it along one axis by walking into it. */
+interface Pushable {
+  ent: SpawnedEntity;
+  node: LogicNode | undefined;
+  friction: number;
+  soundLeft: number;
+}
+
 interface Plate {
   node: LogicNode;
   x: number;
@@ -130,7 +139,15 @@ export interface LogicState {
   hidden: string[];
   platesDown: number[];
   floorsBroken: string[];
+  pushed?: Record<string, [number, number, number]>;
 }
+
+/**
+ * Push speed in m/s for the original's "Friction" 1 (estimate: no original reference; Rynn walks 1.6 m/s). Higher
+ * friction pushes slower (the temple statue: friction 4 -> 0.5 m/s).
+ */
+const PUSH_SPEED = 2.0;
+const RYNN_RADIUS = 0.35;
 
 const MSG_OFF = 0;
 const MSG_ON = 1;
@@ -151,6 +168,7 @@ export class LevelLogicSystem {
   private timers = new Map<number, Timer>();
   private counters = new Map<number, number>();
   private plates: Plate[] = [];
+  private pushables: Pushable[] = [];
   private hazards: Hazard[] = [];
   private floors = new Map<string, Floor>();
   private enabled = new Map<number, boolean>(); // detectors, locks
@@ -162,6 +180,8 @@ export class LevelLogicSystem {
   private readonly _v = new THREE.Vector3();
   private readonly _prev = new THREE.Vector3();
   private readonly _q = new THREE.Quaternion();
+  private readonly _hit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
+  private readonly _dir = new THREE.Vector3();
 
   constructor(
     private readonly collisionWorld: CollisionWorld,
@@ -246,6 +266,12 @@ export class LevelLogicSystem {
       }
     }
     for (const ent of spawned) {
+      const push = ent.def.params.push as { friction?: number } | undefined;
+      if (push && typeof push === 'object') {
+        this.pushables.push({ ent, node: this.byEntity.get(ent.def.id), friction: Math.max(0.5, push.friction ?? 1), soundLeft: 0 });
+      }
+    }
+    for (const ent of spawned) {
       if (ent.def.params.hidden === true && ent.def.type === 'prop_static') {
         this.setVisible(ent.def.id, false); // placed hidden: a visibility toggler shows it
       }
@@ -266,6 +292,7 @@ export class LevelLogicSystem {
     this.timers.clear();
     this.counters.clear();
     this.plates.length = 0;
+    this.pushables.length = 0;
     this.hazards.length = 0;
     this.floors.clear();
     this.enabled.clear();
@@ -303,7 +330,8 @@ export class LevelLogicSystem {
     }
   }
 
-  fixedUpdate(dt: number, player: THREE.Vector3 | null, grounded: boolean): void {
+  /** moveDir: Rynn's wanted walking direction (unit or zero), for pushing blocks. */
+  fixedUpdate(dt: number, player: THREE.Vector3 | null, grounded: boolean, moveDir: THREE.Vector3 | null = null): void {
     this.time += dt;
     for (const t of this.timers.values()) {
       if (!t.running || t.disabled || t.done) {
@@ -329,6 +357,7 @@ export class LevelLogicSystem {
     }
     if (player) {
       this.updateLocks(player);
+      if (moveDir && grounded) this.updatePushables(dt, player, moveDir);
       this.updatePlates(player, grounded);
       this.updateHazards(dt, player);
     }
@@ -360,6 +389,7 @@ export class LevelLogicSystem {
       hidden: [...this.hiddenIds],
       platesDown: this.plates.filter((p) => p.down).map((p) => p.node.id),
       floorsBroken: [...this.floors.values()].filter((f) => f.broken || f.timer > 0).map((f) => f.ent.def.id),
+      pushed: Object.fromEntries(this.pushables.map((b) => [b.ent.def.id, b.ent.root.position.toArray() as [number, number, number]])),
     };
   }
 
@@ -387,6 +417,13 @@ export class LevelLogicSystem {
     for (const id of state.hidden ?? []) this.setVisible(id, false);
     for (const id of state.shown ?? []) this.setVisible(id, true);
     for (const p of this.plates) p.down = (state.platesDown ?? []).includes(p.node.id);
+    for (const b of this.pushables) {
+      const at = state.pushed?.[b.ent.def.id];
+      if (!at) continue;
+      b.ent.root.position.set(at[0], at[1], at[2]);
+      b.ent.root.updateMatrixWorld(true);
+      this.collisionWorld.addChunk(`prop_${b.ent.def.id}`, b.ent.root);
+    }
     for (const id of state.floorsBroken ?? []) {
       const f = this.floors.get(id);
       if (f) this.breakNow(f);
@@ -505,10 +542,14 @@ export class LevelLogicSystem {
 
   private updatePlates(player: THREE.Vector3, grounded: boolean): void {
     for (const p of this.plates) {
-      if (p.down || !grounded) continue;
-      const dx = player.x - p.x;
-      const dz = player.z - p.z;
-      if (dx * dx + dz * dz > p.radius * p.radius || Math.abs(player.y - p.y) > 0.8) continue;
+      if (p.down) continue;
+      const byRynn = grounded && this.near(p, player.x, player.y, player.z);
+      // "Triggered by Rynn Only?" 0: a push block resting on the plate presses it too.
+      const byBlock = this.num(p.node, 'Triggered by Rynn Only?', 1) === 0 && this.pushables.some((b) => {
+        this._box.setFromObject(b.ent.root);
+        return b.ent.root.visible && this.near(p, (this._box.min.x + this._box.max.x) / 2, this._box.min.y, (this._box.min.z + this._box.max.z) / 2);
+      });
+      if (!byRynn && !byBlock) continue;
       p.down = true; // "Stay Down When Pressed?" is 1 for every plate of the game's levels we ship
       this.playClassSound(p.node, 'Sink Sound');
       // "Send Message When": 0 at the top, 1 at the bottom, 2 both.
@@ -617,6 +658,67 @@ export class LevelLogicSystem {
   }
 
   /** Rynn's body (feet to chest) inside an active death zone's box: it hurts at its rate (10000 hp/s kills). */
+  private near(p: Plate, x: number, y: number, z: number): boolean {
+    const dx = x - p.x;
+    const dz = z - p.z;
+    return dx * dx + dz * dz <= p.radius * p.radius && Math.abs(y - p.y) <= 0.8;
+  }
+
+  /**
+   * Rynn walking into a push block's side moves it away from her along that side's axis, at a speed set by its
+   * original "Friction". It stops at walls, other objects and edges (it never drops off a ledge: inferred, the
+   * original's behaviour at an edge is not known). Its collision moves with it.
+   */
+  private updatePushables(dt: number, player: THREE.Vector3, moveDir: THREE.Vector3): void {
+    if (moveDir.lengthSq() < 0.25) return;
+    for (const b of this.pushables) {
+      b.soundLeft = Math.max(0, b.soundLeft - dt);
+      const root = b.ent.root;
+      if (!root.visible) continue;
+      this._box.setFromObject(root);
+      const min = this._box.min, max = this._box.max;
+      if (player.y < min.y - 0.6 || player.y > min.y + 0.8) continue;
+      const cx = (min.x + max.x) / 2, cz = (min.z + max.z) / 2;
+      const hx = (max.x - min.x) / 2, hz = (max.z - min.z) / 2;
+      const dx = player.x - cx, dz = player.z - cz;
+      // The side she stands at: x when she is further out along x than along z (relative to the block's size).
+      const alongX = Math.abs(dx) - hx > Math.abs(dz) - hz;
+      const gap = alongX ? Math.abs(dx) - hx : Math.abs(dz) - hz;
+      const across = alongX ? Math.abs(dz) - hz : Math.abs(dx) - hx;
+      if (gap > RYNN_RADIUS + 0.25 || gap < -0.05 || across > -0.05) continue;
+      this._dir.set(alongX ? -Math.sign(dx) : 0, 0, alongX ? 0 : -Math.sign(dz));
+      if (moveDir.dot(this._dir) < 0.7) continue;
+      const step = (PUSH_SPEED / b.friction) * dt;
+      const id = `prop_${b.ent.def.id}`;
+      this.collisionWorld.removeChunk(id);
+      let free = true;
+      const reach = (alongX ? hx : hz) + step + 0.03;
+      for (const h of [0.25, 0.5, 0.85]) {
+        this._v.set(cx, min.y + (max.y - min.y) * h, cz);
+        this.collisionWorld.raycast(this._v, this._dir, reach, this._hit);
+        if (this._hit.hit) { free = false; break; }
+      }
+      let groundY = min.y;
+      if (free) {
+        this._v.set(cx + this._dir.x * step, max.y + 0.2, cz + this._dir.z * step);
+        this._prev.set(0, -1, 0);
+        this.collisionWorld.raycast(this._v, this._prev, max.y - min.y + 1.2, this._hit);
+        free = this._hit.hit && Math.abs(this._hit.point.y - min.y) < 0.3;
+        if (free) groundY = this._hit.point.y;
+      }
+      if (free) {
+        root.position.addScaledVector(this._dir, step);
+        root.position.y += groundY - min.y;
+        root.updateMatrixWorld(true);
+        if (b.node && b.soundLeft <= 0) {
+          this.playClassSound(b.node, 'Looped Roll Sound');
+          b.soundLeft = 1.5;
+        }
+      }
+      this.collisionWorld.addChunk(id, root);
+    }
+  }
+
   private updateHazards(dt: number, player: THREE.Vector3): void {
     for (const h of this.hazards) {
       h.cooldown = Math.max(0, h.cooldown - dt);

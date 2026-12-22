@@ -197,7 +197,7 @@ Each entity has:
 | `lever` | Interactive switch | `targetId`, `requiresKey` |
 | `door` | Openable gate/door | `locked`, `requiresKey`, `openOffset`, `openAngle` (v1.3), `keyFrom` |
 | `trigger` | Invisible volume/script trigger | `radius`, `event`, `targets` (v1.3), `cutscenes` (v1.3) |
-| `prop_static` | Non-interactive decorative mesh | `collidable`, `mover` (v1.3), `breakFloor` (v1.3) |
+| `prop_static` | Non-interactive decorative mesh | `collidable`, `mover` (v1.3), `breakFloor` (v1.3), optional `hidden` (shown by a visibility toggler), optional `push` (`{ friction, detectOthers }`: a push block Rynn moves by walking into it; original class fields) |
 | `prop_destructible` | Breakable crate/barrel | `hp`, `drops`: `[{ "type", "params", "chance" }]` |
 | `light_torch` | Cheap dynamic point light for night visibility | `color`, `intensity`, `distance`, `flicker` |
 
@@ -242,7 +242,7 @@ Every tunable numeric field uses a verified wrapper:
 - `verified`: `false` for placeholder estimates; `true` once measured or confirmed against original data.
 
 ### Required Sections
-- `player`: `maxHp`, `walkSpeed`, `runSpeed`, `swimSpeed`, `oxygenSeconds`, `dodgeSpeed`, `dodgeCooldown`, `jumpVelocity`, `gravity`.
+- `player`: `maxHp`, `walkSpeed`, `runSpeed`, `swimSpeed`, `oxygenSeconds`, `dodgeSpeed`, `dodgeCooldown`, `jumpVelocity`, `gravity`; optional `cameraDistance` and `cameraHeight` (on-foot camera, metres behind and above; Rynn's "Camera Horz/Vert Distance" / 2048 x 4 m, `verified: true`).
 - `flight`: Arokh M2 placeholder stats (`cruiseSpeed`, `boostSpeed`, `turnRateDeg`, `hoverClimbSpeed`, `breathDamage`, `breathCooldown`).
 - `weapons`: Map keyed by `<weapon_id>` containing `damage`, `range`, `attackCooldown`, `arcDeg`, and `verticalReachLow` (supports hitting low targets such as spiders).
 - `enemies`: Map keyed by enemy type/id (`enemy_spider`, `enemy_scavenger`, `enemy_wartok`, etc.) containing `maxHp`, `damage`, `moveSpeed`, `attackRange`, `attackCooldown`, `aggroRadius`, and optional `friendlyFire` (`boolean`, e.g., `true` for Wartoks) and optional `acceleration` (m/s², the class's "Acceleration (lu/s^2)" x 4 m, `verified: true`; engines fall back to their own default when it is missing).

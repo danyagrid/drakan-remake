@@ -227,15 +227,26 @@ def is_machine(ex, item):
     if model is None or model.skinned or not model.polys:
         return False
     if not o.flags & srsc.OBJ_VISIBLE:
-        # Hidden until a script shows it (the temple stairs the Soul Crystal reveals and lowers): only scripted movers.
-        return cls.rfl == 0x23 and bool(ex.incoming[o.index])
+        # Hidden until a script shows it (the temple stairs the Soul Crystal reveals and lowers): scripted movers, and
+        # plain buildings a visibility toggler shows ("Platform Stair 01", the stairs' top piece, was dropped before).
+        return cls.rfl in (0x23, 0x11) and bool(ex.incoming[o.index])
     if cls.rfl == 0x2C:
         return True
+    if cls.rfl == 0x10 and f.get("Push Mode") == 0:
+        return True  # a push block (the temple statue): pushed as a whole, not rolled like a boulder
     return cls.rfl == 0x23 and (bool(f.get("Looping?")) or bool(ex.incoming[o.index]) or bool(o.links))
 
 
 def machine_params(ex, item):
     o, cls, f, _, _ = item
+    if cls.rfl == 0x10:
+        # Original class fields; the push speed and the rest rules are the engine's (no original reference for them).
+        return {"collidable": True, "push": {"friction": f.get("Friction", 1.0), "detectOthers": bool(f.get("Detect Other Pushables", 1))}}
+    if cls.rfl == 0x11:
+        p = {"collidable": not NOT_SOLID.search(cls.name)}
+        if not o.flags & srsc.OBJ_VISIBLE:
+            p["hidden"] = True  # shown by a visibility toggler
+        return p
     if cls.rfl == 0x2C:
         return {"collidable": True, "breakFloor": {"onMessageOnly": bool(f.get("Break Away on Trigger Only")), "delay": round(f.get("Pause", 0), 3)}}
     p = {"collidable": f["Damage"] == 0 and not NOT_SOLID.search(cls.name), "mover": mover(ex, f, bool(ex.incoming[o.index]))}
