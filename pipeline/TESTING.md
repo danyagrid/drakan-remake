@@ -201,6 +201,11 @@ Scene review against the original video (owner, 22 Dec 2026, from the 1.1 review
   offset produced a false "2 s drift" claim; the cuts showed 64.4 s, constant.)
 - **Same frame shape.** YouTube in cinema mode (`t`), and our view resized to the video's aspect ratio before
   comparing framing. (A near-square pane cropped the lantern post: a false "missing prop".)
+- **Nothing hangs in the air: characters, enemies, props and sprites alike.** Weapons, spears, the sword, carts, effect
+  sprites, and every character's lowest bone: each one is either
+  held (attached to a hand), on a key path, or resting on the ground. Anything hanging in the air is a bug until the
+  scene file shows a key or a holder for it (owner: "the sprites are still flying around").
+- **No moonwalking.** A planted foot stays planted; `posewatch` `footslide` measures it on every actor.
 - **Every actor, not only Rynn.** Enemies, villagers and props get the same pass: attacks, recoils, deaths, falls,
   pop-in, positions. The owner asked "what about the enemies?" because the first pass only looked at Rynn.
 - **A "does this look natural" pass on every frame pair:** arms near a T-pose, limbs snapping, sliding feet, bodies

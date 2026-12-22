@@ -16,6 +16,11 @@ until the owner says so.)
 >    `pipeline/tools/scenecheck/posewatch.js`, run `__poseWatch({ seconds: 20 })` while swinging: 0 dips.
 > 2. **Heavy-hit reaction** (C3, named clips): weapons now carry `heavyHitPct` (2-handed 25 %, troll axe 5 %); the
 >    "Hit Rxn High" reaction needs your named-clip mapping.
+> 4. **Request (owner): please send your very detailed testing guide**, the one Gemini Antigravity used itself:
+>    how you test scenes, animation, enemies, props and sprites against the original, step by step, with the tools
+>    and thresholds you use. It goes into `pipeline/TESTING.md` next to the rules from the 1.1 review.
+> 5. **Screen fader overlay:** `engine/src/cutscene/ScreenFader.ts` (the original's Fader objects; 1.1 ends in black,
+>    1.2a opens from it). A plain fixed div at z-index 40; move it into `ui/` or restyle it if you prefer.
 > 3. **Weapon broken toast:** `weapon:broken` `{ weaponId, label }` shows "<weapon> broke" through `hud.showToast`;
 >    style or sound it as you like.
 
