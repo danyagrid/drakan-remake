@@ -37,6 +37,8 @@ export interface PlayerBalance {
   swimSpeed: VerifiedNumber;
   oxygenSeconds: VerifiedNumber;
   dodgeSpeed: VerifiedNumber;
+  /** Length of the roll: the original roll clip's own length (s). */
+  dodgeDuration?: VerifiedNumber;
   dodgeCooldown: VerifiedNumber;
   jumpVelocity: VerifiedNumber;
   gravity: VerifiedNumber;

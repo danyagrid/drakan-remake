@@ -543,7 +543,11 @@ export class CombatSystem {
     } else {
       this.audioManager.play('player_hurt', 0.9);
       if (this.hp > 0) {
-        this.animationSystem.playAction('player', 'hit', 0.22);
+        // The original flinch at its recorded speed: whole body when she stands, upper body while she moves on
+        // (the legs keep walking, no slide).
+        const flinch = this.animationSystem.getClipDuration('player', 'hit') ?? 0.22;
+        if (this.onFootMode.isMovingOnGround()) this.animationSystem.playUpperBody('player', 'hit', flinch);
+        else this.animationSystem.playAction('player', 'hit', flinch);
       }
     }
 

@@ -385,6 +385,11 @@ class Exporter:
                 who = Character(*animated, mdb, model, CLIPS.get(cls.rfl, ENEMY_CLIPS))
                 if who.foot is not None:  # stand on the ground in the idle pose, not in the bind pose
                     foot, weights, glb.skin = who.foot, who.weights, who.skin(M_PER_LU)
+                if cls.rfl == PLAYER and "dodge" in who.clips:
+                    # The original roll moves Rynn by its own root motion over the whole clip (Wave 6 timing pass).
+                    roll = who.clips["dodge"]
+                    a, b = roll["tracks"][0][0][1][9:12], roll["tracks"][0][-1][1][9:12]
+                    self.player_roll = (math.hypot(b[0] - a[0], b[2] - a[2]) * M_PER_LU, roll["duration"])
                 self.characters[name] = {"clips": {k: round(c["duration"], 2) for k, c in who.clips.items()},
                                          "missing": who.missing, "joints": len(who.joints)}
             self.add_model(glb, lambda mode: name, mdb, model,
@@ -812,7 +817,9 @@ class Exporter:
             doc.update({"player": {
                 "maxHp": real(pf["Begin Health"]), "walkSpeed": real(pf["Walk Speed (lu/s)"] * M_PER_LU),
                 "runSpeed": real(pf["Run Speed (lu/s)"] * M_PER_LU), "swimSpeed": guess(3.4),
-                "oxygenSeconds": real(100.0 / pf["Air Consumption Rate (%/sec)"]), "dodgeSpeed": guess(11.5),
+                "oxygenSeconds": real(100.0 / pf["Air Consumption Rate (%/sec)"]), "dodgeSpeed": (real(round(self.player_roll[0] / self.player_roll[1], 3))
+                                                                                if getattr(self, "player_roll", None) else guess(11.5)),
+                "dodgeDuration": (real(round(self.player_roll[1], 3)) if getattr(self, "player_roll", None) else guess(0.3)),
                 "dodgeCooldown": guess(0.65), "jumpVelocity": guess(7.5), "gravity": guess(20.0),
                 "blockDamageReduction": real(pf["Block Damage Reduction %"] / 100.0),
                 "fallDamageSpeed": real(pf["Fall Start Dmg Speed (lu/s)"] * M_PER_LU),

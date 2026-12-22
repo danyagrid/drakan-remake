@@ -11,7 +11,7 @@ import math
 import re
 
 # Clip name -> class field, or "=name" for a clip that no field refers to. Engines match these names by substring, so extra clips must avoid the words
-# idle, walk, run, swim, block, attack, dodge, roll, hit, lunge and death.
+# in ENGINE_MATCH_WORDS (checked when this module loads: a crouch "guard" clip once replaced the block, Wave 6).
 # States the engine holds for as long as a button is down: a play-once original clip is exported as its last frame.
 HOLD_LAST = ("block",)
 PLAYER_CLIPS = {
@@ -21,10 +21,19 @@ PLAYER_CLIPS = {
     "jump": "Jump", "in_air": "In Air", "land": "Landing", "strafe_l": "Strafe Left OneHanded",
     "strafe_r": "Strafe Right OneHanded", "backpedal": "Run Backwards", "tread": "Tread Water", "drown": "Drown",
     # Ready for Gemini's named-clip call (C3); names avoid the engine's matching words (block -> guard).
-    "crouch": "Noncombat Crouched", "crouch_combat": "Combat Crouched", "crouch_guard": "Crouched Block",
+    "crouch": "Noncombat Crouched", "crouch_combat": "Combat Crouched", "crouch_defend": "Crouched Block",
     "flip_forward": "Flip Forward", "flip_back": "Flip Back", "sheathe": "Sheathe"}
 # Not exported: the original's high-fall death clips airdeathstart / airdeathloop / airdeathimpact (no class field
 # names them) carry 50 joint tracks, Rynn's skeleton has 33: they were made for another skeleton (Wave 6 check).
+ENGINE_MATCH_WORDS = ("idle", "walk", "run", "sprint", "swim", "block", "guard", "attack", "swing", "slash", "dodge", "roll",
+                      "hit", "hurt", "stagger", "lunge", "bite", "death", "die", "climb", "fall")
+# Keys that are engine states themselves (or named for one on purpose); every other key must avoid the words above.
+_STATE_KEYS = {"idle", "walk", "run", "swim", "block", "attack_1", "attack_2", "attack_3", "dodge", "hit", "death",
+               "jump", "in_air", "land", "strafe_l", "strafe_r", "backpedal", "tread", "drown"}
+for _key in PLAYER_CLIPS:
+    if _key not in _STATE_KEYS and any(w in _key for w in ENGINE_MATCH_WORDS):
+        raise SystemExit("characters.py: extra clip key %r contains an engine match word; rename it" % _key)
+
 ENEMY_CLIPS = {
     "idle": "Base Idle", "walk": "Walk", "run": "Run", "block": "Defense Animations",
     "attack_1": ("Attack Animations", 0), "attack_2": ("Attack Animations", 1), "attack_3": ("Attack Animations", 2),

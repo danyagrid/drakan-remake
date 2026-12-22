@@ -491,6 +491,11 @@ export class OnFootMode implements IControlMode {
     return this.oxygen;
   }
 
+  /** Walking or running on the ground (wanted speed, not the push of a landing). */
+  isMovingOnGround(): boolean {
+    return this.grounded && this._moveInput.lengthSq() > 0.25;
+  }
+
   consumeFallImpactSpeed(): number {
     const speed = this.pendingFallImpactSpeed;
     this.pendingFallImpactSpeed = 0;
@@ -787,8 +792,10 @@ export class OnFootMode implements IControlMode {
     }
 
     if (dodgePressed && this.dodgeTimer <= 0 && this.dodgeCooldownTimer <= 0 && this.grounded) {
-      this.dodgeTimer = DODGE_DURATION;
-      this.dodgeCooldownTimer = dodgeCooldown;
+      // As long as the original roll clip, at its recorded speed (the roll moves her by the clip's own travel).
+      const rollTime = this.balance.dodgeDuration?.value ?? DODGE_DURATION;
+      this.dodgeTimer = rollTime;
+      this.dodgeCooldownTimer = Math.max(dodgeCooldown, rollTime);
       this.blocking = false;
       this.animationSystem.setGuarding('player', false);
       if (hasMoveInput) {
@@ -797,7 +804,7 @@ export class OnFootMode implements IControlMode {
         this.dodgeDir.set(-Math.sin(this.facingYaw), 0, -Math.cos(this.facingYaw));
       }
       this.facingYaw = Math.atan2(-this.dodgeDir.x, -this.dodgeDir.z);
-      this.animationSystem.playAction('player', 'dodge', DODGE_DURATION);
+      this.animationSystem.playAction('player', 'dodge', rollTime);
     }
 
     if (this.dodgeTimer > 0) {
@@ -871,8 +878,9 @@ export class OnFootMode implements IControlMode {
           this.fatalFall = false;
           if (!landedInWater) this.onFatalFall?.('impact');
         }
-        if ((this.jumped || this.airTime > AIR_POSE_DELAY) && fallSpeed > 2) {
-          this.animationSystem.playAction('player', 'land', 0.3); // knees bend as she lands
+        // Knees bend as she lands, at the recorded speed; running on, she goes straight into the run (smooth).
+        if ((this.jumped || this.airTime > AIR_POSE_DELAY) && fallSpeed > 2 && !this.isMovingOnGround()) {
+          this.animationSystem.playAction('player', 'land', this.animationSystem.getClipDuration('player', 'land') ?? 0.3);
         }
       }
       this.airTime = 0;

@@ -611,13 +611,18 @@ export class EnemyManager {
       return true;
     }
 
+    // The original flinch plays whole at its recorded speed, and the enemy stays staggered for it; a hit during a
+    // flinch does not restart it (Wave 6 timing pass).
+    const flinch = this.animationSystem.getClipDuration(enemy.id, 'hit');
+    if (flinch && flinch > 0.1) enemy.staggerDuration = flinch;
+    const restart = enemy.state !== 'stagger';
     enemy.state = 'stagger';
-    enemy.stateTimer = 0;
+    if (restart) enemy.stateTimer = 0;
     enemy.attackDidStrike = false;
     const knockPower = enemy.type === 'enemy_wartok' ? 2.4 : 4.2;
     enemy.velocity.x = kx * knockPower;
     enemy.velocity.z = kz * knockPower;
-    this.animationSystem.playAction(enemy.id, 'hit', enemy.staggerDuration);
+    if (restart) this.animationSystem.playAction(enemy.id, 'hit', enemy.staggerDuration);
     return true;
   }
 
