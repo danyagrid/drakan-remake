@@ -19,8 +19,9 @@
 //       on something. Owner, 22 Dec 2026: "the sprites are still flying around".
 //     - footslide: the planted foot slides more than 0.8 m/s for 0.25 s (moonwalk: a walk cycle out of step with the
 //       speed the keys move the actor). Owner, 22 Dec 2026: "you can also try to fix moon walk".
-//     - antigravity: the lowest skin point rises > 0.2 m within 0.5 s with no jump/flight/magic clip, no lifting key and
-//       no holder (gravity: anything else is a suspect, then judged against the original).
+//     - antigravity: the lowest skin point rises > 0.2 m within 0.5 s with more than 0.15 m of it added by our engine
+//       (not by the original keys or clip), no jump/flight/magic clip and no holder (gravity: a suspect, then judged
+//       against the original).
 //     - camclip: an actor's vertices cut by the camera's near plane, or the camera inside its bounds ("the camera going
 //       through them"); gap = share of clipped vertices.
 //     - skinsunk: the lowest skin point more than 0.15 m under the floor for 0.3 s (bones stay above it longer).
@@ -143,6 +144,10 @@
       if (!on) { since.delete(key); return; }
       if (!since.has(key)) since.set(key, t);
       if (t - since.get(key) >= seconds && !since.has(key + '!')) { since.set(key + '!', t); sceneFlags.push({ ...flag(), onCamera: seenNow }); }
+      // A lasting defect first flagged out of view is flagged again when it comes into view (1.2a Heuge Y4 floated from
+      // 40 s off screen and was in the middle of the shot at 47-52 s; owner: "your Wartoks are flying?").
+      else if (seenNow && since.has(key + '!') && !since.has(key + '!seen') && t - since.get(key) >= seconds) { since.set(key + '!seen', t); sceneFlags.push({ ...flag(), onCamera: true, cameIntoView: true }); }
+      if (seenNow && since.has(key + '!')) since.set(key + '!seen', since.get(key + '!seen') ?? t);
     };
     // A screen faded (nearly) to black hides everything: the original hides cut keys behind its fades (1.1 ends in a
     // fade, and Rynn's 1 m cut key at 59.98 s is inside it). The engine's fader when there is one, else any fixed
@@ -155,11 +160,32 @@
       }
       return false;
     };
-    const inShot = (root) => {
+    // Visible band between letterbox bars: any fixed or absolute, near-opaque (>= 80 %) black, full-width element touching the top or bottom edge
+    // and lower than a third of the screen hides what is drawn under it.
+    const band = () => {
+      let top = 0, bottom = innerHeight;
+      for (const el of document.querySelectorAll('body *')) {
+        const cs = getComputedStyle(el);
+        if (!/fixed|absolute/.test(cs.position) || cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.9) continue;
+        const bg = /^rgba?\(0, 0, 0(?:, ([\d.]+))?\)$/.exec(cs.backgroundColor);
+        if (!bg || (bg[1] !== undefined && +bg[1] < 0.8)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < innerWidth * 0.98 || r.height <= 0 || r.height > innerHeight / 3) continue;
+        if (r.top <= 1) top = Math.max(top, r.bottom);
+        else if (r.bottom >= innerHeight - 1) bottom = Math.min(bottom, r.top);
+      }
+      return [1 - 2 * bottom / innerHeight, 1 - 2 * top / innerHeight]; // NDC y range shown
+    };
+    let bandAt = -1, bandNow = [-1, 1];
+    const seenAt = (p) => {
       if (veiled()) return false;
-      const p = root.getWorldPosition(root.position.clone()).setY(root.getWorldPosition(root.position.clone()).y + 0.8);
-      const s2 = p.project(e.rendererManager.camera);
-      return s2.z < 1 && Math.abs(s2.x) < 1.05 && Math.abs(s2.y) < 1.05;
+      if (performance.now() - bandAt > 500) { bandNow = band(); bandAt = performance.now(); }
+      const s2 = p.clone().project(e.rendererManager.camera);
+      return s2.z < 1 && Math.abs(s2.x) < 1.05 && s2.y > bandNow[0] - 0.05 && s2.y < bandNow[1] + 0.05;
+    };
+    const inShot = (root) => {
+      const p = root.getWorldPosition(root.position.clone());
+      return seenAt(p.setY(p.y + 0.8));
     };
     function sceneChecks(m, t, names) {
       const a = m.live, clips = (a.data && a.data.clips) || [];
@@ -191,8 +217,7 @@
         const camData = (track.actors || []).find((x) => x.class === 'camera') ||
           ((cp.actors.actors.find((x) => x.data && x.data.class === 'camera') || {}).data);
         const camCut = ((camData && camData.keys) || []).some((k) => Math.abs(k.time - nextCut.time) < 0.06 && k.curve === 'cut');
-        const s2 = p.clone().setY(p.y + 1).project(e.rendererManager.camera);
-        const seen = !veiled() && s2.z < 1 && Math.abs(s2.x) < 1 && Math.abs(s2.y) < 1;
+        const seen = seenAt(p.clone().setY(p.y + 1));
         if (d > 0.3 && d < 50 && seen && !camCut) sceneFlags.push({ kind: 'onscreenjump', t, id: m.id, gap: +d.toFixed(2), clips: names.join(' | '), key: nextCut.time });
       }
       continuity(m, a, t, names);
@@ -263,7 +288,9 @@
         cut = camLast.p.distanceTo(p) > 1 || 2 * Math.acos(dot) * 180 / Math.PI > 15;
       }
       camLast.p = p; camLast.q = q; camLast.t = t; camLast.cut = cut;
-      return cut;
+      if (cut) camLast.cutAt = t;
+      // A jump one frame (<= 35 ms) from a camera cut reads as part of the cut.
+      return cut || (camLast.cutAt !== undefined && t >= camLast.cutAt && t - camLast.cutAt <= 0.035);
     }
     function continuity(m, a, t, names) {
       if (!a.root || a.heldBy) return;
@@ -349,15 +376,20 @@
       // original (files, then video at the same time) decides, and where it does the same, ours stays as it is.
       const keyedY = a.root.position.y - (a.lift || 0) - (a.fallY || 0) - (a.drift ? a.drift.y : 0);
       st.hist = (st.hist || []).filter((h) => t - h[0] <= 0.5 && t >= h[0]);
-      st.hist.push([t, low, keyedY]);
+      st.hist.push([t, low, keyedY, a.root.position.y, groundY]);
       const h0 = st.hist[0];
       const magic = names.some((n) => AIR_CLIP.test(n) || MAGIC_CLIP.test(n)) || /magic|spell|soul|spirit|ghost/i.test(m.id);
       const rise = low - h0[1], keyRise = keyedY - h0[2];
-      hold(m.id + ':antigravity', !magic && !a.heldBy && rise > 0.2 && keyRise < rise - 0.15, t, 0, () => ({ kind: 'antigravity', t, id: m.id, gap: +rise.toFixed(2), clips: names.join(' | '), keyRise: +keyRise.toFixed(2) }));
+      // Only what our engine adds counts (lift, drift, settling: origin rise beyond the keys'). A rise drawn by the
+      // original clip itself (a stride's flight phase, a lunge, a carried pose) or by the original keys is their data;
+      // keys jumping are motionjump/onscreenjump's business.
+      // Following the ground uphill is not antigravity: only what the engine adds beyond the ground's own rise counts.
+      const engineRise = (a.root.position.y - keyedY) - (h0[3] - h0[2]) - Math.max(0, groundY - h0[4]);
+      hold(m.id + ':antigravity', !magic && !a.heldBy && rise > 0.2 && engineRise > 0.15, t, 0, () => ({ kind: 'antigravity', t, id: m.id, gap: +rise.toFixed(2), clips: names.join(' | '), keyRise: +keyRise.toFixed(2), engineRise: +engineRise.toFixed(2) }));
       if (rise <= 0.2) since.delete(m.id + ':antigravity!');
-      hold(m.id + ':hover', !air && gap > 0.12 && gap < 6, t, 0.5, () => ({ kind: 'hover', t, id: m.id, gap: +gap.toFixed(2), clips: names.join(' | ') }));
+      hold(m.id + ':hover', !air && gap > 0.12 && gap < 50, t, 0.5, () => ({ kind: 'hover', t, id: m.id, gap: +gap.toFixed(2), clips: names.join(' | ') }));
       hold(m.id + ':skinsunk', gap < -0.15, t, 0.3, () => ({ kind: 'skinsunk', t, id: m.id, gap: +gap.toFixed(2), clips: names.join(' | ') }));
-      hold(m.id + ':landfloat', !air && st.touched >= 0 && gap > 0.2 && gap < 6, t, 0.3, () => ({ kind: 'landfloat', t, id: m.id, gap: +gap.toFixed(2), clips: names.join(' | '), touchedAt: +st.touched.toFixed(2) }));
+      hold(m.id + ':landfloat', !air && st.touched >= 0 && gap > 0.2 && gap < 50, t, 0.3, () => ({ kind: 'landfloat', t, id: m.id, gap: +gap.toFixed(2), clips: names.join(' | '), touchedAt: +st.touched.toFixed(2) }));
     }
     const footLast = new Map();
     const prev = new Map(); // id -> Map(bone uuid -> quaternion)

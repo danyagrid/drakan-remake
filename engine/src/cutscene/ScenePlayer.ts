@@ -368,10 +368,16 @@ export class ScenePlayer {
     const keyWalk = (a.keySpeed ?? 0) > KEY_WALK_SPEED && a.body !== null && KEY_TRAVEL_CLIP.test(a.body.getClip().name);
     // A fallen actor (fallY) lies where its fall ended: the slide of the fall is not walking on the terrain.
     // (a fall or death that slides the body is not travel either: it keeps its pose on the floor, see DOWN)
-    const travel = a.fallY === 0 && !(a.body !== null && DOWN.test(a.body.getClip().name)) && ((a.drift.x * a.drift.x + a.drift.z * a.drift.z > 0.25 && a.body !== null && a.body.loop !== THREE.LoopOnce) ||
+    // Carried across the ground by its own looping clip (root travel), whatever vertical drift that clip left: a
+    // walking creature is not a fallen body. 1.2a Heuge Y4's "1_2c" (2.6 m per 1.1 s loop, 28 s) took 0.1 m of vertical
+    // accumulate, counted as fallen, kept its height and walked 3-12 m into the air over the falling ground (owner: "your
+    // Wartoks are flying? They aren't magical").
+    const clipTravel = a.drift.x * a.drift.x + a.drift.z * a.drift.z > 0.25 && a.body !== null && a.body.loop !== THREE.LoopOnce;
+    const travel = !(a.body !== null && DOWN.test(a.body.getClip().name)) && (clipTravel ||
       // Walking or running along its keys: the straight line between keys crosses dips and hills, the feet follow the
       // terrain (owner's 1.2a frame: running Wartocks on the ground; Heuge Y3 hung 8.5 m over a dip; Wave 6).
-      keyWalk);
+      (a.fallY === 0 && keyWalk));
+    let poseDrop = 0;
     if (this.groundAt && a.root && a.standFoot > 0 && !a.heldBy && a.body) {
       const p = a.root.position;
       if (travel) {
@@ -404,7 +410,7 @@ export class ScenePlayer {
         const low = ground === null ? null : lowestSkinY(a.root);
         if (ground !== null && low !== null) {
           const gap = low - ground;
-          if (gap > 0 && gap < MAX_LIFT) want = -gap;
+          if (gap > 0 && gap < MAX_FALL_SETTLE) want = -gap;
           // Follows the pose directly (it changes smoothly with the clip): easing would let the body sink first.
           if (a.liftSet && Math.abs(want - a.lift) <= TRAVEL_FOLLOW_MAX * dt) {
             a.lift = want;
@@ -429,6 +435,19 @@ export class ScenePlayer {
           if (gap > MIN_DROP_GROUNDED && gap < MAX_DROP_GROUNDED) want = -gap;
         }
       }
+      // Gravity inside a clip: a grounded creature's pose never climbs above its own deepest stance in that clip unless
+      // the clip is a jump, flight or magic move. 1.2a Heuge P2's "attacklow" (the spear thrust that kills the villager)
+      // raises its root 0.5 m and lifted the whole body, feet 0.42 m in the air; the original keeps the feet planted
+      // (owner: "wartok with the spear killing a man is flyer"; video 1.2a 32.2-32.7 s). The excess over POSE_RISE_FREE is
+      // taken off; a stand-up keeps its feet on the floor throughout and is not touched.
+      const clipLowest = a.body.getClip().userData?.lowest;
+      if (typeof clipLowest === 'number' && !NO_GRAVITY_CLIP.test(a.body.getClip().name) && a.root.visible) {
+        const live = lowestSkinY(a.root);
+        if (live !== null) {
+          const rise = live - a.root.position.y - clipLowest * a.root.scale.y;
+          if (rise > POSE_RISE_FREE) poseDrop = rise - POSE_RISE_FREE; // applied as is, never eased
+        }
+      }
     }
     // A person not playing any scene clip yet (its model or held rest pose) stands on the floor below it (1.2a's Mining
     // slave was keyed 3.5 m above it for 26 s). Wave 6 A7: only while no clip plays.
@@ -451,13 +470,13 @@ export class ScenePlayer {
     // (the travel just started, or a ledge) eases in.
     if (travel && a.liftSet && Math.abs(want - a.lift) <= TRAVEL_FOLLOW_MAX * dt) {
       a.lift = want;
-      if (a.root) a.root.position.y += a.lift;
+      if (a.root) a.root.position.y += a.lift - poseDrop;
       return;
     }
     const step = (travel ? 4 * LIFT_SPEED : LIFT_SPEED) * dt;
     a.lift = a.liftSet ? a.lift + Math.max(-step, Math.min(step, want - a.lift)) : want;
     a.liftSet = true;
-    if (a.root) a.root.position.y += a.lift;
+    if (a.root) a.root.position.y += a.lift - poseDrop;
   }
 
   private playClips(a: LiveActor, t: number, dt: number): void {
@@ -753,8 +772,11 @@ const LIFT_SPEED = 2; // m/s: a lift eases in instead of popping
 const KEY_WALK_SPEED = 0.5; // m/s: keys moving an actor faster than this, with a walk or run clip, count as travelling
 const KEY_TRAVEL_CLIP = /walk|run/i;
 const TRAVEL_SEARCH_UP = 1.5; // m above the current feet where a travelling actor's floor search starts
-const TRAVEL_FOLLOW_MAX = 12; // m/s: a travelling actor's feet follow the ground exactly up to this vertical speed
+const TRAVEL_FOLLOW_MAX = 60; // m/s: a travelling actor's feet follow the ground exactly up to this vertical speed (12 let 1.2a Heuge Y3, keyed down a slope at 16 m/s, hang 3 m over it; A6)
 const MAX_LIFT = 0.8;
+// m: a falling or lying body this far above the floor under it still comes down (gravity); the floor is searched from
+// just above the body, so a ledge or prop under it counts. Further is a parked or hidden actor, left alone.
+const MAX_FALL_SETTLE = 6;
 /** Farthest a clipless person is moved onto the floor (more: no floor under it, keep the keys). */
 const MAX_SNAP_CLIPLESS = 6;
 /** Nearest a person with no clip playing is lowered onto the floor from (closer: possibly on a prop, keep the keys). */
@@ -832,6 +854,9 @@ function syncCutsToCamera(data: SceneData): void {
 
 /** Clips in which a body falls or lies: its posed lowest point is kept on the floor (see keepOnGround). */
 const DOWN = /death|die|dead|fall|lie|lying|knock|down|collapse/i;
+/** Clips allowed to carry a body into the air (no gravity rule inside the clip). */
+const NO_GRAVITY_CLIP = /jump|leap|fly|flight|hover|swim|thrown|launch|magic|spell|cast|levitat|float|teleport|soul|spirit|ride|mount/i;
+const POSE_RISE_FREE = 0.04; // m a pose may rise over its clip's deepest stance (a stride's flight phase)
 const _vLow = new THREE.Vector3();
 /** World height of the lowest skinned vertex as the body is posed now (every 3rd vertex: enough for a floor contact). */
 function lowestSkinY(root: THREE.Object3D): number | null {
