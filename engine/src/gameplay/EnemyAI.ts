@@ -56,6 +56,10 @@ interface EnemyInternal extends EnemyActor {
   capsuleRadius: number;
   capsuleHeight: number;
   armorMultiplier: number;
+  /** Fastest it can turn, rad/s (the class's "Max Turn Speed (rot/s)"; Infinity = old bundles, smoothing only). */
+  turnRate: number;
+  /** Patrol walking speed, m/s (the class's "Walk Speed (lps)"), or null: a share of moveSpeed (old bundles). */
+  walkSpeed: number | null;
   attackWindup: number;
   attackDuration: number;
   staggerDuration: number;
@@ -412,7 +416,16 @@ export class EnemyManager {
 
       const damage = bal ? bal.damage.value : defaults.damage;
       const baseSpeed = bal ? bal.moveSpeed.value : defaults.moveSpeed;
-      const moveSpeed = isPlateWartok ? baseSpeed * 0.92 : baseSpeed;
+      // Both Wartok classes have the same "Max Speed (lu/s)"; the slower plate Wartok is kept only for bundles
+      // without balance data.
+      const moveSpeed = isPlateWartok && !bal ? baseSpeed * 0.92 : baseSpeed;
+      const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
+      // The class's "Break Off Radius (lu)": how far Rynn may get before it gives up the chase (old bundles: 1.8 x
+      // its detect radius).
+      const breakOff = num(def.params.breakOffRadius);
+      const turnDeg = num(def.params.turnSpeedDeg);
+      const armorPct = typeof def.params.armorPct === 'number' && def.params.armorPct >= 0 && def.params.armorPct < 100
+        ? def.params.armorPct : null;
       const attackRange = bal ? bal.attackRange.value : defaults.attackRange;
       const attackCooldown = bal ? bal.attackCooldown.value : defaults.attackCooldown;
       const aggroRadius =
@@ -524,11 +537,14 @@ export class EnemyManager {
         acceleration: bal?.acceleration && bal.acceleration.value > 0 ? bal.acceleration.value : defaults.acceleration,
         attackCooldown,
         aggroRadiusSq: aggroRadius * aggroRadius,
-        leashRadiusSq: aggroRadius * aggroRadius * 3.24,
+        leashRadiusSq: breakOff !== null ? breakOff * breakOff : aggroRadius * aggroRadius * 3.24,
         patrolRadius,
         capsuleRadius: defaults.capsuleRadius,
         capsuleHeight: defaults.capsuleHeight,
-        armorMultiplier: variant === 'plate' ? 0.6 : 1.0,
+        // The class's "Armor %" (plate Wartok 40, leather 0); old bundles: 0.6 for plate.
+        armorMultiplier: armorPct !== null ? 1 - armorPct / 100 : variant === 'plate' ? 0.6 : 1.0,
+        turnRate: turnDeg !== null ? THREE.MathUtils.degToRad(turnDeg) : Infinity,
+        walkSpeed: num(def.params.walkSpeed),
         attackWindup: defaults.windup,
         attackDuration: defaults.duration,
         staggerDuration: defaults.stagger,
@@ -733,7 +749,7 @@ export class EnemyManager {
                 enemy.velocity.x = this._moveDir.x * pSpeed;
                 enemy.velocity.z = this._moveDir.z * pSpeed;
                 const yaw = Math.atan2(-this._moveDir.x, -this._moveDir.z);
-                enemy.facingYaw += shortestAngleDiff(enemy.facingYaw, yaw) * Math.min(1, dt * 6.0);
+                this.turnToward(enemy, yaw, 6.0, dt);
                 movingSpeed = pSpeed;
               }
             }
@@ -757,14 +773,17 @@ export class EnemyManager {
           enemy.attackDidStrike = false;
           enemy.velocity.x = 0;
           enemy.velocity.z = 0;
-          const anim = enemy.type === 'enemy_wartok' ? 'attack_1' : 'lunge';
+          // The class lists several "Attack Animations" (Wartok attackLow, attackMed, attack2); it uses one of them
+          // per swing (picked at random, estimate), each timed by its own clip. Old bundles: attack_1 only.
+          const pick = this.pickAttackClip(enemy);
+          const anim = pick ?? (enemy.type === 'enemy_wartok' ? 'attack_1' : 'lunge');
           // Timed by the original attack clip (Wartok "attackLow" 0.93 s): it plays at its own length, the strike
           // lands at the same share of it as before (estimate), and the next swing may follow when it ends. The
           // class "Attack Speed" (0.8) is not applied: what it scales in the original is not known.
           // 'lunge' plays the first of the class "Attack Animations" (attack_1: scavenger "attacklow" 0.60 s, spider
           // "jumpattack"), so all three kinds are timed by attack_1.
-          const clipLength = this.animationSystem.getClipDuration(enemy.id, 'attack_1');
-          if (clipLength && clipLength > 0.1 && !enemy.clipTimed) {
+          const clipLength = this.animationSystem.getClipDuration(enemy.id, pick ?? 'attack_1');
+          if (clipLength && clipLength > 0.1) {
             enemy.attackWindup = clipLength * (enemy.attackWindup / Math.max(0.1, enemy.attackDuration));
             enemy.attackDuration = clipLength;
             enemy.attackCooldown = 0;
@@ -791,14 +810,14 @@ export class EnemyManager {
           }
 
           const targetYaw = Math.atan2(-this._toPlayer.x, -this._toPlayer.z);
-          enemy.facingYaw += shortestAngleDiff(enemy.facingYaw, targetYaw) * Math.min(1, dt * 9.0);
+          this.turnToward(enemy, targetYaw, 9.0, dt);
         }
       } else if (enemy.state === 'attack') {
         enemy.velocity.x *= 0.78;
         enemy.velocity.z *= 0.78;
         if (enemy.stateTimer < enemy.attackWindup * 0.65 && playerAlive) {
           const targetYaw = Math.atan2(-this._toPlayer.x, -this._toPlayer.z);
-          enemy.facingYaw += shortestAngleDiff(enemy.facingYaw, targetYaw) * Math.min(1, dt * 8.0);
+          this.turnToward(enemy, targetYaw, 8.0, dt);
         }
         if (!enemy.attackDidStrike && enemy.stateTimer >= enemy.attackWindup) {
           enemy.attackDidStrike = true;
@@ -974,6 +993,26 @@ export class EnemyManager {
     }
   }
 
+  /** Turns towards yaw smoothly (rate per second), never faster than the class's "Max Turn Speed". */
+  private turnToward(enemy: EnemyInternal, yaw: number, rate: number, dt: number): void {
+    const diff = shortestAngleDiff(enemy.facingYaw, yaw);
+    let step = diff * Math.min(1, dt * rate);
+    const cap = enemy.turnRate * dt;
+    if (step > cap) step = cap;
+    else if (step < -cap) step = -cap;
+    enemy.facingYaw += step;
+  }
+
+  /** One of its exported attack clips (attack_1..attack_3), at random; null when it has fewer than two. */
+  private pickAttackClip(enemy: EnemyInternal): 'attack_1' | 'attack_2' | 'attack_3' | null {
+    const keys = (['attack_1', 'attack_2', 'attack_3'] as const).filter((k) => {
+      const d = this.animationSystem.getClipDuration(enemy.id, k);
+      return typeof d === 'number' && d > 0.1;
+    });
+    if (keys.length < 2) return null;
+    return keys[Math.floor(Math.random() * keys.length)];
+  }
+
   private wantsToFlee(enemy: EnemyInternal): boolean {
     return enemy.fleeBelowHp > 0 && enemy.hp <= enemy.fleeBelowHp;
   }
@@ -997,7 +1036,7 @@ export class EnemyManager {
       }
       return 0;
     }
-    const pSpeed = enemy.pathRun ? enemy.moveSpeed : enemy.moveSpeed * PATROL_WALK_SHARE;
+    const pSpeed = enemy.pathRun ? enemy.moveSpeed : enemy.walkSpeed ?? enemy.moveSpeed * PATROL_WALK_SHARE;
     this._moveDir.set(pdx / pDist, 0, pdz / pDist);
     if (this.isDeepWaterAhead(enemy.position, this._moveDir, enemy.capsuleRadius + 0.65)) {
       enemy.pathIndex = enemy.loopTo ?? path.length; // the way is flooded: give up this leg
@@ -1009,7 +1048,7 @@ export class EnemyManager {
     enemy.velocity.x += (this._moveDir.x * pSpeed - enemy.velocity.x) * blend;
     enemy.velocity.z += (this._moveDir.z * pSpeed - enemy.velocity.z) * blend;
     const yaw = Math.atan2(-this._moveDir.x, -this._moveDir.z);
-    enemy.facingYaw += shortestAngleDiff(enemy.facingYaw, yaw) * Math.min(1, dt * 6.0);
+    this.turnToward(enemy, yaw, 6.0, dt);
     return pSpeed;
   }
 
@@ -1039,7 +1078,7 @@ export class EnemyManager {
     enemy.velocity.x += (this._moveDir.x * enemy.moveSpeed - enemy.velocity.x) * blend;
     enemy.velocity.z += (this._moveDir.z * enemy.moveSpeed - enemy.velocity.z) * blend;
     const yaw = Math.atan2(-this._moveDir.x, -this._moveDir.z);
-    enemy.facingYaw += shortestAngleDiff(enemy.facingYaw, yaw) * Math.min(1, dt * 9.0);
+    this.turnToward(enemy, yaw, 9.0, dt);
     return Math.hypot(enemy.velocity.x, enemy.velocity.z);
   }
 

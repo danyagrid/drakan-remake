@@ -215,6 +215,7 @@ Each entity has:
 | `message` | `trigger` | The original message the detector sends its `targets` (`0` Off, `1` On, `6` Triggered, `7` Move to WayPoint, ...). |
 | `fieldOfViewDeg`, `hearingRadius` | enemies | Senses: view cone in degrees, hearing radius in meters. |
 | `fleeBelowHp` | enemies | Below this hp the enemy runs away. |
+| `breakOffRadius`, `walkSpeed`, `turnSpeedDeg`, `armorPct` | enemies | Optional, from the class: chase give-up distance (m), patrol walking speed (m/s), fastest turn (deg/s), damage taken reduced by this %. |
 | `maxHp` | enemies | Full health; always `> 0`. |
 | `startDead` | enemies | `true`: the original places it already dead. Spawn it as a corpse (death pose, no AI, not a target). Its `hp` is `0`. |
 | `openAngle` | `door` | Radians to turn around the model origin, which is the hinge (the original's "Opened Rotation Angle" with the "Open Direction" sign). Engines that only slide doors use `openOffset`. |

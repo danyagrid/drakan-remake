@@ -500,6 +500,13 @@ class Exporter:
                 p = {"hp": hp, "maxHp": hp, "aggroRadius": m(f["Detect Radius (lu)"]), "patrolRadius": 4.0,
                      "dormant": not visible, "fieldOfViewDeg": f["Field of Vision"],
                      "hearingRadius": m(f["Hearing Distance (lu)"]), "fleeBelowHp": f["Flee Health Limit"]}
+                # Class fields the engine reads directly (each optional there): chase give-up distance, patrol walking
+                # speed, fastest turn and armour.
+                for key, field, conv in (("breakOffRadius", "Break Off Radius (lu)", m), ("walkSpeed", "Walk Speed (lps)", m),
+                                         ("turnSpeedDeg", "Max Turn Speed (rot/s)", lambda v: round(v * 360, 2)),
+                                         ("armorPct", "Armor %", lambda v: v)):
+                    if isinstance(f.get(field), (int, float)) and f[field] >= 0:
+                        p[key] = conv(f[field])
                 p.update(self.patrol(o))
                 if hp <= 0:  # placed already dead (Ruined Village's wartok_plate_22 has -50): a corpse, not an enemy
                     base = cls.fields.get("Initial Health", 0)
