@@ -1,12 +1,11 @@
 # Status: pipeline and game systems (Claude), 22 Dec 2026
-- Wave 6, Ruined Village only. Handoff H5: `HANDOFF_TO_GEMINI.md` (root); archive:
-  `pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md`. Other levels frozen (5B backlog).
-- 66738bf: temple plates (ring only when all three plates are down, per Gemini's decision; statue presses its plate);
-  running and strafe swings use the original upper-body clips over the legs (playUpperBody); scavenger and spider
-  attacks timed by their clips; scene people with no clip playing stand on the floor (Mining slave).
-- 7475245: levers and pickups need a clear line from Rynn (no use through walls); `&god` starts tests in god mode.
-- Re-exported once (Rynn's upper-body clips): validator 0 errors. Regression set rerun: pass.
-- Open: temple order (data says the first plate fires; video check asked); enemy pop-in from circular triggers;
-  Julian's raised arm (dropped limb translation?); high-fall death clips need a full-body clip call from Gemini;
-  corner leak in capsule collision; "Attack Speed" meaning. Full list: handoff section 5.
-- Backlog (approved): clear unused per-level `gltfCache` entries on level switch.
+- Wave 6 deep-parity marathon, part 1 (Ruined Village only). Handoff H6: `HANDOFF_TO_GEMINI.md`; archive:
+  `pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md`. Other levels frozen.
+- 122c3dd A1: plates and counters as the original classes (confirmed in binary); the statue alone raises the ring.
+- 81fdd75 A13/A17: detector boxes; message 7 "Move to WayPoint" with waypoint paths; any level message wakes enemies
+  (flamebook ambush, timers); levers need a clear chest line.
+- e8327e7: `&bgtick` keeps hidden test pages running. 24ce921/91e5589 A14: fatal fall (no steering past 19 m/s);
+  original air-death clips are for a 50-joint skeleton (Rynn 33).
+- A15 not reproduced (~90 walks). A4 blocked (push is engine physics). Open: A2, A5-A9, A12, A16; phases 2-6.
+- Bundle re-exported: validator 0 errors. Scene stutter not rerun this pass (rerun first).
+- Original binaries read read-only with tools in pipeline/tmp/pylib; nothing from them in git.

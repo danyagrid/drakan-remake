@@ -253,6 +253,11 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
 
 # Part 3. Fixes made (newest first)
 
+## Wave 6, deep-parity marathon part 1 (22 Dec 2026; Ruined Village only; handoff H6)
+- 122c3dd A1 fixed (binary-confirmed plate and counter rules); 81fdd75 A13 + A17 fixed; e8327e7 `&bgtick`;
+  24ce921 / 91e5589 A14 state fixed, clips blocked (50 vs 33 joints). A15 not reproduced; A4 blocked (physics).
+- Still open, in Gemini's phase order: A2, A5, A6, A7, A8, A9, A12, A16; phases 3-6. Full table: H6 section 2.
+
 ## Wave 6, third pass (22 Dec 2026; Ruined Village only; handoff H5)
 - 66738bf: temple plates gated to all three (Gemini's decision; decoded data says the first plate fires: video check
   V1); running/strafe swings with the original upper-body clips; scavenger/spider attack timing from their clips;
