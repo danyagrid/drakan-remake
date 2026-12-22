@@ -237,6 +237,32 @@ Scene checker over the 53 scenes with a camera in all 13 levels, object overlap 
 Checked and not bugs: overlapping rift layers, whirlpools, waterfall on rocks and crusher arms are effects placed that
 way in the data; floating riders, flyers and Tuiri (a floating spirit) are expected.
 
+## 3b. Owner's retest after part 7 (22 Dec 2026): fixed (owner said go ahead)
+- **Dead Wartoks rise again in 1.1 (Huege Y1 41.9-44.5 s, P1 42.1-44.7 s):** "deathrear" lies flat at 1.84 s, then
+  rises 0.55 m and drops flat at "deathidle". Cause: the exporter's loop-closing key (`characters.py` `close_loop`)
+  assumes a track ends one frame before its clip; "deathrear" ends 0.5 s before (last key 2.11 s, clip 2.61 s), so
+  the closing key pulls the root from -0.57 m back to 0 over 0.5 s. Proposed: close only one-frame gaps (<= 0.07 s),
+  hold the last pose otherwise; list every clip with a longer gap.
+- **Arokh teleports when called:** `FlightMode.call` always starts him 70 m ahead and 30 m up, wherever he was.
+  Original class: "Follow Human Distance" 10 lu, "Max Fly Speed" 4.5 lu/s. Proposed: fly from where he is.
+- **Rynn misplaced for a frame in scenes, sometimes:** actor cut keys sit a few ms off camera cuts (1.3: keys 10.404
+  and 10.418 s, cut 10.41 s; awakening 107.650/107.656 s, 115.618/115.630 s). `syncCutsToCamera` moves only the
+  nearest key (the second 1.3 key stays after the cut) and not the clip that starts with it. Proposed: move every
+  cut key and blend-0 clip start within the window onto the camera cut.
+- **Why the checks missed them:** fixed 1/60 s steps never split these few-ms windows; visibility judged from one
+  root point; no check that a lying body stays down; no check for visible objects jumping (Arokh); no data check of
+  the closing-key gap. A seeded uneven-frame-time replay found the Rynn jumps at once.
+- **Done:** `close_loop` closes only gaps <= 0.07 s (LOOP_GAP_MAX), else holds the last pose: cliptail.py 59 -> 0,
+  Wartok bodies stay flat (top bone 39.35 m from 44.2 s on). `syncCutsToCamera` moves every cut key in the window and
+  the no-blend clip that starts with it: 1.3 jitter flags 6 -> 0 in 3 seeds. Arokh flies from where he is (<= 150 m,
+  cruise 18 m/s), else from the sky in his own direction: 25/80/~500 m calls, 0 teleports, lands 4-6 m from Rynn.
+  New checks: jitter.js, cliptail.py; posewatch "on camera" now 8 body points + occlusion ray.
+- **Left, from the original data (same in every seed, cut key with no camera cut):** 1.1 Huege Y1 39.78 s, P1
+  40.94 s, Y2 54.27 s, Rynn 59.975 s; 1.2a P4 11.98, P2 13.03, slave 34.55, knight 36.74 s; awakening Arokh 14.27/
+  14.71 s, Rynn 14.95/37.02/104.42 s. Whether the original shows these on screen: video check V9 (owner).
+- **Left, timing-dependent, awakening 51.8-56.5 s (1_6f/1_6g/1_6h):** Rynn's body steps 0.5-1.4 m in some seeds;
+  same stretch as the open 0.47 m under-floor bug. Next.
+
 ## 4. Other open bugs
 - **Ladders:** Mines ladder #3 and Alwarren ladder #1 grab but do not climb up (3 of 3 tries, Step 2A).
 - **Scene T-poses elsewhere:** none found in the Ruined Village opening after Wave 5D; other levels' scenes not checked

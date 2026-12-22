@@ -860,23 +860,44 @@ function sampleRoot(action: THREE.AnimationAction, bone: THREE.Object3D | null, 
  * with no frame of him jumped. Played as keyed, our 60 fps showed him jump 0.9 m in the close-up for 2-3 frames. An
  * actor cut key within CUT_SYNC of a camera cut therefore takes the camera cut's time (never past the actor's next key
  * or before its previous one). Changes only the loaded copy; applying it twice changes nothing.
+ * All of an actor's cut keys in that window go (owner's retest: Rynn stood in the wrong place for a frame, sometimes:
+ * in 1.3 her keys at 10.404 and 10.418 s straddle the cut at 10.41 s; only the first moved, so the second jump came a
+ * frame after the cut whenever a frame boundary fell between). The later keys win: the earlier ones are dropped (they
+ * held for a few ms). A clip that starts with no blend within CUT_CLIP_NEAR of a moved key starts with it (awakening
+ * 107.650 s: "1_6y" moved her body a frame before the cut at 107.656 s).
  */
 const CUT_SYNC = 0.1; // s
+const CUT_CLIP_NEAR = 0.02; // s: a no-blend clip this close to a moved cut key belongs to the same jump
 function syncCutsToCamera(data: SceneData): void {
   const cams = data.actors.filter((a) => a.class === 'camera');
   const cuts = cams.flatMap((c) => (c.keys ?? []).filter((k) => k.curve === 'cut').map((k) => k.time));
   if (!cuts.length) return;
   for (const a of data.actors) {
     if (a.class === 'camera' || !a.keys) continue;
-    a.keys.forEach((k, i) => {
-      if (k.curve !== 'cut') return;
-      let best: number | null = null;
-      for (const c of cuts) if (Math.abs(c - k.time) <= CUT_SYNC && (best === null || Math.abs(c - k.time) < Math.abs(best - k.time))) best = c;
-      if (best === null) return;
-      const prev = i > 0 ? a.keys![i - 1].time : -Infinity;
-      const next = i + 1 < a.keys!.length ? a.keys![i + 1].time : Infinity;
-      if (best > prev && best < next) k.time = best;
-    });
+    const moved: Array<[number, number]> = []; // [old time, new time]
+    for (const c of cuts) {
+      const near = a.keys.map((_, i) => i).filter((i) => a.keys![i].curve === 'cut' && Math.abs(a.keys![i].time - c) <= CUT_SYNC
+        && cuts.every((o) => Math.abs(a.keys![i].time - c) <= Math.abs(a.keys![i].time - o)));
+      if (!near.length) continue;
+      const first = near[0], last = near[near.length - 1];
+      const prev = first > 0 ? a.keys[first - 1].time : -Infinity;
+      const next = last + 1 < a.keys.length ? a.keys[last + 1].time : Infinity;
+      if (!(c > prev && c < next)) continue;
+      for (const i of near) moved.push([a.keys[i].time, c]);
+      a.keys[last].time = c;
+      if (near.length > 1) a.keys.splice(first, near.length - 1);
+    }
+    if (!moved.length || !a.clips) continue;
+    for (const clip of a.clips) {
+      if ((clip.blend ?? 0) > 0 || (clip.channel ?? 0) !== 0) continue;
+      const hit = moved.find(([old]) => Math.abs(clip.time - old) <= CUT_CLIP_NEAR);
+      if (!hit || clip.time === hit[1]) continue;
+      // Keep the clip order on its channel: never past the next clip's start or before the previous one's.
+      const same = a.clips.filter((o) => (o.channel ?? 0) === 0 && o !== clip);
+      const before = Math.max(-Infinity, ...same.filter((o) => o.time < clip.time).map((o) => o.time));
+      const after = Math.min(Infinity, ...same.filter((o) => o.time > clip.time).map((o) => o.time));
+      if (hit[1] > before && hit[1] < after) clip.time = hit[1];
+    }
   }
 }
 

@@ -183,6 +183,14 @@ F4. Input is locked during scenes; Esc or Space skips; New Game always plays the
 F5. Captions: speech only (an addition; the original shows no subtitles). Sound effects are never captioned.
 F6. Kept as the original data has them (judged authentic): one-frame limb snaps with blend 0 and cut keys (A8),
     guards sliding along long linear keys (A9), Rynn's levitation in the awakening (an original key raises her 3 m).
+F7. Looping clips close over one frame only (exporter). A real loop's tracks end 0.033-0.067 s before the clip;
+    that frame is closed back to the first pose. A longer gap (Wartok "deathrear": 0.5 s) holds the last pose.
+    WHY: closed over 0.5 s, the dead Wartoks in 1.1 rose 0.55 m (owner's retest, 22 Dec 2026).
+F8. Actor jumps meet camera cuts: every cut key within 0.1 s of a camera cut, and a no-blend clip starting with it,
+    happens on the cut. WHY: with uneven frames Rynn stood in the wrong place for a frame "sometimes" (1.3, awakening).
+F9. Calling Arokh: he flies from where he is (within 150 m, at his cruise speed 18 m/s = "Max Fly Speed" 4.5 lu/s),
+    else from 70 m out and 30 m up in his own direction. Inferred: the original's call logic is not traced; the
+    class's "Follow Human Distance" 10 lu is unexplained. WHY: he vanished and reappeared on every call.
 
 
 PART G. SAVES, CHECKPOINTS AND SAFETY (engine/src/gameplay/SaveSystem.ts, core/Engine.ts)

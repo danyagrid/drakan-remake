@@ -169,6 +169,17 @@ leak.js          Wall leaks (A15): __leakScan({spots, angles, seconds, seed, nea
                  next to walls and walks her in with the real W key at several angles; every frame-to-frame step of
                  Rynn and of creatures within 30 m is cast at knee and chest height; a hit inside a step is a crossing.
                  Poll window.__leakDone; result window.__leakOut {walks, steps, leaks}. Wave 6: 295 walks, 0.
+jitter.js        Uneven frame times (owner's retest, 22 Dec 2026: fixed 1/60 s steps never split the few ms between
+                 an actor's jump key and the camera cut, so Rynn's one-frame misplacement stayed hidden).
+                 __jitterScene(level, id, {seeds}) plays a scene with seeded frame times of 7-80 ms. Flags: jump (the
+                 body's middle moves 0.5 m beyond its own speed in a frame, no camera cut, seen) and getsup (a body
+                 in a falling or dying clip rises > 0.2 m above its lowest). "Seen" = any of 8 body points on screen
+                 with no level geometry in front. A flag at the same time in every seed is keyed in the scene file;
+                 one that comes and goes with the seed is a timing bug. __jumpWatch(seconds): creatures and Arokh in
+                 play moving > 2 m in a frame on screen. __arokhCallTest(): calls Arokh from 25, 80 and 300 m.
+cliptail.py      Clips that end with a long, large move (python, reads the .glb files): the last key interval much
+                 longer than the clip's usual spacing with a joint moving > 0.1 m or turning > 20 deg in it. Found
+                 the dead Wartoks rising in 1.1 (loop closed over 0.5 s). Wave 6: 59 before the exporter fix, 0 after.
 collide.js       Walks Rynn with the real W key at doors and solid props: __collideTest(n); poll window.__collideOut.
                  She must stop at the surface, never end inside the box. Pushables are judged at their current box.
 animtiming.js    Every clip the game plays vs its recorded length: __animTimingSweep() (or Start / play / Report).
@@ -274,7 +285,9 @@ PART 5. THE REGRESSION SET FOR LEVEL 1 (run before every commit; grow it with ea
 10. reach.js: 0 through a wall, 0 missing, 0 unusable; pop-in scan unchanged (7 of 52, original data).
 11. On-foot camera starts 2.15 m behind, 0.68 m above; Rynn's swings last their clips (0.77-0.93 s); enemy
     attacks hit.
-12. Before a release: the release folder over HTTP, village -> book -> village -> Wartok Canyons, F5/F9 save and
+12. jitter.js on 1.1, 1.2a, 1.3 and the awakening, seeds 1-3: no flag that changes with the seed; cliptail.py
+    on the bundle: 0. __arokhCallTest(): 0 teleports, he lands within 7 m of Rynn.
+13. Before a release: the release folder over HTTP, village -> book -> village -> Wartok Canyons, F5/F9 save and
     load in two levels, 0 console errors, no failed request from the page (the app pane's own /favicon.ico probe
     does not count; the page declares an empty icon).
 Before/after runs: compare with the change set aside (git stash) on the same page; the dev page reloads on every

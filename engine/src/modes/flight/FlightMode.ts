@@ -76,7 +76,17 @@ const MOUNT_SPEED = 1.6; // the original clips are played a little faster
 const WATER_CLEARANCE = 1.2; // his feet stay this far above water; he cannot fly into it or under it
 /** Fireballs leave his jaws inside this cone around where his head points, never sideways or backwards. */
 const FIRE_CONE = THREE.MathUtils.degToRad(32);
-const CALL_TIME = 5; // seconds from the sky to the ground when Rynn calls him
+/**
+ * Calling Arokh (T). Owner's retest (22 Dec 2026): "arokh teleporting to you every time": he always started 70 m
+ * ahead and 30 m up, wherever he stood. Now, if he is in the world within CALL_FROM_MAX of the landing place, he takes
+ * off from where he is and flies there at his cruise speed (the class's "Max Fly Speed" 4.5 lu/s = 18 m/s, verified);
+ * from further away, or the first time, he comes in from the sky (CALL_SKY_* ahead or from his own direction).
+ * The original class also has "Follow Human Distance" 10 lu (40 m); its use is not known (not traced in the binary).
+ */
+const CALL_FROM_MAX = 150; // m (inferred)
+const CALL_SKY_DIST = 70; // m out and
+const CALL_SKY_UP = 30; // m up when he comes from the sky (as before)
+const CALL_MIN_TIME = 2; // s: a short hop still takes off and lands (inferred)
 // Where Rynn's mount clip starts, relative to Arokh: at his left shoulder, facing his tail. The clip ends in the saddle.
 const MOUNT_START = new THREE.Vector3(-0.54, BODY_Y - 0.07, -1.1);
 
@@ -105,6 +115,10 @@ export class FlightMode implements IControlMode {
   private readonly pos = new THREE.Vector3();
   private readonly velocity = new THREE.Vector3();
   private readonly callTarget = new THREE.Vector3();
+  private readonly callFrom = new THREE.Vector3();
+  private callTime = 5;
+  private callArc = 0;
+  private landYaw = 0;
   private yaw = 0;
   private prevYaw = 0;
   private pitch = 0;
@@ -311,12 +325,28 @@ export class FlightMode implements IControlMode {
       return;
     }
     this.callTarget.copy(place);
+    const there = this.known && this.root.visible && this.pos.distanceTo(place) <= CALL_FROM_MAX;
+    if (there) {
+      // He is in the world: he takes off from where he stands.
+      this.callFrom.copy(this.pos);
+      this.callArc = Math.min(15, 0.25 * this.pos.distanceTo(place));
+    } else {
+      // From the sky: from his own direction if he has been here, else ahead of Rynn (where the camera looks).
+      this._fwd.set(-Math.sin(playerYaw), 0, -Math.cos(playerYaw));
+      if (this.known) this._fwd.set(this.pos.x - place.x, 0, this.pos.z - place.z);
+      if (this._fwd.lengthSq() < 1e-6) this._fwd.set(-Math.sin(playerYaw), 0, -Math.cos(playerYaw));
+      this._fwd.normalize();
+      this.callFrom.copy(place).addScaledVector(this._fwd, CALL_SKY_DIST);
+      this.callFrom.y += CALL_SKY_UP;
+      this.callArc = 0;
+    }
+    this.callTime = Math.max(CALL_MIN_TIME, this.callFrom.distanceTo(place) / this.stat('cruiseSpeed', 18));
+    this.landYaw = playerYaw + Math.PI; // he lands facing her
     this.known = true;
     this.root.visible = true;
     this.state = 'called';
     this.timer = 0;
-    // He comes from the sky ahead of Rynn, where the camera looks, and lands facing her.
-    this.yaw = this.prevYaw = playerYaw + Math.PI;
+    this.yaw = this.prevYaw = Math.atan2(-(place.x - this.callFrom.x), -(place.z - this.callFrom.z));
     this.say('Call Response Sounds');
     this.hooks.toast('Arokh is coming');
   }
@@ -346,13 +376,13 @@ export class FlightMode implements IControlMode {
     if (!this.active) {
       if (this.state === 'called') {
         this.timer += dt;
-        const u = Math.min(1, this.timer / CALL_TIME);
-        const left = (1 - u) * (1 - u);
-        this._fwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-        this._right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
-        // A gentle curve down from about 70 m away and 30 m up.
-        this.pos.copy(this.callTarget).addScaledVector(this._fwd, -70 * left).addScaledVector(this._right, 14 * left * (1 - left) * 4);
-        this.pos.y += 30 * left;
+        const u = Math.min(1, this.timer / this.callTime);
+        const k = u * u * (3 - 2 * u); // eases out of the start and into the landing
+        // Straight from where he started to the landing place, over an arc when he takes off from the ground.
+        this.pos.lerpVectors(this.callFrom, this.callTarget, k);
+        this.pos.y += this.callArc * 4 * k * (1 - k);
+        // He faces where he flies, and turns to face Rynn over the last fifth.
+        if (u > 0.8) this.yaw += angle(this.yaw, this.landYaw) * Math.min(1, dt * 4);
         this.pos.y = Math.max(this.pos.y, this.hooks.waterSurfaceAt(this.pos.x, this.pos.z, this.pos.y) + WATER_CLEARANCE);
         this.anim.play(u < 0.6 ? 'soar' : 'hover', 0.4);
         this.flap(dt);

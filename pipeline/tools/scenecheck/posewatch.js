@@ -183,9 +183,24 @@
       const s2 = p.clone().project(e.rendererManager.camera);
       return s2.z < 1 && Math.abs(s2.x) < 1.05 && s2.y > bandNow[0] - 0.05 && s2.y < bandNow[1] + 0.05;
     };
+    // In the shot: any of up to 8 body points (root and joints spread over the skeleton) on screen with no level
+    // geometry between it and the camera. One root point missed falling bodies still in the picture and counted actors
+    // behind terrain as seen (owner's retest, 22 Dec 2026).
+    const _occHit = { hit: false, distance: 0, point: new (e._playerPos.constructor)(), normal: new (e._playerPos.constructor)() };
     const inShot = (root) => {
-      const p = root.getWorldPosition(root.position.clone());
-      return seenAt(p.setY(p.y + 0.8));
+      const pts = [root.getWorldPosition(root.position.clone()).add({ x: 0, y: 0.8, z: 0 })];
+      const bones = [];
+      root.traverse((o) => { if (o.isBone) bones.push(o); });
+      const step = Math.max(1, Math.floor(bones.length / 7));
+      for (let i = 0; i < bones.length && pts.length < 8; i += step) pts.push(bones[i].getWorldPosition(root.position.clone()));
+      const cam = e.rendererManager.camera.position;
+      return pts.some((p) => {
+        if (!seenAt(p)) return false;
+        const d = p.clone().sub(cam), len = d.length();
+        if (len < 0.5) return true;
+        e.collisionWorld.raycast(cam.clone(), d.divideScalar(len), len - 0.3, _occHit);
+        return !_occHit.hit;
+      });
     };
     function sceneChecks(m, t, names) {
       const a = m.live, clips = (a.data && a.data.clips) || [];

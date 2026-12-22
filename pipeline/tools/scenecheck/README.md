@@ -21,6 +21,9 @@ Other tools here (same loading: copy into the bundle folder, `eval` the fetched 
 - `stutter.js`: small hitches the scene checker misses (`__stutterCheck(level, id)`: pops, jerk, loop seams, clip
   time rewind/stall, stop-go, foot skate, 30 vs 60 fps; `__stutterLive(level, id, seconds)`: frame times and pixel
   change per drawn frame). The skate detector is noisy on root-motion clips: read it per actor, not as a count.
+- `jitter.js`: scenes with uneven, seeded frame times (`__jitterScene(level, id, {seeds})`): body jumps without a
+  camera cut and bodies that get up from a death or fall; `__jumpWatch(s)` and `__arokhCallTest()` in play.
+- `cliptail.py` (python, `--bundle <dir>`): clips that end with a long, large move (a loop closed over too long a gap).
 - `behaviour.js`: Rynn's controls with real input (`__behav()`).
 - `enemy.js`: one enemy's behaviour next to Rynn (`__enemyTest(i)`).
 - `collide.js`: walks Rynn at doors and solid props (`__collideTest(n)`).
