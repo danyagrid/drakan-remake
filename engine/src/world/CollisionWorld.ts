@@ -356,7 +356,12 @@ export class CollisionWorld {
       this.raycastInternal(this._downRay, snapDist + 0.15, this._downHit);
       if (this._downHit.hit && this._downHit.normal.y >= WALKABLE_NORMAL_Y) {
         const drop = feetPos.y - this._downHit.point.y;
-        if (drop >= -0.02 && drop <= snapDist) {
+        if (drop > 0.05 && this.edgeSupport(feetPos, radius)) {
+          // Her centre is past a ledge but the rim of her feet still rests on it (just stepped up onto a sill):
+          // she stays up there instead of being snapped back to the floor below (engine fix, no original rule).
+          outResult.grounded = true;
+          velocity.y = 0;
+        } else if (drop >= -0.02 && drop <= snapDist) {
           feetPos.y = this._downHit.point.y;
           outResult.grounded = true;
           outResult.groundNormal.copy(this._downHit.normal);
@@ -444,6 +449,20 @@ export class CollisionWorld {
         break;
       }
     }
+  }
+
+  /** True when a walkable surface at her feet's height lies under the rim of her feet (8 rays at 0.9 radius). */
+  private edgeSupport(feetPos: THREE.Vector3, radius: number): boolean {
+    this._downRay.direction.set(0, -1, 0);
+    for (let k = 0; k < 8; k += 1) {
+      const a = (k * Math.PI) / 4;
+      this._downRay.origin.set(feetPos.x + Math.sin(a) * radius * 0.9, feetPos.y + 0.15, feetPos.z + Math.cos(a) * radius * 0.9);
+      this.raycastInternal(this._downRay, 0.2, this._probeHit);
+      if (this._probeHit.hit && this._probeHit.normal.y >= WALKABLE_NORMAL_Y && Math.abs(this._probeHit.point.y - feetPos.y) <= 0.03) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private raycastInternal(ray: THREE.Ray, maxDistance: number, outHit: RaycastHit): void {

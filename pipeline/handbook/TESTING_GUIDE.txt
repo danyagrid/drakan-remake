@@ -151,6 +151,18 @@ PART 1. RULES (all owner decisions, 21-22 Dec 2026)
        scene timing), animations (clip choice, speed, blending) and visual style (colours, fog, effects) with the
        original, from its data and code and side by side with a playthrough at the same moment. Frame rate and
        graphics quality are the only allowed differences. A mismatch is a bug, not a matter of taste.
+19w. No stopping mid-list (owner, 22 Dec 2026), universal: on a task given "do every step without asking", a
+       finished sub-step (a fix, a commit) never ends the turn; update the task list and start the next step at
+       once. Report once, at the very end, with questions afterwards. Only a SAFEGUARDS question, data loss or a
+       critical blocker stops the run early.
+19x. Item and object identity from the original, universal: before testing or fixing an object the story needs,
+       read its class in the game data (class name, DisplayName, model, Lock Code, Activation Radius) and compare
+       with a playthrough frame (what is picked up, the message shown). A failed pickup or use is tested from every
+       side (reach rays from points around it) before it is called a bug; the player may simply stand wrong.
+19y. Movement edges by frame simulation, universal: when she stops at a sill, a lift or a step, run the real
+       collision resolver frame by frame in the page (feet position, velocity, grounded) and log y and the forward
+       position; oscillation (up, back down, no progress) points at the resolver, not at the level. Retest any
+       resolver change with the same simulation and with a real walk.
 20. Cheats only when a step needs them (&god, &cheats); the default run is without.
 21. Walkthroughs: a normal walkthrough may run at a faster game speed to save time (real input, real walking).
     At the end, play it as a real player who knows where to go, at normal speed, with no cheats.

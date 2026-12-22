@@ -88,6 +88,10 @@ for Gemini to decide. The owner gives the go-ahead (hub and spoke); Gemini's vie
   full walk-through by hand; what the weapons stored 390 m up are for (not drops: no enemy refers to them).
 
 ## 3. Planned features (*later*)
+- **Everything from the game files (owner, 22 Dec 2026, TODO):** all of the Level 1 rules (all sprites, all cutscenes,
+  all scripts in the original order, game-wide scripts such as calling Arokh and his first mention only from the last
+  Level 1 scene, the Level 1 -> Level 2 change) can also be derived from the original game files by inspection and
+  reverse-engineering; derive them from there, add nothing of our own except the new engine and bug fixes.
 - **Original style (owner, 22 Dec 2026, TODO):** match the original game's style as closely as possible, except frame
   rate and graphics quality. That includes game speed (movement, combat, AI, timers, scene timing), animations (the
   original clips, their speed and blending) and visual style (look, colours, fog, effects, UI feel). Every value is
@@ -293,6 +297,11 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
   | Arokh flame energy | unknown | 25 energy/s, an estimate (`RETAIL_FLAME` in `FlightMode.ts`) |
 
 ## 5. In Gemini's area (for the owner to pass on; Claude does not fix these)
+- **HUD as in the original (owner, 22 Dec 2026, TODO, eventually):** build the HUD the way the original shows it.
+  From the playthrough (RavagerDX, Ruined Village 2/2, 1:14-1:20): only the red health orb in its claw frame, bottom
+  left; pickup messages top left as the item's icon plus its display name ("Heron's Crystal"); no key legend,
+  objectives box or version text on screen. Exact layout, fonts and icons to be taken from the game files
+  (item classes carry "Bit Map Number" and "Icon Index (1-8)" for the icons).
 - **REGRESSION, T-pose blend after every standing swing (owner, 22 Dec 2026; `AnimationSystem.ts`):** attack, hit,
   dodge and lunge clips are `LoopOnce` with `clampWhenFinished = false`. Since the timing pass (b92c74c, Claude) the
   gameplay times each swing by its exact clip length, so the clip ends on the same frame as the action: three.js

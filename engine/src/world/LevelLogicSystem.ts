@@ -724,10 +724,12 @@ export class LevelLogicSystem {
     if (this.num(p.node, 'Triggered by Rynn Only?', 1) !== 0) return false;
     return this.pushables.some((b) => {
       this._box.setFromObject(b.ent.root);
-      // Plates are square: the block presses it when its centre is over the plate.
+      // The original presses a plate when a block rests on it (engine contact). Contact here: the block's footprint
+      // overlaps the square plate and its bottom is at the plate. Exact contact rule in the binary: unverified (open).
+      const hx = (this._box.max.x - this._box.min.x) / 2, hz = (this._box.max.z - this._box.min.z) / 2;
       const cx = (this._box.min.x + this._box.max.x) / 2 - p.x;
       const cz = (this._box.min.z + this._box.max.z) / 2 - p.z;
-      return b.ent.root.visible && Math.abs(cx) <= p.radius && Math.abs(cz) <= p.radius && Math.abs(this._box.min.y - p.y) <= 0.8;
+      return b.ent.root.visible && Math.abs(cx) < p.radius + hx && Math.abs(cz) < p.radius + hz && Math.abs(this._box.min.y - p.y) <= 0.8;
     });
   }
 
