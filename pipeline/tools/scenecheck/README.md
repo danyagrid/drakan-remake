@@ -22,4 +22,6 @@ Other tools here (same loading: copy into the bundle folder, `eval` the fetched 
 - `behaviour.js`: Rynn's controls with real input (`__behav()`).
 - `enemy.js`: one enemy's behaviour next to Rynn (`__enemyTest(i)`).
 - `collide.js`: walks Rynn at doors and solid props (`__collideTest(n)`).
+- `animtiming.js`: every clip the game plays vs its recorded length (`__animTimingStart()`, play, then
+  `__animTimingReport()`; or `await __animTimingSweep()`): flags sped-up, slowed or cut-off animations.
 - `overlaps.py` (Python): `--bundle <dir>` lists large level objects inside each other in every level.

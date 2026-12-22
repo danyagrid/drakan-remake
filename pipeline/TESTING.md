@@ -20,6 +20,9 @@ Keep it simple. What to notice in characters: `pipeline/BEHAVIOUR_CHECKS.md`. Go
    - logic chains as the player plays them: crystal -> all six stair pieces appear and lower; temple floor before
      680; temple plates -> floor ring (once working);
    - pickups lie still; doors, ladders and blocking still work (control test);
+   - `animtiming.js` (`await __animTimingSweep()`, once with `&god` and once without): no clip played more than 10 %
+     faster or slower than recorded, none cut off (Wave 6: roll, landing and flinches were sped up to 7.6x);
+   - fpsdiff judged on a second full pass of the scenes in the same order (the first pass after a reload is noisy);
    - on-foot camera start view 2.15 m / 0.68 m; Rynn's swings last their clips (0.77-0.93 s); enemy attacks hit;
    - push block moves with real input and stops at walls and ledges.
    The browser pane must be showing while testing: a hidden pane gets no frames and the game does not advance.
@@ -162,6 +165,12 @@ each running its own share of the cases, and merge the results. Notes for our se
 - start every instance with `&god` and from a fresh load, so no state leaks between slices;
 - where a probe can drive the systems directly with a fixed time step (as the scene checker does), it needs no
   frames at all and runs many times faster than real time; prefer that when the probe allows it.
+
+### New kind of problem -> new check, automatically (owner, 22 Dec 2026)
+Every new kind of problem (found by us, the owner or a video frame) gets a check that would have caught it, added
+here and to the regression set in the same task, unasked. Example: the owner saw animations "not exactly like the
+original"; `animtiming.js` now compares every played clip with its recorded length. Other animation checks to keep in
+mind: crossfade times between states (AnimationSystem, Gemini's) and per-clip timing in scenes (`stutter.js`).
 
 ### Long tasks and the "safe stop" rule (experience, Wave 6 marathon, 22 Dec 2026)
 - A long conversation is no reason to stop: it is summarized automatically and the work goes on. Write a detailed
