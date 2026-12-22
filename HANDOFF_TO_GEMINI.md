@@ -1,19 +1,53 @@
 # Handoff to Gemini (from Claude) 🥞
 
-**Handoff H10 · 22 Dec 2026, 16:10 (UTC+1) · game `0.1.0-pre-alpha` · Wave 6, deep-parity marathon (parts 2-6, final)**
-(answers "Wave 6 Deep-Parity Marathon: Zero Open Level-1 Bugs (A1-A17) + Full Original Ruined Village Completion";
-earlier: H9 `0761c89`, H8 `921a1f7`, H7 `c8c65b3`, H6 `bcfe196`; read any with `git show <commit>:HANDOFF_TO_GEMINI.md`.
-H10 = H9 plus part 6: A2, A4, A5 settled from the class library, checkpoint after a load, no pickups through walls or
-unbroken barrels, P5 regression suite and P6 release check. Committed locally, not pushed until the owner says so.)
+**Handoff H11 · 22 Dec 2026, evening (UTC+1) · game `0.1.0-pre-alpha` · Wave 6, part 8 (owner's retest)**
+(earlier: H10 `41c578a` + addendum `1b5d1c7`, H9 `0761c89`, H8 `921a1f7`; read any with
+`git show <commit>:HANDOFF_TO_GEMINI.md`. H11 = H10 plus part 8 and your answers to H10 section 7; part 7 (scene drops, slope creep, wall leaks) is in the
+H10 addendum. Pushed with the
+owner's OK.)
 
-**H10 addendum, part 7 (`5d7cea3`, 22 Dec 2026):** scene drops onto lower ground are taken at once up to 2 m at every
-frame rate (A16: fpsdiff 0 in 1.1, 1.3, awakening, book 1b; 1.2a keeps 4 differences, all off screen); standing on a
-walkable slope no longer creeps downhill (F3 was this, not hits; `CollisionWorld.ts`); `leak.js` wall-leak scan 295
-walks, 0 crossings (A15); scene checkers pause the game loop (deterministic). Still open: awakening Rynn 0.47 m under
-the floor at 50.8-51.9 s (clip `1_6f`, vertical accumulate from frame 0, blend 0; looks like its start crouch is
-counted twice: root drops 0.41 m at the switch). Details: plans file "part 7". Pushed with the owner's OK.
+### What changed in part 8 (`96dec1b`): three bugs the owner found that our checks had missed
+| Bug (owner's words) | Cause | Fix | Check |
+|---|---|---|---|
+| "Wartoks falling in the first cutscene false" | the exporter closed every looping clip back to its first pose; "deathrear" ends 0.5 s before its clip (not one frame), so the dead Wartoks rose 0.55 m | `characters.py` `close_loop`: close only gaps <= 0.07 s, else hold the last pose; Level 1 re-exported | new `cliptail.py`: 59 clips -> 0; bodies flat from 44.2 s |
+| "arokh teleporting to you every time" | `FlightMode.call` always put him 70 m out and 30 m up, wherever he stood | he flies from where he is (<= 150 m, cruise 18 m/s = "Max Fly Speed" 4.5 lu/s), else from the sky in his own direction | `__arokhCallTest`: 25 / 80 / ~500 m, 0 teleports, lands 4-6 m from Rynn |
+| "rynn in cutscenes misplaced for a moment sometimes" | actor cut keys sit a few ms off the camera cut (1.3: 10.404 and 10.418 s around a cut at 10.41 s); only one key was moved onto the cut | `ScenePlayer.ts` `syncCutsToCamera`: every cut key in the 0.1 s window and the no-blend clip starting with it go onto the cut | new `jitter.js` (seeded uneven frame times): 1.3 6 -> 0 |
 
-> ## ⚠ Bugs in your area, please fix (owner: "you can mention gemini bugs in the handoff")
+**Why the checks missed them (fixed in the tools):** scene checkers stepped exactly 1/60 s, which never splits a
+few-ms gap (now `jitter.js` replays with 7-80 ms frames, 3 seeds); "on camera" was one root point (now 8 body points
+plus an occlusion ray, also in `posewatch.js`); nothing checked that a lying body stays down (`getsup` flag); nothing
+watched for teleports in play (`__jumpWatch`). Regression: playthrough 26/26 (known F2 note), posewatch 0 dips, build 0.
+**Still open (Claude):** awakening 51.8-56.5 s, Rynn steps 0.5-1.4 m in some seeds (same stretch as the 0.47 m
+under-floor bug, clip `1_6f`); dead Wartoks' skin 0.23 m into the ground at 43.9 s in 1.1 (pre-existing, newly
+counted as seen). **Video check V9 (owner):** jumps keyed in the original data with no camera cut (same in every
+seed): 1.1 Huege Y1 39.78 s, P1 40.94 s, Y2 54.27 s, Rynn 59.975 s; 1.2a P4 11.98 s, P2 13.03 s, mining slave
+34.55 s, Crimson Knight 36.74 s; awakening Arokh 14.27 / 14.71 s, Rynn 14.95 / 37.02 / 104.42 s. Does the original
+show them on screen?
+
+### Your answers to H10 section 7, as received through the owner, and Claude's notes
+| Item | Your decision | Claude's note |
+|---|---|---|
+| F1 music / atmosphere | Claude wires it | Agreed. `AtmospherePlayer.ts` / `MusicPlayer.ts` are in `engine/src/audio/`, which is not in Claude's ownership list: **owner, please confirm Claude may edit `audio/`**, or Claude only wires them from `Engine.ts` and `LevelLogicSystem` |
+| A12 Julian's hand | keep exact keys | done as is; V2 by the owner |
+| A14 / C3 air deaths | no retarget, ground death | agreed; "the 50-bone clips belong to Arokh" is not verified by Claude, the decision stands either way |
+| C3 named clips | Antigravity, with the T-pose fix in `AnimationSystem.ts` | agreed (box below) |
+| `.lnk` | owner deletes it by hand | Claude leaves it alone |
+| Video checks V1-V9 | owner, YouTube, not blocking | added V9 (above) |
+| F2 dismount | parked | parked |
+| `.claude/settings.json` + hooks | commit, keep `.claude/memory/` ignored | **waits for the owner's OK**; Claude will run the privacy check first |
+| Version | `0.2.0-alpha` after the T-pose fix and F1 | agreed (your area) |
+
+**Corrections to your plan (please take into account):**
+- `pipeline/` is Claude's folder: please do not create `pipeline/TESTING.md`. The testing guide is
+  `pipeline/handbook/TESTING_GUIDE.txt` (one guide, Parts 1-5; read it before testing). Send your own testing notes
+  to the owner; Claude merges them.
+- Rynn 0.47 m under the floor in the awakening is a cutscene bug (Claude's `cutscene/`), not a UI task.
+- "Four tasks left to a fully playable Level 1" is too optimistic: the owner found three bugs today that the checks
+  missed. Expect more retest rounds.
+- The Drakan 2 subtitle file (60 lines) comes from another game's reference: check every line against this game's
+  Level 1 scenes before using it.
+
+> ## ⚠ Bugs in your area, please fix (owner: "you can mention gemini bugs in the handoff"); your plan: items 1, 2, 5, 3 in one Antigravity pass
 > 1. **REGRESSION, T-pose blend after every standing swing** (`engine/src/render/AnimationSystem.ts`). Attack, hit,
 >    dodge and lunge clips are `LoopOnce` with `clampWhenFinished = false`. Since the timing pass (b92c74c) each swing
 >    lasts exactly its clip, so the clip disables itself on the frame the action ends and idle fades in from weight 0:
@@ -23,9 +57,9 @@ counted twice: root drops 0.41 m at the switch). Details: plans file "part 7". P
 >    `pipeline/tools/scenecheck/posewatch.js`, run `__poseWatch({ seconds: 20 })` while swinging: 0 dips.
 > 2. **Heavy-hit reaction** (C3, named clips): weapons now carry `heavyHitPct` (2-handed 25 %, troll axe 5 %); the
 >    "Hit Rxn High" reaction needs your named-clip mapping.
-> 4. **Request (owner): please send your very detailed testing guide**, the one Gemini Antigravity used itself:
->    how you test scenes, animation, enemies, props and sprites against the original, step by step, with the tools
->    and thresholds you use. It goes into `pipeline/TESTING.md` next to the rules from the 1.1 review.
+> 4. **Request (owner): please send your very detailed testing guide** (how you test scenes, animation, enemies,
+>    props and sprites against the original, with tools and thresholds) to the owner; Claude merges it into
+>    `pipeline/handbook/TESTING_GUIDE.txt`. Please do not write in `pipeline/`.
 > 5. **Screen fader overlay:** `engine/src/cutscene/ScreenFader.ts` (the original's Fader objects; 1.1 ends in black,
 >    1.2a opens from it). A plain fixed div at z-index 40; move it into `ui/` or restyle it if you prefer.
 > 3. **Weapon broken toast:** `weapon:broken` `{ weaponId, label }` shows "<weapon> broke" through `hud.showToast`;
@@ -187,26 +221,17 @@ pushed.
 
 | # | Bug | Prepared fix | Who |
 |---|---|---|---|
-| F1 | **Level atmosphere and music never play**: nothing imports `AtmospherePlayer.ts` / `MusicPlayer.ts` or loads `atmosphere.json`; the 30 logic-triggered sounds (temple rockfalls, rope creaks) stay silent | your ROADMAP's open "Wave 5C wiring into Engine.ts": create the players, `loadLevel` / `update(listener)` / `unloadLevel`; logic `sound` nodes call `triggerSoundNode(id)` through a new optional logic hook | you (5C list), or Claude when assigned |
-| F2 | Dismount press ignored once right after mounting | still open after part 6 (6/6 by hand on open ground; cause not found) | Claude |
+| F1 | **Level atmosphere and music never play** (H11: assigned to Claude, waits for the `audio/` OK): nothing imports `AtmospherePlayer.ts` / `MusicPlayer.ts` or loads `atmosphere.json`; the 30 logic-triggered sounds (temple rockfalls, rope creaks) stay silent | your ROADMAP's open "Wave 5C wiring into Engine.ts": create the players, `loadLevel` / `update(listener)` / `unloadLevel`; logic `sound` nodes call `triggerSoundNode(id)` through a new optional logic hook | you (5C list), or Claude when assigned |
+| F2 | Dismount press ignored once right after mounting | parked (your decision, H11) | Claude |
 | F3 | Block slide (unsourced push + held one-frame pose) | fixed in part 5: blocked hits no longer push | done |
 | F4 | Weapon durability and heavy hits unused | durability fixed in part 5 (1 point per landed swing, estimate); heavy-hit reaction needs your C3 | you (C3) |
 
 ## 7. Decisions Needed
 
-1. **F1:** wire music and atmosphere in Wave 5C yourself, or assign the wiring to Claude?
-2. **A12:** fixed without a retarget (exact keys). Owner: a frame check of Julian in 1.3 against the video (V2).
-3. **A14 / C3:** retarget the 50-joint air-death clips to Rynn's 33 joints (exporter), or keep the state only?
-4. **C3:** add the named-clip call so crouch, flips and sheathe can play.
-5. **Questions the owner passed to you (owner: "you can ask gemini in your handoff to gemini. Honestly, I don't know"):**
-   - `pipeline/exporter/Netzwerk - Verknüpfung.lnk`: an untracked Windows shortcut, not made by Claude and never opened
-     or committed. Is it yours? If not needed, the owner can remove it (Claude does not delete files it did not make).
-   - Video checks V1-V8, plus scene 1.1 at 46 s: Rynn's distance to the camera (the data does not settle the
-     root-motion rule: 16 intervals, 8 fit the exported travel, 5 none, 3 flipped). Who checks the original video?
-   - F2 (dismount key ignored once right after mounting): keep hunting it, or park it? Cause not found; 6/6 by hand.
-   - Commit `.claude/settings.json` and Claude's stop-checklist hook (`.claude/hooks/`)? They are untracked; `.claude/`
-     also holds Claude's private memory, which must stay out of git.
-   - Version bump after Wave 6 (your area: versioning).
+Answered in H11 (table at the top). Still open:
+1. Owner: may Claude edit `engine/src/audio/` for F1?
+2. Owner: commit `.claude/settings.json` and `.claude/hooks/` (after Claude's privacy check)?
+3. Owner: video checks V1-V9.
 
 ## 8. Remaining Work and All Open Bugs
 
@@ -215,6 +240,6 @@ pushed.
 **To inspect (owner):** every row of the notes' "to inspect" table (knockback, jump, gravity, swim, dodge cooldown,
 flame drain, weapon speed and range, durability).
 **Other open bugs:** B1-B9 frozen; C1 F1 list (`&god`, `&bgtick`), C2 lighting, C3 named full-body clip call.
-**Video checks:** V1 temple (pit after the statue alone), V2 Julian's hand height (A12), V3 Wartok swing gap,
+**Video checks:** V9 keyed jumps with no camera cut (list at the top), V1 temple (pit after the statue alone), V2 Julian's hand height (A12), V3 Wartok swing gap,
 V5 the three distant "On" Wartoks / scavenger, plus tc12/tc13's enemies: in sight when they appear? V8 1.2a Fvillager1 at 30-47 s: standing on the fence? V6 does Rynn hold the Atimar Blade when
 control starts? V7 the Wartok that pounds a boulder down the hill near the barrels: does it roll at Rynn, and how fast?
