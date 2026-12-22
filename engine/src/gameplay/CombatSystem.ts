@@ -261,6 +261,7 @@ export class CombatSystem {
       this.attackCooldownTimer = clipLength && clipLength > 0.1 ? this.swingDuration : weapon.attackCooldown;
       this.comboWindowTimer = this.attackCooldownTimer + 0.55;
       this.swingHitIds.clear();
+      this.enemyManager.onPlayerSwing(playerPos, playerForward); // Wartoks that see it coming may duck
 
       if (upperBody && ubClip) {
         this.animationSystem.playUpperBody('player', ubClip, this.swingDuration);
@@ -372,6 +373,8 @@ export class CombatSystem {
     const minReachY = swingOriginY - weapon.verticalReachLow;
     const maxReachY = swingOriginY + 1.15;
 
+    const hitsBefore = this.swingHitIds.size;
+
     // 1. Check enemies (using verticalReachLow so low spiders on the floor are hit reliably).
     const enemies = this.enemyManager.getEnemies();
     for (let i = 0; i < enemies.length; i += 1) {
@@ -399,6 +402,10 @@ export class CombatSystem {
         if (dot < cosHalfArc - 0.15) {
           continue;
         }
+      }
+
+      if (this.enemyManager.isDucking(enemy.id)) {
+        continue; // ducked under it (it ducks only for a swing from in front)
       }
 
       this.swingHitIds.add(enemy.id);
@@ -439,6 +446,11 @@ export class CombatSystem {
       this.interactables.damageDestructible(prop.id, damage);
       this.audioManager.play('hit', 0.72);
     }
+
+    // F4: the first thing a swing strikes wears the weapon by one point (once per swing, however many it hits).
+    if (hitsBefore === 0 && this.swingHitIds.size > 0) {
+      this.inventory.wearEquipped(1);
+    }
   }
 
   private resolveEnemyAttack(attacker: EnemyActor): void {
@@ -464,7 +476,9 @@ export class CombatSystem {
             const amount = this.blocking
               ? Math.max(1, Math.round(raw * (1 - this.blockDamageReduction)))
               : Math.max(1, Math.round(raw));
-            const knockScale = dist > 0.05 ? (this.blocking ? 2.2 : 4.2) / dist : 0;
+            // F3: a blocked hit does not push Rynn. No class field gives such a push and her block clip has no step,
+            // so the old 2.2 m/s made her slide with her feet still (owner: "she slides backwards while blocking").
+            const knockScale = dist > 0.05 && !this.blocking ? 4.2 / dist : 0;
             this.applyDirectDamage(amount, attacker.id, this.blocking, dx * knockScale, dz * knockScale);
           }
         }

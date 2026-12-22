@@ -475,6 +475,7 @@ class Exporter:
         starts = [i for i in o.links if is_wp(i)]
         idle = next((i for i in starts if when(i) == 0), None)
         message = next((i for i in starts if when(i) == 3), None)
+        seen = next((i for i in starts if when(i) == 1), None)
         if idle is None and message is None and starts:
             idle = starts[0]
         if idle is not None:
@@ -492,6 +493,14 @@ class Exporter:
                 out["messagePath"]["events"] = events(path)
             if self.by_index[message][2].get("Ignore Player?"):
                 out["messagePath"]["ignorePlayer"] = True  # walks its way without turning on Rynn
+        if seen is not None:
+            # "Player Seen": on first sight it goes there instead of attacking (Ruined Village: a Wartok runs to
+            # waypoint 1184, waves and calls two others over with "Move to WayPoint"), then fights.
+            path, loop = chain(seen)
+            out["seenPath"] = {"waypoints": [[m(c) for c in self.by_index[i][0].pos] for i in path], "loopTo": loop,
+                               "run": self.by_index[seen][2].get("Move To By...", 0) == 1}
+            if events(path):
+                out["seenPath"]["events"] = events(path)
         return out
 
     def build_entities(self):
@@ -528,7 +537,11 @@ class Exporter:
                 # speed, fastest turn and armour.
                 for key, field, conv in (("breakOffRadius", "Break Off Radius (lu)", m), ("walkSpeed", "Walk Speed (lps)", m),
                                          ("turnSpeedDeg", "Max Turn Speed (rot/s)", lambda v: round(v * 360, 2)),
-                                         ("armorPct", "Armor %", lambda v: v)):
+                                         ("armorPct", "Armor %", lambda v: v),
+                                         # Ducking: chance, clip speed, counter-attack chance, and how near Rynn's swing.
+                                         ("defensePct", "Defense %(0-100)", lambda v: v), ("defenseSpeed", "Defense Speed", lambda v: v),
+                                         ("defenseAttackPct", "Defense Attack %(0-100)", lambda v: v),
+                                         ("defendRadius", "Defend Radius (lu)", m)):
                     if isinstance(f.get(field), (int, float)) and f[field] >= 0:
                         p[key] = conv(f[field])
                 p.update(self.patrol(o))
@@ -869,7 +882,11 @@ class Exporter:
             doc["weapons"][name] = {
                 "damage": real(f["Damage Maximum"]), "range": guess([2.2, 2.6, 3.0][min(2, f.get("Weapon Range", 1))]),
                 "attackCooldown": guess(round(0.5 / max(0.2, f.get("Weapon Speed", 1.0)), 2)),
-                "arcDeg": guess(100), "verticalReachLow": guess(1.2)}
+                "arcDeg": guess(100), "verticalReachLow": guess(1.2),
+                # F4: wear and heavy hits from the class (how much one strike wears is not in the data).
+                **({"durability": real(f["Initial Durability Points"]), "durabilityMax": real(f["Total Durability Points"])}
+                   if f.get("Total Durability Points", 0) > 0 else {}),
+                **({"heavyHitPct": real(f["Chance Of Causing Heavy Hit (%)"])} if "Chance Of Causing Heavy Hit (%)" in f else {})}
         for _, c, _, _, _ in self.items:
             if not is_enemy(c) or enemy_key(c) in doc["enemies"]:
                 continue

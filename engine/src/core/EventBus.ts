@@ -21,6 +21,7 @@ export interface EngineEventMap {
   'player:died': { sourceId: string };
   'player:respawned': { levelId: string };
   'inventory:changed': { snapshot: InventorySnapshot };
+  'weapon:broken': { weaponId: string; label: string };
   'pickup:collected': { entityId: string; type: EntityType; itemId: string; label: string };
   'lever:toggled': { leverId: string; targetId: string | null; active: boolean };
   'door:opened': { doorId: string };

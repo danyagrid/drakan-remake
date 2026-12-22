@@ -3,6 +3,15 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { IAssetProvider } from '../assets/IAssetProvider';
 import type { CutsceneKeyframe } from '../core/types';
 
+/**
+ * A clip's speed from the scene file. Speed 0 is a held pose (Rynn kneeling by Julian in 1.3 on "1_3k" for 25 s,
+ * Arokh waiting in the awakening): the clip stays on its start frame. It used to be read as 1, so the pose clip
+ * played through and Rynn stood up beside Julian. A missing speed is 1.
+ */
+function clipSpeed(c: { speed?: number }): number {
+  return typeof c.speed === 'number' && Number.isFinite(c.speed) && c.speed >= 0 ? c.speed : 1;
+}
+
 /** One placed actor of an in-level scene (levels/<level>/cutscenes/<id>.json, see FORMAT_NOTES.md). */
 interface SceneKey {
   time: number;
@@ -16,6 +25,8 @@ interface SceneClip {
   clip: string;
   duration: number;
   speed: number;
+  /** Where in the clip it starts, in seconds (the frame a held speed-0 pose shows). */
+  startAt?: number;
   /** The original's blend into this clip, in seconds (0: a hard switch). */
   blend?: number;
   /** The original animation's own flag: false plays once and holds the last frame (attacks, deaths). */
@@ -100,6 +111,13 @@ interface LiveActor {
   lastRoot: THREE.Vector3;
   lastTime: number;
   drift: THREE.Vector3;
+  /**
+   * Height a body clip with vertical "accumulate" ended at (Rynn's fall "deathhsh01" in 1.1 drops her 1 m to the
+   * ground), kept while the next body clip plays: her lying pose "1_1w" has its root at 0 and lay 0.9-1.2 m up in the
+   * air without it (owner: "just flying"; video 2:00-2:02: she lies on the ground to the end). Cleared at the next
+   * body clip after that.
+   */
+  fallY: number;
   keyIndex: number;
   /** How often the body clip has started over. */
   cycles: number;
@@ -234,7 +252,7 @@ export class ScenePlayer {
       this.actors.push({
         data: actor, root, mixer, actions, nextClip: 0, nextEvent: 0, visible, rest, heldBy: null, holding: new Map(), channelOf: new Map(),
         rootBone: root ? findRootBone(root) : null, body: null, modesOf: new Map(), lastBody: null,
-        lastRoot: new THREE.Vector3(), lastTime: 0, drift: new THREE.Vector3(), keyIndex: -1, cycles: 0, overlayIn: new Map(), standFoot, lift: 0, liftSet: false,
+        lastRoot: new THREE.Vector3(), lastTime: 0, drift: new THREE.Vector3(), fallY: 0, keyIndex: -1, cycles: 0, overlayIn: new Map(), standFoot, lift: 0, liftSet: false,
       });
       for (const s of actor.sounds ?? []) {
         this.sounds.push({ at: s.time, file: s.file, volume: s.volume });
@@ -319,6 +337,7 @@ export class ScenePlayer {
     a.root.quaternion.slerpQuaternions(_q0, _q1, u);
     this.playClips(a, t, dt);
     a.root.position.add(a.drift);
+    a.root.position.y += a.fallY;
     this.keepOnGround(a, dt);
   }
 
@@ -335,10 +354,11 @@ export class ScenePlayer {
     // the ground up and down, as people walk on the terrain in the original (inferred).
     // Only a repeating clip travels like that; a one-off lunge (Rynn's finishing blow in 1.1) keeps its own height.
     const keyWalk = (a.keySpeed ?? 0) > KEY_WALK_SPEED && a.body !== null && KEY_TRAVEL_CLIP.test(a.body.getClip().name);
-    const travel = (a.drift.x * a.drift.x + a.drift.z * a.drift.z > 0.25 && a.body !== null && a.body.loop !== THREE.LoopOnce) ||
+    // A fallen actor (fallY) lies where its fall ended: the slide of the fall is not walking on the terrain.
+    const travel = a.fallY === 0 && ((a.drift.x * a.drift.x + a.drift.z * a.drift.z > 0.25 && a.body !== null && a.body.loop !== THREE.LoopOnce) ||
       // Walking or running along its keys: the straight line between keys crosses dips and hills, the feet follow the
       // terrain (owner's 1.2a frame: running Wartocks on the ground; Heuge Y3 hung 8.5 m over a dip; Wave 6).
-      keyWalk;
+      keyWalk);
     if (this.groundAt && a.root && a.standFoot > 0 && !a.heldBy && a.body) {
       const p = a.root.position;
       if (travel) {
@@ -353,6 +373,15 @@ export class ScenePlayer {
         const feetNow = p.y - foot + (a.liftSet ? a.lift : 0);
         const ground = this.groundAt(p.x, feetNow + TRAVEL_SEARCH_UP, p.z);
         want = ground === null ? a.lift : ground - (p.y - foot);
+      } else if (a.fallY !== 0) {
+        // Down after a fall (see fallY): lying, not standing, so the standing foot height would lift her back up;
+        // the lying clip's own lowest vertex rests on the ground instead, within the usual limits.
+        const lowest = a.body.getClip().userData?.lowest;
+        const ground = this.groundAt(p.x, p.y + 0.3, p.z);
+        if (ground !== null && typeof lowest === 'number') {
+          const gap = p.y + lowest * a.root.scale.y - ground;
+          if (Math.abs(gap) < MAX_LIFT) want = -gap;
+        }
       } else if (GROUNDED.test(a.body.getClip().name)) {
         const ground = this.groundAt(p.x, p.y + 0.3, p.z);
         const lift = ground === null ? 0 : ground - (p.y - a.standFoot);
@@ -412,13 +441,16 @@ export class ScenePlayer {
           // Asked again while it plays: a hard switch (blend 0) starts it over, a blended one just carries on (a
           // rewind there is the stutter of a walk or a talk starting over mid-step).
           if (!(c.blend && c.blend > 0)) next.time = 0;
-          next.setEffectiveTimeScale(c.speed || 1);
+          next.setEffectiveTimeScale(clipSpeed(c));
           continue;
         }
         // Only the clip on the same channel gives way; the other channels keep playing (the body under a talking head).
         let fading = false;
         for (const other of a.actions.values()) {
-          if (other !== next && other !== a.rest && other.isRunning() && other.getEffectiveWeight() > 0 && (a.channelOf.get(other) ?? 0) === channel) {
+          // isScheduled, not isRunning: a finished one-off holds its last frame paused, and three.js still applies
+          // it at full weight, so it must give way too (Rynn's "walk2ready" stayed half of her pose for the rest of 1.1,
+          // and her spinning fall at 55 s flipped 180 degrees a frame where it crossed that held pose).
+          if (other !== next && other !== a.rest && other.isScheduled() && other.getEffectiveWeight() > 0 && (a.channelOf.get(other) ?? 0) === channel) {
             if (fade > 0) other.fadeOut(fade);
             else other.stop();
             fading = true;
@@ -434,13 +466,15 @@ export class ScenePlayer {
         const once = !this.repeats(c);
         next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
         next.clampWhenFinished = once; // a one-off holds its last frame instead of starting over
-        next.reset().setEffectiveTimeScale(c.speed || 1).setEffectiveWeight(weight).play();
+        next.reset().setEffectiveTimeScale(clipSpeed(c)).setEffectiveWeight(weight).play();
         // Started where the clip would be by now: a clip that begins between two frames is not late by up to a frame
         // (33 ms at 30 fps, 17 ms at 60), so scenes play the same at every frame rate.
         // The mixer advances it by dt right after this, so it is set dt back (or held until its start, within this frame).
-        const late = Math.max(0, t - c.time) * (c.speed || 1);
-        const ahead = dt * (c.speed || 1);
-        if (late >= ahead) {
+        const late = Math.max(0, t - c.time) * clipSpeed(c);
+        const ahead = dt * clipSpeed(c);
+        if (clipSpeed(c) === 0) {
+          next.time = Math.min(c.startAt ?? 0, next.getClip().duration); // a held pose: its start frame, not played
+        } else if (late >= ahead) {
           const at = late - ahead;
           next.time = once ? Math.min(at, next.getClip().duration) : at % Math.max(1e-6, next.getClip().duration);
         } else if (a.mixer) {
@@ -516,6 +550,13 @@ export class ScenePlayer {
   private applyRootMotion(a: LiveActor): void {
     const bone = a.rootBone;
     const body = a.body;
+    if (body !== a.lastBody && bone) {
+      // The clip before ended with a vertical "accumulate" (a fall): the next one starts at the height it reached.
+      const prev = a.lastBody ? a.modesOf.get(a.lastBody) ?? [] : [];
+      a.fallY = prev[1] === 'accumulate' && a.lastBody && !a.heldBy
+        ? (a.lastRoot.y - sampleRoot(a.lastBody, bone, 0, _v2).y) * (a.root?.scale.y ?? 1)
+        : 0;
+    }
     const modes = body ? a.modesOf.get(body) ?? [] : [];
     if (!bone || !body || !a.root || !modes.some((m) => m === 'ignore' || m === 'accumulate')) {
       a.lastBody = body;

@@ -104,12 +104,26 @@ Game data.
   feet on the terrain itself (A6, A7, Wave 6).
 - Some limb snaps (A8) and visible actors sliding between cut keys (A9) are in the original data as written.
 
+## Scene clip rules found in part 5 (22 Dec 2026)
+- **Speed 0** on a scene clip is a held pose: the clip stays on its start frame for its whole stretch (10 clips in the
+  Ruined Village scenes: Rynn kneeling by Julian in 1.3, Arokh waiting in the awakening, the Crimson Knight in 1.2a).
+- **Vertical "accumulate"** moves the actor itself: a fall clip (Rynn's `deathhsh01` in 1.1, root 1 m down) leaves her
+  at the height it reached, and the lying pose after it (root at 0) rests there (video 2:00-2:02: she lies on the
+  ground). Horizontal accumulate was already carried; vertical is now carried into the next body clip.
+- **A one-off clip that has ended** holds its last frame only until the next clip on its channel starts; it does not
+  stay mixed under it.
+- **Push clips** ("Push Rollable", "Push Slidable") have no root travel (0.0 m measured): the push speed is not in the
+  clips (A4: executable).
+- **Air-death clips** (Air Death Start / Loop / Impact) belong to Arokh (50-joint skeleton); Rynn has "Ground Death" only.
+- **"Move To When... Player Seen"** waypoints (value 1): the creature walks that chain on first sight before it fights
+  (Ruined Village waypoints 1183 -> 1184 -> 1186; 1184 calls two other Wartoks with "Move to WayPoint").
+
 ## Not in the data yet: to inspect (owner: "What is not in the data, should be inspected eventually")
 These values are estimates today (`verified: false`). Each gets inspected under the clean-room rules, and the
 finding replaces the estimate (or is recorded as an adaptation, with the original value).
 | Value | Remake estimate today | Where it probably lives | Status |
 |---|---|---|---|
-| Knockback on a blocked hit | 2.2 m/s push | executable or the attacker's hit code in the class library; "Knock Down" strings are a lead | to inspect |
+| Knockback on a blocked hit | none (was 2.2 m/s; removed, F3: no field gives it, the block clip has no step) | executable or the attacker's hit code | to inspect whether any exists |
 | Knockback on an unblocked hit | 4.2 m/s push | same | to inspect |
 | Jump velocity | 7.5 m/s | executable (movement physics) | to inspect (A4: was "blocker", now "inspect the executable") |
 | Gravity | 20 m/s² | executable | to inspect (A4) |
@@ -117,8 +131,8 @@ finding replaces the estimate (or is recorded as an adaptation, with the origina
 | Dodge cooldown | 0.65 s (at least the roll's length) | executable or Rynn's class code | to inspect |
 | Arokh's flame energy drain | estimate | dragon class code in the library | to inspect |
 | What "Weapon Speed" scales; metres per "Weapon Range" index | cooldown 0.5 s / speed; 2.2 / 2.6 / 3.0 m | player attack code (Rynn's class) | to inspect |
-| Durability loss per hit; heavy-hit reaction | not used | weapon / Rynn class code | to inspect |
+| Durability loss per hit; heavy-hit reaction | 1 point per swing that lands (estimate); heavy hit exported, reaction needs C3 | weapon / Rynn class code (fields are read by position, not by name, so not found by their strings) | to inspect |
 | Armor Piercing (Magic Short Sword 1) vs enemy Armor % | armour always applies | Rynn's attack code | to inspect |
-| Enemy Defense % / duck, Hit Reaction Cutoff, Flee Time Limit, Back Stab % | not used | creature class code | to inspect |
+| Enemy Defense % / duck (used since part 5: duck when it sees a swing inside Defend Radius, not attacking or flinching; a duck avoids a strike from the front), Hit Reaction Cutoff, Flee Time Limit, Back Stab % | which swings trigger a duck, and that it avoids the strike whole, are estimates | creature class code | to inspect |
 | Boulder rolling: friction meaning, Elasticity 1.5, damage rule | estimates (slowing 0.35 x Friction x g) | pushable class code | to inspect |
 | Combo damage steps 1.0 / 1.1 / 1.35, friendly-fire share 0.85 | engine values, no source | Rynn's / creature attack code | to inspect |

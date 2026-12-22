@@ -61,6 +61,12 @@ interface MaterialFlashEntry {
 }
 
 interface EnemyInternal extends EnemyActor {
+  /** Ducking (class "Defense %", "Defense Speed", "Defense Attack %", "Defend Radius"); 0 chance: never ducks. */
+  defenseChance: number;
+  defenseSpeed: number;
+  defenseAttackChance: number;
+  defendRadiusSq: number;
+  duckTimer: number;
   root: THREE.Group;
   spawnPos: THREE.Vector3;
   velocity: THREE.Vector3;
@@ -100,6 +106,8 @@ interface EnemyInternal extends EnemyActor {
   pathRun: boolean;
   /** The way its waypoints send it on "Move to WayPoint" from a detector, or null. */
   messagePath: { path: THREE.Vector3[]; loopTo: number | null; run: boolean; events: Map<number, PathEvent> | null; ignorePlayer: boolean } | null;
+  /** The original's "Move To When... Player Seen" chain: taken once, on first sight of Rynn, before it fights. */
+  seenPath: { path: THREE.Vector3[]; loopTo: number | null; run: boolean; events: Map<number, PathEvent> | null; ignorePlayer: boolean } | null;
   /** Scripted stops of the path it walks now, by waypoint index. */
   pathEvents: Map<number, PathEvent> | null;
   /** Seconds left at a scripted stop; its event is sent when this runs out. */
@@ -107,6 +115,8 @@ interface EnemyInternal extends EnemyActor {
   pendingEvent: PathEvent | null;
   /** It ignores Rynn only until the end of this path (a message path whose first waypoint has "Ignore Player?"). */
   pathIgnore: boolean;
+  /** On its "Player Seen" path: it has seen Rynn, so at the path's end it goes for her. */
+  chaseAtEnd: boolean;
   /** Holds at its first waypoint without noticing Rynn ("Ignore Player?"), until a message moves it or it is hit. */
   ignoringPlayer: boolean;
   wander: boolean;
@@ -403,16 +413,20 @@ export class EnemyManager {
   private takeMessagePath(id: string): void {
     const enemy = this.enemiesById.get(id);
     if (!enemy || !enemy.messagePath || enemy.state === 'dead') return;
-    enemy.path = enemy.messagePath.path;
-    enemy.loopTo = enemy.messagePath.loopTo;
+    this.takePath(enemy, enemy.messagePath);
+    enemy.messagePath = null;
+  }
+
+  private takePath(enemy: EnemyInternal, way: NonNullable<EnemyInternal['messagePath']>): void {
+    enemy.path = way.path;
+    enemy.loopTo = way.loopTo;
     enemy.pathIndex = 0;
-    enemy.pathRun = enemy.messagePath.run;
-    enemy.pathEvents = enemy.messagePath.events;
-    enemy.ignoringPlayer = enemy.messagePath.ignorePlayer;
-    enemy.pathIgnore = enemy.messagePath.ignorePlayer;
+    enemy.pathRun = way.run;
+    enemy.pathEvents = way.events;
+    enemy.ignoringPlayer = way.ignorePlayer;
+    enemy.pathIgnore = way.ignorePlayer;
     enemy.eventHold = 0;
     enemy.pendingEvent = null;
-    enemy.messagePath = null;
   }
 
   private waypointEventHandler: ((targets: readonly number[], msg: number) => void) | null = null;
@@ -462,6 +476,8 @@ export class EnemyManager {
       const turnDeg = num(def.params.turnSpeedDeg);
       const armorPct = typeof def.params.armorPct === 'number' && def.params.armorPct >= 0 && def.params.armorPct < 100
         ? def.params.armorPct : null;
+      const pct = (v: unknown): number => (typeof v === 'number' && v > 0 ? Math.min(100, v) / 100 : 0);
+      const defendRadius = num(def.params.defendRadius) ?? 0;
       const attackRange = bal ? bal.attackRange.value : defaults.attackRange;
       const attackCooldown = bal ? bal.attackCooldown.value : defaults.attackCooldown;
       const aggroRadius =
@@ -492,6 +508,13 @@ export class EnemyManager {
       const messagePath = messageWay.length > 0
         ? { path: messageWay, loopTo: readLoopTo(rawMessage?.loopTo, messageWay.length), run: rawMessage?.run === true,
             events: readEvents(rawMessage?.events), ignorePlayer: rawMessage?.ignorePlayer === true }
+        : null;
+      const rawSeen = def.params.seenPath as { waypoints?: unknown; loopTo?: unknown; run?: unknown; events?: unknown } | undefined;
+      const seenWay = readPath(rawSeen?.waypoints);
+      // On its way after seeing her it does not turn on her: it fights once it has reached the end.
+      const seenPath = seenWay.length > 0
+        ? { path: seenWay, loopTo: readLoopTo(rawSeen?.loopTo, seenWay.length), run: rawSeen?.run === true,
+            events: readEvents(rawSeen?.events), ignorePlayer: true }
         : null;
 
       const pos = new THREE.Vector3(def.position[0], def.position[1], def.position[2]);
@@ -599,10 +622,17 @@ export class EnemyManager {
         pathIndex: 0,
         pathRun: false,
         messagePath,
+        seenPath,
+        defenseChance: pct(def.params.defensePct),
+        defenseSpeed: num(def.params.defenseSpeed) ?? 1,
+        defenseAttackChance: pct(def.params.defenseAttackPct),
+        defendRadiusSq: defendRadius * defendRadius,
+        duckTimer: 0,
         pathEvents: readEvents(def.params.pathEvents),
         eventHold: 0,
         pendingEvent: null,
         pathIgnore: false,
+        chaseAtEnd: false,
         ignoringPlayer: def.params.holdIgnoringPlayer === true,
         // Exports with senses (v6+) carry the original's paths; an enemy without one stands guard, as in the original.
         wander: !('fieldOfViewDeg' in def.params),
@@ -621,6 +651,39 @@ export class EnemyManager {
     }
   }
 
+  /**
+   * Rynn starts a swing. A Wartok that sees it coming, inside its class "Defend Radius" and not busy attacking or
+   * flinching, ducks with its "Defense %" chance: the class duck clip at its "Defense Speed", and a strike from the
+   * front passes over it meanwhile. Its "Defense Reduction %" is 0, so ducking is the only defence; after it, the
+   * "Defense Attack %" chance lets it strike back at once. Which swings it reacts to, and that the duck avoids the
+   * strike whole, are estimates (to inspect in the original); the numbers are the class's.
+   */
+  onPlayerSwing(playerPos: THREE.Vector3, playerForward: THREE.Vector3): void {
+    for (const enemy of this.enemies) {
+      if (enemy.defenseChance <= 0 || enemy.duckTimer > 0 || (enemy.state !== 'chase' && enemy.state !== 'idle')) continue;
+      const dx = enemy.position.x - playerPos.x;
+      const dz = enemy.position.z - playerPos.z;
+      const distSq = dx * dx + dz * dz;
+      if (distSq > enemy.defendRadiusSq || distSq < 1e-4 || Math.abs(enemy.position.y - playerPos.y) > 2) continue;
+      const dist = Math.sqrt(distSq);
+      const aimed = (dx * playerForward.x + dz * playerForward.z) / dist > 0.5;
+      const sees = (Math.sin(enemy.facingYaw) * dx + Math.cos(enemy.facingYaw) * dz) / dist >= enemy.viewCos;
+      if (!aimed || !sees || Math.random() >= enemy.defenseChance) continue;
+      const clip = this.animationSystem.getClipDuration(enemy.id, 'block');
+      if (!clip || clip < 0.1) continue;
+      enemy.duckTimer = clip / enemy.defenseSpeed;
+      enemy.velocity.x = 0;
+      enemy.velocity.z = 0;
+      this.animationSystem.setGuarding(enemy.id, true);
+    }
+  }
+
+  /** True while the enemy ducks under strikes from in front (see onPlayerSwing). */
+  isDucking(enemyId: string): boolean {
+    const enemy = this.enemiesById.get(enemyId);
+    return !!enemy && enemy.duckTimer > 0;
+  }
+
   applyDamage(
     enemyId: string,
     amount: number,
@@ -634,6 +697,10 @@ export class EnemyManager {
     }
 
     enemy.ignoringPlayer = false; // "Ignore Damage?" is 0 for every waypoint we ship: a hit ends the hold
+    if (enemy.duckTimer > 0) {
+      enemy.duckTimer = 0; // struck anyway (from behind, or by another): the duck ends
+      this.animationSystem.setGuarding(enemy.id, false);
+    }
     const scaled = Math.max(1, Math.round(amount * enemy.armorMultiplier));
     enemy.hp = Math.max(0, enemy.hp - scaled);
     enemy.root.visible = true;
@@ -741,6 +808,17 @@ export class EnemyManager {
       if (enemy.attackCooldownTimer > 0) {
         enemy.attackCooldownTimer = Math.max(0, enemy.attackCooldownTimer - dt);
       }
+      if (enemy.duckTimer > 0) {
+        enemy.duckTimer = Math.max(0, enemy.duckTimer - dt);
+        enemy.velocity.x = 0;
+        enemy.velocity.z = 0;
+        if (enemy.duckTimer > 0) {
+          this.animationSystem.setLocomotion(enemy.id, 'idle', 0);
+          continue; // crouched: no turning, walking or swinging until the duck ends
+        }
+        this.animationSystem.setGuarding(enemy.id, false);
+        if (Math.random() < enemy.defenseAttackChance) enemy.attackCooldownTimer = 0; // strikes back at once
+      }
       if (enemy.losCheckTimer > 0) {
         enemy.losCheckTimer -= dt;
       }
@@ -753,8 +831,14 @@ export class EnemyManager {
 
       if (enemy.state === 'idle') {
         if (playerAlive && !enemy.ignoringPlayer && enemy.losCheckTimer <= 0 && this.notices(enemy, distSq, playerPos)) {
-          enemy.state = this.wantsToFlee(enemy) ? (dist < FLEE_AGAIN ? 'flee' : 'idle') : 'chase';
-          enemy.stateTimer = 0;
+          if (enemy.seenPath) {
+            this.takePath(enemy, enemy.seenPath); // first sight: its "Player Seen" waypoints first (stays idle)
+            enemy.seenPath = null;
+            enemy.chaseAtEnd = true;
+          } else {
+            enemy.state = this.wantsToFlee(enemy) ? (dist < FLEE_AGAIN ? 'flee' : 'idle') : 'chase';
+            enemy.stateTimer = 0;
+          }
         }
         if (enemy.losCheckTimer <= 0) {
           enemy.losCheckTimer = LOS_CHECK_INTERVAL;
@@ -1077,6 +1161,11 @@ export class EnemyManager {
       if (enemy.pathIgnore) {
         enemy.pathIgnore = false;
         enemy.ignoringPlayer = false; // the scripted walk is over: it notices Rynn again
+      }
+      if (enemy.chaseAtEnd) {
+        enemy.chaseAtEnd = false; // it saw her before its "Player Seen" walk: now it fights (left to its leash)
+        enemy.state = 'chase';
+        enemy.stateTimer = 0;
       }
       enemy.velocity.x *= 0.8;
       enemy.velocity.z *= 0.8;

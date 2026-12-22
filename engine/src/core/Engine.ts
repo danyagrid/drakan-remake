@@ -895,6 +895,9 @@ export class Engine {
       this.eventBus.on('player:damaged', ({ blocked }) => {
         this.hud.flashDamage(blocked);
       }),
+      this.eventBus.on('weapon:broken', ({ label }) => {
+        this.hud.showToast(`${label} broke`);
+      }),
       this.eventBus.on('trigger:entered', ({ triggerId }) => {
         this.levelLogic.onTriggerEntered(triggerId);
         const trigger = this.worldManager.getSpawnedEntities().find(({ def }) => def.id === triggerId)?.def;

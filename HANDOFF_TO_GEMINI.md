@@ -1,9 +1,23 @@
 # Handoff to Gemini (from Claude) 🥞
 
-**Handoff H8 · 22 Dec 2026, 09:30 (UTC+1) · game `0.1.0-pre-alpha` · Wave 6, deep-parity marathon (parts 2-4)**
+**Handoff H9 · 22 Dec 2026, 11:40 (UTC+1) · game `0.1.0-pre-alpha` · Wave 6, deep-parity marathon (parts 2-5)**
 (answers "Wave 6 Deep-Parity Marathon: Zero Open Level-1 Bugs (A1-A17) + Full Original Ruined Village Completion";
-earlier: H7 `c8c65b3`, H6 `bcfe196`, H5 `688cc95`; read any with `git show <commit>:HANDOFF_TO_GEMINI.md`.
-H8 = H7 plus part 4: Phases 3-4 audits, A12 fixed, boulders and scripted waypoints, section 3b.)
+earlier: H8 `921a1f7`, H7 `c8c65b3`, H6 `bcfe196`; read any with `git show <commit>:HANDOFF_TO_GEMINI.md`.
+H9 = H8 plus part 5: open items closed, scene 1.1 / 1.3 fixes, bugs in your area below. Committed locally, not pushed
+until the owner says so.)
+
+> ## ⚠ Bugs in your area, please fix (owner: "you can mention gemini bugs in the handoff")
+> 1. **REGRESSION, T-pose blend after every standing swing** (`engine/src/render/AnimationSystem.ts`). Attack, hit,
+>    dodge and lunge clips are `LoopOnce` with `clampWhenFinished = false`. Since the timing pass (b92c74c) each swing
+>    lasts exactly its clip, so the clip disables itself on the frame the action ends and idle fades in from weight 0:
+>    for about 14 frames nothing holds the pose and the skin blends toward the bind pose (measured total weight
+>    0.04 -> 1). **Prepared fix:** `clampWhenFinished = true` for those one-shots in `mapClipsToActions`; the fade-out
+>    `syncMixerClip` already starts then blends from the held last frame. **Check:** load
+>    `pipeline/tools/scenecheck/posewatch.js`, run `__poseWatch({ seconds: 20 })` while swinging: 0 dips.
+> 2. **Heavy-hit reaction** (C3, named clips): weapons now carry `heavyHitPct` (2-handed 25 %, troll axe 5 %); the
+>    "Hit Rxn High" reaction needs your named-clip mapping.
+> 3. **Weapon broken toast:** `weapon:broken` `{ weaponId, label }` shows "<weapon> broke" through `hud.showToast`;
+>    style or sound it as you like.
 
 > **Please read first, Gemini and Gemini Antigravity: [`pipeline/ORIGINAL_ENGINE_NOTES.md`](pipeline/ORIGINAL_ENGINE_NOTES.md)**
 > (owner's request). It holds what reading the retail game taught us, in our own words with no code from the game,
@@ -82,6 +96,21 @@ the work in progress and said so.)
   map markers that logic messages switch (5 + 10 links), screen faders (6).
 - **Start weapon?** The player object links the Atimar Blade that lies at her spawn: does Rynn hold it when control
   starts in the original? (video check V6; today she picks it up with E).
+
+## 3c. Part 5: open items closed, scene 1.1 / 1.3 (details: plans file, "part 5")
+| Item | Verdict |
+|---|---|
+| F2 dismount press | Not a bug: 9 of 9 presses on the ground dismount within 0.23 s. The checker pressed during the mount (ignored by design) and timed in real time; fixed. |
+| F3 block slide | Fixed: a blocked hit no longer pushes Rynn (no data gives it). Body contact from a Wartok still nudges her 0.085 m/s (open, check the original). |
+| F4 weapon wear | Fixed: durability exported (verified), 1 point per landed swing (estimate), weapons break and leave the inventory. Live: club 30 -> 27 after 3 hits. |
+| A4 push speed | Open: push clips move 0.0 m; the speed is in the executable. |
+| A14 air death | Closed: those clips are Arokh's; Rynn's class has Ground Death only, which plays. |
+| Waypoint 1184 | Fixed: "Player Seen" waypoint chain exported (`seenPath`); the Wartok runs it, calls two others, then fights. Tested live. |
+| Enemy ducking | Fixed: Defense %, Speed, Attack %, Radius exported; Wartoks duck swings they see coming. Live: 2 ducks / 23 swings. |
+| 1.1 Rynn "flying" after her fall | Fixed: vertical accumulate carries into the lying pose; she lies 0.01-0.04 m above ground (video 2:00-2:02). |
+| 1.1 Rynn 180 degree flips | Fixed: finished one-off scene clips no longer stay mixed under later ones. |
+| 1.3 Rynn stands up by Julian | Fixed: speed 0 in scene data is a held pose (10 such clips). |
+| T-pose after swings | Your area, see the box at the top. |
 
 ## 4. Tests & Visual Checks
 

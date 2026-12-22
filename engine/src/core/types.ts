@@ -65,6 +65,11 @@ export interface WeaponBalance {
   attackCooldown: VerifiedNumber;
   arcDeg: VerifiedNumber;
   verticalReachLow: VerifiedNumber;
+  /** F4: the class's Initial / Total Durability Points; a weapon without them never wears out (Atimar Blade). */
+  durability?: VerifiedNumber;
+  durabilityMax?: VerifiedNumber;
+  /** F4: Chance Of Causing Heavy Hit (%); exported, its reaction needs the named-clip call (C3). */
+  heavyHitPct?: VerifiedNumber;
 }
 
 export interface EnemyBalance {

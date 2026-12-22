@@ -22,6 +22,15 @@ Keep it simple. What to notice in characters: `pipeline/BEHAVIOUR_CHECKS.md`. Go
    - pickups lie still; doors, ladders and blocking still work (control test);
    - `animtiming.js` (`await __animTimingSweep()`, once with `&god` and once without): no clip played more than 10 %
      faster or slower than recorded, none cut off (Wave 6: roll, landing and flinches were sped up to 7.6x);
+   - `posewatch.js` (`await __poseWatch({ seconds: 20 })` while fighting, rolling, jumping, mounting; and
+     `__poseWatch({ seconds: 75, scene: '<scene json>' })` for each of the five scenes): 0 weight dips (a character's
+     applied clips add up to less than 1, so it blends toward the T-pose) and no pose jump that the clip data does not
+     explain (each jump is listed with its clips: check blend 0 / cut keys in the scene file before calling it data).
+     Wave 6: a T-pose blend after every standing swing, and a paused finished scene clip held at full weight under
+     all later ones (Rynn flipping 180 degrees in 1.1 at 55 s);
+     Its scene part needs no video, only the scene file: `speed` (a speed-0 clip must hold its frame), `stale` (no
+     clip but the one the file has playing keeps weight 2 s after a switch) and `float` / `sunk` (lowest bone vs the
+     ground under it). All three must be 0 on the five scenes;
    - fpsdiff judged on a second full pass of the scenes in the same order (the first pass after a reload is noisy);
    - on-foot camera start view 2.15 m / 0.68 m; Rynn's swings last their clips (0.77-0.93 s); enemy attacks hit;
    - push block moves with real input and stops at walls and ledges.
@@ -182,6 +191,13 @@ Every new kind of problem (found by us, the owner or a video frame) gets a check
 here and to the regression set in the same task, unasked. Example: the owner saw animations "not exactly like the
 original"; `animtiming.js` now compares every played clip with its recorded length. Other animation checks to keep in
 mind: crossfade times between states (AnimationSystem, Gemini's) and per-clip timing in scenes (`stutter.js`).
+Checks look for the whole family, not only the case seen (owner: "find *similar* issues, not exactly the same"):
+`posewatch.js` watches every animated character in gameplay and scenes for any weight dip and any unexplained pose
+jump, whatever caused it. Update checks and this file on your own when a new kind turns up (owner, 22 Dec 2026).
+Never edit engine code while a browser test runs: the dev page reloads and the run is lost (happened three times).
+Game files first, video second (owner, 22 Dec 2026): every difference found against the video gets a check that
+finds it from the game files alone (what the scene / class data says must happen, compared with what the engine
+does), so the next one of its kind needs no video.
 
 ### Long tasks and the "safe stop" rule (experience, Wave 6 marathon, 22 Dec 2026)
 - A long conversation is no reason to stop: it is summarized automatically and the work goes on. Write a detailed

@@ -23,6 +23,8 @@ export interface InventoryState {
   keys: Array<{ id: string; label: string }>;
   /** Damage of a weapon whose placed copy differs from its class (Ruined Village's Battle Hammer: 15, class 30). */
   weaponDamage?: Record<string, number>;
+  /** Durability points left per weapon (F4); a weapon missing here is as new. */
+  weaponWear?: Record<string, number>;
 }
 
 export interface WorldState {

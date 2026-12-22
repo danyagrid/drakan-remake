@@ -328,11 +328,16 @@
     await step('dismount, call Arokh (T) on open ground, mount, take off, fireball, flame', async () => {
       const a = e.flightMode;
       if (e.controlModes.getActiveModeId() === 'flight') {
-        await waitFor(() => a.state === 'ground', 8000); // a press during the mount animation is ignored
+        await waitFor(() => a.state === 'ground', 30000); // a press during the mount animation is ignored (by design)
+        // F2: a press counts as ignored only if Arokh never starts dismounting. The old check waited 3 s of real time
+        // for the 0.9 s (game time) dismount, which a throttled page can miss, and then flagged a press that worked.
         for (let i = 0; i < 4 && e.controlModes.getActiveModeId() !== 'on_foot'; i++) {
-          if (i) window.__ptIgnoredDismounts = (window.__ptIgnoredDismounts || 0) + 1; // seen once in a clean run: flag
+          const g0 = e.elapsedSec; // game time: a throttled page may run no step for seconds of real time
           await tap('KeyE');
-          await waitFor(() => e.controlModes.getActiveModeId() === 'on_foot', 3000);
+          const took = await waitFor(() => a.state === 'dismounting' || e.controlModes.getActiveModeId() === 'on_foot' ||
+            e.elapsedSec - g0 > 1, 20000) && (a.state === 'dismounting' || e.controlModes.getActiveModeId() === 'on_foot');
+          if (!took) { window.__ptIgnoredDismounts = (window.__ptIgnoredDismounts || 0) + 1; continue; }
+          await waitFor(() => e.controlModes.getActiveModeId() === 'on_foot', 15000);
         }
       }
       if (e.controlModes.getActiveModeId() !== 'on_foot') return { ok: false, info: 'could not dismount: ' + a.state };

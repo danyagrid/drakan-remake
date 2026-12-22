@@ -57,6 +57,8 @@ export class Inventory {
   private readonly keys: KeyItem[] = [];
   /** Damage of the copy she picked up, when the level set it apart from the class ("Damage Maximum" per object). */
   private weaponDamage: Record<string, number> = {};
+  /** Durability points left (F4); a weapon not listed is as new, one whose class has none never wears out. */
+  private weaponWear: Record<string, number> = {};
 
   private snapshot: InventorySnapshot;
 
@@ -79,6 +81,7 @@ export class Inventory {
     this.armorValue = 0;
     this.keys.length = 0;
     this.weaponDamage = {};
+    this.weaponWear = {};
     this.emitChanged();
   }
 
@@ -95,6 +98,8 @@ export class Inventory {
     }
     if (!this.ownedWeapons.includes(normalized)) {
       this.ownedWeapons.push(normalized);
+    } else {
+      delete this.weaponWear[normalized]; // a fresh copy of a worn weapon: one slot per kind, the better copy counts
     }
 
     let autoEquipped = false;
@@ -124,6 +129,7 @@ export class Inventory {
       armorValue: this.armorValue,
       keys: this.keys.map((k) => ({ id: k.id, label: k.label })),
       weaponDamage: { ...this.weaponDamage },
+      weaponWear: { ...this.weaponWear },
     };
   }
 
@@ -137,6 +143,7 @@ export class Inventory {
     this.keys.length = 0;
     this.keys.push(...state.keys);
     this.weaponDamage = { ...(state.weaponDamage ?? {}) };
+    this.weaponWear = { ...(state.weaponWear ?? {}) };
     this.emitChanged();
   }
 
@@ -151,6 +158,41 @@ export class Inventory {
     this.equippedWeaponId = slots[(currentIdx + (step < 0 ? slots.length - 1 : 1)) % slots.length];
     this.emitChanged();
     return this.getEquippedWeapon();
+  }
+
+  /**
+   * F4: one strike that landed wears the weapon in hand by one durability point (the class gives the points; how
+   * many one strike costs is not in the data, one per landed strike is an estimate). At 0 it breaks: it leaves the
+   * inventory and the strongest weapon left is taken up. Returns the broken weapon's id, or null.
+   */
+  wearEquipped(points = 1): string | null {
+    const id = this.equippedWeaponId;
+    const start = id ? this.weaponsBalance[id]?.durability?.value : undefined;
+    if (!id || typeof start !== 'number' || start <= 0) {
+      return null;
+    }
+    const left = (this.weaponWear[id] ?? start) - points;
+    if (left > 0) {
+      this.weaponWear[id] = left;
+      return null;
+    }
+    delete this.weaponWear[id];
+    delete this.weaponDamage[id];
+    this.ownedWeapons.splice(this.ownedWeapons.indexOf(id), 1);
+    let best: string | null = null;
+    for (const other of this.ownedWeapons) {
+      if (best === null || this.resolveWeapon(other).damage > this.resolveWeapon(best).damage) best = other;
+    }
+    this.equippedWeaponId = best;
+    this.emitChanged();
+    this.eventBus.emit('weapon:broken', { weaponId: id, label: formatItemName(id) });
+    return id;
+  }
+
+  /** Durability points left of a weapon, or null when it never wears out. */
+  getWeaponWear(weaponId: string): number | null {
+    const start = this.weaponsBalance[weaponId]?.durability?.value;
+    return typeof start === 'number' && start > 0 ? this.weaponWear[weaponId] ?? start : null;
   }
 
   getEquippedWeapon(): ResolvedWeaponStats {

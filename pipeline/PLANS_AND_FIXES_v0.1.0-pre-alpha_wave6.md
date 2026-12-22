@@ -246,6 +246,13 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
   | Arokh flame energy | unknown | 25 energy/s, an estimate (`RETAIL_FLAME` in `FlightMode.ts`) |
 
 ## 5. In Gemini's area (for the owner to pass on; Claude does not fix these)
+- **REGRESSION, T-pose blend after every standing swing (owner, 22 Dec 2026; `AnimationSystem.ts`):** attack, hit,
+  dodge and lunge clips are `LoopOnce` with `clampWhenFinished = false`. Since the timing pass (b92c74c, Claude) the
+  gameplay times each swing by its exact clip length, so the clip ends on the same frame as the action: three.js
+  disables it, and idle fades in from 0 over 0.16 s while nothing else is applied, so Rynn (and Wartoks after their
+  swings) blend toward the bind pose for about 14 frames (measured: total weight 0.04 -> 1). Prepared fix: set
+  `clampWhenFinished = true` for those clips in `mapClipsToActions` (the last frame holds until the fade-out that
+  `syncMixerClip` already starts). Check: `posewatch.js`, `__poseWatch({ seconds: 20 })` while swinging: 0 dips.
 - The F1 key list (`ui/`) shows old keys: mouse wheel and `[` / `]` change weapons on foot (V too); camera zoom on
   foot is Page Up / Page Down and numpad + / -.
 - Lighting: Rynn looks orange-red under the village lights compared with the owner's original screenshot (cool, dim
@@ -296,6 +303,48 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
   overlays blend in over their blend time (Rynn on the 680 stairs); pickups lie still (owner: no spin, no bob).
 - Still open: Julian's hands (left hand keyed 155° in all his 1.3 clips: data, not conversion; decision asked);
   680 not started by any logic node; scene leftovers from keys (see the handoff, section 4).
+
+## Wave 6, deep-parity marathon part 5 (22 Dec 2026): closing the open items; scene 1.1 pass
+Kept local, not pushed (owner: "cache the fixes and don't push immediately").
+- **F2 dismount press:** no engine path drops the press (edges clear only after a step has seen them, or on blur). The
+  playthrough flagged a press as ignored when the 0.9 s dismount (game time) took longer than 3 s of real time on a
+  throttled page. Check fixed: a press counts as ignored only if Arokh never starts dismounting.
+- **F3 block slide:** a blocked hit no longer pushes Rynn (no class field gives that push; her block clip has no step).
+  Unblocked hits keep their 4.2 m/s (still an estimate). Still open: a Wartok that keeps attacking presses Rynn back
+  about 0.085 m/s through body contact (check in the original whether characters push each other).
+- **A4 push speed:** Rynn's "Push Rollable" and "Push Slidable" clips move her root 0.0 m (measured), so they carry no
+  speed; the speed is in the executable. Not closable from the data (2.0 m/s stays an estimate).
+- **F4 weapon wear:** Initial/Total Durability Points and Chance Of Causing Heavy Hit (%) exported (verified). One
+  point per swing that lands (estimate: how much one strike wears is not in the data); at 0 the weapon breaks, leaves
+  the inventory, the strongest weapon left is taken up, toast "<weapon> broke". Saved (`weaponWear`). Club 30 points,
+  swords 100-150; the Atimar Blade has none and never breaks. Heavy hits: the reaction clip needs C3 (Gemini).
+- **Waypoint 1184:** the waving Wartok (`wartok_leather_13`) starts from waypoint 1183, "Move To When... Player Seen":
+  exported as `seenPath`. On first sight it runs there without attacking, holds 0.77 s at 1184, sends "Move to
+  WayPoint" to `wartok_leather_08` / `_09` (they come), then goes for Rynn. Tested live.
+- **Enemy ducking:** class Defense % (leather 50, plate 100), Defense Speed, Defense Attack % and Defend Radius (6 m)
+  exported. A Wartok that sees a swing coming within its Defend Radius, not attacking or flinching, ducks (its duck
+  clip, 1.24 s); a strike from the front passes over it; after it, Defense Attack % to strike back at once. Defense
+  Reduction % is 0 in both classes, so ducking is the only defence. Which swings it reacts to is an estimate. Live:
+  2 ducks in 23 swings against a plate Wartok that mostly attacked.
+- **A14:** closed. The 50-joint air-death clips are Arokh's (his skeleton has 50 joints, Rynn's 33; both exported for
+  him already). Rynn's class has only "Ground Death": her fall death plays it (2.1 s).
+- **Scene 1.1 / 1.3 (owner's reports and a pass against the video):**
+  - Finished one-off scene clips stayed applied at full weight under every later clip (three.js keeps a paused clip
+    in the mix): Rynn's `walk2ready` was half of her pose for the rest of 1.1, and her spinning fall at 55 s flipped
+    180 degrees a frame. Fixed: such clips give way like running ones.
+  - Speed 0 in the scene file is a held pose (10 clips in the Ruined Village scenes); it was read as speed 1, so Rynn's
+    kneel `1_3k` played through and she stood up beside Julian (owner). Fixed: held on its start frame.
+  - Rynn's fall `deathhsh01` drops her 1 m by vertical "accumulate"; the lying pose `1_1w` after it has its root at 0,
+    so she lay 0.9-1.2 m up in the air to the end of 1.1 (owner: "just flying"; video 2:00-2:02: she lies on the
+    ground). Fixed: the height a vertical-accumulate clip ends at carries into the next body clip, and the floor
+    guard places a fallen actor by its clip's lowest vertex. Measured: 0.01-0.04 m above the ground.
+  - Still open: Rynn's lunge `1handedsl` in 1.1 (40.5 s) keeps her key height over ground that drops 0.4 m (0.52 m
+    above it for 0.5 s); 1.1 Wartoks 0.5 m above open ground at 14.6 s (listed before as a possible missing prop);
+    her sword pose at 32.5 s looked lower than the video's (timing between the two not exact; recheck).
+- **Regression found by the owner, Gemini's area:** T-pose blend after every standing swing (see section 5 of
+  Part 2, prepared fix). Its trigger is the timing pass (swings timed by their exact clip length).
+- **Checks added:** `posewatch.js` (weight dips, unexplained pose jumps, and from the scene file alone: speed, stale
+  clips, float / sunk); TESTING.md rules: whole families, game files first, no engine edits during a browser test.
 
 ## Wave 6, deep-parity marathon part 4 (22 Dec 2026): Phases 3-4 and A12
 - **Enemy audit (0afe4a2):** Break Off Radius, Walk Speed, Max Turn Speed, Armor % now from the classes; one of the
