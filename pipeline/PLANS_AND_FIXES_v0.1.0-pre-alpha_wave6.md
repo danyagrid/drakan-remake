@@ -253,6 +253,15 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
 
 # Part 3. Fixes made (newest first)
 
+## Wave 6, Level 1 parity pass (22 Dec 2026; Ruined Village only; details in `HANDOFF_TO_GEMINI.md`)
+- 034d6b2: hidden temple stairs merged (shown by the crystal's toggler, lowered by their timer; verified in play).
+- 385daaf: loop-seam closing keys (exporter, all looping clips); enemy `acceleration` in balance.json (optional,
+  contract); scene actors start as their level object was placed (`visibleAtStart`: Delon visible from 0 s in 1.1);
+  scene clips start at their true time and credit the replaced clip's travel (no 30 vs 60 fps drift); channel
+  overlays blend in over their blend time (Rynn on the 680 stairs); pickups lie still (owner: no spin, no bob).
+- Still open: Julian's hands (left hand keyed 155° in all his 1.3 clips: data, not conversion; decision asked);
+  680 not started by any logic node; scene leftovers from keys (see the handoff, section 4).
+
 ## Ruined Village pass (22 Dec 2026; scope: Level 1 only; details in `HANDOFF_TO_GEMINI.md`)
 - 1df6a53 scene root motion modes (mesh / accumulate / ignore per axis), people lifted onto the floor when keyed under it.
 - b7c2abd clips repeat by the original header flag; higher-channel clips play only on that channel's joint subtree;
