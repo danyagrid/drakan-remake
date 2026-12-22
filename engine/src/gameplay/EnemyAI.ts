@@ -225,6 +225,7 @@ const WAYPOINT_REACHED = 0.7;
 /** The original's detector message "Move to WayPoint" (its message list: Off, On, Lock, Unlock, Play Sequence,
  * Blow Up, Triggered, Move to WayPoint, ...). */
 const MSG_MOVE_TO_WAYPOINT = 7;
+const MSG_GIB = 9;
 /** Patrol pace as a share of its chase speed when walking its waypoints. */
 const PATROL_WALK_SHARE = 0.42;
 
@@ -390,6 +391,12 @@ export class EnemyManager {
     if (this.dormant.has(id)) this.wokenByMessage.add(id);
     this.wake([id]);
     if (msg === MSG_MOVE_TO_WAYPOINT) this.takeMessagePath(id);
+    // Original message 9 "Gib" (8 "I'm Dead"): the script kills it outright, as the falling push tree does the
+    // sitting Wartok it lands on. The burst into pieces is not drawn yet; it plays its death.
+    if (msg === MSG_GIB) {
+      const e = this.enemiesById.get(id);
+      if (e && e.state !== 'dead') this.applyDamage(id, e.hp / Math.max(0.01, e.armorMultiplier) + 1, 'script', 0, 0);
+    }
   }
 
   /** Enemies woken by level messages, for the save. */

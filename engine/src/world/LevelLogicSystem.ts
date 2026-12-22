@@ -92,6 +92,28 @@ interface Timer {
   flip: boolean;
 }
 
+/** A building with "Push Over Mode" (Ruined Village's push tree): Rynn walks into it and it falls away from her. */
+interface PushTree {
+  ent: SpawnedEntity;
+  node: LogicNode | undefined;
+  whenPushed: number | null;
+  afterPushed: number | null;
+  sound: string | null;
+  /** -1 standing; else seconds since it started to fall. */
+  t: number;
+  dirX: number;
+  dirZ: number;
+  base: THREE.Quaternion;
+  leanFor: number;
+  /** Trunk centre (x, z) and half width near the ground, from the model's lowest 1.5 m. */
+  trunk: [number, number, number];
+}
+/** Seconds a pushed tree takes to reach the ground: from the level data, where the push starts a 1.65 s timer that
+ *  gibs the Wartok sitting where the tree lands (Ruined Village 464 -> timer 1219 -> 1211). The curve is ours. */
+const TREE_FALL_S = 1.65;
+/** Our estimate: how long Rynn walks into the trunk before it gives way. */
+const TREE_PUSH_S = 0.4;
+
 /** A push block (original class "Push Block", Push Mode 0): Rynn pushes it along one axis by walking into it. */
 interface Pushable {
   ent: SpawnedEntity;
@@ -160,6 +182,11 @@ export interface LogicHooks {
   hasKeyForLock(lockCode: number): string | null;
   toast(message: string): void;
   playSound(file: string): void;
+  /** A Triggered Sound object (Sound Effect class) got a message: play one of its files. `distance` is from Rynn to
+   *  the object (Location 0, at the effect site), or null for Location 1/2 (at the player / camera). */
+  playSoundObject?(file: string, distance: number | null): void;
+  /** A torch entity was shown or hidden: its light follows its flame. */
+  setTorchLit?(entityId: string, lit: boolean): void;
   /** A message reached an enemy (from a pickup, timer, waypoint...): it wakes, and "Move to WayPoint" moves it. */
   enemyMessage?(entityId: string, msg: number): void;
   /** A Fader (class 0x88) starts its cycle (seconds; hold -1 = until triggered again), or a held one is released. */
@@ -182,6 +209,8 @@ export interface LogicState {
   pushed?: Record<string, [number, number, number]>;
   /** Optional, newer saves: boulder centre and whether it still waits for its trigger. */
   boulders?: Record<string, [number, number, number, boolean]>;
+  /** Optional, newer saves: pushed-over trees and the way each fell (x, z). */
+  treesDown?: Record<string, [number, number]>;
 }
 
 /**
@@ -228,6 +257,7 @@ export class LevelLogicSystem {
   private counters = new Map<number, number>();
   private plates: Plate[] = [];
   private pushables: Pushable[] = [];
+  private trees: PushTree[] = [];
   private boulders: Boulder[] = [];
   private hazards: Hazard[] = [];
   private floors = new Map<string, Floor>();
@@ -235,6 +265,7 @@ export class LevelLogicSystem {
   private done = new Set<number>(); // detectors that fire once, used locks, collected keys
   private shown = new Set<string>();
   private hiddenIds = new Set<string>();
+  private readonly lastPlayer = new THREE.Vector3();
   private time = 0;
   private readonly _box = new THREE.Box3();
   private readonly _v = new THREE.Vector3();
@@ -331,6 +362,14 @@ export class LevelLogicSystem {
       }
     }
     for (const ent of spawned) {
+      const over = ent.def.params.pushOver as { whenPushed?: number | null; afterPushed?: number | null; hitGroundSound?: string | null } | undefined;
+      if (ent.def.type === 'prop_static' && over) {
+        this.trees.push({
+          ent, node: this.byEntity.get(ent.def.id), whenPushed: over.whenPushed ?? null, afterPushed: over.afterPushed ?? null,
+          sound: over.hitGroundSound ?? null, t: -1, dirX: 0, dirZ: 0, base: ent.root.quaternion.clone(), leanFor: 0,
+          trunk: this.trunkOf(ent.root),
+        });
+      }
       const push = ent.def.params.push as { friction?: number } | undefined;
       if (push && typeof push === 'object') {
         this.pushables.push({ ent, node: this.byEntity.get(ent.def.id), friction: Math.max(0.5, push.friction ?? 1), soundLeft: 0 });
@@ -352,7 +391,7 @@ export class LevelLogicSystem {
       });
     }
     for (const ent of spawned) {
-      if (ent.def.params.hidden === true && ent.def.type === 'prop_static') {
+      if (ent.def.params.hidden === true && (ent.def.type === 'prop_static' || ent.def.type === 'light_torch')) {
         this.setVisible(ent.def.id, false); // placed hidden: a visibility toggler shows it
       }
     }
@@ -373,6 +412,7 @@ export class LevelLogicSystem {
     this.counters.clear();
     this.plates.length = 0;
     this.pushables.length = 0;
+    this.trees.length = 0;
     this.boulders.length = 0;
     this.hazards.length = 0;
     this.floors.clear();
@@ -402,6 +442,16 @@ export class LevelLogicSystem {
     this.sendLinks(node, this.num(node, 'Trigger Message', MSG_ON), 0);
   }
 
+  /** Rynn used a lever. The original Switch class sends every link "Message to send when on" (default 1) when turned
+   *  on and "... when off" (default 0) when turned back: the gate and its turning wheel. False if no script knows it. */
+  onSwitch(entityId: string, on: boolean): boolean {
+    const node = this.byEntity.get(entityId);
+    if (!node || node.kind !== 'switch' || !node.links?.length) return false;
+    const msg = on ? this.num(node, 'Message to send when on', MSG_ON) : this.num(node, 'Message to send when off', MSG_OFF);
+    this.sendLinks(node, msg, 0);
+    return true;
+  }
+
   /** A key, crystal or other item Rynn picked up: the original sends its links an On. */
   onPickup(entityId: string): void {
     const node = this.byEntity.get(entityId);
@@ -414,6 +464,7 @@ export class LevelLogicSystem {
   /** moveDir: Rynn's wanted walking direction (unit or zero), for pushing blocks. */
   fixedUpdate(dt: number, player: THREE.Vector3 | null, grounded: boolean, moveDir: THREE.Vector3 | null = null, wantedSpeed = 0): void {
     this.time += dt;
+    if (player) this.lastPlayer.copy(player);
     for (const t of this.timers.values()) {
       if (!t.running || t.disabled || t.done) {
         continue;
@@ -439,6 +490,7 @@ export class LevelLogicSystem {
     if (player) {
       this.updateLocks(player);
       if (moveDir && grounded) this.updatePushables(dt, player, moveDir, wantedSpeed);
+      this.updateTrees(dt, player, grounded ? moveDir : null);
       this.updateBoulders(dt, player, moveDir ?? null);
       this.updatePlates(dt, player, grounded);
       this.updateHazards(dt, player);
@@ -474,12 +526,17 @@ export class LevelLogicSystem {
       floorsBroken: [...this.floors.values()].filter((f) => f.broken || f.timer > 0).map((f) => f.ent.def.id),
       pushed: Object.fromEntries(this.pushables.map((b) => [b.ent.def.id, b.ent.root.position.toArray() as [number, number, number]])),
       boulders: Object.fromEntries(this.boulders.map((b) => [b.ent.def.id, [b.center.x, b.center.y, b.center.z, b.waiting] as [number, number, number, boolean]])),
+      treesDown: Object.fromEntries(this.trees.filter((t) => t.t >= 0).map((t) => [t.ent.def.id, [t.dirX, t.dirZ] as [number, number]])),
     };
   }
 
   applyState(state: Partial<LogicState> | undefined): void {
     if (!state) {
       return;
+    }
+    for (const tr of this.trees) {
+      const down = state.treesDown?.[tr.ent.def.id];
+      if (down) this.fellTree(tr, down[0], down[1], false);
     }
     for (const id of state.enabled ?? []) this.enabled.set(id, true);
     for (const id of state.disabled ?? []) this.enabled.set(id, false);
@@ -648,6 +705,24 @@ export class LevelLogicSystem {
       case 'fader':
         this.startFader(node, msg);
         break;
+      case 'sound': {
+        // Original Sound Effect class (OpenDrakan SoundEffect, documentation): Play Mode 3 "Triggered" and 4 "Looping
+        // and Triggered" play one random sound of the object on any message; Location 0 at the object, 1 at the
+        // player, 2 at the camera. A missing field is the class default (these Triggered Sound objects: 3, 0).
+        const mode = this.num(node, 'Play Mode', 3);
+        if (mode !== 3 && mode !== 4) break;
+        const list = this.field(node, 'Sounds');
+        const files = Array.isArray(list)
+          ? list.map((x) => (x as { sound?: string } | null)?.sound).filter((f): f is string => typeof f === 'string' && f.length > 0)
+          : [];
+        if (!files.length) break;
+        const file = files[Math.floor(Math.random() * files.length)];
+        const at = this.num(node, 'Location', 0) === 0;
+        const p = node.position;
+        const dist = at ? Math.hypot(p[0] - this.lastPlayer.x, p[1] - this.lastPlayer.y, p[2] - this.lastPlayer.z) : null;
+        this.hooks.playSoundObject?.(file, dist);
+        break;
+      }
       default:
         break;
     }
@@ -848,6 +923,72 @@ export class LevelLogicSystem {
    * (PUSH_VELOCITY_SCALE, confirmed in binary). It stops at walls, other objects and edges (it never drops off a ledge: inferred, the
    * original's behaviour at an edge is not known). Its collision moves with it.
    */
+  private updateTrees(dt: number, player: THREE.Vector3, moveDir: THREE.Vector3 | null): void {
+    for (const tr of this.trees) {
+      if (tr.t < 0) {
+        const at = tr.ent.root.position;
+        const dx = tr.trunk[0] - player.x, dz = tr.trunk[1] - player.z, d = Math.hypot(dx, dz);
+        // Walking into the trunk: against it and heading at it.
+        const pushing = !!moveDir && moveDir.lengthSq() > 0.25 && d < tr.trunk[2] + RYNN_RADIUS + 0.35 && d > 1e-3
+          && Math.abs(player.y - at.y) < 1.5 && (moveDir.x * dx + moveDir.z * dz) / d > 0.6;
+        tr.leanFor = pushing ? tr.leanFor + dt : 0;
+        if (tr.leanFor >= TREE_PUSH_S) this.fellTree(tr, dx / d, dz / d, true);
+        continue;
+      }
+      if (tr.t >= TREE_FALL_S) continue;
+      tr.t = Math.min(TREE_FALL_S, tr.t + dt);
+      this.poseTree(tr);
+      if (tr.t >= TREE_FALL_S) {
+        tr.ent.root.updateMatrixWorld(true);
+        if (tr.ent.def.params.collidable === true) this.collisionWorld.addChunk(`prop_${tr.ent.def.id}`, tr.ent.root);
+        if (tr.sound) this.hooks.playSound(tr.sound);
+        if (tr.node && tr.afterPushed !== null) this.sendLinks(tr.node, tr.afterPushed, 0);
+      }
+    }
+  }
+
+  private trunkOf(root: THREE.Object3D): [number, number, number] {
+    root.updateMatrixWorld(true);
+    const baseY = root.position.y;
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    const v = new THREE.Vector3();
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      const pos = mesh.isMesh ? (mesh.geometry.attributes.position as THREE.BufferAttribute | undefined) : undefined;
+      if (!pos) return;
+      for (let i = 0; i < pos.count; i += 1) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+        if (v.y > baseY + 1.5) continue;
+        minX = Math.min(minX, v.x); maxX = Math.max(maxX, v.x); minZ = Math.min(minZ, v.z); maxZ = Math.max(maxZ, v.z);
+      }
+    });
+    if (!Number.isFinite(minX)) return [root.position.x, root.position.z, 0.4];
+    return [(minX + maxX) / 2, (minZ + maxZ) / 2, Math.max(maxX - minX, maxZ - minZ) / 2];
+  }
+
+  private fellTree(tr: PushTree, dirX: number, dirZ: number, live: boolean): void {
+    tr.dirX = dirX;
+    tr.dirZ = dirZ;
+    tr.t = live ? 0 : TREE_FALL_S;
+    this.collisionWorld.removeChunk(`prop_${tr.ent.def.id}`);
+    if (!live) {
+      this.poseTree(tr);
+      tr.ent.root.updateMatrixWorld(true);
+      if (tr.ent.def.params.collidable === true) this.collisionWorld.addChunk(`prop_${tr.ent.def.id}`, tr.ent.root);
+      return;
+    }
+    if (tr.node && tr.whenPushed !== null) this.sendLinks(tr.node, tr.whenPushed, 0);
+  }
+
+  /** Turns the tree about its foot, away from where it was pushed: accelerating like a falling pole. */
+  private poseTree(tr: PushTree): void {
+    const k = tr.t / TREE_FALL_S;
+    const angle = (Math.PI / 2) * k * k;
+    this._dir.set(tr.dirZ, 0, -tr.dirX); // up x fall direction
+    const q = new THREE.Quaternion().setFromAxisAngle(this._dir, angle);
+    tr.ent.root.quaternion.copy(q.multiply(tr.base));
+  }
+
   private updatePushables(dt: number, player: THREE.Vector3, moveDir: THREE.Vector3, wantedSpeed: number): void {
     if (moveDir.lengthSq() < 0.25) return;
     for (const b of this.pushables) {
@@ -1112,6 +1253,7 @@ export class LevelLogicSystem {
     const ent = this.entities.get(entityId);
     if (!ent) return;
     ent.root.visible = visible;
+    if (ent.def.type === 'light_torch') this.hooks.setTorchLit?.(entityId, visible);
     if (visible) {
       this.hiddenIds.delete(entityId);
       this.shown.add(entityId);

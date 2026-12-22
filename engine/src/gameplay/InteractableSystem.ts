@@ -164,6 +164,8 @@ export class InteractableSystem {
   private readonly destructibles: DestructibleRecord[] = [];
   private readonly triggers: TriggerRecord[] = [];
   private triggerGate: ((triggerId: string) => boolean) | null = null;
+  /** Level scripts that take over a lever (the original Switch sends its links a message); true = handled there. */
+  private switchHandler: ((leverId: string, on: boolean) => boolean) | null = null;
   private readonly customInteractables: CustomInteractable[] = [];
 
   private readonly debrisGroup = new THREE.Group();
@@ -675,6 +677,10 @@ export class InteractableSystem {
   }
 
   /** Asked before a trigger fires (LevelLogicSystem: a detector its scripts switched off stays quiet). */
+  setSwitchHandler(handler: ((leverId: string, on: boolean) => boolean) | null): void {
+    this.switchHandler = handler;
+  }
+
   setTriggerGate(gate: ((triggerId: string) => boolean) | null): void {
     this.triggerGate = gate;
   }
@@ -972,6 +978,9 @@ export class InteractableSystem {
         active: lever.active,
       });
 
+      if (this.switchHandler?.(lever.id, lever.active)) {
+        return;
+      }
       if (lever.targetId) {
         this.setDoorOpen(lever.targetId, lever.active, true);
       }

@@ -3,6 +3,8 @@ import type { LevelLighting, TorchLightSpec } from '../core/types';
 import type { QualityConfig } from './QualityManager';
 
 interface ManagedTorch {
+  id: string;
+  enabled: boolean;
   light: THREE.PointLight;
   baseIntensity: number;
   flicker: boolean;
@@ -169,12 +171,14 @@ export class RendererManager {
       const light = new THREE.PointLight(spec.color, scaledIntensity, spec.distance, 1.2);
       light.position.set(spec.position[0], spec.position[1], spec.position[2]);
       light.castShadow = this.currentQuality.torchCastShadow;
-      light.visible = i < this.currentQuality.maxTorches;
+      light.visible = spec.enabled !== false && i < this.currentQuality.maxTorches;
       this.torchGroup.add(light);
 
       // Deterministic phase derived from index + coordinates to keep flicker organic without Math.random in hot loop.
       const phase = i * 1.93 + spec.position[0] * 0.37 + spec.position[2] * 0.21;
       this.torches.push({
+        id: spec.id,
+        enabled: spec.enabled !== false,
         light,
         baseIntensity: scaledIntensity,
         flicker: spec.flicker,
@@ -182,6 +186,16 @@ export class RendererManager {
       });
       this.torchDistSq.push(0);
       this.torchOrder.push(i);
+    }
+  }
+
+  /** A scripted torch is lit or put out (a visibility toggler showing or hiding its flame). */
+  setTorchEnabled(id: string, enabled: boolean): void {
+    for (const entry of this.torches) {
+      if (entry.id === id) {
+        entry.enabled = enabled;
+        if (!enabled) entry.light.visible = false;
+      }
     }
   }
 
@@ -234,7 +248,7 @@ export class RendererManager {
     for (let i = 0; i < count; i += 1) {
       const idx = this.torchOrder[i];
       const entry = this.torches[idx];
-      const visible = i < maxTorches && this.torchDistSq[idx] <= torchCullDistSq;
+      const visible = entry.enabled && i < maxTorches && this.torchDistSq[idx] <= torchCullDistSq;
       entry.light.visible = visible;
       if (!visible || !entry.flicker) {
         continue;
@@ -382,7 +396,7 @@ export class RendererManager {
     for (let i = 0; i < this.torches.length; i += 1) {
       const entry = this.torches[i];
       entry.light.castShadow = config.torchCastShadow;
-      entry.light.visible = i < config.maxTorches;
+      entry.light.visible = entry.enabled && i < config.maxTorches;
     }
 
     this.camera.far = config.cameraFar;

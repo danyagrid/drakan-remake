@@ -262,6 +262,8 @@ export interface TorchLightSpec {
   intensity: number;
   distance: number;
   flicker: boolean;
+  /** Optional: false = placed hidden (a visibility toggler lights it later). */
+  enabled?: boolean;
 }
 
 export interface InteractPromptState {

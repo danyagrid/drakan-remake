@@ -268,10 +268,18 @@ export class Engine {
       },
       toast: (message) => this.hud.showToast(message, 2.5),
       playSound: (file) => this.audioManager.playVoice(file, 0.8),
+      // Script-triggered sound objects: Rynn's spoken hints, rock slides, rope creaks. At the object: fades with distance
+      // (our estimate: full to 3 m, silent past 32 m; the original's 3D falloff is not traced).
+      setTorchLit: (id, lit) => this.rendererManager.setTorchEnabled(id, lit),
+      playSoundObject: (file, distance) => {
+        const v = distance === null ? 1 : distance <= 3 ? 0.9 : distance >= 32 ? 0 : 0.9 * (3 / distance);
+        if (v > 0.02) this.audioManager.playFile(file, v);
+      },
       enemyMessage: (id, msg) => this.enemyManager.receiveMessage(id, msg),
       fade: (spec) => (spec === 'release' ? this.screenFader.release() : this.screenFader.start(spec)),
     });
     this.interactableSystem.setTriggerGate((id) => this.levelLogic.isTriggerEnabled(id));
+    this.interactableSystem.setSwitchHandler((id, on) => this.levelLogic.onSwitch(id, on));
     // Scripted waypoints (a Wartok waving others over, pounding a boulder loose) send their messages into the logic.
     this.enemyManager.setWaypointEventHandler((targets, msg) => this.levelLogic.deliver(targets, msg));
 
@@ -966,7 +974,6 @@ export class Engine {
               this.hud.showToast(`${formatItemName(String(targetLevel))} is not part of this build`, 3);
               return;
             }
-            this.hud.showToast(`Entering ${formatItemName(String(targetLevel))}`, 3);
             const back = this.levelReturnsHere(String(targetLevel));
             if (this.activeLevelId && !back) {
               this.saves.markFinished(this.activeLevelId);
@@ -999,27 +1006,21 @@ export class Engine {
         }
       }),
       this.eventBus.on('player:healed', ({ amount, source }) => {
-        if (amount > 0) {
-          this.hud.showToast(`${source}: +${Math.round(amount)} HP`);
-        }
+        void amount; void source; // the original shows no text for healing: the health orb shows it
       }),
       this.eventBus.on('player:died', () => {
         const clipDur = this.animationSystem.getClipDuration('player', 'death');
         this.deathOverlayTimer =
           clipDur !== null && clipDur > 0.2 ? Math.min(3.0, Math.max(1.2, clipDur)) : 1.5;
       }),
-      this.eventBus.on('door:locked', ({ requiresKey }) => {
-        if (requiresKey) {
-          this.hud.showToast(`Locked — requires ${formatItemName(requiresKey)}`, 2.0);
-        } else {
-          this.hud.showToast('Locked — find a lever to open', 2.0);
+      // The original shows no text for doors and levers (no such string in any original file): a locked door has
+      // Rynn say her "It's locked" line where its class gives one (Door field "Rynn's 'It's Locked Sound'").
+      this.eventBus.on('door:locked', ({ doorId }) => {
+        const def = this.worldManager.getSpawnedEntities().find((s) => s.def.id === doorId)?.def;
+        const lines = def?.params.lockedSounds;
+        if (Array.isArray(lines) && lines.length) {
+          this.audioManager.playVoice(String(lines[Math.floor(Math.random() * lines.length)]), 1);
         }
-      }),
-      this.eventBus.on('door:opened', ({ doorId }) => {
-        this.hud.showToast(this.interactableSystem.isGate(doorId) ? 'Gate opened' : 'Door opened');
-      }),
-      this.eventBus.on('lever:toggled', ({ active }) => {
-        this.hud.showToast(active ? 'Lever activated' : 'Lever reset');
       }),
       this.eventBus.on('audio:muted', ({ muted }) => {
         this.hud.setMuted(muted);

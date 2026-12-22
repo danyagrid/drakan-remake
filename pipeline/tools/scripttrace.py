@@ -24,9 +24,11 @@ from collections import Counter, defaultdict
 # Kinds engine/src/world/LevelLogicSystem.ts receive() acts on, and whether it needs an entity to act on.
 HANDLED = {"fire": False, "detector": False, "timer": False, "counter": False, "mover": True, "door": True,
            "visibility_toggler": False, "cutscene_player": False, "pressure_plate": False, "enemy_orc": True,
-           "enemy_scavenger": True, "enemy_spider": True, "pushable": False, "breakable_floor": True, "fader": False}
+           "enemy_scavenger": True, "enemy_spider": True, "pushable": False, "breakable_floor": True, "fader": False,
+           "sound": False}
 # Targets of a visibility toggler need an entity (or a hidden node the engine spawns).
-STARTS = {"detector", "pressure_plate", "switch", "lock", "key", "crystal", "timer", "potion", "weapon", "armor"}
+STARTS = {"detector", "pressure_plate", "switch", "lock", "key", "crystal", "elemental_crystal", "timer", "potion", "weapon",
+          "armor"}
 
 
 def main():
@@ -85,6 +87,12 @@ def main():
     for key, pairs in sorted(bad.items()):
         lines.append("%s -> %s (%s): %s" % (key[0], key[1], key[2], " ".join("%d->%d" % p for p in pairs[:40])
                                             + (" ..." if len(pairs) > 40 else "")))
+    # Sources the player sets off (triggers, pickups, levers) but the exporter left without an engine object: their
+    # links never fire, and they show nowhere above (method 19gg). Locks are run by the logic itself (key nearby).
+    dead = [n for n in nodes.values() if n["kind"] in STARTS - {"timer", "lock"} and n.get("links") and "entity" not in n]
+    lines += ["", "# player-started sources with links but no engine object (never fire): %d" % len(dead)]
+    for n in sorted(dead, key=lambda n: n["id"]):
+        lines.append("%5d %-18s %-22s links %s" % (n["id"], n["kind"], n.get("class", "")[:22], n["links"][:6]))
     lines += ["", "# starts whose chains reach such a link (start id kind position: [via -> target kind])"]
     for sid, hits in sorted(reach_bad.items()):
         s = nodes[sid]

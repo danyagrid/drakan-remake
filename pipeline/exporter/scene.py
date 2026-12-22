@@ -237,6 +237,8 @@ def is_machine(ex, item):
         # outer shells are hidden once Rynn is inside, interiors shown). Baked, the scripts could not reach them.
         # Hidden means no collision either, as in the original.
         return True
+    if cls.rfl == 0x11 and f.get("Push Over Mode"):
+        return True  # a tree Rynn pushes over (Ruined Village's "push tree" by the orc camp)
     if cls.rfl == 0x10 and f.get("Push Mode") == 0:
         return True  # a push block (the temple statue): pushed as a whole, not rolled like a boulder
     if cls.rfl == 0x10 and f.get("Push Mode") == 1:
@@ -254,6 +256,16 @@ def machine_params(ex, item):
     if cls.rfl == 0x10:
         # Original class fields; the push speed and the rest rules are the engine's (no original reference for them).
         return {"collidable": True, "push": {"friction": f.get("Friction", 1.0), "detectOthers": bool(f.get("Detect Other Pushables", 1))}}
+    if cls.rfl == 0x11 and f.get("Push Over Mode"):
+        # Original Building fields: pushed over, it sends "Message To Send When Pushed" as it starts to fall and
+        # "Message to Send After Pushed" once down, and plays its hit-ground sound. How long the fall takes is ours.
+        db = ex.dbs[o.cls[1]]
+        snd = f.get("Hit Ground Sound")
+        return {"collidable": True, "pushOver": {
+            "mode": f["Push Over Mode"],
+            "whenPushed": f.get("Message To Send When Pushed", 0) if f.get("Send Message When Pushed?", 1) else None,
+            "afterPushed": f.get("Message to Send After Pushed", 0) if f.get("Send Message After Pushed?", 1) else None,
+            "hitGroundSound": ex.shared.sound(db, snd) if snd and snd[0] else None}}
     if cls.rfl == 0x11:
         p = {"collidable": not NOT_SOLID.search(cls.name)}
         if not o.flags & srsc.OBJ_VISIBLE:

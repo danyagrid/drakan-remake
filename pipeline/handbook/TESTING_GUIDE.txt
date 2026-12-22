@@ -207,6 +207,18 @@ PART 1. RULES (all owner decisions, 21-22 Dec 2026)
        route is re-checked against the confirmed one and kept only if the game files confirm it on its own.
        Example: Lair approach, Ruined Village: I tuned landing and sliding to the brick-floor rim drop, while
        Pt.02 (1096-1124) shows Rynn running down cave corridors to the lair floor.
+19gg. Script audit covers both ends of every link (22 Dec 2026), universal, adds to 19aa: a script works only
+       if (1) the source object exists in the engine and fires the way its class says (a trigger, a pickup, a
+       lever, a push), (2) the target object exists (an entity, not baked or left out), and (3) the target's
+       class acts on the message. Run `pipeline/tools/scripttrace.py` on the export and read every "unhandled"
+       and "no_entity" line, then also list the source classes the exporter skips (filters such as
+       `cls.name != ...`, `visible and ...`): a skipped source never shows as a gap. Read each message number by
+       its original name (OpenDrakan Message enum: 0 Off, 1 On, 2 Lock, 3 Unlock, 4 Play Sequence, 5 Blow Up,
+       6 Triggered, 7 Move To Waypoint, 8 I'm Dead, 9 Gib) before deciding what the target does, and read the
+       timers between (a 1.65 s timer from a push to a Gib tells how long the fall takes). Test each fixed chain
+       from its real start in the engine (walk in, pick up, pull, push), not by sending the message.
+       Example: Ruined Village's 39 Sound Triggers were filtered out of the export, so none of Rynn's spoken hints
+       played, and the trace tool, reading only exported links, did not show it.
 20. Cheats only when a step needs them (&god, &cheats); the default run is without.
 21. Walkthroughs: a normal walkthrough may run at a faster game speed to save time (real input, real walking).
     At the end, play it as a real player who knows where to go, at normal speed, with no cheats.

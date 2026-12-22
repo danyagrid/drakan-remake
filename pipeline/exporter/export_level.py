@@ -589,6 +589,11 @@ class Exporter:
                     add(item, "zone_portal", portal, "exit_" + slug(target[:-4]), False)
             elif scene.is_machine(self, item):
                 add(item, "prop_static", scene.machine_params(self, item))
+            elif cls.rfl == 0x5B and visible and model:
+                # Elemental crystals (Fire Crystal...): an inventory item; taking it sends its links an On (the Ruined
+                # Village one wakes a hidden scavenger). Using the crystal is not implemented yet.
+                add(item, "pickup_key", {"keyId": slug(cls.name), "label": display(f.get("DisplayName") or cls.name),
+                                         "quantity": f.get("Quantity", 1)})
             elif cls.rfl == CRYSTAL and visible and model and (o.links or self.incoming[o.index]):
                 # A crystal that scripts react to (the temple's Heron's Soul Crystal: taking it drops the ring floor and
                 # starts the lift) is picked up, not baked into the scenery.
@@ -627,14 +632,21 @@ class Exporter:
                 if not slides:
                     sign = 1 if f.get("Open Direction") else -1
                     p["openAngle"] = round(sign * f["Opened Rotation Angle"], 4)
+                said = [x for x in (self.shared.sound(self.dbs[o.cls[1]], r) for r in f.get("Rynn's 'It's Locked Sound'") or []) if x]
+                if said:
+                    p["lockedSounds"] = said  # Rynn's "It's locked" line (the original shows no text)
                 add(item, "door", p, "gate_iron" if slides else None)
             elif cls.rfl == SWITCH and cls.name.startswith("Switch"):
                 add(item, "lever", {"targetId": None, "requiresKey": None}, "lever")
-            elif cls.rfl in (DETECTOR, PLATE) and cls.name != "Sound Trigger":
+            elif cls.rfl in (DETECTOR, PLATE):
+                # Sound Triggers too: they start the level's scripted sounds (Rynn's spoken hints, rock slides).
                 size = max((abs(v[a]) * o.scale[a] for v in model.verts for a in (0, 2)), default=0.5) if model else 0.5
                 if cls.rfl == PLATE:
                     size = 0.2
-                add(item, "trigger", {"radius": m(size), "event": slug(cls.name)}, "trigger_" + slug(cls.name), False)
+                tp = {"radius": m(size), "event": slug(cls.name)}
+                if cls.rfl == DETECTOR and not f.get("Detect Only Once?", 1):
+                    tp["once"] = False  # original "Detect Only Once?" 0: fires again each time she comes back in
+                add(item, "trigger", tp, "trigger_" + slug(cls.name), False)
                 if cls.rfl == DETECTOR and model and model.verts:
                     # The original detects inside the detector's own model; the circle above is only the fallback for
                     # engines without boxes. Box in the model's frame, turned with the object: centre, half sizes and
@@ -665,13 +677,15 @@ class Exporter:
                     add(item, "prop_destructible", p)
                 else:
                     self.dropped["hidden breakables"] += 1
-            elif cls.rfl in (FLAME, FIRE) and visible and ("flame" in cls.name.lower()):
+            elif cls.rfl in (FLAME, FIRE) and (visible or self.incoming[o.index]) and ("flame" in cls.name.lower()):
                 near = min(lights, key=lambda l: math.dist(l[0], o.pos), default=None)
                 color, reach = 0xFF9944, 3.0
                 if near and math.dist(near[0], o.pos) < 1.0:
                     color, reach = near[1]["Color"] & 0xFFFFFF, near[1]["Radius (lu)"]
                 add(item, "light_torch", {"color": "#%06x" % color, "intensity": 2.2, "distance": m(reach), "flicker": True},
                     "torch_flame", False)
+                if not visible:  # placed hidden; a visibility toggler lights it
+                    ents[-1][1]["params"]["hidden"] = True
 
         # Flames without a model of their own (the burning roofs' "Burning Flame (Wide)") borrow the flame model that is
         # drawn closest to its origin, so they burn where they are placed, not 2.5 m above them like the torch's.

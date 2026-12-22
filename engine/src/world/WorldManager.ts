@@ -425,6 +425,7 @@ export class WorldManager {
           intensity,
           distance,
           flicker,
+          enabled: entity.params.hidden !== true,
         });
       }
 

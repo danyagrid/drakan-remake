@@ -351,6 +351,24 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
   highest corner: water hanging in the air in Wartok's cave).
 - Lair: falling Rynn lands and slides on steep ground within the original's 105 wu (0x10062f14-0x10062fa7).
 
+## Wave 6, Level 1 script audit (22 Dec 2026, local; `pipeline/tools/scripttrace.py`)
+- **Sound triggers:** the 39 "Sound Trigger" detectors were never exported, so no scripted sound played (Rynn's four
+  spoken hints, rock slides, rope creaks). Now triggers; the Sound Effect class plays on any message in Play Mode 3/4
+  (OpenDrakan SoundEffect, documentation), at the object or at the player/camera (Location). Falloff is ours.
+- **Detect Only Once? 0** detectors fire again each time she re-enters (the engine fired every trigger once).
+- **Levers:** the original Switch sends every link "Message to send when on/off": the wheel next to each gate now
+  turns with it (the lever only opened the gate before).
+- **Scripted torches:** flames placed hidden and lit by a visibility toggler are exported; their light follows.
+- **Fire Crystal:** exported as a pickup; taking it wakes the hidden scavenger as in the original (using it: open).
+- **Push tree** (orc camp): Building "Push Over Mode" 5. Rynn walks into the trunk, it falls away from her in
+  1.65 s (the level's own timer for the Wartok it lands on), sends When/After Pushed, plays its hit-ground sound.
+- **Message 9 "Gib"** (OpenDrakan Message enum) kills the enemy (no gib pieces drawn yet).
+- Open, not confirmed yet: detector "One Way?" (5 detectors; OpenDrakan does not read it, binary not found yet; the
+  doors involved can be reopened, so no trap); push-over direction for Mode 5 (ours: away from Rynn) and whether
+  the fallen tree can be walked on; Dynamic Light on/off (temple ring, 6 links); map markers (no map screen);
+  Land Morph at the Wartok exit; the hidden "Meat" switch; Arokh's Fireball Power Up in the lair (Arokh has fire
+  from the start in ours); the made-up "Lever activated / Door opened" toasts (to check against the original).
+
 ## Wave 6, deep-parity marathon part 7 (22 Dec 2026): scene floor at any frame rate, slope creep, wall leaks (local)
 - **Checkers made deterministic:** `stutter.js` and `baseline.js` pause the game's own loop while they drive a scene
   (it had advanced the scene while the checker waited, so flags moved between passes). Two passes now agree exactly.
