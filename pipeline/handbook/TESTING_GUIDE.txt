@@ -137,7 +137,8 @@ stutter.js       Small hitches the scene checker misses. __stutterCheck(level, i
                  frame times and per-frame pixel change (repeated frames, long frames, picture jumps). The skate
                  detector is noisy on root-motion clips: read it per actor. Judge fpsdiff only on a SECOND full pass
                  in the same order (the first pass after a reload is noisy), against a baseline measured the same way.
-                 It keeps the previous result when a scene does not play: use the return value.
+                 It keeps the previous result when a scene does not play: use the return value. It pauses the game's
+                 own loop while it drives a scene (since Wave 6 part 7), so two passes agree exactly; baseline.js too.
 baseline.js      "Did anything change that I did not mean to change?" __sceneTrace(level, id, {save: 'ref'}) records
                  one line per actor every 0.25 s (position, lowest skin point, visible, clip and time) at fixed 1/60 s
                  steps; {compare: 'ref'} lists samples that differ; {fps: 30, compare, tol: 10} checks frame-rate
@@ -161,14 +162,21 @@ behaviour.js     Rynn's controls with real mouse and key events: __behav(). Bloc
                  block while walking, attack standing (moved 0 m) and walking (upper-body overlay), block then
                  attack, weapon switching (wheel, [ ], V), switch while blocking, jump height (1.34 m).
 enemy.js         One enemy next to Rynn: __enemyTest(i). Flags a run clip at ~0 speed, speed without a moving clip,
-                 distance 0 (inside Rynn), floating.
+                 distance 0 (inside Rynn), floating. __blockDrift(i, seconds): Rynn holds block in front of enemy i
+                 (sorted by id) with god mode lifted for the test; returns drift, drift per second, every hit and
+                 whether it was blocked. A drift with 0 hits is the ground, not the enemy (F3 was slope creep).
+leak.js          Wall leaks (A15): __leakScan({spots, angles, seconds, seed, near, radius}) puts Rynn on floor spots
+                 next to walls and walks her in with the real W key at several angles; every frame-to-frame step of
+                 Rynn and of creatures within 30 m is cast at knee and chest height; a hit inside a step is a crossing.
+                 Poll window.__leakDone; result window.__leakOut {walks, steps, leaks}. Wave 6: 295 walks, 0.
 collide.js       Walks Rynn with the real W key at doors and solid props: __collideTest(n); poll window.__collideOut.
                  She must stop at the surface, never end inside the box. Pushables are judged at their current box.
 animtiming.js    Every clip the game plays vs its recorded length: __animTimingSweep() (or Start / play / Report).
                  No clip may play more than 10 % faster or slower than recorded, none cut off. Run once with &god and
                  once without.
 playthrough_l1.js  Ruined Village from New Game to the level exit through the real systems, stages A-E:
-                 __playthroughL1({fastScenes: true}) on &cheats&bgtick (or {from: 'E'}); poll window.__pt and
+                 __playthroughL1({fastScenes: true}) on &cheats&bgtick WITHOUT &god (the death-zone step needs
+                 damage) (or {from: 'E'}); poll window.__pt and
                  window.__ptDone. It measures game steps per second first and refuses to judge below 20. Movement
                  shortcut: Rynn is placed next to each target; every action uses normal input and systems.
                  Stages: A scenes and start state; B weapon, barrel, Wartok and Scavenger melee, potion, potion in a
@@ -375,6 +383,8 @@ PART 9. METHODS FOUND SO FAR, AND THE BUG THAT TAUGHT EACH
   inside barrels offered.
 - Pop-in scan from trigger outlines: enemies appearing in sight.
 - playthrough_l1.js: the save/load checkpoint bug (dying right after a load restarted the level).
+- Deterministic stutter/baseline (paused game loop): A16 one-frame pops at 60 fps (Rynn in 1.1, Heuge Y3 in 1.2a).
+- __blockDrift with 0 hits: F3 slope creep. leak.js: A15 (0 crossings in 295 walks).
 Gaps not covered yet: enemies against walls, doors and props; physics objects (barrels, debris); level switches
 beyond Level 1; water, swimming, drowning; flight and Arokh collisions; ladders after the latest fixes; touch
 controls; timing at low frame rates (phone); the 32 scenes without a camera of their own.
@@ -392,3 +402,10 @@ PART 10. KNOWN TRAPS (each cost a run once)
 - The scene checker's ground ray is fooled by roofs, eaves and house interiors.
 - Engine name matching: an exported clip named "crouch_guard" was used as the block (matches "guard"); the
   exporter now refuses such names.
+- A checker that waits for a scene while the game loop runs lets the scene advance: flags move between passes.
+  Pause the loop (e.setPaused(true)) while the checker drives the scene; unpause after.
+- Screenshots taken while the game loop is paused can come out black. Check with a direct render and a pixel
+  readback (renderer.render + gl.readPixels) before calling a shot black.
+- posewatch "onCamera" means inside the view; it does not test whether terrain hides the actor. For a flag that
+  matters, cast a ray from the scene camera to the actor against the drawn terrain.
+- The playthrough on a page with &god fails the death-zone step (no damage).

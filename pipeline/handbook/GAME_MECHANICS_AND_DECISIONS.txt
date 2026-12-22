@@ -82,6 +82,10 @@ B13. Using things (E). REMAKE: a lever or pickup needs a clear line from Rynn's 
     treated as a bug (whether the original checks walls is unknown).
 B14. Pickups lie still (no spin, no bob). WHY: owner, 22 Dec 2026, "as in the original".
 B15. Ladders: grab at an angle, climb up onto the ledge and back down; W from the ledge climbs down.
+B16. Standing on slopes. REMAKE (engine/src/world/CollisionWorld.ts): ground up to 53 degrees (normal y 0.6) is
+    walkable; on it the capsule is pushed straight up out of the ground, so anyone standing still stays put on any
+    walkable slope. WHY: pushed out along the slope's normal, she crept downhill 0.08 m/s (Wave 6 part 7, F3). The
+    original's rule is not known (not measured in the original or its video).
 
 
 PART C. ENEMIES (engine/src/gameplay/EnemyAI.ts)
@@ -117,8 +121,9 @@ C10. Scripted waypoints: a walker stops, plays the waypoint's clip and sends its
     starting a timer, pounding a boulder loose). "Player Seen" chains run first on first sight.
 C11. Death: death clip, body stays, "Death Items Discarded" dropped. Enemies placed with Initial Health <= 0 start
     dead. No floating health bars (the original shows none); hp kept for a possible HUD target bar.
-C12. Body contact: a Wartok that keeps attacking presses Rynn back about 0.085 m/s through contact (open: does the
-    original let characters push each other?).
+C12. Body contact: no push. The 0.085 m/s "press back" seen next to attacking Wartoks was slope creep in the
+    capsule (Wave 6 part 7: 0.08 m/s with no enemy and no hit on a 14 degree slope); fixed, see the standing rule
+    under Rynn's movement (walkable ground pushes the capsule straight up).
 
 
 PART D. AROKH AND FLIGHT (engine/src/modes/flight/)
@@ -171,6 +176,9 @@ F3. Floor contact is ours (the original's keys hold no resting rule): grounded b
     bodies only move down, key-walkers follow the terrain (at most 4 m off their keys), travelling actors follow the
     ground from their feet; a cut key starts the floor height fresh; actor cut keys within 0.1 s of a camera cut
     take the camera cut's time.
+    A drop onto lower ground is taken at once up to 2 m at every frame rate; a climb at once only up to 60 m/s x
+    frame time, otherwise eased (Wave 6 part 7, A16: the old per-frame limit made 60 fps show bodies in the air for
+    a frame where 30 fps did not).
 F4. Input is locked during scenes; Esc or Space skips; New Game always plays the opening.
 F5. Captions: speech only (an addition; the original shows no subtitles). Sound effects are never captioned.
 F6. Kept as the original data has them (judged authentic): one-frame limb snaps with blend 0 and cut keys (A8),

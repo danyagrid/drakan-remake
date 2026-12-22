@@ -422,7 +422,7 @@ export class ScenePlayer {
           // original never stands a body below the floor; measured from the live pose, the rise follows the blend.
           else if (gap < 0 && gap > -MAX_LIFT && !DOWN.test(a.body.getClip().name)) want = -gap;
           // Follows the pose directly (it changes smoothly with the clip): easing would let the body sink first.
-          if (a.liftSet && Math.abs(want - a.lift) <= TRAVEL_FOLLOW_MAX * dt) {
+          if (a.liftSet && followsAtOnce(want - a.lift, dt)) {
             a.lift = want;
             a.root.position.y += a.lift;
             return;
@@ -478,7 +478,7 @@ export class ScenePlayer {
     // The first frame takes the lift at once; later changes ease in, so a clip change never pops the body up or down.
     // While travelling over terrain the feet follow the ground exactly (small, continuous changes); only a larger jump
     // (the travel just started, or a ledge) eases in.
-    if (travel && a.liftSet && Math.abs(want - a.lift) <= TRAVEL_FOLLOW_MAX * dt) {
+    if (travel && a.liftSet && followsAtOnce(want - a.lift, dt)) {
       a.lift = want;
       if (a.root) a.root.position.y += a.lift - poseDrop;
       return;
@@ -787,7 +787,20 @@ const LIFT_SPEED = 2; // m/s: a lift eases in instead of popping
 const KEY_WALK_SPEED = 0.5; // m/s: keys moving an actor faster than this, with a walk or run clip, count as travelling
 const KEY_TRAVEL_CLIP = /walk|run/i;
 const TRAVEL_SEARCH_UP = 1.5; // m above the current feet where a travelling actor's floor search starts
-const TRAVEL_FOLLOW_MAX = 60; // m/s: a travelling actor's feet follow the ground exactly up to this vertical speed (12 let 1.2a Heuge Y3, keyed down a slope at 16 m/s, hang 3 m over it; A6)
+const TRAVEL_FOLLOW_MAX = 60; // m/s: a travelling actor's feet follow the ground up at once up to this vertical speed (12 let 1.2a Heuge Y3, keyed down a slope at 16 m/s, hang 3 m over it; A6)
+/**
+ * Whether a floor-height change `change` (m, + up) is taken at once in this step instead of eased in.
+ * Up: at most TRAVEL_FOLLOW_MAX x dt, as before. Down (a drop onto lower ground, the end of a fall): at most
+ * TRAVEL_FOLLOW_MAX over at least a 1/30 s frame (2 m), the same at every frame rate from 30 up. Scaled by the frame
+ * time alone, a 1-2 m drop snapped at 30 fps but eased over several frames at 60 fps, and the body showed in the air
+ * at the higher rate only (Wave 6, A16: Rynn's body popped up 0.86 m for one frame at 56.3 s in 1.1 after
+ * "deathhsh01"; Heuge Y3 hung 1.1 m over lower ground at 15.3 s in 1.2a).
+ * Tried and dropped: the same 2 m for climbs (1.2a Heuge P4, keyed across the village at 78 m/s off camera, climbed
+ * 2-4 m into the air) and a fixed 0.5 m step-up (new 30/60 fps differences in 1.3, the awakening and 1.2a).
+ */
+function followsAtOnce(change: number, dt: number): boolean {
+  return change >= 0 ? change <= TRAVEL_FOLLOW_MAX * dt : -change <= TRAVEL_FOLLOW_MAX * Math.max(dt, 1 / 30);
+}
 const MAX_LIFT = 0.8;
 // m: a falling or lying body this far above the floor under it still comes down (gravity); the floor is searched from
 // just above the body, so a ledge or prop under it counts. Further is a parked or hidden actor, left alone.

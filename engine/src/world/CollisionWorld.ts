@@ -107,10 +107,15 @@ export class CollisionWorld {
             }
           }
 
-          this._activeAccumFeet.addScaledVector(this._pushDir, depth);
-          this._activeSeg.start.addScaledVector(this._pushDir, depth);
-          this._activeSeg.end.addScaledVector(this._pushDir, depth);
-          this._activeBox.translate(this._delta.copy(this._pushDir).multiplyScalar(depth));
+          // Walkable ground pushes straight up (by depth / normal y, which clears the same plane). Pushed out along
+          // a slope's normal, gravity and the push-out together crept anyone standing on a slope downhill every frame
+          // (Wave 6, F3: Rynn slid 0.08 m/s standing or blocking on a 14 degree slope, 2 m in 12 s; no hit involved).
+          if (this._pushDir.y >= WALKABLE_NORMAL_Y) this._delta.set(0, depth / this._pushDir.y, 0);
+          else this._delta.copy(this._pushDir).multiplyScalar(depth);
+          this._activeAccumFeet.add(this._delta);
+          this._activeSeg.start.add(this._delta);
+          this._activeSeg.end.add(this._delta);
+          this._activeBox.translate(this._delta);
 
           if (this._pushDir.y >= WALKABLE_NORMAL_Y) {
             this._iterGroundHit = true;

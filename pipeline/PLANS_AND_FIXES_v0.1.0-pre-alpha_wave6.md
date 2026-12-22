@@ -268,6 +268,38 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
 
 # Part 3. Fixes made (newest first)
 
+## Wave 6, deep-parity marathon part 7 (22 Dec 2026): scene floor at any frame rate, slope creep, wall leaks (local)
+- **Checkers made deterministic:** `stutter.js` and `baseline.js` pause the game's own loop while they drive a scene
+  (it had advanced the scene while the checker waited, so flags moved between passes). Two passes now agree exactly.
+- **A16 (`ScenePlayer.ts`, `followsAtOnce`):** a scene actor's drop onto lower ground is taken at once up to 2 m at
+  every frame rate (was 60 m/s x frame time: 1 m at 60 fps, 2 m at 30 fps). Fixed: Rynn's one-frame 0.86 m pop at
+  56.3 s in 1.1 (60 fps only) and Heuge Y3 1.1 m over lower ground at 15.3 s in 1.2a. Climbs keep the per-frame limit
+  (tried a 2 m climb: a 78 m/s off-camera runner climbed roofs; tried a 0.5 m step-up: new 30/60 differences).
+  Checked: fpsdiff 0 in 1.1, 1.3, awakening, book 1b; 1.2a keeps 4 differences (Y3 20.57 s, Y4 9.83 s, P4 26.37 s,
+  Mvillager 2 29.9 s), all off screen (outside the view or behind terrain, measured from the scene camera).
+  Against the earlier 60 fps traces (3 cm): only those drop spots changed.
+- **Posewatch, all 5 scenes (flags on camera):** no weight dips anywhere. 1.1: Huege Y1 0.52 m motion jump at 35.75 s;
+  Rynn's foot slides during "deathhsh01" (the fall clip's own travel). 1.2a: Heuge Y3 4-6 m over the ground at
+  15-17 s is behind terrain 1.9 m in front of the camera (72 m away); the rest are fast runners' strides and cut keys.
+  Awakening: Rynn 3 m up at 108 s is the authored levitation (see Flying Wartoks below); **open:** Rynn's lowest
+  point 0.47 m under the floor at 50.8-51.9 s (clip change 1_6c -> 1_6f drops her root 0.41 m), then a 0.5 m lift
+  that eases out; unchanged by this pass. Book 1b: none.
+- **F3 found and fixed (`CollisionWorld.ts`):** the drift was not from hits. Rynn crept downhill 0.08 m/s standing or
+  blocking on a 14 degree slope (2.0 m in 12 s, 0 hits; the plate Wartok stayed idle). Cause: walkable ground pushed
+  the capsule out along the slope's normal, so gravity plus push-out moved it downhill every frame. Walkable ground
+  now pushes straight up (depth / normal y). Checked: 12 slopes 14-48 degrees, 0.000 m/s on each (before 0.083).
+- **A15 wall leaks (`leak.js`, new):** 295 walks into walls and corners with the real W key at 5 angles (145 over the
+  level, 150 in the temple), 31,736 frame steps cast at knee and chest height: 0 crossings.
+- **Arokh flame drain:** a second binary route (functions reading the stream's slots together) found only false
+  matches; the 25 energy/s estimate stays, marked unverified.
+- **1.1 camera distance at 46 s:** still undecided; the data does not settle the root-motion rule (16 intervals: 8 fit
+  the exported travel, 5 none, 3 flipped). Needs the owner's video check (V-list), not a guess.
+- **Regression after both engine changes:** playthrough A-E 25/26: the death-zone step fails only because the test
+  page had `&god` (the script needs a page without it); with god mode off Rynn dies in zone 476 at once. F2 flag
+  once, as before. `collide.js` 14 objects, 0 inside; `behaviour.js` blocking walk 0.03 m/s, jump 1.34 m;
+  `animtiming` 0 flags; scene results above (scene actors do not use the capsule).
+- **New test tool:** `enemy.js` `__blockDrift(i, seconds)`: Rynn blocks in front of enemy i; drift, hits, blocked.
+
 ## Wave 6, deep-parity marathon part 6 (22 Dec 2026): last P1 items, P5 regression (local, not pushed)
 - **A2 (cd47327):** "Attack Speed" / "Attack Speed Perturbation" (slots 44/45) are never read by the creature
   classes' handlers (binary, six calls deep). Delay stays one estimate (`ATTACK_SPEED_DELAY_S` 1.2 s / Attack Speed);
@@ -346,8 +378,8 @@ Kept local, not pushed (owner: "cache the fixes and don't push immediately").
   playthrough flagged a press as ignored when the 0.9 s dismount (game time) took longer than 3 s of real time on a
   throttled page. Check fixed: a press counts as ignored only if Arokh never starts dismounting.
 - **F3 block slide:** a blocked hit no longer pushes Rynn (no class field gives that push; her block clip has no step).
-  Unblocked hits keep their 4.2 m/s (still an estimate). Still open: a Wartok that keeps attacking presses Rynn back
-  about 0.085 m/s through body contact (check in the original whether characters push each other).
+  Unblocked hits keep their 4.2 m/s (still an estimate). The 0.085 m/s "press back" was slope creep, fixed in
+  part 7 (above).
 - **A4 push speed:** Rynn's "Push Rollable" and "Push Slidable" clips move her root 0.0 m (measured), so they carry no
   speed. (Closed in part 6: the class library gives 0.2 x her speed.)
 - **F4 weapon wear:** Initial/Total Durability Points and Chance Of Causing Heavy Hit (%) exported (verified). One

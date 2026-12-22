@@ -17,6 +17,9 @@
   async function start(level, id) {
     while (c.isPlaying()) { c.skip(); await sleep(250); }
     if (e.scenesSeen) e.scenesSeen.clear();
+    // The game's own loop is paused while a checker drives the scene: otherwise it advances the scene by real frames
+    // while we wait for it to start, every run starts at a different scene time and fast movers differ between runs.
+    e.setPaused(true);
     e.playSceneChain(`levels/${level}/cutscenes/${id}.json`);
     for (let i = 0; i < 150 && !(c.activeTrack && c.actors && c.activeTrack.id === id); i++) await sleep(100);
     return c.activeTrack && c.actors && c.activeTrack.id === id ? c.activeTrack : null;
@@ -55,7 +58,7 @@
   window.__sceneTrace = async (level, id, opts = {}) => {
     const every = opts.every || 0.25, fps = opts.fps || 60;
     const track = await start(level, id);
-    if (!track) return { error: 'scene did not start' };
+    if (!track) { e.setPaused(false); return { error: 'scene did not start' }; }
     const samples = [];
     let next = every;
     const steps = Math.ceil(track.duration * fps) - 1;
@@ -67,6 +70,7 @@
       samples.push({ t: +c.activeElapsed.toFixed(3), h: hash(lines.join('\n')), lines });
     }
     while (c.isPlaying()) { c.skip(); await sleep(250); }
+    e.setPaused(false);
     const key = (name) => `sceneTrace:${level}/${id}:${name}`;
     const out = { scene: id, every, samples: samples.length, hashes: samples.map((s) => s.h) };
     if (opts.save) localStorage.setItem(key(opts.save), JSON.stringify(samples));

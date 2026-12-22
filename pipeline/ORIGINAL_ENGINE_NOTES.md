@@ -121,6 +121,12 @@ Game data.
 - **Air-death clips** (Air Death Start / Loop / Impact) belong to Arokh (50-joint skeleton); Rynn has "Ground Death" only.
 - **"Move To When... Player Seen"** waypoints (value 1): the creature walks that chain on first sight before it fights
   (Ruined Village waypoints 1183 -> 1184 -> 1186; 1184 calls two other Wartoks with "Move to WayPoint").
+- **Floor contact at any frame rate (A16, remake rule):** our scene floor rule takes a floor-height change at once only
+  up to a limit, else eases it in. The limit was 60 m/s x frame time, so a 1-2 m drop (the end of a fall, a ridge
+  edge) snapped at 30 fps and eased at 60 fps: Rynn's body popped 0.86 m up for one frame at 56.3 s in 1.1 (60 fps
+  only), Heuge Y3 hung 1.1 m over lower ground at 15.3 s in 1.2a. Drops now take at most 2 m at once at every rate;
+  climbs keep the old per-frame limit (a fixed 2 m let a 78 m/s off-camera runner climb roofs; a fixed 0.5 m step-up
+  caused new differences). Not from the original: its keys carry no floor rule (see restrule.py).
 
 ## Pushing objects (A4, deep-parity marathon, 22 Dec 2026)
 Confirmed in binary (class library, read-only).
@@ -163,7 +169,7 @@ finding replaces the estimate (or is recorded as an adaptation, with the origina
 | Gravity | 20 m/s² | executable | to inspect (A4) |
 | Swim speed | 3.4 m/s | executable, or swim clip root travel | to inspect |
 | Dodge cooldown | 0.65 s (at least the roll's length) | executable or Rynn's class code | to inspect |
-| Arokh's flame energy drain | 25 energy/s ("Energy Cost" of Flame Breath Stream read as per second) | dragon class code; the stream class's creator does not lead to its handler by the usual route | to inspect (Wave 6: class fields listed, rule not traced) |
+| Arokh's flame energy drain | 25 energy/s ("Energy Cost" of Flame Breath Stream read as per second) | dragon class code; the stream class's creator does not lead to its handler by the usual route, and a byte search for functions reading the stream's slots together found only false matches (pattern inside other instructions) | to inspect (Wave 6: two routes tried, rule not traced; estimate kept) |
 | What "Weapon Speed" scales; metres per "Weapon Range" index | cooldown 0.5 s / speed; 2.2 / 2.6 / 3.0 m | player attack code (Rynn's class) | to inspect |
 | Durability loss per hit; heavy-hit reaction | 1 point per swing that lands (estimate); heavy hit exported, reaction needs C3 | weapon / Rynn class code (fields are read by position, not by name, so not found by their strings) | to inspect |
 | Armor Piercing (Magic Short Sword 1) vs enemy Armor % | armour always applies | Rynn's attack code | to inspect |

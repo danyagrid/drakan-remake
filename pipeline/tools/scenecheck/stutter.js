@@ -14,6 +14,9 @@
   async function start(level, id) {
     while (c.isPlaying()) { c.skip(); await sleep(250); }
     e.scenesSeen.clear();
+    // The game's own loop is paused while a checker drives the scene: otherwise it advances the scene by real frames
+    // while we wait for it to start, every run starts at a different scene time and fast movers differ between runs.
+    e.setPaused(true);
     e.playSceneChain(`levels/${level}/cutscenes/${id}.json`);
     for (let i = 0; i < 150 && !(c.activeKind === 'camera' && c.activeTrack && c.actors && c.activeTrack.id === id); i++) await sleep(100);
     return c.activeTrack && c.actors && c.activeTrack.id === id ? c.activeTrack : null;
@@ -46,7 +49,7 @@
 
   async function record(level, id, fps) {
     const track = await start(level, id);
-    if (!track) return null;
+    if (!track) { e.setPaused(false); return null; }
     const logs = new Map();
     const names = (a) => a.data.name + (a.data.actorId !== undefined ? `#${a.data.actorId}` : '');
     const steps = Math.ceil(track.duration * fps) - 1;
@@ -60,6 +63,7 @@
       }
     }
     while (c.isPlaying()) { c.skip(); await sleep(250); }
+    e.setPaused(false);
     return logs;
   }
 
@@ -176,6 +180,7 @@
   // its neighbours while the camera or people move is a repeated frame (a visible hitch); a long frame is a hitch too.
   window.__stutterLive = async (level, id, seconds = 15) => {
     const track = await start(level, id);
+    e.setPaused(false); // live frames: the game's own loop drives this one
     if (!track) return ['NOT PLAYED'];
     const renderer = e.rendererManager.renderer;
     const small = document.createElement('canvas');
@@ -213,6 +218,7 @@
       if (around > 0.5 && f.diff > 5 * around && f.diff > 8) flags.push({ actor: 'frame', kind: 'jump', t: +f.t.toFixed(2), info: `picture changed ${f.diff.toFixed(1)} vs ${around.toFixed(1)} (cut or pop)` });
     }
     while (c.isPlaying()) { c.skip(); await sleep(250); }
+    e.setPaused(false);
     window.__stutterLiveFrames = frames;
     return { frames: frames.length, medianMs: +msMed.toFixed(1), flags: group(flags) };
   };

@@ -476,6 +476,9 @@ Other marathon work: enemy class audit (chase give-up, patrol walk, turn speed, 
 item audit (placed weapon damage: 6fe62f8), scripted waypoints and boulders (81f8cb5), enemy ducking and the "Player
 Seen" waypoint chain, weapon wear, scene fixes (speed 0, finished clips, vertical fall) (0761c89), original Fader
 objects (b9a82f9), dying bodies only move down, cut sync (4898537, 7e47139), checkpoint after a load (41dfb8e).
+Part 7: scene drops onto lower ground taken the same way at every frame rate (A16: no more one-frame pops at 60 fps);
+standing on walkable ground pushes straight up (F3: no more slope creep, which had looked like a push from hits);
+wall-leak scan leak.js 295 walks, 0 crossings (A15).
 
 
 16. STEP 15 - HOW TESTING GREW (summary)
@@ -507,127 +510,24 @@ Everything is in TESTING_GUIDE.txt.
   set every pass, and judge fpsdiff on a second pass.
 - Four runtime variants for floating scene actors each regressed something; the fix moved to the exporter.
 - A throttled browser pane made fights look broken (1.5 fps). Lesson: measure steps per second first; &bgtick.
+- Scene checkers waited for a scene to start while the game's own loop kept playing it, so flags moved between two
+  passes and looked like frame-rate bugs. Lesson: pause the game loop while a checker drives a scene (both passes
+  then agree exactly).
+- A drift blamed on enemy hits (F3) was slope creep in the capsule: Rynn slid 2 m in 12 s with 0 hits. Lesson: measure
+  the same thing with the suspected cause switched off before explaining it.
+- Paused-loop screenshots came out black and looked like a broken shot; a direct render of the same frame was fine.
+  Lesson: check a black screenshot with a render readback before reporting it.
+- The playthrough failed its death step on a page with &god (no damage). Lesson: the playthrough runs without &god.
+- This work log was written with chapters 14-19 twice (the first chapter 19 with an outdated file map); found and
+  merged in part 7.
 
 
 18. OPEN ITEMS AT THE END OF WAVE 6
 -----------------------------------
 - F2 dismount press occasionally ignored once right after mounting (cause not found).
-- Estimates still to inspect in the binary: flame energy drain, jump, gravity, swim speed, dodge cooldown, knockback
-  on unblocked hits, weapon speed and range, durability loss, armour piercing, boulder rolling, enemy defence details.
-- Video checks V1-V8 (temple pit timing, Julian's hand, Wartok swing gap, distant enemies in sight, the Atimar
-  Blade at the start, the boulder, a villager on the fence).
-- Gemini's area: T-pose blend after standing swings (prepared fix), named-clip call C3 (crouch, flips, sheathe,
-  heavy hits), level atmosphere and music wiring (F1), the F1 key list, lighting.
-- Not playable yet: ropes, bows, ballistas, force fields, weather, power-ups; 32 scenes have no camera of their own;
-  never tested on a real phone.
-
-
-19. WHERE EVERYTHING IS
------------------------
-pipeline/drakan.py               the one command line (export, check, serve, release)
-pipeline/exporter/               cab_extract.py (disc + InstallShield cabinet), srsc.py (container), export_level.py
-                                 (levels, entities, logic), characters.py (skeletons, clips), scene.py (class kinds),
-                                 sequences.py (scenes), gltf_writer.py, fx.py, menu.py, music.py, water.py,
-                                 pack_bundle.py
-pipeline/validator/validate_bundle.py): checks every file and reference against the contract; it runs
-  after every export. End of Wave 6: 0 errors (Level 1 bundle 1010 files, 155 glb; three-level release bundle 2254
-  files, 549 glb).
-- One CLI: python pipeline/drakan.py export | check | pack | engine | serve | release | all. It refuses paths
-  outside the project and never deletes anything but its own earlier output.
-- Release (4305f7e, then 23f6dbe): a folder with index.html (classic scripts, so it runs from file:// by
-  double-click), assets/ (the built engine), data/index.js and data packs (a zip as base64 in a script file: one
-  shared pack plus one per level, loaded by script tag when first needed; at most two level packs kept), an Android
-  APK built by our own Python builder (no permissions, not even internet), and a README. It replaced one 158 MB page.
-- Release check at the end of Wave 6: three levels (Ruined Village, the book, Wartok Canyons), 4 packs 86.8 MB, APK
-  87 MB; over HTTP the opening plays, F5/F9 works in two levels, the book hands back to the village, Wartok Canyons
-  loads with Arokh; 0 console errors; each pack loaded once.
-
-
-14. STEP 13 - BUILDING THE GAME SYSTEMS (ENGINE WAVES 1-5)
-----------------------------------------------------------
-- Waves 1-2 (Gemini): modular core, BVH collision, on-foot and swim modes, combat, AI, inventory, interactables,
-  audio, HUD.
-- Claude's nine engine patches (20-21 Dec, merged into main on 21 Dec with the owner's approval): animated Rynn with
-  her weapon; outfits, checkpoint continue, attack aim; Arokh riding and flight, fireballs, enemy dragons, main menu,
-  level exits; touch controls, dormant enemies, water, phone build; running, footsteps, sword sounds, fireball
-  effects, Esc menu with saves, autosave, retro HUD, key list, NPC scenes; Ruined Village opening, doors, jump clips,
-  ladders, looks, cheats; scene rest poses and held weapons; corpses; the book level.
-- Step 2A: exact save positions, flight and Arokh in saves, scene input lock, ladders, doors with solid boxes.
-- Wave 4B: enemy senses (cone plus line of sight, hearing when Rynn runs), patrols, fleeing, drops, Arokh's flame
-  breath (original Flame Breath Stream: 28 m/s, 20 m), Mines cell gates.
-- Wave 5A: LevelLogicSystem; Ruined Village completable from the opening to the Wartok Canyons exit.
-- Wave 5D (owner's retest): steady block, attacking while moving by the original S / R / UB attack sets, weapon keys,
-  weaker bare hands (estimate), no floating enemy health bars (the original shows none), scene cameras on the
-  original keys, scene clips on channels with original blend times, fresh New Game, pit death zones.
-
-
-15. STEP 14 - WAVE 6: RUINED VILLAGE PARITY AND THE DEEP-PARITY MARATHON (22 Dec 2026)
--------------------------------------------------------------------------------------
-Scope locked to Level 1. Gemini's prompt listed bugs A1-A17; Claude's bug hunt added F1-F4.
-Parity passes before the marathon:
-- Scene root motion modes, repeat flags, channel overlays, entity links, captions (1df6a53, b7c2abd, 6b4edc6,
-  93f1b81); enemy spacing and acceleration, Rynn planted in standing swings (1510c5b).
-- Loop-seam closing keys, Delon visible from the start, no 30/60 fps drift, still pickups (385daaf).
-- Push block as a solid pushable, temple stairs top piece, clip-timed swings, original camera 2.15 m / 0.68 m
-  (799225f); running swings with the original upper-body clips (66738bf).
-- No use through walls; &god (7475245).
-Marathon verdicts (final table in HANDOFF_TO_GEMINI.md, H10):
-- A1 temple order: fixed, confirmed in binary (122c3dd).
-- A2 attack speed: read confirmed absent in the binary; estimate plus exported perturbation (cd47327).
-- A4 push speed: fixed from the binary, 0.2 x Rynn's speed (8a3dee1).
-- A5 guard during swing: no rule in the original; behaviour kept.
-- A6 ground follow, A16 frame-rate parity: fixed (e597252, 78ac607, 4fbdba7).
-- A7 floating actors: fixed (cb2c256, 78ac607, 7504712, fbad55c); one remaining case is likely authored (a villager
-  standing on the original's baked fence).
-- A8 one-frame jumps, A9 sliding guards: authentic (blend 0 and cut keys, long linear slides in the data).
-- A12 Julian's hand: fixed by exporting scene clips exactly as stored (02201de).
-- A13 enemy pop-in: wake rules fixed (81fdd75); 7 of 52 enemies are in sight of their trigger in the original data.
-- A14 high-fall death: fixed (24ce921); the air-death clips are Arokh's.
-- A15 corner leak: not reproduced (~90 walks).
-- A17 levers through walls: fixed (81fdd75), extended to all pickups and barrels (a47a051).
-- F1 atmosphere and music never wired: in Gemini's area (prepared fix in the plans file).
-- F2 dismount press sometimes ignored right after mounting: open, cause not found.
-- F3 blocked hit pushed Rynn: removed (no data gives it). F4 weapon durability: exported and used.
-Other marathon work: enemy class audit (chase give-up, patrol walk, turn speed, armour, attack choice: 0afe4a2),
-item audit (placed weapon damage: 6fe62f8), scripted waypoints and boulders (81f8cb5), enemy ducking and the "Player
-Seen" waypoint chain, weapon wear, scene fixes (speed 0, finished clips, vertical fall) (0761c89), original Fader
-objects (b9a82f9), dying bodies only move down, cut sync (4898537, 7e47139), checkpoint after a load (41dfb8e).
-
-
-16. STEP 15 - HOW TESTING GREW (summary)
-----------------------------------------
-Early scripted checks said "fixed" while the owner still saw bugs. The method that replaced them (21 Dec): original
-first, look over time like the player, script over every case, then look at flagged moments. Each new kind of bug
-got a universal check: scene checker, control test, overlap scan, walk-into test, enemy test, stutter checker,
-animtiming, posewatch, airscan, baseline traces, reach and pop-in scans, and the Level 1 playthrough script that
-plays New Game to the level exit through the real systems (26 steps, all OK at the end of Wave 6, one known flag).
-Everything is in TESTING_GUIDE.txt.
-
-
-17. MISTAKES MADE AND LESSONS KEPT (from Claude's problem log)
---------------------------------------------------------------
-- An exporter edit reused a loop variable name; the export failed halfway and the test bundle lost balance.json
-  (test link down ~15 min). Lesson: check the export result before saying it worked; say so at once.
-- Engine edits during browser tests reloaded the page and lost runs (three times). Rule: edit, build, then test.
-- The marathon was stopped early and called a "session limit" when no limit had been reached. Corrected openly;
-  rule: never describe your own choice as a limit.
-- Silent stretches during long work: the owner had to ask. Rule: a short line before long steps.
-- The app's transcript outside the project was read twice to recover details, without asking. Stopped; a copy was
-  made into the project's memory logs only with the owner's explicit OK.
-- A test backup was written to the system temp folder once (outside the project): removed at once after checking
-  it was identical. Rule: backups only in .claude/memory/backup/.
-- A14: air-death clips were exported before checking they fit Rynn (they don't). Reverted to a note.
-- A crouch-block clip was taken as the block by name matching; caught by behaviour.js the same pass.
-- Release defaulted to all 13 levels with a 2-level bundle; fixed by naming the levels.
-- A regression set claimed "0 fpsdiff" when a scene had 5 (found by a before/after run). Lesson: rerun the whole
-  set every pass, and judge fpsdiff on a second pass.
-- Four runtime variants for floating scene actors each regressed something; the fix moved to the exporter.
-- A throttled browser pane made fights look broken (1.5 fps). Lesson: measure steps per second first; &bgtick.
-
-
-18. OPEN ITEMS AT THE END OF WAVE 6
------------------------------------
-- F2 dismount press occasionally ignored once right after mounting (cause not found).
+- Awakening scene: Rynn's lowest point 0.47 m under the floor at 50.8-51.9 s (clip change 1_6c -> 1_6f drops her root
+  0.41 m), then a 0.5 m lift that eases out.
+- Scene 1.1 camera distance at 46 s: the root-motion rule is not settled by the data (needs the video).
 - Estimates still to inspect in the binary: flame energy drain, jump, gravity, swim speed, dodge cooldown, knockback
   on unblocked hits, weapon speed and range, durability loss, armour piercing, boulder rolling, enemy defence details.
 - Video checks V1-V8 (temple pit timing, Julian's hand, Wartok swing gap, distant enemies in sight, the Atimar
