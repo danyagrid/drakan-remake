@@ -501,3 +501,9 @@ Older history: `git log` and `git show 4cc9fc9:pipeline/PLANS_AND_FIXES.md`.
   with the clip's lowest point (only one usable case in the Ruined Village exports).
 - New checks: modelcheck.py; posewatch hover/landfloat/skinsunk/antigravity/camclip/motionjump/engineshift,
   __seamCheck; fade-aware on-camera test.
+- Rest rule from files (restrule.py, all 13 levels of export_v9 + w6): the original keys crouching (19) and dying
+  (13) bodies at standing height like standing ones (median key-ground minus stand foot 0.00 m); 1.1 Huege P1's
+  deathidle key at 60.27 s is 0.73 m up = stand foot, pose lowest 0.42 m -> 0.31 m in the air as keyed. Awakening
+  17.39 s: Rynn's key after her fall is at floor level (0.05 m), i.e. the original settles fallen bodies at run time.
+  Settling depth is not in the data files: ours keeps the gravity minimum; the ~0.2 frame residual at 1.1 45.74 s
+  needs the original binary (clean-room), not a constant.
