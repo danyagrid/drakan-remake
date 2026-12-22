@@ -142,43 +142,16 @@ interface LiveActor {
 const OVERLAY_WEIGHT = 40;
 
 
-interface Caption {
-  from: number;
-  to: number;
-  speaker: string;
-  text: string;
-}
 
 /** Friendly people who stay where the last scene of a chain leaves them (Julian in Ruined Village, the slaves...). */
 const STAYS = /julian|villager|slave|tuiri|lady/i;
 
-/** Actor names that are part of the scene's machinery, not people who speak. */
-const SILENT = /roar|effect|timer|camera|sound|particles/i;
+// The original shows no subtitles (no subtitle or caption text in its files): scenes have voices only.
 
-/**
- * The game has no subtitle text: each voice file is named after the first words of its line
- * ("02_hail_form_one_once_known_as"). The caption shows those words, so the player knows who speaks.
- * Sound effects are named by scene and number instead ("06asc1_1", "01sc1_2", "1_z3"): no caption. A line's part number
- * ("03_1inferior_upstart", "11_2_if_you_choose") is not part of its words.
- */
-export function captionFromFile(file: string): string {
-  const base = file.split('/').pop()?.replace(/\.wav$/i, '').toLowerCase() ?? '';
-  const prefix = /^\d+[a-z]?_/.exec(base);
-  if (!prefix) {
-    return '';
-  }
-  const words = base.slice(prefix[0].length).replace(/^\d+_?/, '').replace(/_/g, ' ').trim();
-  if (!/[a-z]{2,}/.test(words) || /^[a-z]\d+$/.test(words)) {
-    return '';
-  }
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}…`;
-}
-
-/** Plays the actors, voices and captions of a scene; CutscenePlayer moves the camera along its keyframes. */
+/** Plays the actors and voices of a scene; CutscenePlayer moves the camera along its keyframes. */
 export class ScenePlayer {
   private readonly actors: LiveActor[] = [];
   private readonly sounds: { at: number; file: string; volume: number }[] = [];
-  private readonly captions: Caption[] = [];
   private readonly stops: (() => void)[] = [];
   private nextSound = 0;
   private readonly group = new THREE.Group();
@@ -265,10 +238,6 @@ export class ScenePlayer {
       });
       for (const s of actor.sounds ?? []) {
         this.sounds.push({ at: s.time, file: s.file, volume: s.volume });
-        const text = SILENT.test(actor.name) || !/^\d/.test(s.file.split('/').pop() ?? '') ? '' : captionFromFile(s.file);
-        if (text) {
-          this.captions.push({ from: s.time, to: s.time + Math.max(2, s.duration), speaker: actor.name, text });
-        }
       }
     }
     this.sounds.sort((a, b) => a.at - b.at);
@@ -282,12 +251,6 @@ export class ScenePlayer {
     }
     for (const a of this.actors) {
       this.updateActor(a, t, dt);
-    }
-    const caption = this.captions.find((c) => t >= c.from && t < c.to);
-    const text = caption ? `${caption.speaker}: ${caption.text}` : '';
-    if (this.captionEl.textContent !== text) {
-      this.captionEl.textContent = text;
-      this.captionEl.hidden = !text;
     }
   }
 

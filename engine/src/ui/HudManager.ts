@@ -320,8 +320,7 @@ export class HudManager {
     // Controls prompt bar.
     this.promptEl = document.createElement('div');
     this.promptEl.className = 'hud-prompt hidden';
-    this.promptEl.textContent =
-      'F1 keys · Esc menu · LMB attack · RMB block · V weapon · E use · T Arokh · F5/F9 save/load';
+    this.setArokhKnown(false);
 
     // Death / Respawn overlay.
     this.deathOverlayEl = document.createElement('div');
@@ -365,6 +364,16 @@ export class HudManager {
       this.deathOverlayEl,
     );
   }
+
+  /** The key bar names Arokh only once the story has given him to Rynn (original: nothing mentions him before). */
+  setArokhKnown(known: boolean): void {
+    if (this.arokhKnown === known && this.promptEl.textContent) return;
+    this.arokhKnown = known;
+    this.promptEl.textContent =
+      `F1 keys · Esc menu · LMB attack · RMB block · V weapon · E use${known ? ' · T Arokh' : ''} · F5/F9 save/load`;
+  }
+
+  private arokhKnown = false;
 
   setRestartHandler(handler: () => void): void {
     this.onRestart = handler;

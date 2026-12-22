@@ -5,8 +5,7 @@ const GAME_VERSION = `v${pkg.version}`;
 
 const LOADING_TIPS: readonly string[] = [
   'Tip: Press Alt or C to dodge sideways or backward during melee combat.',
-  'Tip: Press T to summon Arokh once you have awakened him.',
-  'Tip: Press F7 (or Shift+F7) to cycle Rynn and Arokh looks anytime.',
+  'Tip: Press F7 to cycle Rynn\'s looks anytime.',
   'Tip: Press F1 to view the full keyboard and mouse control legend.',
 ];
 

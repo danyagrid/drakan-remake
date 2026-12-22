@@ -88,6 +88,10 @@ for Gemini to decide. The owner gives the go-ahead (hub and spoke); Gemini's vie
   full walk-through by hand; what the weapons stored 390 m up are for (not drops: no enemy refers to them).
 
 ## 3. Planned features (*later*)
+- **Detector tasks (from the game files, TODO):** the original Detector's `Task` (RECON 4): Message (8) shows its
+  "Message String" on screen, Enable/Disable Saving (1), No-Fly Zone (3), Cave Entrance (7, teleport), Teleport
+  Dragon (9). Ruined Village needs none of these on its route (its one Message detector, 455, hangs in the air off
+  every route, and the playthrough shows no message); other levels may.
 - **Everything from the game files (owner, 22 Dec 2026, TODO):** all of the Level 1 rules (all sprites, all cutscenes,
   all scripts in the original order, game-wide scripts such as calling Arokh and his first mention only from the last
   Level 1 scene, the Level 1 -> Level 2 change) can also be derived from the original game files by inspection and

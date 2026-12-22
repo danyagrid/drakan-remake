@@ -163,6 +163,11 @@ PART 1. RULES (all owner decisions, 21-22 Dec 2026)
        collision resolver frame by frame in the page (feet position, velocity, grounded) and log y and the forward
        position; oscillation (up, back down, no progress) points at the resolver, not at the level. Retest any
        resolver change with the same simulation and with a real walk.
+19z. Long browser checks and code edits (owner, 22 Dec 2026), universal: an engine source edit makes Vite reload
+       every test page and kills a running check. During a long check, edit a copy of the files under pipeline/tmp/
+       (inside the project) and apply the changes once the check is done; never sit idle waiting for it. Keep the
+       test tab in front and the pane shown (a background tab runs slowly or not at all), and check in short legs
+       with a coarser grid where an area is large.
 20. Cheats only when a step needs them (&god, &cheats); the default run is without.
 21. Walkthroughs: a normal walkthrough may run at a faster game speed to save time (real input, real walking).
     At the end, play it as a real player who knows where to go, at normal speed, with no cheats.

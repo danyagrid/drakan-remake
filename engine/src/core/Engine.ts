@@ -24,7 +24,6 @@ import { LoadingScreen } from '../ui/LoadingScreen';
 import { MainMenu } from '../ui/MainMenu';
 import { TouchControls } from '../ui/TouchControls';
 import { CollisionWorld } from '../world/CollisionWorld';
-import { EasterEggManager } from '../world/EasterEggs';
 import { WorldManager } from '../world/WorldManager';
 import { ScenePlayer, type SceneData } from '../cutscene/ScenePlayer';
 import { ScreenFader } from '../cutscene/ScreenFader';
@@ -193,7 +192,6 @@ export class Engine {
   private readonly scenesSeen = new Set<string>();
   /** People left in the level by its scenes (Julian after the opening of Ruined Village). */
   private readonly sceneNpcs = new THREE.Group();
-  private readonly easterEggs = new EasterEggManager();
   private deathOverlayTimer = -1;
   private fallbackCutsceneStrategy = 'camera_json';
   private elapsedSec = 0;
@@ -887,7 +885,6 @@ export class Engine {
     const config = this.qualityManager.setPreset(preset);
     this.rendererManager.applyQuality(config);
     this.enemyManager.setQualityPreset(preset);
-    this.hud.showToast(`Quality: ${preset.toUpperCase()}`);
   }
 
   setPaused(paused: boolean): void {
@@ -914,7 +911,6 @@ export class Engine {
     this.keyLegend.dispose();
     this.questTracker.dispose();
     this.combatSystem.dispose();
-    this.easterEggs.dispose();
     this.interactableSystem.dispose();
     this.enemyManager.dispose();
     this.controlModes.dispose();
@@ -941,7 +937,7 @@ export class Engine {
         this.onFootMode.setEquippedWeaponVisual(snapshot.equippedWeaponId);
       }),
       this.eventBus.on('pickup:collected', ({ label, entityId, type }) => {
-        this.hud.showToast(`Picked up ${label}`);
+        this.hud.showToast(label);
         this.levelLogic.onPickup(entityId);
         if (type === 'pickup_armor') {
           void this.wearArmor(entityId);
@@ -1021,18 +1017,14 @@ export class Engine {
       }),
       this.eventBus.on('audio:muted', ({ muted }) => {
         this.hud.setMuted(muted);
-        this.hud.showToast(muted ? 'Audio muted' : 'Audio unmuted');
       }),
       this.eventBus.on('quest:updated', () => {
         this.hud.setObjectives(this.questTracker.getObjectives());
       }),
-      this.eventBus.on('enemy:killed', ({ entityId, killerId }) => {
+      this.eventBus.on('enemy:killed', ({ entityId }) => {
         const loot = this.enemyManager.takeDrops(entityId);
         if (loot) {
           this.interactableSystem.spawnEnemyDrops(entityId, loot.position, loot.drops);
-        }
-        if (killerId !== 'player') {
-          this.hud.showToast('Friendly fire kill!');
         }
       }),
     );
@@ -1060,7 +1052,6 @@ export class Engine {
     this.checkpoint.valid = false;
     this._lastGround.valid = false;
     this.deathOverlayTimer = -1;
-    this.easterEggs.clear();
     this.interactableSystem.clear();
     this.levelLogic.clear();
     this.enemyManager.clear();
@@ -1143,18 +1134,6 @@ export class Engine {
         this.flightMode.hasArokh() ? world.level.modesAllowed : world.level.modesAllowed.filter((m) => m !== 'flight'),
       );
       this.onFootMode.placeAtSpawn(world.level.spawns.player);
-      this.easterEggs.spawnForLevel(
-        world.level,
-        this.rendererManager.scene,
-        this.collisionWorld,
-        this.worldManager,
-        this.interactableSystem,
-        {
-          showToast: (message, durationSec) => this.hud.showToast(message, durationSec),
-          playChime: () => this.audioManager.play('pickup', 0.72),
-          healPlayerFull: (source) => this.combatSystem.healToFull(source),
-        },
-      );
       this.loadingScreen.setProgress(95, 'Finalizing scene...');
       this.onFootMode.setLadders(parseLadders(world.level.extras?.ladders));
       this.onFootMode.setEquippedWeaponVisual(this.inventory.getSnapshot().equippedWeaponId);
@@ -1518,7 +1497,6 @@ export class Engine {
     if (!this.loop.isPaused()) {
       this.flightMode.updateAlways(frameDt);
       this.screenFader.update(frameDt);
-      this.easterEggs.update(frameDt);
       this.animationSystem.update(frameDt);
       if (this.deathOverlayTimer > 0) {
         this.deathOverlayTimer -= frameDt;
@@ -1551,6 +1529,7 @@ export class Engine {
           ? { ...itemPrompt, visible: false }
           : itemPrompt;
 
+    this.hud.setArokhKnown(this.flightMode.hasArokh() && this.canCallArokh());
     this.touch?.update({
       canInteract: prompt.visible || flying,
       flight: flying ? 'riding' : this.flightMode.hasArokh() && this.canCallArokh() ? 'callable' : 'none',

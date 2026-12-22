@@ -3,7 +3,8 @@
 // Written after the owner found the cellar and the way past the church unreachable (22 Dec 2026), which the
 // playthrough never noticed because it places Rynn next to each target instead of walking there.
 // Universal: no names, ids or positions built in (the caller gives start and targets). Reads the game state; moves
-// nothing (it works on copies of positions). Walking and falling only: no jumps, ladders or swimming (listed as such).
+// nothing (it works on copies of positions). Walking, falling, swimming and running jumps (from ledge edges and
+// against rims or walls that block the walk); no ladders.
 // Load like probe.js (README.md), then:
 //   const r = await __reachWalk({ start: [x, y, z], targets: { key: [x, y, z], ... }, step: 0.7, maxNodes: 80000,
 //                                 box: [[x0, y0, z0], [x1, y1, z1]] })
@@ -79,6 +80,7 @@
     while (head < queue.length && seen.size < maxNodes) {
       const p = queue[head++];
       let edge = false;
+      const blockedDirs = []; // blocked by a rim or wall: jump that way too (onto a rim, a dais, a step too high to walk)
       for (const [dx, dz] of DIRS) {
         const q = p.clone(), v = new V(dx * speed, 0, dz * speed);
         let ok = true, grounded = true;
@@ -106,7 +108,7 @@
           up.hit = false; CW.raycast(headAt.set(q.x, p.y + 0.9, q.z), UP, q.y - p.y, up);
           if (up.hit) { dbg('rise', p, q); continue; }
         }
-        if (Math.hypot(q.x - p.x, q.z - p.z) < step * 0.5) { dbg('blocked', p, q); continue; } // blocked
+        if (Math.hypot(q.x - p.x, q.z - p.z) < step * 0.5) { blockedDirs.push([dx, dz]); dbg('blocked', p, q); continue; } // blocked
         if (q.x < box[0][0] || q.x > box[1][0] || q.z < box[0][2] || q.z > box[1][2] || q.y < box[0][1] || q.y > box[1][1]) { dbg('box', p, q); continue; }
         const k = key(q);
         if (!seen.has(k)) { const c = q.clone(); c.swim = q.swim; seen.set(k, c); parent.set(k, key(p)); queue.push(c); }
@@ -114,8 +116,8 @@
       // Running jumps from a ledge edge (opts.jumps !== false): take-off speed and gravity as the game's own values
       // (balance jumpVelocity, the level's gravity), run speed forward, the capsule each frame; a landing counts when
       // she lands below her fall damage speed and stands there with headroom.
-      if (edge && !p.swim && opts.jumps !== false) {
-        for (const [dx, dz] of DIRS) {
+      if ((edge || blockedDirs.length) && !p.swim && opts.jumps !== false) {
+        for (const [dx, dz] of edge ? DIRS : blockedDirs) {
           const q = p.clone(), v = new V(dx * RUN, JUMP, dz * RUN);
           let landed = false, fast = false;
           for (let i = 0; i < 180; i++) {
@@ -127,7 +129,7 @@
             if (q.y < p.y - 30) break;
           }
           if (!landed || fast) { dbg(fast ? 'jumpfast' : 'jumpnoland', p, q); continue; }
-          if (Math.hypot(q.x - p.x, q.z - p.z) < 1.2) continue; // landed back on the same ledge
+          if (Math.hypot(q.x - p.x, q.z - p.z) < 1.2 && Math.abs(q.y - p.y) < 0.3) continue; // landed back on the same ledge
           up.hit = false; CW.raycast(headAt.set(q.x, q.y + 0.1, q.z), UP, H - 0.1, up);
           if (up.hit) { dbg('jumphead', p, q); continue; }
           if (q.x < box[0][0] || q.x > box[1][0] || q.z < box[0][2] || q.z > box[1][2] || q.y < box[0][1] || q.y > box[1][1]) continue;
@@ -135,7 +137,8 @@
           if (!seen.has(k)) { const c = q.clone(); c.swim = false; c.jump = true; seen.set(k, c); parent.set(k, key(p)); queue.push(c); }
         }
       }
-      if (++n % 400 === 0 && performance.now() - yieldAt > 30) { await new Promise((r) => setTimeout(r, 0)); yieldAt = performance.now(); }
+      if (++n % 400 === 0) window.__reachWalkProgress = n;
+      if (n % 400 === 0 && performance.now() - yieldAt > 30) { await new Promise((r) => setTimeout(r, 0)); yieldAt = performance.now(); }
     }
     cells = [...seen.values()];
     const out = { nodes: seen.size, frontierCut: head < queue.length, reached: {}, debug: opts.debug ? dbgLog : undefined };

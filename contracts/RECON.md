@@ -55,6 +55,13 @@ Header: `SRSC`, `u16` version (0x0100), `u32` directory offset, `u16` count. Dir
 | `door` / `trigger` | Door classes (0x13) / Detector (0x3d) | 13 / 107 |
 | `pickup_key` | Priests Key (0x21) | 1 |
 
+Detector (0x3d) field `Task` (names as documented by OpenDrakan's Detector.h, read as documentation only):
+0 Transfer Link, 1 Enable/Disable Saving, 2 Message Screen, 3 No-Fly Zone, 4 Play Sequence ("Sequence To Play"),
+5 reserved, 6 Trigger Only, 7 Cave Entrance, 8 Message, 9 Teleport Dragon. `Detect Which?`: 0 Rynn on ground,
+1 Rynn on dragon, 2 both, 3 Rynn on dragon or NPCs. Ruined Village's awakening: floor detector 1848 (Trigger Only)
+switches on detector 454 (Initial State 1 = off), which starts cutscene player 661 (`stomp_player`).
+Heron's Soul Crystal (0x75): pickup with `Lock Code` 6, `Activation Radius (lu)` 2.0, DisplayName "Heron's Crystal".
+
 ## 5. Balance values found (class defaults; placed objects can override) [M]
 | Class | Health | Max speed LU/s | Detect LU | Attack LU |
 | --- | --- | --- | --- | --- |
