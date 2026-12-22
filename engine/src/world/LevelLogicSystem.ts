@@ -1148,10 +1148,19 @@ export class LevelLogicSystem {
     });
   }
 
-  /** A scene sent message `msg` to level object `id` (only faders act on it for now). */
+  /**
+   * A scene sent message `msg` to level object `id`. Scenes use the engine's codes 4097 (on) and 4098 (off); a logic
+   * object gets them as its On / Off, like a link message (Ruined Village: "Book 1A" ends by hiding the temple floor
+   * through toggler 1834; "Entrance Stomp" starts timer 1835, whose fader brings the picture back from black).
+   */
   sceneMessage(id: number, msg: number): void {
     const node = this.nodes.get(id);
-    if (node?.kind === 'fader') this.startFader(node, msg);
+    if (!node) return;
+    if (node.kind === 'fader') {
+      this.startFader(node, msg);
+      return;
+    }
+    this.receive(id, msg === 4097 ? MSG_ON : msg === 4098 ? MSG_OFF : msg, 0);
   }
 
   /** Faders with Start Mode 0 run as the level starts (the opening fade from black). */

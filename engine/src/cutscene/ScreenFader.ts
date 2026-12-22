@@ -25,8 +25,16 @@ export class ScreenFader {
     parent.appendChild(this.el);
   }
 
-  /** Start a fade cycle; a fader holding "until triggered" is released by `release()`. */
+  /**
+   * Start a fade cycle. The original's "Faded Time -1" holds the colour until the fader is triggered again: a trigger
+   * while it is held clears it instead of starting over (Ruined Village: "Book 1B" fades to black, "Entrance Stomp"
+   * triggers the same fader on the way back and the picture returns).
+   */
   start(spec: FadeSpec): void {
+    if (this.isHeld()) {
+      this.release();
+      return;
+    }
     this.spec = spec;
     this.t = 0;
     this.el.style.background = spec.color;
@@ -39,6 +47,34 @@ export class ScreenFader {
     if (this.spec && this.spec.hold < 0) {
       this.spec = { ...this.spec, hold: Math.max(0, this.t - this.spec.fadeIn) };
     }
+  }
+
+  /**
+   * A skipped scene ends as the whole scene would: a fader it started that waits for a trigger is fully covered at once
+   * (else skipping "Book 1B" left the level half faded when Rynn left it, and the way back stayed black).
+   */
+  settle(): void {
+    if (this.spec && this.spec.hold < 0 && this.t < this.spec.fadeIn) {
+      this.t = this.spec.fadeIn;
+      this.apply();
+    }
+  }
+
+  /** Covered and waiting for its trigger ("Faded Time" -1). */
+  isHeld(): boolean {
+    return !!this.spec && this.spec.hold < 0 && this.t >= this.spec.fadeIn;
+  }
+
+  /** The fader's state, kept with a level Rynn leaves for a short visit (null: nothing covers the screen). */
+  snapshot(): { spec: FadeSpec; t: number } | null {
+    return this.spec ? { spec: { ...this.spec }, t: this.t } : null;
+  }
+
+  restore(state: { spec: FadeSpec; t: number } | null): void {
+    if (!state) return;
+    this.start({ ...state.spec });
+    this.t = state.t;
+    this.apply();
   }
 
   clear(): void {

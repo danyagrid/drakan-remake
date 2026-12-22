@@ -63,6 +63,8 @@ export interface SaveGame {
   };
   /** Arokh's place and state, when the level has him. Optional. */
   arokh?: ArokhSave;
+  /** Story state that holds for the whole game, not one level (optional: older saves have none). */
+  story?: { arokhAwakened?: boolean };
   inventory: InventoryState;
   world: WorldState;
   quests: QuestState;

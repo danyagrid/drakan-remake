@@ -301,7 +301,8 @@ export class ScenePlayer {
       if (typeof e.attachTo === 'number') {
         this.attach(a, e);
       }
-      if (typeof e.message === 'number' && typeof a.data.object === 'number' && dt > 0) {
+      if (typeof e.message === 'number' && typeof a.data.object === 'number' && dt > 0 && !this.sent.has(e)) {
+        this.sent.add(e);
         this.sendMessage?.(a.data.object, e.message); // not while a skipped scene is wound to its end (dt 0)
       }
     }
@@ -730,7 +731,31 @@ export class ScenePlayer {
     holder.holding.set(channel, held);
   }
 
+  /** Messages already delivered to the level (each event once). */
+  private readonly sent = new Set<object>();
+
+  /**
+   * The scene's messages to level objects that have not gone out yet, in time order: a skipped scene still changes
+   * the level as the whole scene would (Ruined Village: skipping "Book 1A" must still open the temple floor).
+   */
+  static pendingMessages(data: SceneData, sent?: Set<object>): Array<{ object: number; message: number; time: number }> {
+    const out: Array<{ object: number; message: number; time: number }> = [];
+    for (const a of data.actors) {
+      if (typeof a.object !== 'number') continue;
+      for (const e of a.events ?? []) {
+        if (typeof e.message === 'number' && e.time <= data.duration + 0.05 && !sent?.has(e)) {
+          sent?.add(e);
+          out.push({ object: a.object, message: e.message, time: e.time });
+        }
+      }
+    }
+    return out.sort((x, y) => x.time - y.time);
+  }
+
   dispose(): void {
+    if (this.data && this.sendMessage) {
+      for (const m of ScenePlayer.pendingMessages(this.data, this.sent)) this.sendMessage(m.object, m.message);
+    }
     if (this.keepIn && this.data) {
       const end = this.data.duration;
       for (const a of this.actors) {

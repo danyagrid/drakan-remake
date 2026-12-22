@@ -257,6 +257,12 @@ export class FlightMode implements IControlMode {
   }
 
   /** True once the story has shown him (or the level starts with him), so Rynn can call him. */
+  /** The story has shown him (game-wide: after Ruined Village's awakening he is with Rynn in every level). */
+  reveal(): void {
+    this.known = true;
+    if (this.root) this.root.visible = true;
+  }
+
   isKnown(): boolean {
     return this.root !== null && this.known;
   }

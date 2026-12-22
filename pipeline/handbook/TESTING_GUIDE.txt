@@ -109,6 +109,24 @@ PART 1. RULES (all owner decisions, 21-22 Dec 2026)
        and cuts, each actor's clips, positions and facing over time (Arokh and Rynn included), voices and their
        timing, and what the scene changes when it ends (who stays where, mode, objects, next scene). Use the scene
        checkers (scenecheck/) over every frame first, then watch it (owner, 22 Dec 2026: the dragon scene played wrong).
+19n. After every scene and every level change, check the END STATE against the original, always, unasked:
+       a. what Rynn does in the scene and where the original leaves her (her last keys; an exit's "Maintain Player
+          Position" keeps her where its ExitSequence ends, not where she triggered it);
+       b. what the scene's messages change (faders held until triggered, togglers, movers, timers) and which
+          detector or script the player meets next (read the logic links around the end spot);
+       c. where our engine really puts her, what really fires and what the screen shows, three times: scene played,
+          scene skipped, and after coming back from a level visit (book). Same result all three times, or it is a bug.
+       Example (owner, 22 Dec 2026): Book 1B lowers Rynn 9 m with the temple seal; the engine put her back on the
+       top step, and a skipped Book 1B left the way back black. Bugs of this type must always be noticed.
+19o. Every drop on the story route that the level design asks for (a ledge, a broken stair, a shaft) is measured
+       (height from the walk check's raycasts) and compared with the original's fall values (Rynn's class: Fall Start
+       Dmg Speed, Fall Death Speed) and gravity: if the original route needs her to survive it, she must survive it
+       here. A death or a stuck spot on a designed route is a physics/value bug, not the player's fault.
+19p. Every message a scene sends to level objects goes out whether the scene is played, skipped or has no camera of
+       its own (pending messages on end); a fader held "until triggered" must end held at the scene's end even when
+       skipped. Check each scene's message events list against the logic nodes it reaches.
+19q. Methods are written by the tester, unasked: after every fix, write the check that would have found it first
+       into this guide the same day (owner, 22 Dec 2026), and look for neighbouring gaps of the same kind.
 20. Cheats only when a step needs them (&god, &cheats); the default run is without.
 21. Walkthroughs: a normal walkthrough may run at a faster game speed to save time (real input, real walking).
     At the end, play it as a real player who knows where to go, at normal speed, with no cheats.

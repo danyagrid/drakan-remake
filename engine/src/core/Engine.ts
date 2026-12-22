@@ -450,6 +450,7 @@ export class Engine {
     if (choice && 'level' in choice) {
       first = choice.level;
       this.freshStart = true; // New Game: the opening plays even if an earlier game finished the level
+      this.arokhAwakened = false;
     }
     await this.loadActiveLevel(first ?? manifest.defaultLevel, true);
     this.loop.start();
@@ -543,8 +544,10 @@ export class Engine {
       return;
     }
     this.levelStash.clear();
+    this.faderStash.clear();
     this.scenesSeen.clear();
     this.freshStart = true;
+    this.arokhAwakened = false;
     this.restarting = true;
     try {
       await this.loadActiveLevel(levelId, true, false);
@@ -571,6 +574,10 @@ export class Engine {
   private levelIds: readonly string[] = [];
   /** The level Rynn just left through an exit (for the exit she comes back through: its "Entrance Sequence"). */
   private arrivingFrom: string | null = null;
+  /** Screen fader state of a level left for a short visit, restored with the level. */
+  private readonly faderStash = new Map<string, ReturnType<ScreenFader['snapshot']>>();
+  /** The level now loading is one Rynn left for a short visit, restored as she left it. */
+  private levelRestored = false;
   /** Scenes playing now (a chain counts once); input stays off while it is above 0. */
   private sceneDepth = 0;
 
@@ -581,8 +588,21 @@ export class Engine {
       return;
     }
     this.sceneArokhEnd = null;
-    await this.playSceneChain(`levels/${this.activeLevelId}/cutscenes/${id}.json`);
+    const rynn = await this.playSceneChain(`levels/${this.activeLevelId}/cutscenes/${id}.json`);
+    // The scene's Rynn is Rynn herself (original: one object): a scene that moves her leaves her where it ends
+    // (Ruined Village: "Book 1B" lowers her with the seal to the foot of the temple stairs, 9 m down).
+    if (rynn && !this.disposed && !this.flightMode.isActive()) {
+      this.onFootMode.placeAtSpawn(rynn);
+      // Where a scene leaves her is firm ground (a save or death right after goes on from there, not from before it).
+      this._lastGround.valid = true;
+      this._lastGround.position = [rynn.position[0], rynn.position[1], rynn.position[2]];
+      this._lastGround.rotationY = rynn.rotationY;
+    }
     const end = this.sceneArokhEnd as { position: [number, number, number]; rotation: [number, number, number, number] } | null;
+    if (id === AROKH_AWAKENING_SCENE && !this.disposed) {
+      this.arokhAwakened = true;
+      this.flightMode.reveal();
+    }
     if (id === AROKH_AWAKENING_SCENE && end && this.flightMode.hasArokh() && !this.disposed) {
       // The original ends the awakening with Rynn on Arokh, flown to the level's exit (his last key is on the exit
       // detector): carry on from there in the saddle, so the exit takes them to Wartok Canyons.
@@ -595,6 +615,11 @@ export class Engine {
 
   /** Arokh's last place in the scene that just played (null: he is not in it). */
   private sceneArokhEnd: unknown = null;
+  /**
+   * Game-wide story state: Arokh exists for Rynn only from the end of Ruined Village's awakening scene on (original:
+   * he is placed hidden in that level, and nothing before it calls or mentions him). Kept across levels and in saves.
+   */
+  private arokhAwakened = false;
 
   /**
    * Play a scene and every scene it starts ("next"), like the opening of Ruined Village: 1_1 -> 1_2a -> 1_3.
@@ -616,7 +641,12 @@ export class Engine {
         this.scenesSeen.add(path.split('/').pop()?.replace(/\.json$/, '') ?? path);
         const data: SceneData | null = await this.assetProvider.loadJson<SceneData>(path);
         if (!data || !Array.isArray(data.keyframes) || data.keyframes.length < 2) {
-          break; // scenes without a camera of their own are not shown yet
+          // A scene without a camera of its own is not shown yet, but what it does to the level still happens
+          // (Ruined Village's "Entrance Stomp", 0 s: starts the timer whose fader brings the picture back).
+          if (data && Array.isArray(data.actors)) {
+            for (const m of ScenePlayer.pendingMessages(data)) this.levelLogic.sceneMessage(m.object, m.message);
+          }
+          break;
         }
         const last = !data.next;
         const groundHit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
@@ -641,7 +671,12 @@ export class Engine {
         const hidden = this.worldManager.getSpawnedEntities().filter((ent) => linked.has(ent.def.id) && ent.root.visible);
         for (const ent of hidden) ent.root.visible = false;
         try {
-          await new Promise<void>((resolve) => this.cutscenePlayer.playScene(data, actors, () => resolve()));
+          await new Promise<void>((resolve) =>
+            this.cutscenePlayer.playScene(data, actors, (_p, _q, skipped) => {
+              if (skipped) this.screenFader.settle();
+              resolve();
+            }),
+          );
         } finally {
           for (const ent of hidden) ent.root.visible = true;
         }
@@ -749,6 +784,7 @@ export class Engine {
         mode: flying && arokh?.riding ? 'flight' : 'on_foot',
       },
       ...(arokh ? { arokh } : {}),
+      story: { arokhAwakened: this.arokhAwakened },
       inventory: this.inventory.getState(),
       world: {
         ...this.interactableSystem.getState(),
@@ -805,9 +841,11 @@ export class Engine {
     this.checkpoint.position[2] = game.player.position[2];
     this.checkpoint.rotationY = Number.isFinite(game.player.rotationY) ? game.player.rotationY : 0;
     this.checkpointTimer = 0;
+    this.arokhAwakened = game.story?.arokhAwakened === true;
     if (game.arokh && this.flightMode.hasArokh()) {
       this.flightMode.applySaveState(game.arokh);
     }
+    if (this.arokhAwakened) this.flightMode.reveal();
     this.onFootMode.setEquippedWeaponVisual(this.inventory.getSnapshot().equippedWeaponId);
     this.bodyModel = game.player.bodyModel;
     if (game.player.bodyModel) {
@@ -931,13 +969,7 @@ export class Engine {
             }
             this.hud.showToast(`Entering ${formatItemName(String(targetLevel))}`, 3);
             const back = this.levelReturnsHere(String(targetLevel));
-            if (this.activeLevelId && back) {
-              // A short visit (Ruined Village's book): keep this level as it is, to come back to it.
-              const game = this.snapshotGame();
-              if (game) {
-                this.levelStash.set(this.activeLevelId, game);
-              }
-            } else if (this.activeLevelId) {
+            if (this.activeLevelId && !back) {
               this.saves.markFinished(this.activeLevelId);
             }
             // The exit's own scene first (original field "ExitSequence": Ruined Village's altar plays "Book 1B"), then
@@ -947,6 +979,16 @@ export class Engine {
             setTimeout(() => void (async () => {
               if (exitScene) await this.playScene(exitScene);
               if (this.disposed || this.activeLevelId !== from) return;
+              // A short visit (Ruined Village's book): the level is kept as she leaves it, after the exit's scene (which
+              // moves her: original "Maintain Player Position" is where "Book 1B" ends), its fader too (held black).
+              if (from && back) {
+                // Two frames so she stands where the scene left her (the save takes her last firm ground).
+                await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+                if (this.disposed || this.activeLevelId !== from) return;
+                const game = this.snapshotGame();
+                if (game) this.levelStash.set(from, game);
+                this.faderStash.set(from, this.screenFader.snapshot());
+              }
               this.arrivingFrom = from;
               await this.switchLevel(String(targetLevel), true);
             })(), 0);
@@ -1055,6 +1097,11 @@ export class Engine {
         world.spawnedEntities,
       );
       this.screenFader.clear();
+      this.levelRestored = keepInventory && !save && this.levelStash.has(levelId);
+      if (keepInventory && !save && this.faderStash.has(levelId)) {
+        this.screenFader.restore(this.faderStash.get(levelId) ?? null);
+      }
+      this.faderStash.delete(levelId);
       // Back from a short visit (the book): the level as Rynn left it, with what she carries now.
       const stashed = keepInventory && !save ? this.levelStash.get(levelId) : undefined;
       if (stashed) {
@@ -1089,6 +1136,7 @@ export class Engine {
         box.expandByPoint(this._blast.fromArray(chunk.bounds[0])).expandByPoint(this._blast.fromArray(chunk.bounds[1]));
       }
       await this.flightMode.attachLevel(world.spawnedEntities, box, this.assetProvider);
+      if (this.arokhAwakened) this.flightMode.reveal();
       this.enemyDragons.spawn(world.spawnedEntities, this.activeBalance.enemies);
       this.controlModes.setAllowedModes(
         this.flightMode.hasArokh() ? world.level.modesAllowed : world.level.modesAllowed.filter((m) => m !== 'flight'),
@@ -1139,7 +1187,8 @@ export class Engine {
     } finally {
       this.loadingScreen.hide();
     }
-    this.levelLogic.startLevelFaders(); // Start Mode 0 faders: the level opens from black as it is first seen
+    // Start Mode 0 faders: the level opens from black as it is first seen (not again when it is restored as she left it).
+    if (!this.levelRestored) this.levelLogic.startLevelFaders();
 
     // Back through an exit: the exit here that leads to the level she left plays its "Entrance Sequence" (Ruined
     // Village's altar: "Entrance Stomp" on the way back from the book).
@@ -1295,12 +1344,7 @@ export class Engine {
    * awakening scene (Ruined Village), in a level she has finished, or always with the dev cheats.
    */
   private canCallArokh(): boolean {
-    return (
-      this.cheats !== null ||
-      this.flightMode.isKnown() ||
-      this.scenesSeen.has(AROKH_AWAKENING_SCENE) ||
-      (this.activeLevelId !== null && this.saves.getProgress().finished.includes(this.activeLevelId))
-    );
+    return this.cheats !== null || this.arokhAwakened || this.flightMode.isKnown();
   }
 
   private readonly hitArokhBound = (attacker: EnemyActor): void => this.flightMode.damage(attacker.damage);
@@ -1508,7 +1552,7 @@ export class Engine {
 
     this.touch?.update({
       canInteract: prompt.visible || flying,
-      flight: flying ? 'riding' : this.flightMode.hasArokh() ? 'callable' : 'none',
+      flight: flying ? 'riding' : this.flightMode.hasArokh() && this.canCallArokh() ? 'callable' : 'none',
       swimming: this._modeDebug.locomotionState.startsWith('swim'),
       cutscene: this.cutscenePlayer.isPlaying(),
       dead: this.combatSystem.isDead(),
@@ -1614,10 +1658,9 @@ export class Engine {
         break;
       case 'KeyT':
         if (this.controlModes.isEnabled() && !this.combatSystem.isDead() && this.flightMode.hasArokh()) {
+          // Before the story has shown him the key does nothing (the original neither calls nor mentions him).
           if (this.canCallArokh()) {
             this.flightMode.call(this._playerPos, this.onFootMode.getFacingYaw());
-          } else {
-            this.hud.showToast('Arokh is not with you yet', 2);
           }
         }
         break;
