@@ -35,6 +35,7 @@ ATTACK_SPEED_DELAY_S = 1.2
 CONTRACT = "1.3"
 
 # RFL class ids
+LEVEL_PROPERTIES = 54  # "Level Properties": fog, field of view, gravity (wu/s^2), flight ceiling, current speeds
 BUILDING, PUSHABLE, SWITCH, DOOR, FLAME, WEAPON, HEALTH, KEY, LOCK, MOVER = (
     0x11, 0x10, 0x0D, 0x13, 0x14, 0x0E, 0x0A, 0x21, 0x22, 0x23)
 PLAYER, SPIDER, SCAVENGER, ORC, FIRE, BREAK_FLOOR, ARMOR, DETECTOR, PLATE, LIGHT, CRYSTAL = (
@@ -877,7 +878,11 @@ class Exporter:
                 "oxygenSeconds": real(100.0 / pf["Air Consumption Rate (%/sec)"]), "dodgeSpeed": (real(round(self.player_roll[0] / self.player_roll[1], 3))
                                                                                 if getattr(self, "player_roll", None) else guess(11.5)),
                 "dodgeDuration": (real(round(self.player_roll[1], 3)) if getattr(self, "player_roll", None) else guess(0.3)),
-                "dodgeCooldown": guess(0.65), "jumpVelocity": guess(7.5), "gravity": guess(20.0),
+                # Jump: Rynn's class code sets her upward speed to 2800 wu/s when she leaves the ground (read in the
+                # class library, dragon.rfl; 1 wu = 1/2048 lu). Gravity: "Gravity (wu/s^2)" of the level's Level
+                # Properties, 6000 in 21 of 23 levels (per level in level.json "physics"; this is the default).
+                "dodgeCooldown": guess(0.65), "jumpVelocity": real(2800 / 2048 * M_PER_LU),
+                "gravity": real(6000 / 2048 * M_PER_LU),
                 "blockDamageReduction": real(pf["Block Damage Reduction %"] / 100.0),
                 "fallDamageSpeed": real(pf["Fall Start Dmg Speed (lu/s)"] * M_PER_LU),
                 "fallDeathSpeed": real(pf["Fall Death Speed (lu/s)"] * M_PER_LU),
@@ -1005,6 +1010,12 @@ class Exporter:
         self.write_json(root + "atmosphere.json", air, compact=True)
         level["extras"] = {"logic": root + "logic.json", "atmosphere": root + "atmosphere.json", "cutscenes": scenes,
                            "ladders": self.ladders()}
+        props = next((f for _, c, f, _, _ in self.items if c.rfl == LEVEL_PROPERTIES and "Gravity (wu/s^2)" in f), None)
+        if props is None:  # not placed: the class in this level's own database
+            props = next((c.fields for d in self.dbs.values() if d and d.path.startswith(self.folder)
+                          for c in d.classes().values() if c.rfl == LEVEL_PROPERTIES and "Gravity (wu/s^2)" in c.fields), None)
+        if props is not None:  # optional (contract v1.x): the level's own gravity, m/s^2
+            level["physics"] = {"gravity": {"value": round(props["Gravity (wu/s^2)"] / 2048 * M_PER_LU, 4), "verified": True}}
         self.write_json(root + "level.json", level)
         if player:
             self.balance(player, balance)

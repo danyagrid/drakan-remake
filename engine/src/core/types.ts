@@ -177,6 +177,8 @@ export interface LevelData {
   entities: EntityDef[];
   /** Pipeline extras; ladders: climbing strips (see gameplay/Ladders.ts). */
   extras?: { ladders?: unknown; [key: string]: unknown };
+  /** Optional: the level's own physics (original Level Properties "Gravity (wu/s^2)", in m/s^2). */
+  physics?: { gravity?: VerifiedNumber };
 }
 
 export interface CutsceneKeyframe {

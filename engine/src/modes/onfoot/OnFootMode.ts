@@ -388,6 +388,13 @@ export class OnFootMode implements IControlMode {
     }
   }
 
+  /** The level's own gravity (original Level Properties; the book and the intro use 4096 wu/s^2), m/s^2. */
+  private levelGravity: number | null = null;
+
+  setLevelGravity(g: number | null): void {
+    this.levelGravity = g !== null && Number.isFinite(g) && g > 0 ? g : null;
+  }
+
   placeAtSpawn(spawn: SpawnTransform): void {
     this.feetPos.set(spawn.position[0], spawn.position[1], spawn.position[2]);
     this.prevFeetPos.copy(this.feetPos);
@@ -774,7 +781,7 @@ export class OnFootMode implements IControlMode {
     const dodgeSpeed = this.balance.dodgeSpeed.value;
     const dodgeCooldown = this.balance.dodgeCooldown.value;
     const jumpVelocity = this.balance.jumpVelocity.value;
-    const gravity = this.balance.gravity.value;
+    const gravity = this.levelGravity ?? this.balance.gravity.value;
 
     // As in the original: Rynn runs by default, holding Shift walks.
     // On touch the stick decides: pushed far runs, a little walks.

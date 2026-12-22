@@ -173,6 +173,10 @@ This document defines the strict interface between `pipeline/` (offline exporter
   - `cutscenes`: the scenes of the level (`{ id, file, ... , next? }`).
   - `ladders`: `[{ "bottom": [x,y,z], "height", "width", "normal": [x,0,z] }]` in meters. `bottom` is the middle of the lower edge of an invisible climbable strip; `normal` is horizontal; it can be climbed from either face and reaches about 1 to 1.5 m above the floor at its top.
 
+- `physics` (optional): `{ "gravity": { "value": m/s^2, "verified": true } }`, the level's own gravity (original
+  Level Properties "Gravity (wu/s^2)" / 2048 x 4 m: 6000 -> 11.72 in most levels, 4096 -> 8.0 in the intro and the
+  book). Without it the engine uses `balance.json` `player.gravity`.
+
 ### 4.2 Entity Record (`entities[]`)
 Each entity has:
 - `id`: Unique string within the level.

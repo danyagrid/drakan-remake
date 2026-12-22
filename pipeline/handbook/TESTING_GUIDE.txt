@@ -125,8 +125,22 @@ PART 1. RULES (all owner decisions, 21-22 Dec 2026)
 19p. Every message a scene sends to level objects goes out whether the scene is played, skipped or has no camera of
        its own (pending messages on end); a fader held "until triggered" must end held at the scene's end even when
        skipped. Check each scene's message events list against the logic nodes it reaches.
+19r. Physics constants: before calling a value "not in the data", search the original data files for the field
+       name (grep -a over every .db/.odb/.rfl, e.g. "Gravity (wu/s^2)"): world constants live in the level's
+       "Level Properties" class (fog, field of view, gravity, flight ceiling, current speeds). Then confirm in the class
+       library: find the writes to the character's velocity field (a float constant stored there = take-off speed,
+       a "fsubr ... fmul frame time" = gravity) and which field slot feeds them. Units: 1 wu = 1/2048 lu = 1/512 m.
 19q. Methods are written by the tester, unasked: after every fix, write the check that would have found it first
        into this guide the same day (owner, 22 Dec 2026), and look for neighbouring gaps of the same kind.
+19s. Derived data is a guess until checked: anything the exporter infers instead of reading (water volumes, walkable
+       areas, collision, spawn heights) is checked where the story route passes, against the original data (dump the
+       terrain layers of those cells) and against a playthrough of the original. Example: the "submerged tunnel"
+       spread flooded the dry Ruined Village temple corridor (no water layer in those cells, dry in the playthrough);
+       Rynn drowned there. When a route check stops, ask the debug option why, then ask the data whether it is right.
+19t. Playthrough videos as reference: sample frames at known times (seek, then a small screenshot), skip ads, keep
+       the video muted; use them to confirm the route, the order of events and dry/wet/climb/jump sections, never to
+       copy anything. The walking check models jumps (game take-off speed and gravity) and safe drops (below the fall
+       damage speed); a route with jumps names their take-off points.
 20. Cheats only when a step needs them (&god, &cheats); the default run is without.
 21. Walkthroughs: a normal walkthrough may run at a faster game speed to save time (real input, real walking).
     At the end, play it as a real player who knows where to go, at normal speed, with no cheats.

@@ -19,16 +19,45 @@
     const step = opts.step ?? 0.7, maxNodes = opts.maxNodes ?? 80000, speed = 4, dt = 1 / 60;
     const box = opts.box ?? [[-1e9, -1e9, -1e9], [1e9, 1e9, 1e9]];
     const res = { grounded: false, hitWall: false, hitCeiling: false, groundNormal: new V() };
+    // Swimming (OnFootMode.stepSwimming): in a water volume she floats with her feet 1.02 m under the surface (Space
+    // holds her there; under water her air runs out, so routes stay at the surface). Volumes from the level data.
+    const water = opts.water ?? (e.worldManager.getLevel?.()?.waterVolumes ?? []);
+    const swimY = (p) => {
+      for (const w of water) {
+        const [a, b] = w.bounds;
+        if (p.x >= a[0] && p.x <= b[0] && p.z >= a[2] && p.z <= b[2] && p.y <= w.surfaceY && p.y >= a[1] - 0.5) return w.surfaceY - 1.02;
+      }
+      return null;
+    };
+    const DOWN = new V(0, -1, 0), bankFrom = new V(), bank = { hit: false, point: new V(), normal: new V(), distance: 0 };
+    // Drops: she may step off a ledge and fall as long as she lands slower than her fall damage speed (opts.maxFall,
+    // default Rynn's "Fall Start Dmg Speed"), with the level's own gravity (original Level Properties).
+    const of = e.onFootMode;
+    const G = opts.gravity ?? of.levelGravity ?? of.balance?.gravity?.value ?? 11.72;
+    const maxFall = opts.maxFall ?? of.balance?.fallDamageSpeed?.value ?? 12.4;
+    const JUMP = opts.jumpVelocity ?? of.balance?.jumpVelocity?.value ?? 5.47;
+    const RUN = opts.runSpeed ?? of.balance?.runSpeed?.value ?? 4.4;
     const settle = (p) => {
       const v = new V(0, 0, 0);
-      for (let i = 0; i < 40; i++) {
-        v.y -= 9.81 * dt; p.addScaledVector(v, dt);
+      for (let i = 0; i < 240; i++) {
+        v.y -= G * dt; p.addScaledVector(v, dt);
+        if (-v.y > maxFall) return false; // would land hurt (or worse): not a route
         CW.resolveCapsule(p, v, 0.35, H, 0.52, i > 0 && res.grounded, res);
-        if (res.grounded && i > 2) return true;
+        const sy = swimY(p);
+        if (sy !== null && p.y <= sy) {
+          // Shallow water: where the bottom is higher than her floating height she wades on it instead.
+          bank.hit = false; CW.raycast(bankFrom.set(p.x, sy + H, p.z), DOWN, H, bank);
+          if (bank.hit && bank.point.y > sy) { p.y = bank.point.y; p.swim = false; return true; }
+          p.y = sy; p.swim = true; return true;
+        }
+        if (res.grounded && i > 2) { p.swim = false; return true; }
         if (p.y < box[0][1] - 5) return false;
       }
       return res.grounded;
     };
+    // Debug: opts.debug = [x, z] lists why each step from the node nearest that point was refused.
+    const dbgLog = [];
+    const dbg = (why, p, q) => { if (opts.debug && Math.hypot(p.x - opts.debug[0], p.z - opts.debug[1]) < step * 0.6) dbgLog.push([why, +q.x.toFixed(2), +q.y.toFixed(2), +q.z.toFixed(2)]); };
     const UP = new V(0, 1, 0), seg = new V(), headAt = new V(), up = { hit: false, point: new V(), normal: new V(), distance: 0 };
     const start = new V(...opts.start);
     if (!settle(start)) return { error: 'start is not on ground' };
@@ -40,36 +69,67 @@
     let head = 0;
     while (head < queue.length && seen.size < maxNodes) {
       const p = queue[head++];
+      let edge = false;
       for (const [dx, dz] of DIRS) {
         const q = p.clone(), v = new V(dx * speed, 0, dz * speed);
         let ok = true, grounded = true;
         const frames = Math.ceil(step / speed / dt);
         for (let i = 0; i < frames; i++) {
-          v.x = dx * speed; v.z = dz * speed; v.y -= 9.81 * dt;
+          v.x = dx * speed; v.z = dz * speed; v.y -= G * dt;
           q.addScaledVector(v, dt);
           CW.resolveCapsule(q, v, 0.35, H, 0.52, grounded, res);
           grounded = res.grounded;
         }
         if (!settle(q)) ok = false;
-        if (!ok) continue;
+        if (!ok) { edge = true; dbg('nosettle', p, q); continue; }
         // Headroom: the capsule can be pushed into a wedge lower than Rynn (a slope under a ceiling); she cannot stand there.
         up.hit = false; CW.raycast(headAt.set(q.x, q.y + 0.1, q.z), UP, H - 0.1, up);
-        if (up.hit) continue;
+        if (up.hit) { dbg('headroom', p, q); continue; }
         // No popping through a floor or wall: the line from her waist before the step to her waist after it is clear.
-        seg.set(q.x - p.x, q.y - p.y, q.z - p.z); const segLen = seg.length();
+        // Swimming up to the surface: the horizontal part at her old height, then straight up to where she floats.
+        const rise = q.swim && q.y > p.y + 0.3;
+        seg.set(q.x - p.x, rise ? 0 : q.y - p.y, q.z - p.z); const segLen = seg.length();
         if (segLen > 1e-3) {
           up.hit = false; CW.raycast(headAt.set(p.x, p.y + 0.9, p.z), seg.normalize(), segLen, up);
-          if (up.hit) continue;
+          if (up.hit) { dbg('passthrough', p, q); continue; }
         }
-        if (Math.hypot(q.x - p.x, q.z - p.z) < step * 0.5) continue; // blocked
-        if (q.x < box[0][0] || q.x > box[1][0] || q.z < box[0][2] || q.z > box[1][2] || q.y < box[0][1] || q.y > box[1][1]) continue;
+        if (rise) {
+          up.hit = false; CW.raycast(headAt.set(q.x, p.y + 0.9, q.z), UP, q.y - p.y, up);
+          if (up.hit) { dbg('rise', p, q); continue; }
+        }
+        if (Math.hypot(q.x - p.x, q.z - p.z) < step * 0.5) { dbg('blocked', p, q); continue; } // blocked
+        if (q.x < box[0][0] || q.x > box[1][0] || q.z < box[0][2] || q.z > box[1][2] || q.y < box[0][1] || q.y > box[1][1]) { dbg('box', p, q); continue; }
         const k = key(q);
-        if (!seen.has(k)) { seen.set(k, q.clone()); parent.set(k, key(p)); queue.push(q); }
+        if (!seen.has(k)) { const c = q.clone(); c.swim = q.swim; seen.set(k, c); parent.set(k, key(p)); queue.push(c); }
+      }
+      // Running jumps from a ledge edge (opts.jumps !== false): take-off speed and gravity as the game's own values
+      // (balance jumpVelocity, the level's gravity), run speed forward, the capsule each frame; a landing counts when
+      // she lands below her fall damage speed and stands there with headroom.
+      if (edge && !p.swim && opts.jumps !== false) {
+        for (const [dx, dz] of DIRS) {
+          const q = p.clone(), v = new V(dx * RUN, JUMP, dz * RUN);
+          let landed = false, fast = false;
+          for (let i = 0; i < 180; i++) {
+            v.x = dx * RUN; v.z = dz * RUN; v.y -= G * dt;
+            const vyBefore = v.y;
+            q.addScaledVector(v, dt);
+            CW.resolveCapsule(q, v, 0.35, H, 0.52, false, res);
+            if (res.grounded && vyBefore < 0 && i > 3) { landed = true; fast = -vyBefore > maxFall; break; }
+            if (q.y < p.y - 30) break;
+          }
+          if (!landed || fast) { dbg(fast ? 'jumpfast' : 'jumpnoland', p, q); continue; }
+          if (Math.hypot(q.x - p.x, q.z - p.z) < 1.2) continue; // landed back on the same ledge
+          up.hit = false; CW.raycast(headAt.set(q.x, q.y + 0.1, q.z), UP, H - 0.1, up);
+          if (up.hit) { dbg('jumphead', p, q); continue; }
+          if (q.x < box[0][0] || q.x > box[1][0] || q.z < box[0][2] || q.z > box[1][2] || q.y < box[0][1] || q.y > box[1][1]) continue;
+          const k = key(q);
+          if (!seen.has(k)) { const c = q.clone(); c.swim = false; c.jump = true; seen.set(k, c); parent.set(k, key(p)); queue.push(c); }
+        }
       }
       if (++n % 400 === 0 && performance.now() - yieldAt > 30) { await new Promise((r) => setTimeout(r, 0)); yieldAt = performance.now(); }
     }
     cells = [...seen.values()];
-    const out = { nodes: seen.size, frontierCut: head < queue.length, reached: {} };
+    const out = { nodes: seen.size, frontierCut: head < queue.length, reached: {}, debug: opts.debug ? dbgLog : undefined };
     for (const [name, t] of Object.entries(opts.targets ?? {})) {
       let best = null, bd = Infinity;
       for (const c of cells) {
@@ -82,7 +142,9 @@
       route.reverse();
       const thin = route.filter((c, i) => i === 0 || i === route.length - 1 || i % Math.max(1, Math.round((opts.thin ?? 4) / step)) === 0)
         .map((c) => c.toArray().map((x) => +x.toFixed(2)));
-      out.reached[name] = { reached: bd < 1.5, nearest: best ? best.toArray().map((x) => +x.toFixed(2)) : null, dist: +bd.toFixed(2), route: thin };
+      const swims = route.some((c) => c.swim);
+      const jumps = route.filter((c) => c.jump).map((c) => c.toArray().map((x) => +x.toFixed(2)));
+      out.reached[name] = { reached: bd < 1.5, nearest: best ? best.toArray().map((x) => +x.toFixed(2)) : null, dist: +bd.toFixed(2), route: thin, swims, jumps };
     }
     window.__reachWalkOut = out;
     return out;
@@ -99,10 +161,14 @@ window.__walkTo = async (t, timeout = 6000) => {
   let best = flat(), bestAt = performance.now(), stuck = false;
   const t0 = performance.now();
   e.input.pressVirtualKey('KeyW');
+  let space = false;
   try {
     while (flat() > 0.5 && performance.now() - t0 < timeout) {
       const yaw = Math.atan2(-(t[0] - of.feetPos.x), -(t[2] - of.feetPos.z));
       of.facingYaw = yaw; of.cameraYaw = yaw;
+      // In water a player holds Space to stay at the surface (and climb out where the bank is low enough).
+      if (of.swimming && !space) { e.input.pressVirtualKey('Space'); space = true; }
+      else if (!of.swimming && space) { e.input.releaseVirtualKey('Space'); space = false; }
       await new Promise((r) => requestAnimationFrame(() => r()));
       const d = flat();
       if (d < best - 0.05) { best = d; bestAt = performance.now(); }
@@ -110,6 +176,7 @@ window.__walkTo = async (t, timeout = 6000) => {
     }
   } finally {
     e.input.releaseVirtualKey('KeyW');
+    if (space) e.input.releaseVirtualKey('Space');
   }
   await new Promise((r) => setTimeout(r, 150));
   return { end: of.feetPos.toArray().map((x) => +x.toFixed(2)), dist: +flat().toFixed(2), stuck };

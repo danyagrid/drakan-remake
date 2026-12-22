@@ -60,8 +60,8 @@ const DEFAULT_BALANCE: BalanceData = {
     oxygenSeconds: { value: 30.0, verified: false },
     dodgeSpeed: { value: 11.5, verified: false },
     dodgeCooldown: { value: 0.65, verified: false },
-    jumpVelocity: { value: 7.5, verified: false },
-    gravity: { value: 20.0, verified: false },
+    jumpVelocity: { value: 5.4688, verified: true }, // 2800 wu/s, Rynn's class code
+    gravity: { value: 11.7188, verified: true }, // 6000 wu/s^2, Level Properties of most levels
     blockDamageReduction: { value: 0.65, verified: false },
     fallDamageSpeed: { value: 12.4, verified: true },
     fallDeathSpeed: { value: 19.0, verified: true },
@@ -1092,6 +1092,7 @@ export class Engine {
       this.rendererManager.updateDistanceCulling(this.rendererManager.camera.position);
 
       this.interactableSystem.registerFromEntities(world.spawnedEntities);
+      this.onFootMode.setLevelGravity(world.level.physics?.gravity?.value ?? null);
       this.levelLogic.load(
         await this.assetProvider.loadJson<{ nodes?: [] }>(`levels/${levelId}/logic.json`),
         world.spawnedEntities,

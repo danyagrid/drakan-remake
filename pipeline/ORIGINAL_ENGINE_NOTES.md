@@ -167,6 +167,8 @@ finding replaces the estimate (or is recorded as an adaptation, with the origina
 | Knockback on an unblocked hit | 4.2 m/s push | same | to inspect |
 | Jump velocity | 7.5 m/s | executable (movement physics) | to inspect (A4: was "blocker", now "inspect the executable") |
 | Gravity | 20 m/s² | executable | to inspect (A4) |
+| UPDATE 22 Dec 2026: jump velocity | 5.47 m/s, verified | confirmed in binary: Rynn's movement code (dragon.rfl, around 0x1005c428) stores 2800.0 wu/s as her vertical speed at take-off; adds (field +0x15c / engine +0x20) when flag +0x118 is set (to inspect) | found |
+| UPDATE 22 Dec 2026: gravity | per level, verified | confirmed in binary + data: the same code subtracts (slot 6 of the engine's Level Properties object) x frame time each frame (around 0x1005c784..0x1005c908); slot 6 is "Gravity (wu/s^2)" (6000 in most levels, 4096 intro and book); halved in two states (flag 0x400000, and a value at +0xec over 10) | found |
 | Swim speed | 3.4 m/s | executable, or swim clip root travel | to inspect |
 | Dodge cooldown | 0.65 s (at least the roll's length) | executable or Rynn's class code | to inspect |
 | Arokh's flame energy drain | 25 energy/s ("Energy Cost" of Flame Breath Stream read as per second) | dragon class code; the stream class's creator does not lead to its handler by the usual route, and a byte search for functions reading the stream's slots together found only false matches (pattern inside other instructions) | to inspect (Wave 6: two routes tried, rule not traced; estimate kept) |

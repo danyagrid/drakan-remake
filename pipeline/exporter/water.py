@@ -2,7 +2,7 @@
 
 Water is stored as a heightfield layer; what lies under it is described by the floor and ceiling layers.
 A flood fill marks every space that is open to a water surface, including submerged tunnels that have a
-ceiling below the surface, then cells are merged greedily into few boxes. A box never reaches into a dry
+ceiling below the surface (only in columns that have a water layer at that level), then cells are merged greedily into few boxes. A box never reaches into a dry
 cave: such cells are left to a separate box.
 """
 import math
@@ -66,7 +66,9 @@ def water_volumes(layers):
         for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             k2 = (key[0] + dx, key[1] + dz)
             for j, (f2, c2) in enumerate(spaces.get(k2, ())):
-                if (k2, j) in wet or c2 >= s or max(f, f2) >= min(c, c2):
+                # Only into a column that has a water surface at this level itself: a cave under the water's height
+                # with no water layer above it is dry in the game (the Ruined Village temple corridor at y 15 m).
+                if (k2, j) in wet or s not in surfaces.get(k2, ()) or c2 >= s or max(f, f2) >= min(c, c2):
                     continue
                 wet.add((k2, j))
                 tunnel += 1

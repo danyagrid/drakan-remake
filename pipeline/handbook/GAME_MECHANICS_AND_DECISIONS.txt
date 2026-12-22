@@ -41,6 +41,13 @@ B1. Speeds. ORIGINAL [data]: walk 0.4 LU/s, run 1.1, strafe 0.5, walk back -0.27
 B2. Health 100 (verified). Potions: Red +25, Blue +100 [data]; Q or H drinks one.
 B3. Jump and gravity. ORIGINAL: not in the class data; not yet found in the binary. REMAKE: jump 7.5 m/s, gravity
     20 m/s2 (estimates; jump rises 1.34 m). WHY: on the "to inspect" list until read.
+    UPDATE 22 Dec 2026 (found): ORIGINAL [data + binary]: gravity is the level's own Level Properties field
+    "Gravity (wu/s^2)" (6000 in 21 of 23 levels = 11.72 m/s2; 4096 = 8.0 m/s2 in the intro and the book); Rynn's
+    class code sets her upward speed to 2800 wu/s (5.47 m/s) at take-off (plus a term when a flag is set, to
+    inspect). Gravity is halved in two special states (to inspect). Landing choice by vertical speed: below
+    -3000 wu/s (-5.9 m/s) and below -1000 wu/s (-2.0 m/s) pick different landings. REMAKE: 5.47 m/s and the level's
+    gravity (verified): she is in the air 0.93 s (was 0.75 s), rises 1.28 m; a running jump goes about 24 % farther.
+    The 12.7 m drop under Ruined Village's temple stairs now hurts but does not kill (17.2 m/s, death at 19).
 B4. Fall damage. ORIGINAL [data]: "Fall Start Dmg Speed" and "Fall Death Speed". REMAKE: damage from 12.4 m/s,
     death at 19 m/s (verified); past 19 m/s she can no longer steer and the landing kills her; her class has only a
     "Ground Death" clip, which plays (2.1 s). No fall damage into water.
