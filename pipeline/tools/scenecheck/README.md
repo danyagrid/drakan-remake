@@ -24,4 +24,8 @@ Other tools here (same loading: copy into the bundle folder, `eval` the fetched 
 - `collide.js`: walks Rynn at doors and solid props (`__collideTest(n)`).
 - `animtiming.js`: every clip the game plays vs its recorded length (`__animTimingStart()`, play, then
   `__animTimingReport()`; or `await __animTimingSweep()`): flags sped-up, slowed or cut-off animations.
+- `playthrough_l1.js`: Ruined Village from New Game to the level exit through the real systems, stages A-E
+  (`__playthroughL1({ fastScenes: true })`, or `{ from: 'E' }` on a game already that far; poll `window.__pt` and
+  `window.__ptDone`). Load the page with `&cheats&bgtick`: the script measures game steps per second first and stops
+  below 20. Movement shortcut: Rynn is placed next to each target; every action uses the normal input and systems.
 - `overlaps.py` (Python): `--bundle <dir>` lists large level objects inside each other in every level.

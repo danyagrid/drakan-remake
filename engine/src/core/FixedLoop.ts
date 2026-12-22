@@ -4,6 +4,8 @@ const MAX_SUBSTEPS = 5;
 const STATS_WINDOW_SEC = 0.25;
 /** Tick period of the background driver (ms). */
 const BACKGROUND_TICK_MS = 16;
+/** `&bgtick`: frames this far apart (ms) count as stalled, and the worker steps the game. */
+const BACKGROUND_STALL_MS = 100;
 
 /**
  * Test switch `&bgtick` (address bar): keep the game running while its page is hidden (a background tab, a hidden
@@ -37,6 +39,7 @@ export class FixedLoop {
 
   private readonly tickBound: (nowMs: number) => void;
   private backgroundWorker: Worker | null = null;
+  private lastFrameMs = 0;
   private readonly visibilityBound: () => void;
 
   constructor(callbacks: FixedLoopCallbacks) {
@@ -63,7 +66,10 @@ export class FixedLoop {
     this.backgroundWorker = new Worker(url);
     URL.revokeObjectURL(url);
     this.backgroundWorker.onmessage = () => {
-      if (this.running && document.hidden) this.step(performance.now());
+      // Hidden page, or a visible page whose animation frames the app throttles (an occluded pane once ran at
+      // 1.5 fps with document.hidden false): step from the worker whenever frames have stalled.
+      const now = performance.now();
+      if (this.running && (document.hidden || now - this.lastFrameMs > BACKGROUND_STALL_MS)) this.step(now);
     };
   }
 
@@ -102,6 +108,7 @@ export class FixedLoop {
     if (!this.running) {
       return;
     }
+    this.lastFrameMs = performance.now();
     this.step(nowMs);
     this.rafId = requestAnimationFrame(this.tickBound);
   }

@@ -47,7 +47,9 @@
       key('keydown', 'KeyW'); await sleep(2200); key('keyup', 'KeyW'); await sleep(200);
       const p1 = e._playerPos.clone();
       const toward = new V(c.x - p0.x, 0, c.z - p0.z).normalize().dot(new V(p1.x - p0.x, 0, p1.z - p0.z));
-      out.push({ id: s.def?.id ?? s.id, model: s.def?.model, moved: +p0.distanceTo(p1).toFixed(2), towardM: +toward.toFixed(2), endedInside: inside(p1, b) });
+      // A pushable moves when walked into: judge against where it is now, not its starting box (Wave 6 false alarm).
+      const bNow = boxOf(s.root), slid = new V((bNow.lo.x + bNow.hi.x) / 2 - c.x, 0, (bNow.lo.z + bNow.hi.z) / 2 - c.z).length();
+      out.push({ id: s.def?.id ?? s.id, model: s.def?.model, moved: +p0.distanceTo(p1).toFixed(2), towardM: +toward.toFixed(2), endedInside: inside(p1, bNow), ...(slid > 0.05 ? { objectSlidM: +slid.toFixed(2) } : {}) });
     }
     window.__collideDone = true;
     return out;

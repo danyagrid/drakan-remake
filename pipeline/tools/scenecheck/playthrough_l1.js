@@ -4,9 +4,10 @@
 // instead of walking the route; everything that happens at a target runs through the normal input and systems.
 // No god mode, no cheats that change logic. Scenes play in full unless fastScenes is set (they have their own checks).
 //
-// Usage (dev server with &cheats, fresh page load of ruined_village):
+// Usage (dev server with &cheats&bgtick, fresh page load of ruined_village):
 //   eval(await (await fetch('/export/zz_playthrough_l1.js')).text());
 //   __playthroughL1({ fastScenes: true });   // poll window.__pt (steps so far) and window.__ptDone
+//   __playthroughL1({ fastScenes: true, from: 'E' });   // only stage E, on a game already that far
 // Result: window.__pt = [{ stage, step, ok, info }], window.__ptDone = true when finished.
 (() => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -20,12 +21,12 @@
     const e = window.__engine, c = e.cutscenePlayer, I = e.input, of = e.onFootMode, inv = e.inventory;
     const IS = e.interactableSystem, L = e.levelLogic, CS = e.combatSystem;
     const out = []; window.__pt = out; window.__ptDone = false;
-    let stage = 'A';
+    let stage = '-';
     const log = (step, ok, info = '') => { out.push({ stage, step, ok: !!ok, info: String(info) }); };
     const ents = () => e.worldManager.getSpawnedEntities();
     const ent = (id) => ents().find((x) => x.def.id === id) || null;
     const feet = () => of.feetPos.clone();
-    const tap = async (code) => { I.pressVirtualKey(code); await sleep(80); I.releaseVirtualKey(code); await sleep(80); };
+    const tap = async (code) => { I.pressVirtualKey(code); await sleep(150); I.releaseVirtualKey(code); await sleep(80); };
     const click = async (b = 0) => { I.pressVirtualMouse(b); await sleep(80); I.releaseVirtualMouse(b); await sleep(60); };
     const yawTo = (from, to) => Math.atan2(-(to[0] - from[0]), -(to[2] - from[2]));
     // Movement shortcut: stand `dist` m from a point on the side Rynn comes from, facing it.
@@ -89,9 +90,21 @@
         .slice(0, n);
     };
     const step = async (name, fn) => {
+      if (opts.from && stage < opts.from) return true; // rerun from a later stage on a game already that far
       try { const r = await fn(); log(name, r.ok, r.info); return r.ok; } catch (err) { log(name, false, 'ERR ' + err.message); return false; }
     };
 
+    // The game must run at a real frame rate, or fights and timed scenes say nothing (a hidden pane once ran at
+    // 1.5 fps: 83 swings for one Wartok). Measured first; below 20 fps the run stops and says so.
+    // Game steps per second (the loop's steps, so `&bgtick` counts when the page's frames are throttled).
+    const loop = e.loop, origStep = loop.step; let steps = 0;
+    loop.step = function (t) { steps++; return origStep.call(this, t); };
+    await sleep(1500); loop.step = origStep;
+    const fps = steps / 1.5;
+    if (fps < 20) { log('frame rate', false, `${fps.toFixed(1)} game steps/s: show the page or add &bgtick, and rerun`); window.__ptDone = true; return out; }
+    log('frame rate', true, `${fps.toFixed(0)} game steps/s`);
+
+    stage = 'A';
     // ---- Stage A: New Game -> 1.1 -> 1.2a -> 1.3 -> control, 0 keys, unarmed, 100 HP
     await step('opening scenes 1.1 -> 1.2a -> 1.3 end', async () => {
       const played = [];
@@ -256,9 +269,12 @@
       if (t) { of.placeAtSpawn({ position: [t.def.position[0], t.def.position[1], t.def.position[2]], rotationY: 0 }); }
       const before = JSON.parse(window.__ptMoversBefore || '{}');
       const changed = () => { const now = L.getState().movers || {}; return Object.keys(now).filter((k) => JSON.stringify(now[k]) !== JSON.stringify(before[k])); };
-      await waitFor(() => changed().length >= 6, 40000, 500); // the stair pieces appear and lower one after another
+      // The movers a timer of the crystal's chain moves (logic data: five stair pieces; a sixth is only shown).
+      const stairTimer = nodes.find((n) => n.kind === 'timer' && (n.links || []).length >= 4 && (n.links || []).every((l) => byId.get(l)?.kind === 'mover' && /stair/i.test(byId.get(l).class || '')));
+      const want = stairTimer ? stairTimer.links.length : 5;
+      await waitFor(() => changed().length >= want, 40000, 500); // the stair pieces lower one after another
       const moved = changed();
-      return { ok: moved.length >= 6, info: `${moved.length} movers changed after the crystal: ${moved.join(',')}` };
+      return { ok: moved.length >= want, info: `${moved.length}/${want} stair movers changed after the crystal: ${moved.join(',')}` };
     });
     await step('death in a death zone -> continue from checkpoint', async () => {
       await waitFor(() => e.checkpoint && e.checkpoint.valid, 6000);
@@ -279,47 +295,75 @@
     // ---- Stage E: Arokh
     stage = 'E';
     await step('detector 454 enabled, 201 arokh awakening plays', async () => {
-      const t = ents().find((x) => x.def.type === 'trigger' && Math.hypot(x.def.position[0] - 952, x.def.position[2] - 392) < 8);
-      await waitFor(() => !(L.getState().disabled || []).includes(454), 30000, 500);
-      const enabled = !(L.getState().disabled || []).includes(454);
-      const p = t ? t.def.position : [952, 46, 392];
-      of.placeAtSpawn({ position: [p[0], p[1], p[2]], rotationY: 0 });
+      // Logic data: the scene detector starts disabled; a detector on the ground below it switches it on.
+      const sceneDet = nodes.find((n) => n.kind === 'detector' && (n.fields || {})['Initial State'] === 1 && (n.fields || {}).Task === 6);
+      const enabler = sceneDet && nodes.find((n) => n.kind === 'detector' && (n.links || []).includes(sceneDet.id));
+      if (!sceneDet || !enabler) return { ok: false, info: 'scene detector or its enabler not in logic data' };
+      of.placeAtSpawn({ position: [enabler.position[0], enabler.position[1] + 0.2, enabler.position[2]], rotationY: 0 });
+      await waitFor(() => !(L.getState().disabled || []).includes(sceneDet.id), 8000, 200);
+      const enabled = !(L.getState().disabled || []).includes(sceneDet.id);
+      const p = sceneDet.position;
+      if (!c.isPlaying()) of.placeAtSpawn({ position: [p[0], p[1], p[2]], rotationY: 0 });
       const started = await waitFor(() => c.isPlaying(), 8000);
       const id = c.activeTrack?.id; await sceneDone();
-      return { ok: started && /arokh/.test(id || ''), info: `454 enabled ${enabled}; scene ${id || 'none'}` };
+      return { ok: started && /arokh/.test(id || ''), info: `detector ${sceneDet.id} enabled by ${enabler.id}: ${enabled}; scene ${id || 'none'}` };
+    });
+    await step('level exit fires after the scene (Wartok Canyons)', async () => {
+      // Logic data: the exit is sent by a detector whose box holds the spot where the scene leaves Arokh, so the
+      // level ends right after the awakening.
+      const ex = ent('exit_wartok_canyons_01'); if (!ex) return { ok: false, info: 'no exit' };
+      const by = (ex.def.params || {}).triggeredBy || [];
+      const fired = await waitFor(() => by.some((t) => (IS.getState().firedTriggers || []).includes(t)) || e.activeLevelId === 'wartok_canyons', 8000);
+      return { ok: fired, info: fired ? `exit sent by ${by.join(',')}` + (e.activeLevelId === 'wartok_canyons' ? ', Wartok Canyons loaded' : ' ("not part of this build": level frozen in 5B)') : 'exit not sent' };
     });
     await step('mount Arokh', async () => {
-      const a = e.flightMode;
-      const root = a.root || null;
-      const p = a.pos ? [a.pos.x, a.pos.y, a.pos.z] : ent('arokh_01')?.def.position;
-      if (!p) return { ok: false, info: 'no Arokh position' };
-      await goNear(p, 2.5);
-      await waitFor(() => prompt().visible || true, 1000);
-      await tap('KeyE');
-      const ok = await waitFor(() => e.controlModes.getActiveModeId() === 'flight', 8000);
-      return { ok, info: 'mode ' + e.controlModes.getActiveModeId() + (root ? '' : '') };
-    });
-    await step('flight: take off, fireball, flame', async () => {
-      if (e.controlModes.getActiveModeId() !== 'flight') return { ok: false, info: 'not mounted' };
-      const a = e.flightMode; await sleep(1500);
-      await tap('Space'); await sleep(2500);
-      const air = a.state === 'air';
-      const e0 = a.energy;
-      await click(0); await sleep(600);
-      I.pressVirtualMouse(2); await sleep(1200); I.releaseVirtualMouse(2); await sleep(300);
-      return { ok: air && a.energy < e0, info: `state ${a.state}, fire energy ${e0?.toFixed?.(1)} -> ${a.energy?.toFixed?.(1)}` };
-    });
-    await step('exit detector -> Wartok Canyons', async () => {
-      const ex = ent('exit_wartok_canyons_01'); if (!ex) return { ok: false, info: 'no exit' };
-      const a = e.flightMode;
-      if (a.pos) { a.pos.set(ex.def.position[0], ex.def.position[1] + 1, ex.def.position[2]); }
-      else of.placeAtSpawn({ position: ex.def.position, rotationY: 0 });
-      const t0 = performance.now(); let msg = '';
-      while (performance.now() - t0 < 10000 && e.activeLevelId === 'ruined_village') {
-        msg = document.body.innerText.match(/not part of this build[^\n]*/i)?.[0] || msg; if (msg) break; await sleep(300);
+      const a = e.flightMode; const p = new a.pos.constructor(); a.getPosition(p);
+      if (e.controlModes.getActiveModeId() !== 'flight') {
+        await goNear([p.x, p.y, p.z], 2.5);
+        await tap('KeyE');
       }
-      const loaded = e.activeLevelId === 'wartok_canyons';
-      return { ok: loaded || !!msg, info: loaded ? 'Wartok Canyons loaded' : msg ? 'exit fired: "' + msg + '" (level not in this build)' : 'nothing happened' };
+      const ok = await waitFor(() => e.controlModes.getActiveModeId() === 'flight', 8000);
+      return { ok, info: 'mode ' + e.controlModes.getActiveModeId() };
+    });
+    await step('dismount, call Arokh (T) on open ground, mount, take off, fireball, flame', async () => {
+      const a = e.flightMode;
+      if (e.controlModes.getActiveModeId() === 'flight') {
+        await waitFor(() => a.state === 'ground', 8000); // a press during the mount animation is ignored
+        for (let i = 0; i < 4 && e.controlModes.getActiveModeId() !== 'on_foot'; i++) {
+          if (i) window.__ptIgnoredDismounts = (window.__ptIgnoredDismounts || 0) + 1; // seen once in a clean run: flag
+          await tap('KeyE');
+          await waitFor(() => e.controlModes.getActiveModeId() === 'on_foot', 3000);
+        }
+      }
+      if (e.controlModes.getActiveModeId() !== 'on_foot') return { ok: false, info: 'could not dismount: ' + a.state };
+      // Open ground: the first village pickup spot with 30 m clear above it.
+      const V = a.pos.constructor, hit = { hit: false, distance: 0, point: new V(), normal: new V() };
+      const spot = ents().filter((x) => /pickup/.test(x.def.type)).map((x) => x.def.position).find((q) => {
+        hit.hit = false; e.collisionWorld.raycast(new V(q[0], q[1] + 2, q[2]), new V(0, 1, 0), 30, hit); return !hit.hit;
+      });
+      if (!spot) return { ok: false, info: 'no open ground found' };
+      of.placeAtSpawn({ position: [spot[0] + 3, spot[1] + 0.3, spot[2]], rotationY: 0 }); await sleep(600);
+      // T is a hotkey (read from real key events, not the input state). Note: with &cheats the "awakened?" gate is
+      // open anyway, so this checks the call itself, not the gate.
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT', key: 't', bubbles: true }));
+      await sleep(80); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyT', key: 't', bubbles: true }));
+      const P = new V();
+      const came = await waitFor(() => { a.getPosition(P); return P.distanceTo(feet()) < 6; }, 25000, 300);
+      if (!came) { a.getPosition(P); return { ok: false, info: `called with T: Arokh still ${P.distanceTo(feet()).toFixed(1)} m away` }; }
+      await sleep(1500); a.getPosition(P); await goNear([P.x, P.y, P.z], 2.5); await tap('KeyE');
+      if (!(await waitFor(() => e.controlModes.getActiveModeId() === 'flight', 8000))) return { ok: false, info: 'came, but no mount' };
+      await waitFor(() => a.state === 'ground', 8000);
+      for (let i = 0; i < 3 && a.state !== 'air'; i++) { await tap('Space'); await sleep(1500); }
+      const air = a.state === 'air';
+      // A fireball costs 5 and energy recharges 10/s, so count balls rather than read energy later.
+      const balls = () => (e.fireballs.balls || []).filter((q) => q.sprite && q.sprite.visible).length; // a pool: count the live ones
+      const b0 = balls(); let bMax = b0;
+      I.pressVirtualMouse(0); for (let i = 0; i < 6; i++) { await sleep(40); bMax = Math.max(bMax, balls()); } I.releaseVirtualMouse(0);
+      await sleep(300);
+      const e1 = a.energy;
+      I.pressVirtualMouse(2); await sleep(1000); I.releaseVirtualMouse(2);
+      const e2 = a.energy;
+      return { ok: air && bMax > b0 && e2 < e1, info: `${window.__ptIgnoredDismounts ? 'FLAG: dismount E ignored ' + window.__ptIgnoredDismounts + 'x; ' : ''}came on T; state ${a.state}; fireballs ${b0} -> ${bMax}; energy ${e1.toFixed(1)} -> ${e2.toFixed(1)} over 1 s of flame` };
     });
 
     window.__ptDone = true;
