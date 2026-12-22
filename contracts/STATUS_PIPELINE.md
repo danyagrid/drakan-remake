@@ -1,13 +1,13 @@
 # Status: pipeline and game systems (Claude), 22 Dec 2026
-- Wave 6, Level 1 parity pass, Ruined Village only. Handoff: `HANDOFF_TO_GEMINI.md` (root, overwritten every pass);
-  archive: `pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md`.
-- Merged hidden temple stairs (034d6b2). Pass fixes (385daaf): loop-seam closing keys in every looping clip; enemy
-  `acceleration` in balance.json (contract, optional); scene actors start as their level object was placed
-  (`visibleAtStart`, Delon visible from 0 s in 1.1); scene clips start at their true time and credit the replaced
-  clip's travel (no 30 vs 60 fps drift in 5 scenes); channel overlays blend in (680 stairs); pickups lie still.
-- Ruined Village re-exported once: validator 0 errors. Checked with stutter.js and the scene checker, level logic
-  fired as in play (stairs appear and lower; temple floor opens before 680).
-- Open: Julian's hands (left hand keyed 155° in all his clips: data, not conversion; decision asked); 680 not
-  started by any logic node; scene leftovers (sunk/floating actors from keys); push blocks, Wartok weapon overrides,
-  combat cooldowns, camera distance; running swings wait for Gemini's `playUpperBody`.
+- Wave 6, Ruined Village only. Handoff H4: `HANDOFF_TO_GEMINI.md` (root); archive:
+  `pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md`.
+- First pass: stairs merged (034d6b2); loop seams, acceleration, visibleAtStart, frame-rate parity, overlay blend,
+  still pickups (385daaf).
+- Second pass (137c74d): push block as a solid pushable entity (plates pressed by blocks); "Platform Stair 01" no
+  longer dropped; Rynn's and enemies' swings timed by their original clips; on-foot camera 2.15 m / 0.68 m from
+  Rynn's class. Verified without change: Wartok weapon overrides; Julian's hands are the original's data; 680 is
+  overridden by 1052 in the original and never plays.
+- Re-exported once: validator 0 errors.
+- Open: temple ring floor starts 12 m down (plate "Initial State" meaning not settled by data; video frame asked);
+  Wartok attack pause; scavenger/spider attack clips; scene leftovers; full open-bug list in handoff section 5.
 - Backlog (approved): clear unused per-level `gltfCache` entries on level switch.

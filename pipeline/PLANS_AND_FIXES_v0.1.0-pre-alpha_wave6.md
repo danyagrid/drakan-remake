@@ -253,6 +253,16 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
 
 # Part 3. Fixes made (newest first)
 
+## Wave 6, second pass (22 Dec 2026; Ruined Village only; handoff H4)
+- 137c74d: push block (temple statue) is a solid pushable entity; plates with "Triggered by Rynn Only?" 0 are
+  pressed by blocks; "Platform Stair 01" exported (hidden buildings shown by togglers); swings timed by the original
+  attack clips (Rynn 0.77-0.93 s, Wartok 0.93 s); on-foot camera 2.15 m behind / 0.68 m above (Rynn's class).
+- Checked, no change: Wartok weapon overrides (jug, unarmed x2); Julian's hands = original data on the right model;
+  680 "The Book" is overridden by 1052 in the original (player 1684), 661 plays its class default 201.
+- New open: temple ring floor starts 12 m down (plates' "Initial State" meaning unsettled; push block's target
+  unknown); Wartok attack pause ("Attack Speed" meaning); scavenger/spider attack clips missing. All open bugs with
+  proposed fixes are listed in the handoff, section 5.
+
 ## Wave 6, Level 1 parity pass (22 Dec 2026; Ruined Village only; details in `HANDOFF_TO_GEMINI.md`)
 - 034d6b2: hidden temple stairs merged (shown by the crystal's toggler, lowered by their timer; verified in play).
 - 385daaf: loop-seam closing keys (exporter, all looping clips); enemy `acceleration` in balance.json (optional,
