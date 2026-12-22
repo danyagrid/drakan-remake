@@ -253,6 +253,17 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
 
 # Part 3. Fixes made (newest first)
 
+## Wave 6, deep-parity marathon part 2 (22 Dec 2026; Ruined Village only)
+- Fixed: e597252 A6 + A16 (travel ground follow; fpsdiff 0), fbad55c A7 (per-clip lowest vertex exported).
+- Authentic / data as written: A8 (blend 0 + cut keys in the original sequences), A9 (keys as stored).
+- Not locatable in the binary: A2 "Attack Speed" (field indices per class), A5 block rule; behaviour kept.
+- A12 confirmed with the owner's frames: Julian's hand above the shoulder for all of 1_3z2 (original: out briefly,
+  mostly down); needs an exporter retarget (parent turn + child counter-turn), then a 1:1 frame check.
+- Animation feel (owner: "not exactly like the original"): one-shot clips are sped up to fit short gameplay timers
+  (roll 0.86 s clip in 0.30 s, Rynn hit 1.03 in 0.22, landing 0.50 in 0.30, Wartok flinch 1.52 in 0.20, Scavenger
+  0.80 in 0.30); fixed crossfades 0.16/0.08 s in AnimationSystem (Gemini). Owner decision pending on the timers.
+- Rynn's crouch, crouch-guard, flip and sheathe clips exported (79265cd): need C3 to play.
+
 ## Wave 6, deep-parity marathon part 1 (22 Dec 2026; Ruined Village only; handoff H6)
 - 122c3dd A1 fixed (binary-confirmed plate and counter rules); 81fdd75 A13 + A17 fixed; e8327e7 `&bgtick`;
   24ce921 / 91e5589 A14 state fixed, clips blocked (50 vs 33 joints). A15 not reproduced; A4 blocked (physics).
