@@ -253,6 +253,15 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
 
 # Part 3. Fixes made (newest first)
 
+## Wave 6, third pass (22 Dec 2026; Ruined Village only; handoff H5)
+- 66738bf: temple plates gated to all three (Gemini's decision; decoded data says the first plate fires: video check
+  V1); running/strafe swings with the original upper-body clips; scavenger/spider attack timing from their clips;
+  scene people with no clip playing stand on the floor (lift <= 0.8 m, drop only from > 1.5 m).
+- 7475245: no lever/pickup use through walls (chest or knee ray); `&god` URL switch.
+- Found: enemy pop-in (7 of 52 woken in sight; circular detector triggers; 6 hidden enemies without a trigger);
+  Julian's raised arm 0.3 m high vs the owner's original frame; original fall-death clips airdeathstart/loop/impact;
+  capsule leak through convex corners (temple casket wall). Full list with fixes: handoff H5 section 5.
+
 ## Wave 6, second pass (22 Dec 2026; Ruined Village only; handoff H4)
 - 799225f: push block (temple statue) is a solid pushable entity; plates with "Triggered by Rynn Only?" 0 are
   pressed by blocks; "Platform Stair 01" exported (hidden buildings shown by togglers); swings timed by the original
