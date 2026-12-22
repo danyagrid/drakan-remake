@@ -219,6 +219,24 @@ PART 1. RULES (all owner decisions, 21-22 Dec 2026)
        from its real start in the engine (walk in, pick up, pull, push), not by sending the message.
        Example: Ruined Village's 39 Sound Triggers were filtered out of the export, so none of Rynn's spoken hints
        played, and the trace tool, reading only exported links, did not show it.
+19hh. Code that exists is not a feature until it runs (23 Dec 2026), universal: before counting a system as
+       done (yours or another agent's), check that its module is imported and called every frame or on its event,
+       then measure its effect in the engine (a sound playing, a value changing). Example: the atmosphere and music
+       players of wave 5b sat in engine/src/audio for two days, never imported: no level ambience, no music zones.
+19ii. Conventions are measured on known places, then used everywhere (23 Dec 2026), universal: a side or sign
+       convention (which side of a zone is "front", which way along a box water flows, which axis is "forward")
+       is decided by checking it at places whose answer is known from the level itself (a roof above one side, a
+       river running downhill, a door between inside and outside), at two or more places that agree, and the
+       measurement is written next to the code. Example: front = local -z, from the temple door (roof on -z) and
+       the crypt door; current flow = local -z, from 9 of 12 neighbouring boxes lower that way.
+19jj. "Unused" needs a count over the whole level (23 Dec 2026), universal, adds to 19aa: before deciding that a
+       stored value does nothing (a per-vertex byte, a field), count its values over every object or vertex of the
+       level, then of all levels; only then move on to the next possible source. Example: the terrain atmosphere
+       byte can carry river currents, but every water vertex of Ruined Village is "Water, Still"; the currents
+       there come from the 61 "river current" boxes.
+19kk. Sizes come from the class model (23 Dec 2026), universal: an object's volume (detector, zone, current,
+       invisible wall) is its class model's box times the object's scale, read from the export, never a radius
+       or extent chosen in code. Look up the model first ("Trigger Detector" is a unit cube, +/-0.5 LU).
 20. Cheats only when a step needs them (&god, &cheats); the default run is without.
 21. Walkthroughs: a normal walkthrough may run at a faster game speed to save time (real input, real walking).
     At the end, play it as a real player who knows where to go, at normal speed, with no cheats.
@@ -434,6 +452,7 @@ Scenes
   (characters, enemies, props and sprites alike).
 - Camera shots and cuts at the original times; fades where the original has Fader objects.
 - No subtitles for sound effects (the original shows no subtitles at all; ours caption speech only, an addition).
+  Update 22 Dec 2026 (70294f2, e3a302e): speech captions were removed too; the remake shows no subtitle text.
 - Movement is continuous: everything that moves comes from keys or clips; no moonwalking (planted feet stay).
 Sound with motion (Gemini's area: note only)
 - Footsteps match steps and surface; swooshes match the swing; voices in sync.

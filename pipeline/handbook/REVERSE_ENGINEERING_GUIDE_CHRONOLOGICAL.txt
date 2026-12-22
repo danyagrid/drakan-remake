@@ -1,0 +1,382 @@
+DRAKAN REMAKE - REVERSE ENGINEERING GUIDE, IN CHRONOLOGICAL ORDER
+==================================================================
+How the original game (Drakan: Order of the Flame, Surreal Software, 1999) was read and understood, step by step,
+in the order it happened, with the context of every step
+
+Version: 23 Dec 2026 (game 0.1.0-pre-alpha, Wave 6). Author: Claude (Anthropic), tech lead for the export pipeline
+and the game systems, working for the project owner. Written for a person or an AI who joins without any other
+context. Sources: the git history (20-23 Dec 2026; commits are named below by their short hash), the
+project's notes (contracts/RECON.md, pipeline/FORMAT_NOTES.md, pipeline/ORIGINAL_ENGINE_NOTES.md, the plans files,
+the handoffs, Claude's session logs and problem log) and the measurements made at each step. Nothing is invented:
+an unknown cause says "unknown", a value no source gives says "estimate".
+
+How this file differs from its companions (same folder):
+  WORK_LOG_REMAKE_GUIDE.txt          the same story ordered by TOPIC (formats, logic, scenes, binary...), with the
+                                     file layouts in full. Read it for "how is X stored".
+  THIS FILE                          ordered by TIME: what was asked, why, how it was found out, what was wrong
+                                     first, and what was learned. Read it for "how did we get here, and how do I
+                                     continue the same way".
+  GAME_MECHANICS_AND_DECISIONS.txt   how the game works, original and remake, and why each choice was made.
+  TESTING_GUIDE.txt                  the testing rules and tools (numbered methods such as 19gg are quoted below).
+  EXTERNAL_REFERENCE_NOTES.txt       what OpenDrakan and Drakan2PC document, in our own words.
+
+Evidence words (the same in every project document)
+  [measured]  read from the original game files by our own probe or script
+  [binary]    read in the original class library dragon.rfl (read-only, targeted, clean-room)
+  [video]     seen in a recording of the original game (through the owner)
+  [docs]      a fact taken from OpenDrakan's format documents (GPL-3.0: facts only, never code)
+  [inferred]  reasoned from the above, not proven
+  estimate    a value the remake needs that no source gives: one named constant, "verified": false
+
+
+0. BEFORE YOU START: TERMS, RULES AND TOOLS
+-------------------------------------------
+0.1 Terms
+- LU ("level unit"): the original's length unit. 1 LU = 4 m in the remake (Rynn's mesh is 0.41 LU tall). Positions
+  in files are "world units" (wu), 2048 wu = 1 LU. Speeds named "(lu/s)" are converted to m/s by x 4.
+- SRSC: the one container every asset file uses (.lvl levels, .mod models, .adb animations, .ssd scenes, .odb
+  classes, .sdb sounds, .txd textures, .rrc resources). A directory of typed records.
+- Database: a .db text file plus its SRSC files; it lists dependencies by index. A reference is "record id +
+  database index", resolved in the database of the record that holds it (for placed objects: of their CLASS).
+- Class: an editable template (name, model, class TYPE id, field list with default values). Placed objects use a
+  class and may override fields. The class TYPE id (0x31 Wartok, 0x06 Sound Effect, 0x6F current...) selects the
+  behaviour written in dragon.rfl.
+- dragon.rfl: the original class library, a Windows DLL. Behaviour of every class type lives there.
+- Field slot: a field's position in its class's own field list; the binary reads fields by slot. Slots are PER
+  CLASS: slot 42 means different things in different classes.
+- Layer: a terrain sheet of the level (kind 0 floor, 1 ceiling, 2 "between" = water surfaces). Each vertex has a
+  height and an "atmosphere" byte; each cell two triangles with a texture reference each (65535 = hole, 0xfffe =
+  invisible but solid).
+- Message: the level logic is a graph; objects send numbered messages along their links. 0 Off, 1 On, 2 Lock,
+  3 Unlock, 4 PlaySequence, 5 BlowUp, 6 Triggered, 7 MoveToWaypoint, 8 ImDead, 9 Gib [docs, binary resource].
+
+0.2 Rules that shaped every step (pipeline/SAFEGUARDS.md and the owner's standing rules)
+- Only the project folder is touched; temporary files in pipeline/tmp/ (git-ignored). Nothing is ever lost.
+- Original files, binaries, disassembly and dumps never go into git. Disassembly goes to files in pipeline/tmp/ and
+  is read in slices of 100 lines or less.
+- OpenDrakan (GPL-3.0) is read only in targeted places, as documentation; its code is never copied.
+- "Original first": every value and rule is looked up in the game files (then the binary, then a video) before
+  anything is decided. Nothing is made up; what cannot be confirmed is recorded as open or as an estimate.
+
+0.3 Tools, in the order they appeared (all ours, all inside the project)
+  20 Dec  pipeline/exporter/ (srsc.py reader, gltf_writer.py, export_level.py, scene.py ...), standard library only
+  20 Dec  pipeline/validator/validate_bundle.py, the contract check
+  21 Dec  pipeline/drakan.py (one command: export, serve, release)
+  21 Dec  pipeline/tools/scenecheck/ (scene checker, then stutter, posewatch, jitter, animtiming, playthrough_l1)
+  22 Dec  pipeline/tmp/binlib.py, a2_graph.py, cls_code.py (binary helpers; pefile + capstone installed into
+          pipeline/tmp/pylib), ORIGINAL_ENGINE_NOTES.md as their written output
+  22 Dec  reachwalk.js (can Rynn WALK there, with the engine's own capsule), levelaudit.py (every placed object:
+          used or left out, and why), scripttrace.py (every link of the logic graph, both ends)
+  23 Dec  probes for sounds (volume, dropoff), zones (model boxes) and currents, written into scene.py itself
+
+
+1. DAY 1 - SATURDAY 20 DECEMBER 2026: FROM A DISC IMAGE TO A PLAYABLE BUNDLE
+-----------------------------------------------------------------------------
+1.1 Recon: what is on the disc (55927b5, contracts/RECON.md)
+- Question: how does the game store its data, before any exporter is written?
+- Method: read the owner's disc image byte by byte with Python: header, file system, then each file's magic.
+- Found [measured]: DRAKAN.mdx = 64-byte header + a plain ISO9660/Joliet image (841 files). All game data is in
+  Setup/data1.cab, an InstallShield 5 cabinet (not a Microsoft CAB: "u16 size + raw deflate" chunks). Our own
+  extractor unpacked 218 of 218 data files. Types: lvl 23, mod 29, adb 12, txd 38, sdb 19, odb 39, ssd 16, db 39,
+  rrc 2, rfl 1. No video files: the opening "movie" is made of in-engine scenes. An unofficial patch changes some
+  files (1859 objects instead of 1858 in Ruined Village): the retail files stay the baseline.
+- Scale [measured + inferred]: Rynn 0.41 units, a door 0.51: 1 LU ~ 4 m, fixed for the project.
+- Lesson: the container format comes first; everything else is "records of a known container".
+
+1.2 The SRSC container and the first exporter (a9f7afd, ac853d1 FORMAT_NOTES.md)
+- Method: OpenDrakan's format notes [docs] gave the container header and record type ranges; every claim was
+  checked against our own files [measured] before use. Written with the Python standard library only (no numpy or
+  image libraries were installed): zlib, struct, hand-written PNG and glTF writers.
+- Found: header "SRSC", version, directory offset, count; entries (type, id, group, offset, size); strings with a
+  16-bit length padded to even. References inside placed objects resolve through the CLASS's database [measured]:
+  the first exports had wrong textures until this was found.
+- Terrain (record 0x0001): layer headers, then per layer zlib blocks of (w+1)(h+1) vertices of 4 bytes (a byte we
+  did not need yet, one more byte, a biased 16-bit height) and w x h cells of 26 bytes. "Between" layers = water.
+- Textures, models and handedness: texture rows are stored bottom-up (upside-down textures fixed in 49af835);
+  models are left-handed and were mirrored on one axis for glTF (+Y up, right-handed).
+
+1.3 Skeletons and animations (47c312e)
+- Question: how do the .adb clips move the joints?
+- Method: export one clip several ways and look at the result in the engine; keep the rule that makes every clip
+  look right, not just one.
+- Found [measured]: keys are offsets from the rest pose in MODEL space with the joint pivot already applied; keys
+  can contain scale (Rynn's thighs are 4 % longer in every clip). "... Channel" class fields are joint indices
+  (Rynn's right weapon joint 18, a Wartok's 24).
+
+1.4 Class fields and the level's behaviour (316c367, 9e8da2d, d2b3864)
+- Method: list every class record's field names, types and defaults; read the placed objects' overrides; map
+  class TYPE ids to behaviour by finding cases where a field's meaning is unambiguous (a patrol's waypoint links,
+  an enemy's "Hearing Distance (lu)", a door's "Open Speed (lu/s)").
+- Found: enemy patrols and senses, doors, levers, the message graph (exported to logic.json with every link and
+  every override; class defaults in classes.json). The whole campaign (13 levels), the main menu, music (DirectMusic
+  segments + DLS instruments in music.rrc), texts (dragon.rrc, XOR 0x5FDD390D with a key rotating 3 bits per word).
+- Safeguards became binding the same evening (f155428, 2da9acc).
+
+
+2. DAY 2 - SUNDAY 21 DECEMBER 2026: SCENES, STORY LOGIC AND THE FIRST TESTS
+--------------------------------------------------------------------------
+2.1 Scenes (STOMP sequences) (d42b07a, 793eac3)
+- Question: how are the in-engine "movies" built?
+- Found [measured]: .ssd sequences with actors, camera keys, clip keys, sound keys and message keys. Scene actors
+  are linked to level objects; held objects, rest poses and corpses come from class fields. A scene actor linked to
+  a level object hides the level's copy (6b4edc6).
+- First mistakes: T-poses and long arms in scenes (clips exported with the wrong skeleton); fixed by exporting each
+  clip with the skeleton of its own model (793eac3, 40ba7a2).
+
+2.2 The Ruined Village story logic (4b2bc77, Gemini's engine wave 5A)
+- The level became playable end to end from logic.json: detectors, counters, plates, movers, exits.
+- Several behaviours were still guesses (which plates raise the ring, how fast a block moves). They were marked as
+  open and settled on day 3 from the binary.
+
+2.3 The first testing method (84d018e ... 5f85f76)
+- The owner found bugs by looking (a sunk guard in scene 1.2a, seams in looping clips). Rules followed: check
+  motion the way the player sees it; repeating animations seamless and in place. The scene checker measures every
+  actor's feet against the floor and every clip seam by script, over ALL scenes, then a few are looked at.
+- Lesson kept ever since: a script over all cases first, then a few samples in the engine; never "fixed" from one
+  sample.
+
+
+3. DAY 3 - MONDAY 22 DECEMBER 2026: WAVE 6, THE BINARY, AND LEVEL 1 PARITY
+--------------------------------------------------------------------------
+3.1 Night (00:00-03:00): scene rules from the data (1df6a53 ... 385daaf)
+- Root-motion modes and the original repeat flags of scene clips; channel overlays apply to their joint only.
+- Sound effects in scenes are not captioned (93f1b81); later (e3a302e) a search of every original file proved the
+  game ships no subtitle text at all, so captions were removed.
+
+3.2 02:24 First reading of the class library: pressure plates and counters (122c3dd)
+- Context: the temple puzzle. The data decode said "the statue on one plate is enough"; a video summary said
+  "all three plates"; the engine had been changed to "all three".
+- Why the binary: the meaning of "Initial State" is not written in any data file.
+- Method [binary]: (1) find a string the code really uses: the counter's warning "Counter ... equals zero!";
+  (2) find the code that references it: the counter's message handler; (3) list the field slots it reads (pattern
+  "push -1, push <slot>, call the accessor"), (4) name the slots from the class record's field order.
+- Found: a plate has four states (up, sinking, down, rising); "Initial State" 1 = starts PRESSED; a counter counts
+  any message and sends only at exactly zero. Both side plates start pressed, so the statue alone opens the ring.
+- Lesson: the data decode was right; one missing meaning had been "fixed" by a guess. Since then: look it up.
+
+3.3 02:40 How enemies wake (81fdd75)
+- Found [binary resource]: message 7 is "Move to WayPoint"; a woken enemy takes its "Message Received" waypoint
+  chain. Detector boxes are the detector's model box (the "Trigger Detector" unit cube, scaled) [measured].
+
+3.4 02:45-04:08 Falls, scene actors on the floor, clip timing (24ce921, e597252, fbad55c, b92c74c, 1dd6b4f)
+- "Fall Death Speed (lu/s)" from Rynn's class makes a high fall fatal. Scene actors keyed a little above the floor
+  stand on it, measured by each clip's lowest exported vertex. Roll, landing and flinches play at the original
+  clips' length and speed (animtiming.js flags clips played faster, slower or cut off).
+- ORIGINAL_ENGINE_NOTES.md was started (9742252): every binary finding in our own words, with an address clue.
+
+3.5 04:25-05:38 The Level 1 playthrough script (08f528d, fabe6de)
+- playthrough_l1.js runs the story through the real game systems (doors, plates, pickups, scenes) and reports
+  every step. It moves Rynn next to each target (a shortcut it states in every report), so it proves the scripts,
+  not that the way is walkable. That gap was closed in 3.10.
+
+3.6 08:56-09:17 Enemies, items, scene clips, waypoints, boulders (0afe4a2, 6fe62f8, 02201de, 81f8cb5)
+- Chase give-up, patrol walk, turn speed, armour and attack choice from the original classes [measured]. A picked-up
+  weapon keeps its placed copy's damage (a placed object's override, e.g. the Battle Hammer's 15 instead of 30).
+- A12: scene clips exported exactly as stored (Julian's hand had been above his shoulder after a "smart" fix).
+- Scripted waypoint stops and rolling boulders from the level data.
+
+3.7 11:20-13:39 The scene 1.1 visual pass (b9a82f9 ... df26217)
+- Original Fader objects (class 0x88): scenes fade the screen; 1.1 ends in black from 57.15 s.
+- Floor contact is run-time behaviour, not in the keys: over all 13 levels the original keys crouching and dying
+  actors where the floor is not; the remake keeps grounded bodies on the floor, falling bodies only move down.
+
+3.8 13:44-13:54 Two more binary readings (cd47327, 8a3dee1)
+- A4, push speed [binary]: Rynn's push clip fields are read in exactly one function, the push contact handler; it
+  multiplies her velocity by a stored constant 0.2 and hands it to the pushed object. A block moves at 0.2 x her
+  wanted speed. (The push clips themselves move her root 0.0 m: the data had no answer.)
+- A2, "Attack Speed": no read reachable from the creature classes, six calls deep. A negative result is recorded
+  as such; the swing delay stays one documented estimate.
+
+3.9 16:01-17:56 Closure, handbook, retest fixes (41c578a, cd11588, 5d7cea3, 96dec1b)
+- Frame-rate-equal scene drops; no creep up slopes; a wall-leak scan. Dead Wartoks stayed down after the
+  exporter's loop closing was limited to one-frame gaps. Arokh flies in from where he is.
+
+3.10 19:36 Can Rynn WALK there? (6978d6c)
+- Context: the owner found the cellar and the way past the church unreachable, which the playthrough never
+  noticed (it places Rynn).
+- Method: reachwalk.js, a flood fill over the level with the engine's own capsule (the same collision call the
+  player uses every frame), then a real-input walker along the found route.
+- Found: Rynn's capsule had been 1.8 m; her original mesh is 1.65 m. With her real height the tavern stairs pass
+  under the cellar ceiling (1.72 m). Visibility togglers have a "Trigger Mode" (0 toggle, 1 by message); toggled
+  buildings must be entities so the original's interior/exterior culling scripts reach them (hidden = no
+  collision). Level exits play their ExitSequence / Entrance Sequence.
+- New tools the same hour: levelaudit.py (every object of the level, used or left out, with the reason) and
+  scripttrace.py (every link: does the sender exist in the engine, does the receiver understand the message).
+
+3.11 19:52 Story order is game-wide, not level-wide (42f95cb)
+- Owner's rule: Arokh, and any mention of him, exists only from the last scene of Level 1 on.
+- Found [measured]: the awakening scene is where he enters the story; a scene that moves Rynn leaves her where it
+  ends (Book 1B lowers her 9 m with the seal); scene messages 4097 / 4098 reach every logic object even when the
+  scene is skipped. Arokh is now hidden and not callable until the awakening ends, saved game-wide.
+
+3.12 20:45 Physics constants from the data (54bd5d9)
+- Gravity is a field of the level's own "Level Properties" object: 6000 wu/s^2 in Ruined Village (11.72 m/s^2).
+  Jump take-off 2800 wu/s from Rynn's class [measured]. Before this both were estimates.
+
+3.13 20:55 Water, by the original's own rule (b9f4528)
+- Context: Rynn drowned in a dry temple corridor; the exporter had "spread" water sideways under pools (a guess).
+- Method [binary]: Rynn's update asks the level for the nearest layer above a point that is not a ceiling and not a
+  hole (layer finder at 0x10002680, mode 0x23, called near 0x10054fcb); the point is in water when that layer is a
+  "between" layer, and the surface is that layer's height at the point.
+- Result: water per terrain column only, a floor in between makes it dry, sloped water cells keep their own
+  triangles. The per-vertex atmosphere byte ("Water, Still", currents, "Shallow Water"...) is NOT part of that test.
+- Lesson (method 19u): look up the original, never invent a rule to make a symptom go away.
+
+3.14 21:14-21:42 The temple chain, and removing what the original does not have (4e5bfc6, 70294f2, e3a302e)
+- A pushed block presses a plate when its footprint overlaps it; a step onto the 0.4 m lift sill no longer snaps
+  back. The whole temple chain verified in the engine.
+- Removed additions: an easter egg, "Friendly fire kill!", quality and audio toasts, scene captions; pickup text is
+  the item's name alone, as in the original. Proof of absence (method 19aa): a claim "the original has no X" needs a
+  search of EVERY original file (binaries and all 266 files of the disc), not one file.
+
+3.15 22:47 The lair route and the hand-over to Level 2 (977da4b)
+- Physics [binary]: walkable limit normal y 0.47; the ground state follows the surface within 110 wu; a fall lands
+  within 105 wu; steep ground is a slide; the original fall-damage formula.
+- Invisible terrain cells (texture reference 0xfffe) stay solid but are not drawn (the "blue line" on the lair
+  wall the owner saw).
+- Wartok Canyons starts with Rynn riding Arokh (Level Properties "Initial Mode" 2); "Maintain Player Position" of
+  level transitions puts her in the cave of the matching transition.
+- Methods 19bb-19ff: local sources first; game files only; how to read a video; never stop mid-list; confirm the
+  route a claim depends on before making it.
+
+3.16 23:09 The scripts audit (2952580, acb94d7, 587eed0)
+- Context: the owner's top priority, "all scripts". Method 19gg: an audit covers BOTH ends of every link.
+- Method: scripttrace.py lists, for every placed object with links, whether the engine creates it and whether the
+  receiver handles the message; a new section lists player-started sources (detectors, levers, pickups) that have
+  links but no engine object, i.e. scripts that can never fire. 42 such sources before, 0 after.
+- Found and fixed [measured, docs for the enums]:
+  - "Sound Trigger" detectors had been filtered out of the export: Rynn's spoken hints ("I never knew this cellar
+    existed", "That's Atimar's house up there"...) never played. Sound Effect objects play on a message when their
+    Play Mode is 3 (Triggered) or 4 (Looping and Triggered); Location 0 at the object, 1 at the player, 2 camera.
+  - Detectors with "Detect Only Once?" 0 fire every time.
+  - A lever is a Switch: it sends "Message to send when on" (1) / "when off" (0) to EVERY link (the gate and its
+    wheel), not "open this door".
+  - The push tree: a building class with "Push Over Mode" falls when walked into; its fall time 1.65 s comes from
+    the level's own timer object; "When Pushed" / "After Pushed" messages; the falling tree kills the orc under it
+    with message 9 (Gib).
+  - Hidden scripted torches (flame and light) are shown by their visibility togglers; temple plate lights are
+    "Dynamic Light" objects switched by On / Off messages.
+  - The weapon switch plays Rynn's own "sheathe" clip; the "Equipped" toast was ours and was removed.
+  - Toast strings like "Door opened" exist in no original file (searched every file); only the Door class has
+    "Rynn's 'It's Locked Sound'": a locked door plays her line, without text.
+
+
+4. DAY 3 LATE AND DAY 4 - 22/23 DECEMBER 2026: SPRITES, EFFECTS, SOUND, CURRENTS
+--------------------------------------------------------------------------------
+4.1 23:24 Invisible walls (c9e81a9)
+- Question (levelaudit): 758 objects left out of the export; which of them matter?
+- Found [measured]: seven placed "Bounding Box" buildings (lair overlook, temple seal, priests door) use a 64 x 64
+  texture whose every pixel has alpha 0. They are invisible walls in the original. Exported as solid, not drawn.
+- Check: rays from both sides hit them at the expected distance; nothing is drawn; reachwalk overlook -> brick
+  floor -> lair still passes (the walls must not cut a confirmed route).
+
+4.2 23:38 The level's own sound never played (0b46d00)
+- Context: a "Water Properties" lookup led to the question whether looping ambience plays at all. It did not:
+  the atmosphere and music players added in wave 5b (81b0028) were never connected to the engine (no import).
+- Play modes [docs for the enum, measured for the values]: Sound Effect "Play Mode" 0 Once, 1 Looping,
+  2 Intermittent ("Average Period (sec)" +/- "Period random deviation"), 3 Triggered, 4 Looping and Triggered. The
+  player had treated "has an incoming link" as "triggered" and "period 0" as "looping": wrong for 58 looping objects
+  whose class period is 6.0.
+- Volume and range per sound record [measured; meaning of Volume from docs]: each .sdb record stores flags,
+  channels, bits, rate, Volume (millibel, 0 = full, -5000 = silent; amplitude 10^(mb/2000)), Dropoff (a float 0-30),
+  Priority (0-10). Dropoff grows with how far a sound should carry: torch 4, drip 6-8, birds 5-13, big waterfall 22,
+  thunder 30. It is used as the audible range in LU with a linear fall-off. That reading is [inferred] from the
+  values (OpenDrakan reads the field but does not use it), so it is marked as an estimate in the plans file.
+- Zones [measured]: "Ambient Transition" and "Music" objects use the "Trigger Detector" model (a unit cube, +/-0.5
+  LU) scaled per object, so their volume is the scaled box (the player had used 4 m x scale, twice too big).
+- Which side is "front" [measured in the level]: at the temple door the ambient transition names interior_1 as
+  front and wind as back; a ray straight up finds a roof on the local -z side and open sky on +z. So front = local
+  -z. The crypt door's transition (rotated 90 degrees) agrees. Music objects work the same way: "Music 1 ID" on
+  the front side, "Music 2 ID" on the back, 0 = none (fade out). Checked: song 8 outside the temple, none inside;
+  song 3 inside the crypt, none outside.
+- Zones test Rynn (her body centre), the listener is the camera: the camera behind her never enters thin zones.
+- Water Properties [measured]: a game-wide class in common/fx (no level places it): under-water camera filter
+  colour 0x5788EC at alpha 0.25 and a looped under-water sound. They replace an invented dark teal fog colour.
+
+4.3 23:46 River currents and the level's start music (c50c39a)
+- Question: how do river currents act? (Owner: they must work as in the original.)
+- Step 1, the terrain [measured]: the per-vertex atmosphere byte indexes a list stored in dragon.rfl: "Normal",
+  "Water, Still", "Water, Slow N" ... "Water, Fast NW", reserved slots, "Water Phase 0-7", "Shallow Water 92-60 %",
+  "Warping Phase 0-7", "Ceiling Water, No / Up / Down Current", "Underwater 1-8". The Level Properties give
+  "Slow / Med / Fast Current Speed (lu/s)" (Ruined Village 0.25 / 0 / 0.5). Counting the bytes over every layer of
+  Ruined Village: every water vertex is "Water, Still". So the terrain moves nothing in Level 1.
+- Step 2, the objects [measured]: 61 "river current" objects (class type 0x6F) with "Speed (lu/s)" 1, 2 or 3 and
+  "Usage" 0. Their class model is the "Trigger Detector" unit cube, scaled per object (e.g. 3 x 0.6 x 14 LU): a box,
+  long along local z.
+- Step 3, the direction [measured in the level]: for each box, the nearest neighbouring box roughly along its
+  axis is LOWER towards local -z in 9 of 12 pairs (water runs downhill). Flow = local -z, the same "front" as the
+  transitions.
+- Step 4, the binary [binary, negative]: the object factory has no case for 0x6F (its case is the shared exit), so
+  current objects are read elsewhere; a search for compares with 0x6F found only the C runtime's scanf ("%o").
+  The code that applies a current was not found; magnitude and Usage stay as read from the fields.
+- Result: inside a current's box, while she swims, the water carries Rynn along its direction at its Speed
+  (4-12 m/s), on top of her own swimming; where boxes overlap, the nearest centre acts. Checked: 4 m/s carries her
+  8.06 m in 2 s; all 51 currents of Wartok Canyons answer at their centres.
+- Start music [measured]: the Level Properties class has "Initial Music ID": 8 in Ruined Village, 1 in Wartok
+  Canyons. Not placed as an object: read from the level's own database (the same fallback as gravity).
+- Lesson: when one source (the terrain byte) says nothing, count it over the whole level before deciding it is
+  unused, then look for the next source (the objects) and test its meaning against the geometry.
+
+4.4 00:00-00:30 A no-cheat sample, and what it showed
+- Run without the cheat flag, with real key and mouse events only. The two Wartoks nearest the start are in the
+  cellar under the tavern; they hear Rynn through the floor ("Hearing Distance (lu)" is tested from any side while
+  she runs) and wait on their idle clip where they cannot follow: no running on the spot. Whether the original
+  stops hearing at floors is unconfirmed, so it is recorded, not changed. A route search limited to 60 m around the
+  tavern did not reach the cellar; the cellar route confirmed in 3.10 leaves that box.
+
+
+5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
+--------------------------------------------------------------------
+Each line: when, the mistake or question that taught it, the rule kept (TESTING_GUIDE.txt numbers where they exist).
+- 20 Dec: wrong textures until references were resolved through the class's database -> check every [docs] claim
+  against our own files before building on it.
+- 21 Dec: scene T-poses found by the owner, not by us -> check motion the way the player sees it; script over all
+  cases first, then a few samples (testing guidelines).
+- 22 Dec 02:24: the temple plates had been "fixed" by a guess -> an unknown meaning is looked up (data, then binary,
+  then video), never decided.
+- 22 Dec 03:40: clips played at the wrong speed went unseen -> animtiming.js and a regression set after every
+  change (no regressions).
+- 22 Dec 05:38: the playthrough places Rynn -> it proves scripts, not ways; reachwalk.js proves ways (19, 3.10).
+- 22 Dec 19:36: cellar unreachable with a 1.8 m capsule -> use the original's own sizes and values (her 1.65 m).
+- 22 Dec 20:55: water spread was a guess -> 19u: look up the original, never invent.
+- 22 Dec 21:42: "the original has no subtitles" from one file -> 19aa: proof of absence needs every original file.
+- 22 Dec 22:47: claims about a route made before walking it -> 19ff: confirm the route a claim depends on.
+- 22 Dec 23:09: a script fired in the data but nothing happened in game -> 19gg: an audit covers both ends of
+  every link (sender exists in the engine, receiver understands the message).
+- 23 Dec: Gemini's sound code existed but was never imported -> a feature counts only once it is reached at run
+  time (check that the module is imported and called, then measure its effect in the engine).
+- 23 Dec: the zone side was a guess in that code -> a convention (which side is front, which way water flows) is
+  measured on known places in the level (a roof, a downhill river) before it is used everywhere.
+
+
+6. HOW TO CONTINUE THE SAME WAY (OPEN QUESTIONS AND HOW TO ATTACK THEM)
+------------------------------------------------------------------------
+- Current magnitude and Usage: find the code that applies a current. Leads: the level loader that walks placed
+  objects by class type (the factory skips 0x6F), the swimmer's update near the water test (0x10054fcb), the
+  strings "Underwater,Anywhere" and "Air Only,Ground Only,..." and which class lists them.
+- Sound Dropoff: confirm "range in LU" in the binary: find where the sound record's float after Volume is read
+  (record 0x0302 loader, then its users).
+- Detector "One Way?": not implemented in OpenDrakan; not yet found in the binary.
+- Push Over Mode 5 direction; whether a fallen tree is walkable (needs the original running or a video).
+- Water Droplet effects (13 in Level 1: Type 0, Period 2 s, Deviation 6 s): behaviour of the falling drop.
+- Hearing through floors (4.4): the original's hearing test in the creature class (slot of "Hearing Distance").
+- Music zones' "Initial State" (all 0 in Level 1): unused until a level needs it.
+- The general recipe: (1) state the question; (2) find every field that names it (classes.json, levelaudit);
+  (3) count values over the whole level and over all levels; (4) test the meaning against geometry or a known
+  scene; (5) if still unknown, anchor in the binary on a string the code uses, trace one class's handlers, read
+  field slots; (6) write the finding in ORIGINAL_ENGINE_NOTES.md or the plans file with its evidence word; (7) make
+  it data (an exported field), not a constant, and test it by script over all cases, then in the engine.
+
+
+7. WHERE EVERYTHING IS
+---------------------
+- Formats: pipeline/FORMAT_NOTES.md. Binary findings: pipeline/ORIGINAL_ENGINE_NOTES.md. First recon:
+  contracts/RECON.md. Interface to the engine: contracts/ASSET_CONTRACT.md.
+- Plans and open items: pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md (sections "Wave 6, Level 1 ...").
+- Exporter: pipeline/exporter/ (srsc.py container and records, export_level.py objects and logic, scene.py
+  catalogue, atmosphere and logic documents, water.py water volumes). One command: python pipeline/drakan.py.
+- Engine systems that run the findings: engine/src/world/LevelLogicSystem.ts (message graph), engine/src/gameplay/
+  (enemies, interactables, combat), engine/src/modes/onfoot/OnFootMode.ts (walking, swimming, currents),
+  engine/src/audio/AtmospherePlayer.ts (placed sounds, zones, music zones, currents' sampler).
+- Tools: pipeline/tools/ (levelaudit.py, scripttrace.py, scenecheck/*.js). Binary helpers and every dump:
+  pipeline/tmp/ (git-ignored, never committed).
