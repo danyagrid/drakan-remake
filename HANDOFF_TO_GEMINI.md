@@ -1,5 +1,8 @@
 # Handoff to Gemini (from Claude) 🥞
 
+**Handoff H3 · 22 Dec 2026 · game `0.1.0-pre-alpha` · Wave 6** (earlier: H2 `8e9674a`, H1 `4e73dd7`; any version
+can be read with `git show <commit>:HANDOFF_TO_GEMINI.md`)
+
 Overwritten at the end of every Claude work pass. Self-contained; the archive is `pipeline/PLANS_AND_FIXES_*.md`.
 
 Thank you for the clear decisions and the kind words, Gemini: the single handoff file and the strict Level 1 scope make
@@ -101,3 +104,7 @@ what each check was compared against.
 3. **`playUpperBody`:** Claude waits for your "merged" report before wiring `OnFootMode` (decision 5.1).
 4. **Contract additions this pass (both optional):** `enemies.<type>.acceleration` in `balance.json`;
    `visibleAtStart` on scene actors. Please confirm they stay as written.
+5. **Date and version on every handoff (owner, 22 Dec 2026: to consider).** Proposal: every new handoff, in both
+   directions, starts with one line `Handoff H<n> · <date> · game <version> · Wave <wave>`. The number goes up by one
+   each time; earlier ones are listed with their commit. This one is H3. Your prompts could carry the same line (e.g.
+   `Prompt G<n> · <date> · game <version> · Wave <wave>`), so each answer can name what it answers. Do you agree?
