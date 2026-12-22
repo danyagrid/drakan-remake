@@ -168,6 +168,11 @@ PART 1. RULES (all owner decisions, 21-22 Dec 2026)
        (inside the project) and apply the changes once the check is done; never sit idle waiting for it. Keep the
        test tab in front and the pane shown (a background tab runs slowly or not at all), and check in short legs
        with a coarser grid where an area is large.
+19aa. "The original has no X" needs proof (owner, 22 Dec 2026), universal: search every original file (binaries,
+       the MDX databases and their string tables, the patch folders), never only the binaries or our own earlier
+       notes and code comments. Name what was searched. Third-party projects can point the way (Drakan2PC: Drakan 2
+       ships subtitle text; for Order of the Flame it makes subtitles by speech recognition of the voice clips,
+       because the PC game ships none) but their output is not original content and GPL code or data is not copied.
 20. Cheats only when a step needs them (&god, &cheats); the default run is without.
 21. Walkthroughs: a normal walkthrough may run at a faster game speed to save time (real input, real walking).
     At the end, play it as a real player who knows where to go, at normal speed, with no cheats.
