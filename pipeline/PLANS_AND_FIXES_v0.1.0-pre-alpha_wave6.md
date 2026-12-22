@@ -486,3 +486,18 @@ Older history: `git log` and `git show 4cc9fc9:pipeline/PLANS_AND_FIXES.md`.
   sounds, classes, level exits. v7-v8: scene actors and voices, ladders, looks. v9: scene rest poses, held weapons,
   book level, corpses, flames; contract v1.3. Unification: the nine patches on `main`.
 - Scene checker built (`pipeline/tools/scenecheck/`, 21 Dec 2026).
+
+## 1.1 visual pass (22 Dec 2026, commits 4898537, 7e47139)
+- Fixed: Wartoks sank 0.38 m in deathrear and popped 0.3 m at deathidle (now down-only floor contact, live pose);
+  Huege Y1 0.9 m jump 44 ms before a camera cut (actor cut keys within 0.1 s take the camera cut's time);
+  Rynn lifted 0.47 m in 1_1standup. Rynn: position, height and clip time unchanged across all 22 camera cuts.
+- Authentic (original data, checked against the video): Rynn 0.99 m and Delon 0.31 m jumps inside the end fade
+  (original black 59.0 s, ours 59.1 s); Wartok Chain 1 0.5 m cut key at the frame edge 51.38 s; 1_1u foot slide
+  (keys 4.4 m/s, clip in place, speed 1.0); Rynn's lunge rise 40.06 s; battle hammer doubled polygons (in the model).
+- Open: dead Wartoks lie ~0.2 frame heights higher than the original at 45.74 s (camera 0.5 m above ground, inside
+  Y1's bounds); Wartok Plate 1 / Chain 1 keyed 0.5 m above flat terrain (we lower 0.43-0.56 m, the original shows
+  Plate 1 higher at 49.5 s with feet hidden); camclip Delon 28.0 s, Rynn 54.42 s. Rest rule from files: collect
+  every scene key placing a body during a death/lying clip over all game scenes and compare key height - terrain
+  with the clip's lowest point (only one usable case in the Ruined Village exports).
+- New checks: modelcheck.py; posewatch hover/landfloat/skinsunk/antigravity/camclip/motionjump/engineshift,
+  __seamCheck; fade-aware on-camera test.
