@@ -396,6 +396,11 @@ export class ScenePlayer {
         const feetNow = p.y - foot + (a.liftSet ? a.lift : 0);
         const ground = this.groundAt(p.x, feetNow + TRAVEL_SEARCH_UP, p.z);
         want = ground === null ? a.lift : ground - (p.y - foot);
+        // Walking along its keys (no clip travel), an actor follows bumps of the ground, not a hill its key path goes
+        // through: 1.2a Heuge Y4's keys run 26 m inside the hill at 9.8-11 s (off screen in the original), and the
+        // search from the lifted feet climbed it to 17.8 m and left him 16 m over the flat ground beyond (also faster at
+        // 60 fps than at 30: A16). Over MAX_KEY_TRAVEL_LIFT the keys decide again, as in the original.
+        if (!clipTravel && Math.abs(want) > MAX_KEY_TRAVEL_LIFT) want = 0;
       } else if (a.fallY !== 0 || DOWN.test(a.body.getClip().name)) {
         // Falling, dying or lying (or down after a fall, see fallY): the body's lowest point as posed now rests on the
         // ground, every frame. A clip's single lowest value is not enough: 1.1's Wartoks sank 0.38 m into the floor
@@ -866,6 +871,8 @@ function syncCutsToCamera(data: SceneData): void {
 const DOWN = /death|die|dead|fall|lie|lying|knock|down|collapse/i;
 /** Clips allowed to carry a body into the air (no gravity rule inside the clip). */
 const NO_GRAVITY_CLIP = /jump|leap|fly|flight|hover|swim|thrown|launch|magic|spell|cast|levitat|float|teleport|soul|spirit|ride|mount/i;
+/** m: the most a key-walking actor's feet are moved off its keys to follow the ground (inferred, see the travel branch). */
+const MAX_KEY_TRAVEL_LIFT = 4;
 const POSE_RISE_FREE = 0.04; // m a pose may rise over its clip's deepest stance (a stride's flight phase)
 const _vLow = new THREE.Vector3();
 /** World height of the lowest skinned vertex as the body is posed now (every 3rd vertex: enough for a floor contact). */

@@ -6,6 +6,7 @@
 // Load like the other checkers (copy into the bundle folder as zz_baseline.js, eval the fetched text):
 //   await __sceneTrace('ruined_village', '381_1_1', { save: 'ref' })     record, keep as the reference "ref"
 //   await __sceneTrace('ruined_village', '381_1_1', { compare: 'ref' })  record again, list samples that differ
+//   await __sceneTrace('ruined_village', '381_1_1', { fps: 30, compare: 'ref', tol: 5 })  frame-rate parity within 5 cm
 // Reads the game only; writes nothing but localStorage keys starting with "sceneTrace:".
 (() => {
   const e = window.__engine;
@@ -40,7 +41,10 @@
     const p = r.getWorldPosition(new V());
     const low = r.visible ? lowest(r) : null;
     const body = a.body ? `${a.body.getClip().name}@${Math.round(a.body.time * 100)}` : '-';
-    return `${a.data.name}#${a.data.actorId ?? ''} ${cm(p.x)},${cm(p.y)},${cm(p.z)} low ${low === null ? '-' : cm(low)} ${r.visible ? 'v' : 'h'} ${body}`;
+    // "*": a cut key of this actor lies within 60 ms of the sample (two runs may sample on either side of the jump).
+    const t = c.activeElapsed;
+    const nearCut = (a.data.keys || []).some((k) => k.curve === 'cut' && Math.abs(k.time - t) < 0.06) ? ' *' : '';
+    return `${a.data.name}#${a.data.actorId ?? ''} ${cm(p.x)},${cm(p.y)},${cm(p.z)} low ${low === null ? '-' : cm(low)} ${r.visible ? 'v' : 'h'} ${body}${nearCut}`;
   }
   function hash(s) { // FNV-1a, 32 bit
     let h = 0x811c9dc5;
@@ -75,6 +79,28 @@
         if (a && b && a.h === b.h) continue;
         const was = new Set(a ? a.lines : []), now = new Set(b ? b.lines : []);
         diffs.push({ t: (b || a).t, gone: [...was].filter((l) => !now.has(l)).slice(0, 6), new: [...now].filter((l) => !was.has(l)).slice(0, 6) });
+      }
+      // With `tol` (cm): lines are matched by actor and only position or lowest-point differences over tol, or a change
+      // in visibility or clip, count (30 vs 60 fps samples land a few ms apart: A16 frame-rate parity).
+      if (opts.tol !== undefined) {
+        const parse = (l) => { const m = /^(.*?) (-?\d+),(-?\d+),(-?\d+) low (-|-?\d+) ([vh]) ([^@\s]+)/.exec(l); return m && { who: m[1], p: [+m[2], +m[3], +m[4]], low: m[5] === '-' ? null : +m[5], vis: m[6], clip: m[7], cut: l.endsWith(' *') }; };
+        const worst = new Map();
+        for (let i = 0; i < Math.min(ref.length, samples.length); i++) {
+          const A = new Map(ref[i].lines.map(parse).filter(Boolean).map((x) => [x.who, x]));
+          for (const b of samples[i].lines.map(parse).filter(Boolean)) {
+            const a = A.get(b.who);
+            if (!a || a.cut || b.cut || (a.vis === 'h' && b.vis === 'h')) continue;
+            const d = Math.max(Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1], a.p[2] - b.p[2]), a.low !== null && b.low !== null ? Math.abs(a.low - b.low) : 0);
+            const other = a.vis !== b.vis || a.clip !== b.clip;
+            if (d > opts.tol || other) {
+              const w = worst.get(b.who);
+              if (!w || d > w.cm) worst.set(b.who, { cm: d, t: samples[i].t, other: other ? `${a.vis}${a.clip}>${b.vis}${b.clip}` : '' });
+            }
+          }
+        }
+        out.overTol = [...worst.entries()].map(([who, w]) => ({ who, ...w })).sort((x, y) => y.cm - x.cm);
+        delete out.hashes;
+        return out;
       }
       out.equal = diffs.length === 0;
       out.differing = diffs.length;
