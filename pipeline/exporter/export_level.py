@@ -677,6 +677,14 @@ class Exporter:
                     add(item, "prop_destructible", p)
                 else:
                     self.dropped["hidden breakables"] += 1
+            elif cls.rfl == 0x85 and self.incoming[o.index]:
+                # A Dynamic Light that scripts switch (the temple plates' lights): message On lights it, Off puts it
+                # out; it starts on (OpenDrakan DynamicLight, documentation). Brightness scale is ours.
+                col = f.get("Color", 0xFFFFFF)
+                col = int(col[1:], 16) if isinstance(col, str) else col & 0xFFFFFF
+                add(item, "light_torch", {"color": "#%06x" % col, "intensity": round(2.2 * f.get("Intensity Scaling", 1.0), 3),
+                                          "distance": m(f.get("Radius (lu)", 2.0)), "flicker": False, "lightOnly": True},
+                    "dynamic_light", False)
             elif cls.rfl in (FLAME, FIRE) and (visible or self.incoming[o.index]) and ("flame" in cls.name.lower()):
                 near = min(lights, key=lambda l: math.dist(l[0], o.pos), default=None)
                 color, reach = 0xFF9944, 3.0
@@ -694,7 +702,9 @@ class Exporter:
         flame_path = self.model_file(flame[1], flame[3], flame[4])[0] if flame else None
         for (o, cls, f, mdb, model), e in ents:
             targets = [ids[i] for i in o.links if i in ids]
-            if e["type"] == "light_torch":
+            if e["type"] == "light_torch" and e["params"].get("lightOnly"):
+                pass  # a light without a flame model
+            elif e["type"] == "light_torch":
                 # Each flame keeps its own model: sconce, hanging and burning-roof flames used to borrow the torch's,
                 # which is drawn 2.5 m above its origin and floated over roofs. Only flames without one borrow it.
                 own = self.model_file(cls, mdb, model)[0] if model is not None and model.polys else None

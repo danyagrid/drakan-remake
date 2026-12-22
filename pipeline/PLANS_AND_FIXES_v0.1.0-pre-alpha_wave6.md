@@ -363,11 +363,15 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
 - **Push tree** (orc camp): Building "Push Over Mode" 5. Rynn walks into the trunk, it falls away from her in
   1.65 s (the level's own timer for the Wartok it lands on), sends When/After Pushed, plays its hit-ground sound.
 - **Message 9 "Gib"** (OpenDrakan Message enum) kills the enemy (no gib pieces drawn yet).
+- **Temple plate lights:** Dynamic Lights switched by scripts are exported (On lights, Off puts out; off at start by
+  the level's own timer; each plate toggles its light, the solved puzzle lights the middle one).
+- **Made-up texts removed:** "Door/Gate opened", "Lever activated/reset", "+HP", "Entering ...", "Locked - ..." (no
+  such string in any original file); a locked door plays Rynn's own line from its class instead.
 - Open, not confirmed yet: detector "One Way?" (5 detectors; OpenDrakan does not read it, binary not found yet; the
   doors involved can be reopened, so no trap); push-over direction for Mode 5 (ours: away from Rynn) and whether
-  the fallen tree can be walked on; Dynamic Light on/off (temple ring, 6 links); map markers (no map screen);
+  the fallen tree can be walked on; map markers (no map screen);
   Land Morph at the Wartok exit; the hidden "Meat" switch; Arokh's Fireball Power Up in the lair (Arokh has fire
-  from the start in ours); the made-up "Lever activated / Door opened" toasts (to check against the original).
+  from the start in ours); the interact prompts ("Locked (Priests Key required)") are ours too.
 
 ## Wave 6, deep-parity marathon part 7 (22 Dec 2026): scene floor at any frame rate, slope creep, wall leaks (local)
 - **Checkers made deterministic:** `stutter.js` and `baseline.js` pause the game's own loop while they drive a scene

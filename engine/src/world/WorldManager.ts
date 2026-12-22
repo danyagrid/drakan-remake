@@ -536,6 +536,7 @@ export class WorldManager {
     bodyPivot: THREE.Group,
     index: number,
   ): PlaceholderParts {
+    if (entity.type === 'light_torch' && entity.params.lightOnly === true) return {}; // a script-switched light, no body
     switch (entity.type) {
       case 'light_torch': {
         const stickGeo = this.trackGeo(new THREE.CylinderGeometry(0.05, 0.07, 0.85, 6));

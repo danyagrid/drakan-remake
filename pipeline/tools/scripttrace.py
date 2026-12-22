@@ -25,7 +25,7 @@ from collections import Counter, defaultdict
 HANDLED = {"fire": False, "detector": False, "timer": False, "counter": False, "mover": True, "door": True,
            "visibility_toggler": False, "cutscene_player": False, "pressure_plate": False, "enemy_orc": True,
            "enemy_scavenger": True, "enemy_spider": True, "pushable": False, "breakable_floor": True, "fader": False,
-           "sound": False}
+           "sound": False, "dynamic_light": True}
 # Targets of a visibility toggler need an entity (or a hidden node the engine spawns).
 STARTS = {"detector", "pressure_plate", "switch", "lock", "key", "crystal", "elemental_crystal", "timer", "potion", "weapon",
           "armor"}

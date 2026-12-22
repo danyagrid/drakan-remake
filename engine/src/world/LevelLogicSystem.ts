@@ -705,6 +705,10 @@ export class LevelLogicSystem {
       case 'fader':
         this.startFader(node, msg);
         break;
+      case 'dynamic_light':
+        // Original Dynamic Light: On lights it, Off puts it out, other messages leave it (OpenDrakan DynamicLight).
+        if (node.entity && (msg === MSG_ON || msg === MSG_OFF)) this.setVisible(node.entity, msg === MSG_ON);
+        break;
       case 'sound': {
         // Original Sound Effect class (OpenDrakan SoundEffect, documentation): Play Mode 3 "Triggered" and 4 "Looping
         // and Triggered" play one random sound of the object on any message; Location 0 at the object, 1 at the
