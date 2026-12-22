@@ -431,17 +431,39 @@ class Exporter:
     # -- entities ------------------------------------------------------------------------------
 
     def patrol(self, o):
-        """Follow the waypoint links of an enemy. One point: go there and stay. loopTo: index to continue at."""
-        def following(obj):
-            return next((i for i in obj.links if i in self.by_index and self.by_index[i][1].rfl == WAYPOINT), None)
-        path, cur = [], following(o)
-        while cur is not None and cur not in path:
-            path.append(cur)
-            cur = following(self.by_index[cur][0])
-        if not path:
-            return {}
-        return {"waypoints": [[m(c) for c in self.by_index[i][0].pos] for i in path],
-                "loopTo": path.index(cur) if cur is not None else None}
+        """An enemy's waypoints, as the original picks them by each waypoint's "Move To When..." (0 Idle, 1 Player
+        Seen, 2 Fleeing, 3 Message Received, 4 Player Unreachable). The idle chain is its patrol (one point: go there
+        and stay; loopTo: index to continue at); the message chain, if any, is messagePath, taken when a detector
+        sends it "Move to WayPoint". A first idle waypoint with "Ignore Player?" holds it there without noticing her."""
+        def is_wp(i):
+            return i in self.by_index and self.by_index[i][1].rfl == WAYPOINT
+
+        def chain(start):
+            path, cur = [], start
+            while cur is not None and cur not in path:
+                path.append(cur)
+                cur = next((i for i in self.by_index[cur][0].links if is_wp(i)), None)
+            return path, (path.index(cur) if cur is not None else None)
+
+        def when(i):
+            return self.by_index[i][2].get("Move To When...", 0)
+
+        out = {}
+        starts = [i for i in o.links if is_wp(i)]
+        idle = next((i for i in starts if when(i) == 0), None)
+        message = next((i for i in starts if when(i) == 3), None)
+        if idle is None and message is None and starts:
+            idle = starts[0]
+        if idle is not None:
+            path, loop = chain(idle)
+            out.update({"waypoints": [[m(c) for c in self.by_index[i][0].pos] for i in path], "loopTo": loop})
+            if self.by_index[idle][2].get("Ignore Player?"):
+                out["holdIgnoringPlayer"] = True
+        if message is not None:
+            path, loop = chain(message)
+            out["messagePath"] = {"waypoints": [[m(c) for c in self.by_index[i][0].pos] for i in path], "loopTo": loop,
+                                  "run": self.by_index[message][2].get("Move To By...", 0) == 1}
+        return out
 
     def build_entities(self):
         ents, ids, count = [], {}, Counter()
@@ -549,6 +571,19 @@ class Exporter:
                 if cls.rfl == PLATE:
                     size = 0.2
                 add(item, "trigger", {"radius": m(size), "event": slug(cls.name)}, "trigger_" + slug(cls.name), False)
+                if cls.rfl == DETECTOR and model and model.verts:
+                    # The original detects inside the detector's own model; the circle above is only the fallback for
+                    # engines without boxes. Box in the model's frame, turned with the object: centre, half sizes and
+                    # its two horizontal axes (world x/z of the model's x and z).
+                    lo = [min(v[a] for v in model.verts) * o.scale[a] for a in range(3)]
+                    hi = [max(v[a] for v in model.verts) * o.scale[a] for a in range(3)]
+                    mid = apply(rotation(o.rot), tuple((lo[a] + hi[a]) / 2 for a in range(3)))
+                    ax, az = (apply(rotation(o.rot), unit) for unit in ((1, 0, 0), (0, 0, 1)))
+                    ents[-1][1]["params"]["box"] = {
+                        "center": [m(o.pos[a] + mid[a]) for a in range(3)],
+                        "half": [m((hi[a] - lo[a]) / 2) for a in range(3)],
+                        "axes": [[round(ax[0], 4), round(ax[2], 4)], [round(az[0], 4), round(az[2], 4)]],
+                    }
                 if cls.rfl == PLATE and model and model.verts:
                     # The three temple plates share one origin (the pit's centre); each plate is drawn off it. Detect it
                     # where its own model is, and as wide as the plate.
@@ -596,6 +631,8 @@ class Exporter:
                 e["params"]["targetId"] = doors[0] if doors else targets[0] if targets else None
             elif e["type"] == "trigger" and targets:
                 e["params"]["targets"] = targets
+                if cls.rfl == DETECTOR:
+                    e["params"]["message"] = f.get("Trigger Message", 1)  # 6 Triggered, 7 Move to WayPoint, ...
         placed = {e["params"].get("keyId") for _, e in ents if e["type"] == "pickup_key"}
         for _, e in ents:
             if e["params"].get("requiresKey") not in placed | {None}:  # the key is given by a script or another level

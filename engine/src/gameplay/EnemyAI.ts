@@ -74,6 +74,12 @@ interface EnemyInternal extends EnemyActor {
   path: THREE.Vector3[] | null;
   loopTo: number | null;
   pathIndex: number;
+  /** Runs its path (the original's "Move To By..." Running) instead of walking it. */
+  pathRun: boolean;
+  /** The way its waypoints send it on "Move to WayPoint" from a detector, or null. */
+  messagePath: { path: THREE.Vector3[]; loopTo: number | null; run: boolean } | null;
+  /** Holds at its first waypoint without noticing Rynn ("Ignore Player?"), until a message moves it or it is hit. */
+  ignoringPlayer: boolean;
   wander: boolean;
   /** At or below this health it runs away from Rynn ("Flee Health Limit"; 0 = never). */
   fleeBelowHp: number;
@@ -175,6 +181,22 @@ const HOLD_FRACTION = 0.85;
 const NOISY_SPEED = 3.2;
 const ALWAYS_NOTICED = 2.2;
 const WAYPOINT_REACHED = 0.7;
+/** The original's detector message "Move to WayPoint" (its message list: Off, On, Lock, Unlock, Play Sequence,
+ * Blow Up, Triggered, Move to WayPoint, ...). */
+const MSG_MOVE_TO_WAYPOINT = 7;
+/** Patrol pace as a share of its chase speed when walking its waypoints. */
+const PATROL_WALK_SHARE = 0.42;
+
+function readPath(raw: unknown): THREE.Vector3[] {
+  const list = Array.isArray(raw) ? raw : [];
+  return list
+    .filter((w): w is [number, number, number] => Array.isArray(w) && w.length === 3 && w.every((n) => Number.isFinite(n)))
+    .map((w) => new THREE.Vector3(w[0], w[1], w[2]));
+}
+
+function readLoopTo(raw: unknown, length: number): number | null {
+  return typeof raw === 'number' && raw >= 0 && raw < length ? raw : null;
+}
 /** A fleeing enemy stops once Rynn is this far away, and runs again when she comes closer than FLEE_AGAIN. */
 const FLEE_SAFE = 16;
 const FLEE_AGAIN = 9;
@@ -242,6 +264,9 @@ export class EnemyManager {
 
   private readonly dormant = new Map<string, SpawnedEntity>();
   private readonly triggerTargets = new Map<string, string[]>();
+  /** The message each detector sends its targets (the original's list: 1 On, 6 Triggered, 7 Move to WayPoint...). */
+  private readonly triggerMessages = new Map<string, number>();
+  private readonly wokenByMessage = new Set<string>();
   private activeBalance: Record<string, EnemyBalance> = {};
   private readonly unsubTrigger: () => void;
 
@@ -286,6 +311,7 @@ export class EnemyManager {
       const { def, root } = entities[i];
       if (def.type === 'trigger' && Array.isArray(def.params.targets)) {
         this.triggerTargets.set(def.id, def.params.targets.map(String));
+        if (typeof def.params.message === 'number') this.triggerMessages.set(def.id, def.params.message);
       }
       if (def.type.startsWith('enemy_') && def.params.dormant === true) {
         root.visible = false;
@@ -310,8 +336,29 @@ export class EnemyManager {
 
   /** Dormant enemies appear when the player enters a trigger that lists them in params.targets. */
   private wakeTargets(triggerId: string): void {
+    const ids = this.triggerTargets.get(triggerId) ?? [];
+    this.wake(ids);
+    if (this.triggerMessages.get(triggerId) === MSG_MOVE_TO_WAYPOINT) {
+      for (const id of ids) this.takeMessagePath(id);
+    }
+  }
+
+  /** A level message reached this enemy (a pickup, timer or waypoint links to it): it wakes; "Move to WayPoint"
+   * sends it along its message path. */
+  receiveMessage(id: string, msg: number): void {
+    if (this.dormant.has(id)) this.wokenByMessage.add(id);
+    this.wake([id]);
+    if (msg === MSG_MOVE_TO_WAYPOINT) this.takeMessagePath(id);
+  }
+
+  /** Enemies woken by level messages, for the save. */
+  getWokenByMessage(): string[] {
+    return [...this.wokenByMessage];
+  }
+
+  private wake(ids: readonly string[]): void {
     const woken: SpawnedEntity[] = [];
-    for (const id of this.triggerTargets.get(triggerId) ?? []) {
+    for (const id of ids) {
       const spawned = this.dormant.get(id);
       if (spawned) {
         this.dormant.delete(id);
@@ -322,6 +369,17 @@ export class EnemyManager {
     if (woken.length > 0) {
       this.addEnemies(woken, this.activeBalance);
     }
+  }
+
+  private takeMessagePath(id: string): void {
+    const enemy = this.enemiesById.get(id);
+    if (!enemy || !enemy.messagePath || enemy.state === 'dead') return;
+    enemy.path = enemy.messagePath.path;
+    enemy.loopTo = enemy.messagePath.loopTo;
+    enemy.pathIndex = 0;
+    enemy.pathRun = enemy.messagePath.run;
+    enemy.messagePath = null;
+    enemy.ignoringPlayer = false;
   }
 
   private addEnemies(
@@ -378,14 +436,13 @@ export class EnemyManager {
         typeof def.params.fieldOfViewDeg === 'number' && def.params.fieldOfViewDeg > 0 ? def.params.fieldOfViewDeg : 360;
       const hearing =
         typeof def.params.hearingRadius === 'number' && def.params.hearingRadius >= 0 ? def.params.hearingRadius : aggroRadius;
-      const rawPath = Array.isArray(def.params.waypoints) ? (def.params.waypoints as unknown[]) : [];
-      const path = rawPath
-        .filter((w): w is [number, number, number] => Array.isArray(w) && w.length === 3 && w.every((n) => Number.isFinite(n)))
-        .map((w) => new THREE.Vector3(w[0], w[1], w[2]));
-      const loopTo =
-        typeof def.params.loopTo === 'number' && def.params.loopTo >= 0 && def.params.loopTo < path.length
-          ? def.params.loopTo
-          : null;
+      const path = readPath(def.params.waypoints);
+      const loopTo = readLoopTo(def.params.loopTo, path.length);
+      const rawMessage = def.params.messagePath as { waypoints?: unknown; loopTo?: unknown; run?: unknown } | undefined;
+      const messageWay = readPath(rawMessage?.waypoints);
+      const messagePath = messageWay.length > 0
+        ? { path: messageWay, loopTo: readLoopTo(rawMessage?.loopTo, messageWay.length), run: rawMessage?.run === true }
+        : null;
 
       const pos = new THREE.Vector3(def.position[0], def.position[1], def.position[2]);
       this.nudgeOutOfDeepWater(pos, defaults.capsuleRadius, defaults.capsuleHeight);
@@ -487,6 +544,9 @@ export class EnemyManager {
         path: path.length > 0 ? path : null,
         loopTo,
         pathIndex: 0,
+        pathRun: false,
+        messagePath,
+        ignoringPlayer: def.params.holdIgnoringPlayer === true,
         // Exports with senses (v6+) carry the original's paths; an enemy without one stands guard, as in the original.
         wander: !('fieldOfViewDeg' in def.params),
         fleeBelowHp: typeof def.params.fleeBelowHp === 'number' ? def.params.fleeBelowHp : 0,
@@ -516,6 +576,7 @@ export class EnemyManager {
       return false;
     }
 
+    enemy.ignoringPlayer = false; // "Ignore Damage?" is 0 for every waypoint we ship: a hit ends the hold
     const scaled = Math.max(1, Math.round(amount * enemy.armorMultiplier));
     enemy.hp = Math.max(0, enemy.hp - scaled);
     enemy.root.visible = true;
@@ -629,7 +690,7 @@ export class EnemyManager {
       let movingSpeed = 0;
 
       if (enemy.state === 'idle') {
-        if (playerAlive && enemy.losCheckTimer <= 0 && this.notices(enemy, distSq, playerPos)) {
+        if (playerAlive && !enemy.ignoringPlayer && enemy.losCheckTimer <= 0 && this.notices(enemy, distSq, playerPos)) {
           enemy.state = this.wantsToFlee(enemy) ? (dist < FLEE_AGAIN ? 'flee' : 'idle') : 'chase';
           enemy.stateTimer = 0;
         }
@@ -800,10 +861,13 @@ export class EnemyManager {
     return this.enemies.filter((e) => e.state === 'dead').map((e) => e.id);
   }
 
-  /** For a loaded game: wake what these triggers woke, then take out the enemies that were already defeated. */
-  applyState(firedTriggers: readonly string[], defeated: readonly string[]): void {
+  /** For a loaded game: wake what these triggers and messages woke, then take out the enemies already defeated. */
+  applyState(firedTriggers: readonly string[], defeated: readonly string[], woken: readonly string[] = []): void {
     for (const id of firedTriggers) {
       this.wakeTargets(id);
+    }
+    for (const id of woken) {
+      this.wake([id]);
     }
     for (const id of defeated) {
       const sleeping = this.dormant.get(id);
@@ -845,6 +909,8 @@ export class EnemyManager {
     this.playerNoisy = false;
     this.dormant.clear();
     this.triggerTargets.clear();
+    this.triggerMessages.clear();
+    this.wokenByMessage.clear();
     for (let i = 0; i < this.enemies.length; i += 1) {
       const enemy = this.enemies[i];
       this.animationSystem.unregisterActor(enemy.id);
@@ -926,7 +992,7 @@ export class EnemyManager {
       }
       return 0;
     }
-    const pSpeed = enemy.moveSpeed * 0.42;
+    const pSpeed = enemy.pathRun ? enemy.moveSpeed : enemy.moveSpeed * PATROL_WALK_SHARE;
     this._moveDir.set(pdx / pDist, 0, pdz / pDist);
     if (this.isDeepWaterAhead(enemy.position, this._moveDir, enemy.capsuleRadius + 0.65)) {
       enemy.pathIndex = enemy.loopTo ?? path.length; // the way is flooded: give up this leg

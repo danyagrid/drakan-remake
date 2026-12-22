@@ -137,6 +137,8 @@ export interface LogicHooks {
   hasKeyForLock(lockCode: number): string | null;
   toast(message: string): void;
   playSound(file: string): void;
+  /** A message reached an enemy (from a pickup, timer, waypoint...): it wakes, and "Move to WayPoint" moves it. */
+  enemyMessage?(entityId: string, msg: number): void;
 }
 
 /** Saved with the game and kept while Rynn visits another level (the book) and comes back. */
@@ -554,6 +556,11 @@ export class LevelLogicSystem {
         this.startPlateRise(plate, this.num(node, 'Send Off Message When Triggered?', 0) > 0, depth);
         break;
       }
+      case 'enemy_orc':
+      case 'enemy_scavenger':
+      case 'enemy_spider':
+        if (node.entity) this.hooks.enemyMessage?.(node.entity, msg);
+        break;
       case 'breakable_floor': {
         const f = node.entity ? this.floors.get(node.entity) : undefined;
         if (f && !f.broken && f.timer <= 0) f.timer = f.delay;

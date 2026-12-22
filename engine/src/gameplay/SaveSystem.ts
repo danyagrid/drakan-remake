@@ -31,6 +31,8 @@ export interface WorldState {
   activeLevers: string[];
   firedTriggers: string[];
   defeatedEnemies: string[];
+  /** Enemies woken by a level message rather than a detector (the flamebook, timers). Optional. */
+  wokenEnemies?: string[];
   /** Scenes already shown in this level (not shown again; Arokh's awakening lets Rynn call him). Optional. */
   scenesSeen?: string[];
   /** The level's scripting (LevelLogicSystem.getState): movers, counters, switched detectors. Optional. */

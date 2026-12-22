@@ -266,6 +266,7 @@ export class Engine {
       },
       toast: (message) => this.hud.showToast(message, 2.5),
       playSound: (file) => this.audioManager.playVoice(file, 0.8),
+      enemyMessage: (id, msg) => this.enemyManager.receiveMessage(id, msg),
     });
     this.interactableSystem.setTriggerGate((id) => this.levelLogic.isTriggerEnabled(id));
 
@@ -742,6 +743,7 @@ export class Engine {
       world: {
         ...this.interactableSystem.getState(),
         defeatedEnemies: this.enemyManager.getDefeatedIds(),
+        wokenEnemies: this.enemyManager.getWokenByMessage(),
         scenesSeen: [...this.scenesSeen],
         logic: this.levelLogic.getState(),
       },
@@ -769,7 +771,7 @@ export class Engine {
   private applySave(game: SaveGame): void {
     this.inventory.applyState(game.inventory);
     this.interactableSystem.applyState(game.world);
-    this.enemyManager.applyState(game.world.firedTriggers, game.world.defeatedEnemies);
+    this.enemyManager.applyState(game.world.firedTriggers, game.world.defeatedEnemies, game.world.wokenEnemies ?? []);
     this.questTracker.applyState(game.quests);
     this.levelLogic.applyState(game.world.logic as Partial<LogicState> | undefined);
     this.hud.setObjectives(this.questTracker.getObjectives());

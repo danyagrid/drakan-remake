@@ -137,3 +137,14 @@ formulas and timings. Owner's rules:
 How to find a class's behaviour quickly: anchor on strings the code really uses (warnings such as "Counter ...
 equals zero!"), or on the field indices a class reads together (its field order from the class record); a class's
 event handler switches over the event (load, frame tick, message received, touched).
+
+### Parallel game instances for long sweeps (method from Gemini, via the owner, 22 Dec 2026)
+Split a long scripted sweep (corner walks, reach scans, pop-in scans) over several instances of the local game,
+each running its own share of the cases, and merge the results. Notes for our setup:
+- the game advances only while its page gets animation frames: a background tab or a hidden pane is paused by the
+  browser, so each instance needs its own visible window (or the sweep must step the game itself, see below);
+- give each instance a disjoint slice of the cases (`i % n === k`) and store results in `window.__result`;
+  poll it instead of keeping one script call open (calls time out after 45 s);
+- start every instance with `&god` and from a fresh load, so no state leaks between slices;
+- where a probe can drive the systems directly with a fixed time step (as the scene checker does), it needs no
+  frames at all and runs many times faster than real time; prefer that when the probe allows it.

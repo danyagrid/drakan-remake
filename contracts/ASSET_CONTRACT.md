@@ -209,6 +209,10 @@ Each entity has:
 | `dormant` | enemies | `true`: hidden and inactive at start until a trigger lists it in `targets`. |
 | `targets` | `trigger` | Entity ids this trigger wakes, opens or starts when it fires. |
 | `waypoints` | enemies | Patrol points `[[x,y,z], ...]` in meters; at the end continue at index `loopTo`, or stay if `loopTo` is `null`. Use the ground for the height. |
+| `messagePath` | enemies | `{ waypoints, loopTo, run }`: the way it takes when a detector, timer or pickup sends it "Move to WayPoint" (message `7`); `run` true: at its running speed. |
+| `holdIgnoringPlayer` | enemies | `true`: stands at its first waypoint without noticing the player until it gets "Move to WayPoint" or is hit. |
+| `box` | `trigger` | Detector volume `{ center: [x,y,z], half: [x,y,z], axes: [[x,z],[x,z]] }` in meters: inside when the point is within `half` along each horizontal axis (`axes`: the box's own x and z as world x/z) and the body overlaps its height. Replaces `radius` when present; `radius` stays as the fallback. |
+| `message` | `trigger` | The original message the detector sends its `targets` (`0` Off, `1` On, `6` Triggered, `7` Move to WayPoint, ...). |
 | `fieldOfViewDeg`, `hearingRadius` | enemies | Senses: view cone in degrees, hearing radius in meters. |
 | `fleeBelowHp` | enemies | Below this hp the enemy runs away. |
 | `maxHp` | enemies | Full health; always `> 0`. |

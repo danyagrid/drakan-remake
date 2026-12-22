@@ -91,12 +91,33 @@ interface DestructibleRecord extends DestructibleTarget {
   collisionChunkId: string;
 }
 
+interface TriggerBox {
+  center: [number, number, number];
+  half: [number, number, number];
+  axes: [[number, number], [number, number]];
+}
+
+/** Rynn's height, for the body-overlaps-box test of detector boxes. */
+const BODY_HEIGHT = 1.8;
+/** Height band of a circle trigger (old bundles): within this many metres above or below its centre. */
+const CIRCLE_TRIGGER_BAND = 3.0;
+
+function readTriggerBox(raw: unknown): TriggerBox | null {
+  const b = raw as Partial<TriggerBox> | undefined;
+  const nums = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number');
+  if (!b || !nums(b.center, 3) || !nums(b.half, 3) || !Array.isArray(b.axes) || b.axes.length !== 2) return null;
+  if (!b.axes.every((a) => nums(a, 2))) return null;
+  return b as TriggerBox;
+}
+
 interface TriggerRecord {
   id: string;
   x: number;
   y: number;
   z: number;
   radiusSq: number;
+  /** Optional detector box (centre, half sizes, horizontal axes as world [x, z]); replaces the circle when present. */
+  box: TriggerBox | null;
   event: string;
   once: boolean;
   fired: boolean;
@@ -332,6 +353,7 @@ export class InteractableSystem {
             y: def.position[1],
             z: def.position[2],
             radiusSq: radius * radius,
+            box: readTriggerBox(def.params.box),
             event,
             once,
             fired: false,
@@ -666,11 +688,7 @@ export class InteractableSystem {
       if (tr.once && tr.fired) {
         continue;
       }
-      const dx = playerPos.x - tr.x;
-      const dy = playerPos.y - tr.y;
-      const dz = playerPos.z - tr.z;
-      const distSq = dx * dx + dz * dz;
-      const isInside = distSq <= tr.radiusSq && Math.abs(dy) <= 3.0;
+      const isInside = this.insideTrigger(tr, playerPos);
       if (isInside && !tr.inside) {
         if (this.triggerGate && !this.triggerGate(tr.id)) {
           continue; // not yet: fires once its detector is switched on, even if Rynn is still standing in it
@@ -682,6 +700,23 @@ export class InteractableSystem {
         tr.inside = false;
       }
     }
+  }
+
+  /** Inside the detector's box (her body overlapping it), or within the circle of an old bundle. */
+  private insideTrigger(tr: TriggerRecord, feet: THREE.Vector3): boolean {
+    const b = tr.box;
+    if (b) {
+      const dx = feet.x - b.center[0];
+      const dz = feet.z - b.center[2];
+      const along = dx * b.axes[0][0] + dz * b.axes[0][1];
+      const across = dx * b.axes[1][0] + dz * b.axes[1][1];
+      const bottom = b.center[1] - b.half[1];
+      const top = b.center[1] + b.half[1];
+      return Math.abs(along) <= b.half[0] && Math.abs(across) <= b.half[2] && feet.y <= top && feet.y + BODY_HEIGHT >= bottom;
+    }
+    const dx = feet.x - tr.x;
+    const dz = feet.z - tr.z;
+    return dx * dx + dz * dz <= tr.radiusSq && Math.abs(feet.y - tr.y) <= CIRCLE_TRIGGER_BAND;
   }
 
   private selectBestInteractable(playerPos: THREE.Vector3, playerForward: THREE.Vector3): void {
@@ -699,7 +734,7 @@ export class InteractableSystem {
         continue;
       }
       const score = this.scoreCandidate(playerPos, playerForward, p.root.position, maxSq);
-      if (score < bestScore && this.canReach(playerPos, p.root.position)) {
+      if (score < bestScore && this.canReach(playerPos, p.root.position, true)) {
         bestScore = score;
         bestKind = 'pickup';
         bestIndex = i;
@@ -711,7 +746,7 @@ export class InteractableSystem {
     for (let i = 0; i < this.levers.length; i += 1) {
       const l = this.levers[i];
       const score = this.scoreCandidate(playerPos, playerForward, l.root.position, maxSq);
-      if (score < bestScore && this.canReach(playerPos, l.root.position)) {
+      if (score < bestScore && this.canReach(playerPos, l.root.position, false)) {
         bestScore = score;
         bestKind = 'lever';
         bestIndex = i;
@@ -767,9 +802,11 @@ export class InteractableSystem {
    * field; she has a "Can't Reach" line, and its objects are used by touch, so a wall blocks (inferred). The last
    * REACH_SLACK metres are free: the object's own mount or the wall it sits on.
    */
-  private canReach(playerPos: THREE.Vector3, target: THREE.Vector3): boolean {
+  private canReach(playerPos: THREE.Vector3, target: THREE.Vector3, lowItem: boolean): boolean {
     // From her chest or her knees: a steep ray from the chest can clip the edge of the crate or table a pickup lies by.
-    return this.clearRay(playerPos, target, REACH_CHEST) || this.clearRay(playerPos, target, REACH_KNEE);
+    // The knee ray is only for items lying on the floor (a crate edge can block the chest ray to a potion); a lever
+    // needs a clear line from her chest, or the knee ray would reach it through gaps under walls.
+    return this.clearRay(playerPos, target, REACH_CHEST) || (lowItem && this.clearRay(playerPos, target, REACH_KNEE));
   }
 
   private clearRay(playerPos: THREE.Vector3, target: THREE.Vector3, fromHeight: number): boolean {
