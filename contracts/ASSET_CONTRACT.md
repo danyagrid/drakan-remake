@@ -197,7 +197,7 @@ Each entity has:
 | `lever` | Interactive switch | `targetId`, `requiresKey` |
 | `door` | Openable gate/door | `locked`, `requiresKey`, `openOffset`, `openAngle` (v1.3), `keyFrom` |
 | `trigger` | Invisible volume/script trigger | `radius`, `event`, `targets` (v1.3), `cutscenes` (v1.3) |
-| `prop_static` | Non-interactive decorative mesh | `collidable`, `mover` (v1.3), `breakFloor` (v1.3), optional `hidden` (shown by a visibility toggler), optional `push` (`{ friction, detectOthers }`: a push block Rynn moves by walking into it; original class fields) |
+| `prop_static` | Non-interactive decorative mesh | `collidable`, `mover` (v1.3), `breakFloor` (v1.3), optional `hidden` (shown by a visibility toggler), optional `push` (`{ friction, detectOthers }`: a push block Rynn moves by walking into it; original class fields), optional `roll` (`{ friction, elasticity, waitForTrigger, damagePerMps }`: a boulder that rolls downhill once pushed or, with `waitForTrigger`, once a logic message frees it; hurts by speed) |
 | `prop_destructible` | Breakable crate/barrel | `hp`, `drops`: `[{ "type", "params", "chance" }]` |
 | `light_torch` | Cheap dynamic point light for night visibility | `color`, `intensity`, `distance`, `flicker` |
 
@@ -216,6 +216,7 @@ Each entity has:
 | `fieldOfViewDeg`, `hearingRadius` | enemies | Senses: view cone in degrees, hearing radius in meters. |
 | `fleeBelowHp` | enemies | Below this hp the enemy runs away. |
 | `breakOffRadius`, `walkSpeed`, `turnSpeedDeg`, `armorPct` | enemies | Optional, from the class: chase give-up distance (m), patrol walking speed (m/s), fastest turn (deg/s), damage taken reduced by this %. |
+| `pathEvents`, `messagePath.events`, `messagePath.ignorePlayer` | enemies | Optional. Scripted waypoints `[{at, message, targets, hold}]`: at waypoint `at` the walker stops `hold` s, then sends `message` to the logic node ids `targets`. `ignorePlayer`: it walks its message path without turning on Rynn. |
 | `maxHp` | enemies | Full health; always `> 0`. |
 | `startDead` | enemies | `true`: the original places it already dead. Spawn it as a corpse (death pose, no AI, not a target). Its `hp` is `0`. |
 | `openAngle` | `door` | Radians to turn around the model origin, which is the hinge (the original's "Opened Rotation Angle" with the "Open Direction" sign). Engines that only slide doors use `openOffset`. |

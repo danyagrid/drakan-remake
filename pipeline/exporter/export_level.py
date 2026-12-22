@@ -453,6 +453,24 @@ class Exporter:
         def when(i):
             return self.by_index[i][2].get("Move To When...", 0)
 
+        def events(path):
+            """Scripted stops: a waypoint linked to other objects (a Wartok waving others over, pounding a boulder
+            loose) holds the walker for its "Anim to Play" clips, then sends "Message to send" to those objects."""
+            ev = []
+            for n, i in enumerate(path):
+                wo, _, wf = self.by_index[i][:3]
+                targets = [t for t in wo.links if t in self.by_index and not is_wp(t)]
+                if not targets or not wf.get("Message to send"):
+                    continue
+                refs = wf.get("Anim to Play") or []
+                refs = refs if isinstance(refs, list) else [refs]
+                hold = 0.0
+                for ref in refs:
+                    clip = scene.read_clip_name(self.dbs[wo.cls[1]], ref) if isinstance(ref, tuple) and ref != (0, 0) else None
+                    hold += clip["duration"] if clip else 1.0
+                ev.append({"at": n, "message": wf["Message to send"], "targets": targets, "hold": round(hold, 3)})
+            return ev
+
         out = {}
         starts = [i for i in o.links if is_wp(i)]
         idle = next((i for i in starts if when(i) == 0), None)
@@ -462,12 +480,18 @@ class Exporter:
         if idle is not None:
             path, loop = chain(idle)
             out.update({"waypoints": [[m(c) for c in self.by_index[i][0].pos] for i in path], "loopTo": loop})
+            if events(path):
+                out["pathEvents"] = events(path)
             if self.by_index[idle][2].get("Ignore Player?"):
                 out["holdIgnoringPlayer"] = True
         if message is not None:
             path, loop = chain(message)
             out["messagePath"] = {"waypoints": [[m(c) for c in self.by_index[i][0].pos] for i in path], "loopTo": loop,
                                   "run": self.by_index[message][2].get("Move To By...", 0) == 1}
+            if events(path):
+                out["messagePath"]["events"] = events(path)
+            if self.by_index[message][2].get("Ignore Player?"):
+                out["messagePath"]["ignorePlayer"] = True  # walks its way without turning on Rynn
         return out
 
     def build_entities(self):

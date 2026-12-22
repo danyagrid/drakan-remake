@@ -269,6 +269,8 @@ export class Engine {
       enemyMessage: (id, msg) => this.enemyManager.receiveMessage(id, msg),
     });
     this.interactableSystem.setTriggerGate((id) => this.levelLogic.isTriggerEnabled(id));
+    // Scripted waypoints (a Wartok waving others over, pounding a boulder loose) send their messages into the logic.
+    this.enemyManager.setWaypointEventHandler((targets, msg) => this.levelLogic.deliver(targets, msg));
 
     this.controlModes = new ControlModeManager(this.eventBus, new THREE.Vector3());
     this.onFootMode = new OnFootMode(

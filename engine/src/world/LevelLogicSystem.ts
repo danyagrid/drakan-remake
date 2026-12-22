@@ -101,6 +101,29 @@ interface Pushable {
 }
 
 /**
+ * A boulder (original class "Boulder", Push Mode 1): it rolls downhill once Rynn pushes it or, with "Wait For
+ * Trigger?", once a message frees it (a Wartok pounding it loose). Original fields: Friction, Elasticity, Damage (per
+ * lu/s); the rolling and bounce rules are the engine's own (no original reference).
+ */
+interface Boulder {
+  ent: SpawnedEntity;
+  node: LogicNode | undefined;
+  radius: number;
+  /** Centre of the rock in the root's local space (the model's pivot need not be its middle). */
+  localCenter: THREE.Vector3;
+  center: THREE.Vector3;
+  vel: THREE.Vector3;
+  waiting: boolean;
+  resting: boolean;
+  friction: number;
+  bounce: number;
+  damagePerMps: number;
+  hitCooldown: number;
+  soundLeft: number;
+  still: number;
+}
+
+/**
  * A pressure plate, as the original class runs it (confirmed in binary: the plate's event handler in dragon.rfl):
  * state 0 up, 3 sinking, 1 down, 2 rising. `enabled`: it reacts to being stood on ("When Triggered" 1 starts it
  * disabled until any message). `sentBottom`: it reached the bottom (a plate with "Initial State" 1 starts down with
@@ -155,6 +178,8 @@ export interface LogicState {
   plateStates?: Record<string, [number, boolean, boolean]>;
   floorsBroken: string[];
   pushed?: Record<string, [number, number, number]>;
+  /** Optional, newer saves: boulder centre and whether it still waits for its trigger. */
+  boulders?: Record<string, [number, number, number, boolean]>;
 }
 
 /**
@@ -162,6 +187,12 @@ export interface LogicState {
  * friction pushes slower (the temple statue: friction 4 -> 0.5 m/s).
  */
 const PUSH_SPEED = 2.0;
+/** Boulder estimates (no original reference): gravity, rolling share of it, how much of the friction slows it. */
+const BOULDER_GRAVITY = 9.8;
+const BOULDER_ROLL_SHARE = 5 / 7; // a solid ball rolling without slipping
+const BOULDER_FRICTION_SCALE = 0.35;
+const BOULDER_HURT_SPEED = 1.5; // m/s: slower contact does not hurt
+const BOULDER_MAX_DAMAGE = 200;
 const RYNN_RADIUS = 0.35;
 
 const MSG_OFF = 0;
@@ -191,6 +222,7 @@ export class LevelLogicSystem {
   private counters = new Map<number, number>();
   private plates: Plate[] = [];
   private pushables: Pushable[] = [];
+  private boulders: Boulder[] = [];
   private hazards: Hazard[] = [];
   private floors = new Map<string, Floor>();
   private enabled = new Map<number, boolean>(); // detectors, locks
@@ -299,6 +331,21 @@ export class LevelLogicSystem {
       }
     }
     for (const ent of spawned) {
+      const roll = ent.def.params.roll as { friction?: number; elasticity?: number; waitForTrigger?: boolean; damagePerMps?: number } | undefined;
+      if (!roll || typeof roll !== 'object') continue;
+      ent.root.updateMatrixWorld(true);
+      this._box.setFromObject(ent.root);
+      const center = this._box.getCenter(new THREE.Vector3());
+      const size = this._box.getSize(new THREE.Vector3());
+      this.boulders.push({
+        ent, node: this.byEntity.get(ent.def.id), radius: Math.max(0.2, (size.x + size.y + size.z) / 6),
+        localCenter: ent.root.worldToLocal(center.clone()), center, vel: new THREE.Vector3(),
+        waiting: roll.waitForTrigger === true, resting: true, friction: Math.max(0, roll.friction ?? 0.2),
+        bounce: Math.min(0.6, Math.max(0, ((roll.elasticity ?? 1) - 1) * 0.6)), damagePerMps: Math.max(0, roll.damagePerMps ?? 0),
+        hitCooldown: 0, soundLeft: 0, still: 0,
+      });
+    }
+    for (const ent of spawned) {
       if (ent.def.params.hidden === true && ent.def.type === 'prop_static') {
         this.setVisible(ent.def.id, false); // placed hidden: a visibility toggler shows it
       }
@@ -320,6 +367,7 @@ export class LevelLogicSystem {
     this.counters.clear();
     this.plates.length = 0;
     this.pushables.length = 0;
+    this.boulders.length = 0;
     this.hazards.length = 0;
     this.floors.clear();
     this.enabled.clear();
@@ -385,6 +433,7 @@ export class LevelLogicSystem {
     if (player) {
       this.updateLocks(player);
       if (moveDir && grounded) this.updatePushables(dt, player, moveDir);
+      this.updateBoulders(dt, player, moveDir ?? null);
       this.updatePlates(dt, player, grounded);
       this.updateHazards(dt, player);
     }
@@ -418,6 +467,7 @@ export class LevelLogicSystem {
       plateStates: Object.fromEntries(this.plates.map((p) => [String(p.node.id), [p.state, p.enabled, p.sentBottom]])),
       floorsBroken: [...this.floors.values()].filter((f) => f.broken || f.timer > 0).map((f) => f.ent.def.id),
       pushed: Object.fromEntries(this.pushables.map((b) => [b.ent.def.id, b.ent.root.position.toArray() as [number, number, number]])),
+      boulders: Object.fromEntries(this.boulders.map((b) => [b.ent.def.id, [b.center.x, b.center.y, b.center.z, b.waiting] as [number, number, number, boolean]])),
     };
   }
 
@@ -463,6 +513,17 @@ export class LevelLogicSystem {
       if (!at) continue;
       b.ent.root.position.set(at[0], at[1], at[2]);
       b.ent.root.updateMatrixWorld(true);
+      this.collisionWorld.addChunk(`prop_${b.ent.def.id}`, b.ent.root);
+    }
+    for (const b of this.boulders) {
+      const at = state.boulders?.[b.ent.def.id];
+      if (!at) continue;
+      b.waiting = at[3];
+      b.vel.set(0, 0, 0);
+      b.resting = true;
+      this.collisionWorld.removeChunk(`prop_${b.ent.def.id}`);
+      b.center.set(at[0], at[1], at[2]);
+      this.placeBoulder(b);
       this.collisionWorld.addChunk(`prop_${b.ent.def.id}`, b.ent.root);
     }
     for (const id of state.floorsBroken ?? []) {
@@ -561,6 +622,15 @@ export class LevelLogicSystem {
       case 'enemy_spider':
         if (node.entity) this.hooks.enemyMessage?.(node.entity, msg);
         break;
+      case 'pushable': {
+        // "Wait For Trigger?": a message frees the boulder and it starts to roll.
+        const b = this.boulders.find((x) => x.node === node);
+        if (b && b.waiting && msg !== MSG_OFF) {
+          b.waiting = false;
+          this.wakeBoulder(b);
+        }
+        break;
+      }
       case 'breakable_floor': {
         const f = node.entity ? this.floors.get(node.entity) : undefined;
         if (f && !f.broken && f.timer <= 0) f.timer = f.delay;
@@ -811,6 +881,118 @@ export class LevelLogicSystem {
         }
       }
       this.collisionWorld.addChunk(id, root);
+    }
+  }
+
+  /** Public for waypoint events: an enemy reaching a scripted waypoint sends its message to these logic nodes. */
+  deliver(targets: readonly number[], msg: number): void {
+    for (const id of targets) this.receive(id, msg, 0);
+  }
+
+  private wakeBoulder(b: Boulder): void {
+    if (!b.resting) return;
+    b.resting = false;
+    b.still = 0;
+    this.collisionWorld.removeChunk(`prop_${b.ent.def.id}`);
+  }
+
+  /** Root placed so the rock's centre is at b.center (its pivot may sit off the middle). */
+  private placeBoulder(b: Boulder): void {
+    const root = b.ent.root;
+    this._v.copy(b.localCenter).multiply(root.scale).applyQuaternion(root.quaternion);
+    root.position.copy(b.center).sub(this._v);
+    root.updateMatrixWorld(true);
+  }
+
+  /**
+   * Boulders: Rynn walking into a free one sets it rolling; a rolling one follows the slope, bounces off walls and
+   * hurts Rynn by its speed ("Damage (per lu/s)"). It turns solid again once it has stopped.
+   */
+  private updateBoulders(dt: number, player: THREE.Vector3 | null, moveDir: THREE.Vector3 | null): void {
+    for (const b of this.boulders) {
+      if (!b.ent.root.visible) continue;
+      b.hitCooldown = Math.max(0, b.hitCooldown - dt);
+      b.soundLeft = Math.max(0, b.soundLeft - dt);
+      if (b.waiting) continue;
+      if (b.resting && player && moveDir && moveDir.lengthSq() > 0.25) {
+        const dx = b.center.x - player.x, dz = b.center.z - player.z;
+        const d = Math.hypot(dx, dz);
+        if (d < b.radius + RYNN_RADIUS + 0.2 && player.y > b.center.y - b.radius - 0.6 && player.y < b.center.y + 0.3 &&
+            (moveDir.x * dx + moveDir.z * dz) / Math.max(1e-4, d) > 0.7) {
+          this.wakeBoulder(b);
+          b.vel.x += moveDir.x * PUSH_SPEED;
+          b.vel.z += moveDir.z * PUSH_SPEED;
+        }
+      }
+      if (b.resting) continue;
+      // Ground under the centre: roll along it; in the air: fall.
+      this._v.set(b.center.x, b.center.y + 0.3, b.center.z);
+      this._prev.set(0, -1, 0);
+      this.collisionWorld.raycast(this._v, this._prev, b.radius + 1.2, this._hit);
+      const onGround = this._hit.hit && this._hit.distance <= b.radius + 0.45;
+      if (onGround) {
+        const n = this._hit.normal;
+        // Downhill pull: gravity's share along the slope.
+        this._dir.set(-n.x * n.y, 1 - n.y * n.y, -n.z * n.y).multiplyScalar(-BOULDER_GRAVITY * BOULDER_ROLL_SHARE);
+        this._dir.y = 0;
+        b.vel.x += this._dir.x * dt;
+        b.vel.z += this._dir.z * dt;
+        const speed = Math.hypot(b.vel.x, b.vel.z);
+        const slow = b.friction * BOULDER_GRAVITY * BOULDER_FRICTION_SCALE * n.y * dt;
+        if (speed > 1e-4) {
+          const k = Math.max(0, speed - slow) / speed;
+          b.vel.x *= k;
+          b.vel.z *= k;
+        }
+        b.vel.y = 0;
+        b.center.y = this._hit.point.y + b.radius;
+      } else {
+        b.vel.y -= BOULDER_GRAVITY * dt;
+      }
+      // Walls: bounce back (Elasticity), quieter each time.
+      const hs = Math.hypot(b.vel.x, b.vel.z);
+      if (hs > 1e-3) {
+        this._dir.set(b.vel.x / hs, 0, b.vel.z / hs);
+        this._v.copy(b.center);
+        this.collisionWorld.raycast(this._v, this._dir, b.radius + hs * dt + 0.05, this._hit);
+        if (this._hit.hit && Math.abs(this._hit.normal.y) < 0.6) {
+          const vn = b.vel.x * this._hit.normal.x + b.vel.z * this._hit.normal.z;
+          if (vn < 0) {
+            b.vel.x -= (1 + b.bounce) * vn * this._hit.normal.x;
+            b.vel.z -= (1 + b.bounce) * vn * this._hit.normal.z;
+            if (b.node && hs > 1 && b.soundLeft <= 0) {
+              this.playClassSound(b.node, 'Bounce Sound');
+              b.soundLeft = 0.4;
+            }
+          }
+        }
+      }
+      const moved = Math.hypot(b.vel.x, b.vel.z) * dt;
+      b.center.addScaledVector(b.vel, dt);
+      if (moved > 1e-5) {
+        // Roll the rock: turn about the horizontal axis across its way by distance / radius.
+        this._dir.set(b.vel.z, 0, -b.vel.x).normalize();
+        b.ent.root.rotateOnWorldAxis(this._dir, moved / b.radius);
+      }
+      this.placeBoulder(b);
+      const speed = b.vel.length();
+      if (player && b.damagePerMps > 0 && speed > BOULDER_HURT_SPEED && b.hitCooldown <= 0) {
+        const dx = player.x - b.center.x, dz = player.z - b.center.z;
+        const d = Math.hypot(dx, dz);
+        // Only when it rolls into her: a boulder she pushes rolls away from her and does not hurt her.
+        const towards = d > 1e-3 ? (b.vel.x * dx + b.vel.z * dz) / d : 0;
+        if (d < b.radius + RYNN_RADIUS && towards > BOULDER_HURT_SPEED && player.y < b.center.y + b.radius && player.y + 1.8 > b.center.y - b.radius) {
+          this.hooks.hurtPlayer(Math.min(BOULDER_MAX_DAMAGE, Math.round(b.damagePerMps * speed)), b.ent.def.id);
+          b.hitCooldown = 1.0;
+        }
+      }
+      if (onGround && speed < 0.2) b.still += dt;
+      else b.still = 0;
+      if (b.still > 0.6 || b.center.y < -500) {
+        b.resting = true;
+        b.vel.set(0, 0, 0);
+        this.collisionWorld.addChunk(`prop_${b.ent.def.id}`, b.ent.root);
+      }
     }
   }
 

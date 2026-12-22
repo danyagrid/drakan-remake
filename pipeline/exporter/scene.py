@@ -234,11 +234,18 @@ def is_machine(ex, item):
         return True
     if cls.rfl == 0x10 and f.get("Push Mode") == 0:
         return True  # a push block (the temple statue): pushed as a whole, not rolled like a boulder
+    if cls.rfl == 0x10 and f.get("Push Mode") == 1:
+        return True  # a boulder (Push Mode 1, rolled): it rolls downhill once pushed or triggered
     return cls.rfl == 0x23 and (bool(f.get("Looping?")) or bool(ex.incoming[o.index]) or bool(o.links))
 
 
 def machine_params(ex, item):
     o, cls, f, _, _ = item
+    if cls.rfl == 0x10 and f.get("Push Mode") == 1:
+        # Original class fields (lu converted to m); rolling, bouncing and the hit test are the engine's own.
+        return {"collidable": True, "roll": {"friction": f.get("Friction", 0.2), "elasticity": f.get("Elasticity", 1.0),
+                                             "waitForTrigger": bool(f.get("Wait For Trigger?", 0)),
+                                             "damagePerMps": round(f.get("Damage (per lu/s)", 0) / 4.0, 3) if f.get("Damage Player", 1) else 0}}
     if cls.rfl == 0x10:
         # Original class fields; the push speed and the rest rules are the engine's (no original reference for them).
         return {"collidable": True, "push": {"friction": f.get("Friction", 1.0), "detectOthers": bool(f.get("Detect Other Pushables", 1))}}

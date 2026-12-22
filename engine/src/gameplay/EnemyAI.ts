@@ -36,6 +36,24 @@ export interface EnemyActor {
 
 export type EnemyAttackCallback = (attacker: EnemyActor) => void;
 
+/** A scripted waypoint: the walker stops for `hold` s (its "Anim to Play"), then sends `message` to `targets`. */
+export interface PathEvent {
+  message: number;
+  targets: number[];
+  hold: number;
+}
+
+function readEvents(raw: unknown): Map<number, PathEvent> | null {
+  if (!Array.isArray(raw)) return null;
+  const out = new Map<number, PathEvent>();
+  for (const e of raw as Array<Record<string, unknown>>) {
+    if (typeof e?.at !== 'number' || typeof e.message !== 'number' || !Array.isArray(e.targets)) continue;
+    out.set(e.at, { message: e.message, targets: (e.targets as unknown[]).filter((t): t is number => typeof t === 'number'),
+      hold: typeof e.hold === 'number' && e.hold > 0 ? Math.min(10, e.hold) : 0 });
+  }
+  return out.size > 0 ? out : null;
+}
+
 interface MaterialFlashEntry {
   material: THREE.MeshStandardMaterial;
   baseHex: number;
@@ -81,7 +99,14 @@ interface EnemyInternal extends EnemyActor {
   /** Runs its path (the original's "Move To By..." Running) instead of walking it. */
   pathRun: boolean;
   /** The way its waypoints send it on "Move to WayPoint" from a detector, or null. */
-  messagePath: { path: THREE.Vector3[]; loopTo: number | null; run: boolean } | null;
+  messagePath: { path: THREE.Vector3[]; loopTo: number | null; run: boolean; events: Map<number, PathEvent> | null; ignorePlayer: boolean } | null;
+  /** Scripted stops of the path it walks now, by waypoint index. */
+  pathEvents: Map<number, PathEvent> | null;
+  /** Seconds left at a scripted stop; its event is sent when this runs out. */
+  eventHold: number;
+  pendingEvent: PathEvent | null;
+  /** It ignores Rynn only until the end of this path (a message path whose first waypoint has "Ignore Player?"). */
+  pathIgnore: boolean;
   /** Holds at its first waypoint without noticing Rynn ("Ignore Player?"), until a message moves it or it is hit. */
   ignoringPlayer: boolean;
   wander: boolean;
@@ -382,8 +407,19 @@ export class EnemyManager {
     enemy.loopTo = enemy.messagePath.loopTo;
     enemy.pathIndex = 0;
     enemy.pathRun = enemy.messagePath.run;
+    enemy.pathEvents = enemy.messagePath.events;
+    enemy.ignoringPlayer = enemy.messagePath.ignorePlayer;
+    enemy.pathIgnore = enemy.messagePath.ignorePlayer;
+    enemy.eventHold = 0;
+    enemy.pendingEvent = null;
     enemy.messagePath = null;
-    enemy.ignoringPlayer = false;
+  }
+
+  private waypointEventHandler: ((targets: readonly number[], msg: number) => void) | null = null;
+
+  /** Where scripted waypoints send their messages (the level logic). */
+  setWaypointEventHandler(fn: (targets: readonly number[], msg: number) => void): void {
+    this.waypointEventHandler = fn;
   }
 
   private addEnemies(
@@ -451,10 +487,11 @@ export class EnemyManager {
         typeof def.params.hearingRadius === 'number' && def.params.hearingRadius >= 0 ? def.params.hearingRadius : aggroRadius;
       const path = readPath(def.params.waypoints);
       const loopTo = readLoopTo(def.params.loopTo, path.length);
-      const rawMessage = def.params.messagePath as { waypoints?: unknown; loopTo?: unknown; run?: unknown } | undefined;
+      const rawMessage = def.params.messagePath as { waypoints?: unknown; loopTo?: unknown; run?: unknown; events?: unknown; ignorePlayer?: unknown } | undefined;
       const messageWay = readPath(rawMessage?.waypoints);
       const messagePath = messageWay.length > 0
-        ? { path: messageWay, loopTo: readLoopTo(rawMessage?.loopTo, messageWay.length), run: rawMessage?.run === true }
+        ? { path: messageWay, loopTo: readLoopTo(rawMessage?.loopTo, messageWay.length), run: rawMessage?.run === true,
+            events: readEvents(rawMessage?.events), ignorePlayer: rawMessage?.ignorePlayer === true }
         : null;
 
       const pos = new THREE.Vector3(def.position[0], def.position[1], def.position[2]);
@@ -562,6 +599,10 @@ export class EnemyManager {
         pathIndex: 0,
         pathRun: false,
         messagePath,
+        pathEvents: readEvents(def.params.pathEvents),
+        eventHold: 0,
+        pendingEvent: null,
+        pathIgnore: false,
         ignoringPlayer: def.params.holdIgnoringPlayer === true,
         // Exports with senses (v6+) carry the original's paths; an enemy without one stands guard, as in the original.
         wander: !('fieldOfViewDeg' in def.params),
@@ -1020,7 +1061,23 @@ export class EnemyManager {
   /** Walks the patrol path: next waypoint when near; at the end it continues at loopTo, or stays at the last one. */
   private stepPath(enemy: EnemyInternal, dt: number): number {
     const path = enemy.path as THREE.Vector3[];
+    if (enemy.eventHold > 0) {
+      // A scripted stop (waving others over, pounding a boulder loose): it stands, then sends its message.
+      enemy.velocity.x *= 0.8;
+      enemy.velocity.z *= 0.8;
+      enemy.eventHold -= dt;
+      if (enemy.eventHold <= 0 && enemy.pendingEvent) {
+        const ev = enemy.pendingEvent;
+        enemy.pendingEvent = null;
+        this.waypointEventHandler?.(ev.targets, ev.message);
+      }
+      return 0;
+    }
     if (enemy.pathIndex >= path.length) {
+      if (enemy.pathIgnore) {
+        enemy.pathIgnore = false;
+        enemy.ignoringPlayer = false; // the scripted walk is over: it notices Rynn again
+      }
       enemy.velocity.x *= 0.8;
       enemy.velocity.z *= 0.8;
       return 0;
@@ -1030,6 +1087,11 @@ export class EnemyManager {
     const pdz = target.z - enemy.position.z;
     const pDist = Math.hypot(pdx, pdz);
     if (pDist < WAYPOINT_REACHED) {
+      const ev = enemy.pathEvents?.get(enemy.pathIndex);
+      if (ev) {
+        enemy.pendingEvent = ev;
+        enemy.eventHold = Math.max(dt, ev.hold);
+      }
       enemy.pathIndex += 1;
       if (enemy.pathIndex >= path.length && enemy.loopTo !== null) {
         enemy.pathIndex = enemy.loopTo;
