@@ -90,6 +90,10 @@ def export(ex, db, rid, ids, used):
             # The original's actor is the level object itself; a scene starts it as the level placed it (Delon in 1.1 is
             # visible from the first frame; his "show" at 6.3 s changes nothing).
             entry["visibleAtStart"] = bool(it[0].flags & srsc.OBJ_VISIBLE)
+            # The level object's scale: the scene keys move that object as placed (1.1's Wartok Chain 1 and Plate 1
+            # are level objects at 1.5; drawn at 1 they were too small and their feet hung 0.5 m over the grass).
+            if tuple(it[0].scale) != (1.0, 1.0, 1.0):
+                entry["scale"] = [round(c, 4) for c in it[0].scale]
         clips, keys = {}, []
         for kind, t, v in a["actions"]:
             end = max(end, t)

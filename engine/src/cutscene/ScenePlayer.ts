@@ -75,6 +75,8 @@ interface SceneActorData {
   events?: SceneEvent[];
   /** Pose while no clip plays (never the bind pose): this clip, held at `time`. */
   rest?: { clip: string; time: number };
+  /** The level object's scale (1.1's Wartok Chain 1 and Plate 1 are placed at 1.5); absent = 1. */
+  scale?: [number, number, number];
   /** Where an actor without keys is placed (meters, Euler radians) until a holder takes it. */
   place?: { position: [number, number, number]; rotation: [number, number, number] };
 }
@@ -227,6 +229,8 @@ export class ScenePlayer {
         if (gltf) {
           root = SkeletonUtils.clone(gltf.scene);
           root.visible = false;
+          // Scene keys move the level object as the level scaled it (contract v1.4 optional `scale`).
+          if (actor.scale) root.scale.set(...actor.scale);
           this.group.add(root);
           if (gltf.animations.length) {
             mixer = new THREE.AnimationMixer(root);
@@ -574,7 +578,7 @@ export class ScenePlayer {
     if (modes[0] !== 'accumulate') _v3.x = 0;
     _v3.y = 0; // vertical accumulate shows on the body (see applyRootMotion)
     if (modes[2] !== 'accumulate') _v3.z = 0;
-    a.drift.add(_v3.applyQuaternion(a.root.quaternion));
+    a.drift.add(_v3.multiply(a.root.scale).applyQuaternion(a.root.quaternion));
   }
 
   private applyRootMotion(a: LiveActor): void {
