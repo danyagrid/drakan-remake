@@ -341,6 +341,15 @@ Kept local, not pushed (owner: "cache the fixes and don't push immediately").
   - Still open: Rynn's lunge `1handedsl` in 1.1 (40.5 s) keeps her key height over ground that drops 0.4 m (0.52 m
     above it for 0.5 s); 1.1 Wartoks 0.5 m above open ground at 14.6 s (listed before as a possible missing prop);
     her sword pose at 32.5 s looked lower than the video's (timing between the two not exact; recheck).
+- **1.1 review against the video, aligned by camera cuts (part 5b, 22 Dec 2026):** timing matches cut for cut (offset
+  64.4 s, 23 cuts). Fixed: the original Fader objects (1.1 ends in black from 57.15 s, 1.2a opens from it; level opens
+  from black). Explained from the data, not bugs: lantern post (cropped by our pane shape), Delon's arms (clip has them
+  down), "drift" (none), off-camera cut-key jumps (the original repositions actors there). Rynn's lunge at 40.5 s:
+  0.52 m over the ground = 0.21 m from `1handedsl`'s own root (authentic) + 0.31 m of ground falling away under the
+  0.72 m the clip carries her; a one-off clip keeps its own height by an earlier decision (ScenePlayer keepOnGround),
+  the original's rule for terrain under root motion is not in the data (to inspect). Open: Rynn's distance to the
+  camera at 46 s (root-motion rule undecided by the data: 8 as exported / 5 none / 3 flipped over 16 intervals),
+  blue box at 51.2 s (unidentified), Heuge Y2 slides while attacking at 54 s (keys keep moving it; off camera).
 - **Regression found by the owner, Gemini's area:** T-pose blend after every standing swing (see section 5 of
   Part 2, prepared fix). Its trigger is the timing pass (swings timed by their exact clip length).
 - **Checks added:** `posewatch.js` (weight dips, unexplained pose jumps, and from the scene file alone: speed, stale
