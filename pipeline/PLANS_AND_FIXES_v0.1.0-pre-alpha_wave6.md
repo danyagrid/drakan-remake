@@ -297,6 +297,20 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
 - Still open: Julian's hands (left hand keyed 155° in all his 1.3 clips: data, not conversion; decision asked);
   680 not started by any logic node; scene leftovers from keys (see the handoff, section 4).
 
+## Wave 6 bug hunt: found bugs and their prepared fixes (22 Dec 2026)
+| # | Found | Proof | Prepared fix | Owner of the fix |
+|---|---|---|---|---|
+| F1 | **No level atmosphere at all**: ambient sounds (crickets, waterfalls), music zones, reverb and the 30 logic-triggered sounds of Ruined Village (temple rockfalls, rope creaks) never play | nothing imports `audio/AtmospherePlayer.ts` or `MusicPlayer.ts`; nothing loads `atmosphere.json`; ROADMAP keeps "Wave 5C wiring into Engine.ts" open | in `Engine.ts`: create the players, `loadLevel(levelId)` on level load, `update(dt, listener)` per frame, `unloadLevel()` on leave; logic `sound` nodes: new optional `LogicHooks.soundNode(id)` called from `receive()` (`case 'sound'`) and wired to `triggerSoundNode(id)` | Gemini (Wave 5C list) or Claude when assigned (core wiring + world/) |
+| F2 | Dismount E ignored once right after mounting (about once per clean playthrough; a second press works) | `playthrough_l1.js` flag; not reproduced by hand at 0-1.2 s after mounting | to investigate: input edge lost between the mount and the first ground step (check with `&bgtick` off on a visible page) | Claude |
+| F3 | Rynn slides back while blocking | blocked hits push 2.2 m/s with a held one-frame pose; no push field in the game data | inspect the original (to-inspect list in `ORIGINAL_ENGINE_NOTES.md`) before changing | Claude |
+| F4 | Weapon durability and heavy hits unused | weapon classes carry Initial/Total Durability Points and Chance Of Causing Heavy Hit (%); the engine reads neither | export both as verified values; durability loss per hit and the heavy-hit reaction to inspect first | Claude (export), engine use when assigned |
+| F5 | Test trap: the app's pane can report itself visible and still run at 1.5-10 fps | run 5 of the playthrough: 83 swings for one Wartok, altar scene missed | fixed: `&bgtick` steps on stalled frames (fabe6de); playthrough refuses to judge below 20 steps/s | done |
+| F6 | collide.js reported the push block as a leak | the block slid 0.84 m; the check used its starting box | fixed (fabe6de) | done |
+Checked and authentic (no change): the level exit to Wartok Canyons fires right after the awakening scene (its
+detector box holds where the scene leaves Arokh); taking off in that tunnel is refused (4.4 m ceiling); five stair
+pieces lower after the crystal and a sixth is only shown (logic data); a fireball costs 5 of Arokh's 100 energy and
+recharges at 10/s.
+
 ## Wave 6 TODOs from the owner's retest (22 Dec 2026)
 - **Backward flips** (owner: "add backside flips to our TODOs"): Rynn's `flip_back` and `flip_forward` clips are
   exported (79265cd, class fields Flip Back / Flip Forward). Missing: the input and the move itself (Claude,

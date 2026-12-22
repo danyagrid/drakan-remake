@@ -32,6 +32,7 @@ opendrakan-master/      OpenDrakan source, GPL-3.0: documentation only, never co
 - Validate: `python pipeline/drakan.py check --bundle <dir>`
 - Engine build: `python pipeline/drakan.py engine` (= `npm --prefix engine run build`: `tsc --noEmit && vite build`)
 - Release (PC + Android): `python pipeline/drakan.py release [--game-version 0.2.0] [--no-export --bundle <dir>] [--zip]`
+  (a bundle with only some levels: add `--level <id>` for each, or the release stops at the missing ones)
   -> `pipeline/dist/drakan_remake_v<version>/`: index.html, assets/, data/ packs, APK, README (section 4).
 - Packs only: `python pipeline/android/make_packs.py --bundle <dir> --out-dir <new folder> [--level <id> ...]`
 - Android only: `python pipeline/android/build_apk.py --site <release folder> --key pipeline/tmp/apk_signing_key.json --out <apk>`
@@ -76,6 +77,11 @@ page's base URL (HEAD probe, then GET).
   `pipeline/BEHAVIOUR_CHECKS.md`). Don't make things up: label facts seen, measured or confirmed.
 - Repeating animations: seamless, in place (no stutter, no snapping back, no sliding).
 - Refactors and build work never change gameplay, timings, animations or looks.
+- Original data first (owner, 22 Dec 2026): check the game data (and the binary where needed) before changing or
+  keeping any gameplay value; record what was learned in `pipeline/ORIGINAL_ENGINE_NOTES.md` (own words, no code),
+  which also lists every value still to inspect. Read it before gameplay, animation or parity work.
+- Level 1 regression: `pipeline/tools/scenecheck/playthrough_l1.js` plays New Game to the level exit through the real
+  systems (load test pages with `&cheats&bgtick`; the app's pane can be throttled while it reports itself visible).
 
 ## 6. Agent handoff rules
 - Edit the fewest files the task needs, only in your own areas; a change in another agent's area goes to the

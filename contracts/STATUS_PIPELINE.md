@@ -1,11 +1,16 @@
 # Status: pipeline and game systems (Claude), 22 Dec 2026
-- Wave 6 deep-parity marathon, part 1 (Ruined Village only). Handoff H6: `HANDOFF_TO_GEMINI.md`; archive:
-  `pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md`. Other levels frozen.
-- 122c3dd A1: plates and counters as the original classes (confirmed in binary); the statue alone raises the ring.
-- 81fdd75 A13/A17: detector boxes; message 7 "Move to WayPoint" with waypoint paths; any level message wakes enemies
-  (flamebook ambush, timers); levers need a clear chest line.
-- e8327e7: `&bgtick` keeps hidden test pages running. 24ce921/91e5589 A14: fatal fall (no steering past 19 m/s);
-  original air-death clips are for a 50-joint skeleton (Rynn 33).
-- A15 not reproduced (~90 walks). A4 blocked (push is engine physics). Open: A2, A5-A9, A12, A16; phases 2-6.
-- Bundle re-exported: validator 0 errors. Scene stutter not rerun this pass (rerun first).
-- Original binaries read read-only with tools in pipeline/tmp/pylib; nothing from them in git.
+- Wave 6 deep-parity marathon (Ruined Village only; other levels frozen). Handoff H7: `HANDOFF_TO_GEMINI.md`.
+- Closed: A1 (122c3dd), A6+A16 (e597252), A7 (fbad55c), A13+A17 (81fdd75), A14 state (24ce921). Authentic: A8, A9.
+  Not locatable / no rule: A2, A5. Blocker until the executable is inspected: A4. Open: A12 (retarget plan), A15 not
+  reproduced, A14 animation (retarget + C3).
+- b92c74c: roll, landing and flinches at the original clips' length and speed (roll 0.857 s / 3.675 m/s, verified).
+- 1dd6b4f: key-moved scene walkers follow the terrain; cut keys reset the floor height (1.2a flags 13 -> 5).
+- 79265cd: Rynn's crouch, crouch_defend, flip_forward/back and sheathe clips exported (need Gemini's C3 call).
+- New tools: animtiming.js (7cec283), playthrough_l1.js stages A-E all OK (fabe6de); collide.js pushable fix.
+- `&bgtick` also steps the game when a visible page's frames stall (app pane throttling: 1.5-10 fps).
+- New `pipeline/ORIGINAL_ENGINE_NOTES.md`: findings from the retail game in own words + "to inspect" list.
+- Found, fix prepared (plans file, "bug hunt"): F1 level atmosphere/music never wired; F2 dismount press ignored
+  once; F3 block push unsourced; F4 weapon durability / heavy hit unused.
+- Regression: build 0 errors; validator 1008 files 0 errors; fpsdiff 2nd pass = baseline; floors no new flags;
+  animtiming 0; behaviour as before; collide 0 leaks; release over HTTP OK.
+- Original binaries read read-only (pipeline/tmp/pylib); nothing from them in git.

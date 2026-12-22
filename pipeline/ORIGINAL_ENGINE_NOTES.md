@@ -43,6 +43,28 @@ Game data.
 - The rule tying Attack Speed to the swing could not be traced (indices are per class); the swing stays timed by
   its clip (A2).
 
+## Weapons (player weapon classes)
+Game data (Wave 6 bug hunt).
+| Weapon | Weapon Speed | Weapon Range (index) | Damage Maximum | Durability | Heavy hit % | Type |
+|---|---|---|---|---|---|---|
+| Short Sword | 1.1 | 0 | 5 | 100 | 0 | 0 |
+| Magic Short Sword | 1.1 | 0 | 10 | 100 | 0 | 0 |
+| Atimar Blade | 1.1 | 0 | 5 | 0 (none) | 0 | 0 |
+| Mace | 1.0 | 1 | 10 | 100 | 0 | 0 |
+| Long Sword | 0.9 | 1 | 15 | 150 | 0 | 0 |
+| Battle Axe | 0.89 | 1 | 25 | 150 | 0 | 1 |
+| 2-Handed | 0.89 | 2 | 20 | 150 | 25 | 1 |
+| Battle Hammer | 0.8 | 2 | 30 | 150 | 0 | 1 |
+- Damage is used as verified. Reach (from the range index: 2.2 / 2.6 / 3.0 m) and the cooldown (0.5 s / speed) are
+  estimates. What "Weapon Speed" scales in the original (most likely the swing clip's playback rate) and the metres
+  behind each range index are to inspect.
+- Durability and the heavy-hit chance are not used by the remake yet (plans file, F4).
+
+## Level atmosphere
+Game data. Sound objects (class 0x06: Sounds, Play Mode, Average Period, Period random deviation, Location) are
+exported into `atmosphere.json`, with `triggered` set when logic links to them (all 30 in Ruined Village are
+linked from detectors). The remake does not play any of them yet (plans file, F1).
+
 ## Pressure plates and counters
 Confirmed in binary (A1, temple).
 - A plate's "Initial State" 1 means it starts pressed down. The decode from the data alone was right once this
@@ -68,3 +90,5 @@ finding replaces the estimate (or is recorded as an adaptation, with the origina
 | Swim speed | 3.4 m/s | executable, or swim clip root travel | to inspect |
 | Dodge cooldown | 0.65 s (at least the roll's length) | executable or Rynn's class code | to inspect |
 | Arokh's flame energy drain | estimate | dragon class code in the library | to inspect |
+| What "Weapon Speed" scales; metres per "Weapon Range" index | cooldown 0.5 s / speed; 2.2 / 2.6 / 3.0 m | player attack code (Rynn's class) | to inspect |
+| Durability loss per hit; heavy-hit reaction | not used | weapon / Rynn class code | to inspect |
