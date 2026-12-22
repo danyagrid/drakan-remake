@@ -19,13 +19,32 @@ export interface ProceduralRigParts {
   capeMesh?: THREE.Object3D;
 }
 
+interface SubtreeBoneInfo {
+  bones: Set<string>;
+  sig: string;
+}
+
 interface ActorAnimEntry {
   id: string;
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer | null;
   clipActions: Partial<Record<AnimState, THREE.AnimationAction>>;
+  rawClips: Map<string, THREE.AnimationClip>;
+  rawClipsLower: Map<string, THREE.AnimationClip>;
+  subtreeBoneNames: Map<string, SubtreeBoneInfo | null>;
+  upperBodyActions: Map<string, THREE.AnimationAction | null>;
   activeMixerAction: THREE.AnimationAction | null;
   activeClipState: AnimState | null;
+  upperBodyAction: THREE.AnimationAction | null;
+  upperBodyElapsed: number;
+  upperBodyDuration: number;
+  upperBodyBlendIn: number;
+  upperBodyBlendOut: number;
+  upperBodyCrossfadingIn: boolean;
+  outgoingUpperAction: THREE.AnimationAction | null;
+  outgoingUpperStartWeight: number;
+  outgoingUpperElapsed: number;
+  outgoingUpperDuration: number;
   rig: ProceduralRigParts | null;
 
   baseBodyX: number;
@@ -52,6 +71,26 @@ interface ActorAnimEntry {
   actionDuration: number;
   phase: number;
   dead: boolean;
+}
+
+const UPPER_BODY_DEFAULT_JOINT = 'j_01_upperbody';
+// Matches ScenePlayer OVERLAY_WEIGHT: Three.js averages simultaneous weights, so 40 gives ~97.6% dominance.
+const UPPER_BODY_PEAK_WEIGHT = 40;
+const UPPER_BODY_BLEND_IN = 0.06;
+const UPPER_BODY_BLEND_OUT = 0.1;
+
+// Leak-free cache of filtered upper-body AnimationClip copies keyed by source clip -> `${rootJoint}\0${boneSig}`.
+const filteredClipCache = new WeakMap<THREE.AnimationClip, Map<string, THREE.AnimationClip | null>>();
+
+function shareToOverlayWeight(share: number): number {
+  if (share <= 0) {
+    return 0;
+  }
+  if (share >= 1) {
+    return UPPER_BODY_PEAK_WEIGHT;
+  }
+  const raw = share / (1 - share);
+  return raw < UPPER_BODY_PEAK_WEIGHT ? raw : UPPER_BODY_PEAK_WEIGHT;
 }
 
 const ONE_SHOT_STATES = new Set<AnimState>([
@@ -143,6 +182,18 @@ export class AnimationSystem {
     const hasClips = Boolean(clips && clips.length > 0);
     const mixer = hasClips ? new THREE.AnimationMixer(root) : null;
     const clipActions = mixer && clips ? mapClipsToActions(mixer, clips) : {};
+    const rawClips = new Map<string, THREE.AnimationClip>();
+    const rawClipsLower = new Map<string, THREE.AnimationClip>();
+    if (clips) {
+      for (let i = 0; i < clips.length; i += 1) {
+        const clip = clips[i];
+        rawClips.set(clip.name, clip);
+        const lower = clip.name.toLowerCase();
+        if (!rawClipsLower.has(lower)) {
+          rawClipsLower.set(lower, clip);
+        }
+      }
+    }
 
     const body = rig ? rig.bodyPivot : root;
     const weapon = rig?.weaponPivot;
@@ -153,8 +204,22 @@ export class AnimationSystem {
       root,
       mixer,
       clipActions,
+      rawClips,
+      rawClipsLower,
+      subtreeBoneNames: new Map(),
+      upperBodyActions: new Map(),
       activeMixerAction: null,
       activeClipState: null,
+      upperBodyAction: null,
+      upperBodyElapsed: 0,
+      upperBodyDuration: 0,
+      upperBodyBlendIn: 0,
+      upperBodyBlendOut: 0,
+      upperBodyCrossfadingIn: false,
+      outgoingUpperAction: null,
+      outgoingUpperStartWeight: 0,
+      outgoingUpperElapsed: 0,
+      outgoingUpperDuration: 0,
       rig: rig ?? null,
 
       baseBodyX: body.position.x,
@@ -201,6 +266,11 @@ export class AnimationSystem {
     if (idx >= 0) {
       this.actorList.splice(idx, 1);
     }
+    this.clearUpperBodyImmediate(entry);
+    entry.upperBodyActions.clear();
+    entry.subtreeBoneNames.clear();
+    entry.rawClips.clear();
+    entry.rawClipsLower.clear();
     if (entry.mixer) {
       entry.mixer.stopAllAction();
       entry.mixer.uncacheRoot(entry.root);
@@ -224,10 +294,16 @@ export class AnimationSystem {
     entry.guarding = guarding;
   }
 
-  getClipDuration(id: string, state: AnimState): number | null {
+  getClipDuration(id: string, state: AnimState | string): number | null {
     const entry = this.actors.get(id);
-    const action = entry?.clipActions[state];
-    return action ? action.getClip().duration : null;
+    if (!entry) {
+      return null;
+    }
+    const mapped = entry.clipActions[state as AnimState];
+    if (mapped) {
+      return mapped.getClip().duration;
+    }
+    return this.resolveSourceClip(entry, state)?.duration ?? null;
   }
 
   playAction(id: string, action: ActionAnimState, durationSec = 0.4): void {
@@ -238,6 +314,9 @@ export class AnimationSystem {
     if (entry.dead && action !== 'death') {
       return;
     }
+
+    // Full-body priority actions (death, dodge, hit, lunge, land, standing attacks) cancel any upper-body overlay.
+    this.clearUpperBodyImmediate(entry);
 
     entry.action = action;
     entry.actionElapsed = 0;
@@ -250,6 +329,103 @@ export class AnimationSystem {
     if (entry.mixer) {
       this.syncMixerClip(entry, action, true);
     }
+  }
+
+  /**
+   * Plays `clip` only on the bone subtree rooted at `rootJoint` (default `j_01_upperbody`),
+   * leaving the base locomotion clip driving the legs. Automatically blends out and cleans up
+   * after `seconds` (or clip end). Fails gracefully if the actor, clip, or joint is missing.
+   */
+  playUpperBody(
+    entityId: string,
+    clip: string,
+    seconds: number,
+    rootJoint = UPPER_BODY_DEFAULT_JOINT,
+  ): void {
+    const entry = this.actors.get(entityId);
+    if (!entry || entry.dead || !entry.mixer || !clip || !Number.isFinite(seconds) || seconds <= 0) {
+      return;
+    }
+
+    const sourceClip = this.resolveSourceClip(entry, clip);
+    if (!sourceClip) {
+      return;
+    }
+
+    const nextAction = this.getUpperBodyAction(entry, sourceClip, rootJoint);
+    if (!nextAction) {
+      return;
+    }
+
+    const clipDur = Math.max(0.05, nextAction.getClip().duration);
+    const reqDur = Math.max(0.05, seconds);
+    const timeScale = clipDur > reqDur ? Math.min(2.5, clipDur / reqDur) : 1;
+    const totalDuration = Math.min(reqDur, clipDur / timeScale);
+    const blendIn = Math.min(UPPER_BODY_BLEND_IN, totalDuration * 0.25);
+    const blendOut = Math.min(UPPER_BODY_BLEND_OUT, totalDuration * 0.3);
+
+    // Stop any previously fading outgoing overlay first so weights never stack across rapid swings.
+    if (entry.outgoingUpperAction) {
+      entry.outgoingUpperAction.stopFading();
+      entry.outgoingUpperAction.stop();
+      entry.outgoingUpperAction.setEffectiveWeight(0);
+      entry.outgoingUpperAction = null;
+    }
+
+    if (entry.upperBodyAction && entry.upperBodyAction !== nextAction) {
+      if (entry.upperBodyAction.isRunning()) {
+        entry.outgoingUpperAction = entry.upperBodyAction;
+        entry.outgoingUpperStartWeight = entry.upperBodyAction.getEffectiveWeight();
+        entry.outgoingUpperElapsed = 0;
+        entry.outgoingUpperDuration = Math.max(0.02, blendIn);
+        entry.upperBodyCrossfadingIn = true;
+      } else {
+        entry.upperBodyAction.stopFading();
+        entry.upperBodyAction.stop();
+        entry.upperBodyAction.setEffectiveWeight(0);
+        entry.upperBodyCrossfadingIn = false;
+      }
+    } else {
+      entry.upperBodyCrossfadingIn = false;
+    }
+
+    nextAction.stopFading();
+    nextAction.reset();
+    nextAction.setLoop(THREE.LoopOnce, 1);
+    nextAction.clampWhenFinished = true;
+    nextAction.timeScale = timeScale;
+    nextAction.setEffectiveWeight(blendIn > 0 ? 0 : UPPER_BODY_PEAK_WEIGHT);
+    nextAction.play();
+
+    entry.upperBodyAction = nextAction;
+    entry.upperBodyElapsed = 0;
+    entry.upperBodyDuration = totalDuration;
+    entry.upperBodyBlendIn = blendIn;
+    entry.upperBodyBlendOut = blendOut;
+  }
+
+  /** Cancels any active upper-body overlay immediately (default) or fades it out over `fadeOutSec`. */
+  stopUpperBody(entityId: string, fadeOutSec = 0): void {
+    const entry = this.actors.get(entityId);
+    if (!entry) {
+      return;
+    }
+
+    if (fadeOutSec > 0 && entry.upperBodyAction && entry.upperBodyAction.isRunning()) {
+      if (entry.outgoingUpperAction) {
+        entry.outgoingUpperAction.stopFading();
+        entry.outgoingUpperAction.stop();
+        entry.outgoingUpperAction.setEffectiveWeight(0);
+        entry.outgoingUpperAction = null;
+      }
+      entry.upperBodyDuration = entry.upperBodyElapsed + fadeOutSec;
+      entry.upperBodyBlendOut = fadeOutSec;
+      entry.upperBodyBlendIn = 0;
+      entry.upperBodyCrossfadingIn = false;
+      return;
+    }
+
+    this.clearUpperBodyImmediate(entry);
   }
 
   /** Show an actor already dead: the death clip on its last frame, without playing it (corpses placed by the level). */
@@ -297,6 +473,7 @@ export class AnimationSystem {
 
       if (entry.mixer) {
         this.syncMixerClip(entry, effectiveState, false);
+        this.updateUpperBody(entry, dt);
         entry.mixer.update(dt);
         continue;
       }
@@ -310,6 +487,11 @@ export class AnimationSystem {
   clear(): void {
     for (let i = 0; i < this.actorList.length; i += 1) {
       const entry = this.actorList[i];
+      this.clearUpperBodyImmediate(entry);
+      entry.upperBodyActions.clear();
+      entry.subtreeBoneNames.clear();
+      entry.rawClips.clear();
+      entry.rawClipsLower.clear();
       if (entry.mixer) {
         entry.mixer.stopAllAction();
         entry.mixer.uncacheRoot(entry.root);
@@ -321,6 +503,177 @@ export class AnimationSystem {
 
   dispose(): void {
     this.clear();
+  }
+
+  private clearUpperBodyImmediate(entry: ActorAnimEntry): void {
+    if (entry.upperBodyAction) {
+      entry.upperBodyAction.stopFading();
+      entry.upperBodyAction.stop();
+      entry.upperBodyAction.setEffectiveWeight(0);
+      entry.upperBodyAction = null;
+    }
+    if (entry.outgoingUpperAction) {
+      entry.outgoingUpperAction.stopFading();
+      entry.outgoingUpperAction.stop();
+      entry.outgoingUpperAction.setEffectiveWeight(0);
+      entry.outgoingUpperAction = null;
+    }
+    entry.upperBodyElapsed = 0;
+    entry.upperBodyDuration = 0;
+    entry.upperBodyBlendIn = 0;
+    entry.upperBodyBlendOut = 0;
+    entry.upperBodyCrossfadingIn = false;
+    entry.outgoingUpperStartWeight = 0;
+    entry.outgoingUpperElapsed = 0;
+    entry.outgoingUpperDuration = 0;
+  }
+
+  private resolveSourceClip(entry: ActorAnimEntry, clipName: string): THREE.AnimationClip | null {
+    const exact = entry.rawClips.get(clipName);
+    if (exact) {
+      return exact;
+    }
+    const mapped = entry.clipActions[clipName as AnimState];
+    if (mapped) {
+      return mapped.getClip();
+    }
+    return entry.rawClipsLower.get(clipName.toLowerCase()) ?? null;
+  }
+
+  private resolveSubtreeBones(entry: ActorAnimEntry, rootJoint: string): SubtreeBoneInfo | null {
+    if (entry.subtreeBoneNames.has(rootJoint)) {
+      return entry.subtreeBoneNames.get(rootJoint) ?? null;
+    }
+
+    let joint = entry.root.getObjectByName(rootJoint);
+    if (!joint) {
+      const targetLower = rootJoint.toLowerCase();
+      entry.root.traverse((obj) => {
+        if (!joint && obj.name.toLowerCase() === targetLower) {
+          joint = obj;
+        }
+      });
+    }
+
+    if (!joint) {
+      entry.subtreeBoneNames.set(rootJoint, null);
+      return null;
+    }
+
+    const bones = new Set<string>();
+    const sigNames: string[] = [];
+    joint.traverse((obj) => {
+      if ((obj as THREE.Bone).isBone) {
+        if (obj.name) {
+          bones.add(obj.name);
+          bones.add(THREE.PropertyBinding.sanitizeNodeName(obj.name));
+        }
+        bones.add(obj.uuid);
+        sigNames.push(obj.name || obj.uuid);
+      }
+    });
+
+    if (bones.size === 0) {
+      entry.subtreeBoneNames.set(rootJoint, null);
+      return null;
+    }
+
+    const info: SubtreeBoneInfo = { bones, sig: sigNames.join('|') };
+    entry.subtreeBoneNames.set(rootJoint, info);
+    return info;
+  }
+
+  private getUpperBodyAction(
+    entry: ActorAnimEntry,
+    sourceClip: THREE.AnimationClip,
+    rootJoint: string,
+  ): THREE.AnimationAction | null {
+    const mixer = entry.mixer;
+    if (!mixer) {
+      return null;
+    }
+
+    const actionKey = `${sourceClip.uuid}#${rootJoint}`;
+    if (entry.upperBodyActions.has(actionKey)) {
+      return entry.upperBodyActions.get(actionKey) ?? null;
+    }
+
+    const subtree = this.resolveSubtreeBones(entry, rootJoint);
+    if (!subtree) {
+      entry.upperBodyActions.set(actionKey, null);
+      return null;
+    }
+
+    let perClipCache = filteredClipCache.get(sourceClip);
+    if (!perClipCache) {
+      perClipCache = new Map();
+      filteredClipCache.set(sourceClip, perClipCache);
+    }
+
+    const cacheKey = `${rootJoint}\0${subtree.sig}`;
+    let filteredClip = perClipCache.get(cacheKey);
+    if (filteredClip === undefined) {
+      const tracks = sourceClip.tracks.filter((track) => {
+        const nodeName = THREE.PropertyBinding.parseTrackName(track.name).nodeName ?? '';
+        return nodeName !== '' && subtree.bones.has(nodeName);
+      });
+      filteredClip =
+        tracks.length > 0
+          ? new THREE.AnimationClip(`${sourceClip.name}#${rootJoint}`, sourceClip.duration, tracks)
+          : null;
+      perClipCache.set(cacheKey, filteredClip);
+    }
+
+    if (!filteredClip) {
+      entry.upperBodyActions.set(actionKey, null);
+      return null;
+    }
+
+    const action = mixer.clipAction(filteredClip);
+    entry.upperBodyActions.set(actionKey, action);
+    return action;
+  }
+
+  private updateUpperBody(entry: ActorAnimEntry, dt: number): void {
+    if (entry.outgoingUpperAction) {
+      entry.outgoingUpperElapsed += dt;
+      if (
+        entry.outgoingUpperElapsed >= entry.outgoingUpperDuration ||
+        !entry.outgoingUpperAction.isRunning()
+      ) {
+        entry.outgoingUpperAction.stopFading();
+        entry.outgoingUpperAction.stop();
+        entry.outgoingUpperAction.setEffectiveWeight(0);
+        entry.outgoingUpperAction = null;
+      } else {
+        const u = entry.outgoingUpperElapsed / entry.outgoingUpperDuration;
+        entry.outgoingUpperAction.setEffectiveWeight(entry.outgoingUpperStartWeight * (1 - u));
+      }
+    }
+
+    const active = entry.upperBodyAction;
+    if (!active) {
+      return;
+    }
+
+    entry.upperBodyElapsed += dt;
+    if (entry.upperBodyElapsed >= entry.upperBodyDuration || !active.isRunning()) {
+      this.clearUpperBodyImmediate(entry);
+      return;
+    }
+
+    const remaining = entry.upperBodyDuration - entry.upperBodyElapsed;
+    let weight = UPPER_BODY_PEAK_WEIGHT;
+    if (entry.upperBodyBlendIn > 0 && entry.upperBodyElapsed < entry.upperBodyBlendIn) {
+      const share = entry.upperBodyElapsed / entry.upperBodyBlendIn;
+      weight = entry.upperBodyCrossfadingIn
+        ? UPPER_BODY_PEAK_WEIGHT * share
+        : shareToOverlayWeight(share);
+    } else if (entry.upperBodyBlendOut > 0 && remaining < entry.upperBodyBlendOut) {
+      const share = remaining / entry.upperBodyBlendOut;
+      weight = shareToOverlayWeight(share);
+    }
+    active.setEffectiveWeight(weight);
   }
 
   private syncMixerClip(entry: ActorAnimEntry, desiredState: AnimState, forceRestart: boolean): void {
