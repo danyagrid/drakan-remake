@@ -21,6 +21,8 @@ export interface InventoryState {
   bluePotions: number;
   armorValue: number;
   keys: Array<{ id: string; label: string }>;
+  /** Damage of a weapon whose placed copy differs from its class (Ruined Village's Battle Hammer: 15, class 30). */
+  weaponDamage?: Record<string, number>;
 }
 
 export interface WorldState {

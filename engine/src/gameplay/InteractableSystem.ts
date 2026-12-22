@@ -862,7 +862,7 @@ export class InteractableSystem {
 
       if (p.type === 'pickup_weapon') {
         itemId = typeof p.params.weaponId === 'string' ? p.params.weaponId : 'sword';
-        const res = this.inventory.addWeapon(itemId);
+        const res = this.inventory.addWeapon(itemId, typeof p.params.damage === 'number' ? p.params.damage : undefined);
         label = res.label;
       } else if (p.type === 'pickup_potion') {
         const healAmount = typeof p.params.healAmount === 'number' ? p.params.healAmount : 25;

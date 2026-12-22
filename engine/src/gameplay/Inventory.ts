@@ -55,6 +55,8 @@ export class Inventory {
   private bluePotions = 0;
   private armorValue = 0;
   private readonly keys: KeyItem[] = [];
+  /** Damage of the copy she picked up, when the level set it apart from the class ("Damage Maximum" per object). */
+  private weaponDamage: Record<string, number> = {};
 
   private snapshot: InventorySnapshot;
 
@@ -76,12 +78,21 @@ export class Inventory {
     this.bluePotions = 0;
     this.armorValue = 0;
     this.keys.length = 0;
+    this.weaponDamage = {};
     this.emitChanged();
   }
 
-  addWeapon(weaponId: string): { label: string; autoEquipped: boolean } {
+  addWeapon(weaponId: string, placedDamage?: number): { label: string; autoEquipped: boolean } {
     const normalized = weaponId.trim().toLowerCase();
     const label = formatItemName(normalized);
+    // A placed copy can carry its own damage. One slot per weapon kind here: the stronger copy counts.
+    const classDamage = this.weaponsBalance[normalized]?.damage.value;
+    if (typeof placedDamage === 'number' && placedDamage > 0 && placedDamage !== classDamage) {
+      const owned = this.ownedWeapons.includes(normalized) ? this.resolveWeapon(normalized).damage : 0;
+      if (placedDamage > owned || !this.ownedWeapons.includes(normalized)) this.weaponDamage[normalized] = placedDamage;
+    } else if (this.weaponDamage[normalized] !== undefined && typeof classDamage === 'number' && classDamage > this.weaponDamage[normalized]) {
+      delete this.weaponDamage[normalized];
+    }
     if (!this.ownedWeapons.includes(normalized)) {
       this.ownedWeapons.push(normalized);
     }
@@ -112,6 +123,7 @@ export class Inventory {
       bluePotions: this.bluePotions,
       armorValue: this.armorValue,
       keys: this.keys.map((k) => ({ id: k.id, label: k.label })),
+      weaponDamage: { ...this.weaponDamage },
     };
   }
 
@@ -124,6 +136,7 @@ export class Inventory {
     this.armorValue = state.armorValue;
     this.keys.length = 0;
     this.keys.push(...state.keys);
+    this.weaponDamage = { ...(state.weaponDamage ?? {}) };
     this.emitChanged();
   }
 
@@ -256,7 +269,7 @@ export class Inventory {
     return {
       id: weaponId,
       displayName: formatItemName(weaponId),
-      damage: stats.damage.value,
+      damage: this.weaponDamage[weaponId] ?? stats.damage.value,
       range: stats.range.value,
       attackCooldown: stats.attackCooldown.value,
       arcDeg: stats.arcDeg.value,
