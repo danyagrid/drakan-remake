@@ -350,7 +350,7 @@ def water_properties(ex):
 
 def atmosphere(ex):
     doc = {"sounds": sounds(ex), "lights": [], "reverb": [], "ambientTransitions": [], "currents": [], "music": [], "sky": None, "layers": [],
-           "water": water_properties(ex)}
+           "water": water_properties(ex), "initialMusic": 0}
     def box(o, model):
         # The volume is the class model's box, local and scaled (as the detectors and death triggers), in metres.
         if not model or not model.verts:
@@ -373,7 +373,9 @@ def atmosphere(ex):
                                               "box": box(o, model)})
         elif cls.rfl == 0x6F:
             doc["currents"].append({"node": o.index, "class": cls.name, "position": at, "rotation": ex.euler(o),
-                                    "speed": ex.m(f["Speed (lu/s)"]), "usage": f.get("Usage"), "next": [i for i in o.links if i in ex.by_index]})
+                                    "speed": ex.m(f["Speed (lu/s)"]), "usage": f.get("Usage"), "next": [i for i in o.links if i in ex.by_index],
+                                    # The volume: the class model ("Trigger Detector", a unit cube) scaled, as the detectors.
+                                    "box": box(o, model)})
         elif cls.rfl == 0x81:
             doc["music"].append({"node": o.index, "position": at, "rotation": ex.euler(o), "scale": [round(s, 4) for s in o.scale],
                                  "songs": [f["Music 1 ID (0=none)"], f["Music 2 ID (0=none)"]],
@@ -381,6 +383,13 @@ def atmosphere(ex):
                                  "fadeOut": [round(f["Music %d Fade Out Time" % n], 2) for n in (1, 2)], "initialState": f.get("Initial State"), "box": box(o, model)})
         elif cls.rfl == 0x1A and doc["sky"] is None:
             doc["sky"] = {"class": ex.class_key(item), "fields": ex.shared.fields(db, f)}
+    # Level Properties "Initial Music ID": the song when the level starts. Placed, or else the class in the level's own
+    # database (as the gravity in export_level).
+    props = next((f for _, c, f, _, _ in ex.items if c.rfl == 0x36 and "Initial Music ID" in f), None)
+    if props is None:
+        props = next((c.fields for d in ex.dbs.values() if d and d.path.startswith(ex.folder)
+                      for c in d.classes().values() if c.rfl == 0x36 and "Initial Music ID" in c.fields), None)
+    doc["initialMusic"] = int(props["Initial Music ID"]) if props else 0
     for layer in ex.layers:
         x, z, y = layer.x, layer.z, layer.verts
         doc["layers"].append({"id": layer.id, "name": layer.name, "kind": ("floor", "ceiling", "between")[layer.kind],

@@ -389,10 +389,18 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
   - Zones test Rynn's body centre, the listener is the camera. The update can no longer break a frame.
 - **Water Properties (common/fx, game-wide):** under-water camera filter #5788ec at alpha 0.25 (a full-screen tint;
   replaces the invented dark teal fog colour) and "Under-water looped sound" underwater_loop.wav while under water.
-- **Open:** no music at the level start (no zone covers the spawn; the original's start song is not found yet);
-  "Initial State" of music zones (all 0) not used; MAX_ACTIVE_LOOPS 12 picks by list order, not distance;
-  Water Droplet x13 (Type 0, Period 2 s, Deviation 6 s) still left out; Soul Lightning / Flare / Blow Up Dragon
-  Generator effects; river currents (`sampleCurrentAt` uses a made-up radius, not used by movement yet).
+- **Start music:** Level Properties "Initial Music ID" (Ruined Village 8, Wartok Canyons 1) plays when the level
+  loads; zones change it from there. Checked in both levels, through the level change.
+- **River currents:** each "river current" object is a box (class model "Trigger Detector", a unit cube, scaled:
+  e.g. 12 x 2.4 x 56 m). Inside it the water carries Rynn along its local -z (the long axis; downhill in 9 of 12
+  neighbour pairs) at its Speed (1-3 lu/s = 4-12 m/s), on top of her swimming; overlaps: the nearest centre acts.
+  Checked: 4 m/s carries her 8.06 m in 2 s; all 51 Wartok currents answer at their centres; playthrough 26/26.
+  The terrain atmosphere byte ("Water, Slow N" ... with Level Properties Slow/Med/Fast 0.25/0/0.5 lu/s) is "Water,
+  Still" on every Level 1 water vertex, so it moves nothing here (read now: `Layer.atmos`).
+- **Open:** Usage (0 everywhere; enum "Underwater,Anywhere" is likely) applied as "while swimming"; can Rynn swim
+  against a 4 m/s current (her swim speed 3.4 m/s is an estimate)? "Initial State" of music zones (all 0) not used;
+  MAX_ACTIVE_LOOPS 12 picks by list order, not distance; Water Droplet x13 (Type 0, Period 2 s, Deviation 6 s) left
+  out (falling-drop behaviour not confirmed); Soul Lightning / Flare / Blow Up Dragon Generator effects.
 
 ## Gemini's bug log triage (`pipeline/BugsFoundByGemini.md`, r9 copy; checked on the current source, 22 Dec 2026)
 - Fixed or absent here: 1 Delon at t=0 (his first key is 0.0 now); 3 looping clips (the original's play-once flag);

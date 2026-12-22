@@ -309,6 +309,7 @@ export class Engine {
       this.eventBus,
       DEFAULT_BALANCE.player,
     );
+    this.onFootMode.setCurrentSampler((p, out) => this.atmosphere.sampleCurrentAt(p, out));
     this.fireballs = new Fireballs(this.rendererManager.scene, this.collisionWorld, {
       touches: (point, owner) => this.fireballTouches(point, owner),
       explode: (point, owner, damage) => this.fireballExplodes(point, owner, damage),

@@ -144,6 +144,10 @@ export class OnFootMode implements IControlMode {
   private targetCamDist = ZOOM_DEFAULT;
   private zoomMin = ZOOM_MIN;
   private currentCamDist = ZOOM_DEFAULT;
+  /** River currents (atmosphere.json): fills the water's velocity at a point, false outside every current. */
+  private currentSampler: ((p: Readonly<THREE.Vector3>, out: THREE.Vector3) => boolean) | null = null;
+  private readonly _current = new THREE.Vector3();
+  private readonly _currentProbe = new THREE.Vector3();
   private blendActive = false;
   private blendElapsed = 0;
   private blendDuration = 0.7;
@@ -399,6 +403,15 @@ export class OnFootMode implements IControlMode {
 
   setLevelGravity(g: number | null): void {
     this.levelGravity = g !== null && Number.isFinite(g) && g > 0 ? g : null;
+  }
+
+  setCurrentSampler(fn: ((p: Readonly<THREE.Vector3>, out: THREE.Vector3) => boolean) | null): void {
+    this.currentSampler = fn;
+  }
+
+  /** The water's velocity where Rynn swims (m/s), zero outside every current. */
+  getCurrentVelocity(out: THREE.Vector3): THREE.Vector3 {
+    return out.copy(this._current);
   }
 
   placeAtSpawn(spawn: SpawnTransform): void {
@@ -1034,6 +1047,16 @@ export class OnFootMode implements IControlMode {
     }
 
     this.feetPos.addScaledVector(this.velocity, dt);
+    // A river current carries her along with the water (its box, direction and Speed), on top of her own swimming.
+    this._current.set(0, 0, 0);
+    if (this.currentSampler) {
+      this._currentProbe.copy(this.feetPos);
+      this._currentProbe.y += CAPSULE_HEIGHT * 0.5;
+      if (this.currentSampler(this._currentProbe, this._current)) {
+        this._current.y = 0;
+        this.feetPos.addScaledVector(this._current, dt);
+      }
+    }
 
     if (!this.grounded && this.velocity.y > 0) {
       const capY = ascend ? this._waterResult.surfaceY - 0.55 : this._waterResult.surfaceY - 1.02;

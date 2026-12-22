@@ -51,6 +51,8 @@ export interface AtmosphereCurrentSpec {
   speed: number;
   usage?: number | string | null;
   next: number[];
+  /** Local, scaled box of the class model ("Trigger Detector" unit cube) in metres (scene.py). */
+  box?: { min: Vec3Tuple; max: Vec3Tuple } | null;
 }
 
 export interface AtmosphereMusicZoneSpec {
@@ -76,6 +78,8 @@ export interface AtmosphereData {
   sky?: unknown | null;
   layers?: unknown[];
   water?: AtmosphereWaterSpec | null;
+  /** Level Properties "Initial Music ID": the song when the level starts (0 = none). */
+  initialMusic?: number;
 }
 
 export interface ActiveMusicZone {
@@ -158,7 +162,8 @@ interface CurrentRuntime {
   dirX: number;
   dirY: number;
   dirZ: number;
-  radiusSq: number;
+  /** World -> local rotation of the box. */
+  inv: THREE.Quaternion;
 }
 
 const SOUND_CHECK_INTERVAL_SEC = 0.2;
@@ -530,34 +535,20 @@ export function createAtmospherePlayer(
     currentRuntimes.length = 0;
     for (let i = 0; i < currents.length; i += 1) {
       const spec = currents[i];
-      _dir.set(0, 0, -1);
-      if (spec.next && spec.next.length > 0) {
-        const nextSpec = currents.find((c) => c.node === spec.next[0]);
-        if (nextSpec) {
-          _dir.set(
-            nextSpec.position[0] - spec.position[0],
-            nextSpec.position[1] - spec.position[1],
-            nextSpec.position[2] - spec.position[2],
-          );
-        }
-      } else {
-        _euler.set(spec.rotation[0] || 0, spec.rotation[1] || 0, spec.rotation[2] || 0, 'YXZ');
-        _quat.setFromEuler(_euler);
-        _dir.applyQuaternion(_quat);
+      if (!spec.box) {
+        continue; // no volume: never acts
       }
-
-      if (_dir.lengthSq() > 1e-6) {
-        _dir.normalize();
-      } else {
-        _dir.set(0, 0, -1);
-      }
-      const radius = Math.max(4, Math.abs(spec.speed) * 1.5);
+      // The water flows along the box's local -z (its long axis; downhill in 9 of 12 neighbour pairs of Level 1,
+      // and the same front side as the ambient transitions).
+      _euler.set(spec.rotation[0] || 0, spec.rotation[1] || 0, spec.rotation[2] || 0, 'YXZ');
+      _quat.setFromEuler(_euler);
+      _dir.set(0, 0, -1).applyQuaternion(_quat);
       currentRuntimes.push({
         spec,
         dirX: _dir.x,
         dirY: _dir.y,
         dirZ: _dir.z,
-        radiusSq: radius * radius,
+        inv: _quat.clone().invert(),
       });
     }
   };
@@ -616,6 +607,16 @@ export function createAtmospherePlayer(
 
     if (Array.isArray(doc.currents) && doc.currents.length > 0) {
       buildCurrentRuntimes(doc.currents);
+    }
+
+    const startSong = Number(doc.initialMusic ?? 0);
+    if (startSong > 0) {
+      hasActiveZone = true;
+      _activeZone.node = -1;
+      _activeZone.songId = startSong;
+      if (musicPlayer) {
+        void musicPlayer.playSong(startSong, 0, 0);
+      }
     }
 
     return true;
@@ -805,20 +806,26 @@ export function createAtmospherePlayer(
     if (!loaded || currentRuntimes.length === 0) {
       return false;
     }
-    let hit = false;
+    // Inside a current's box the water carries along its direction at its Speed; where boxes overlap, the one
+    // whose centre is nearest acts (no adding up).
+    let best: CurrentRuntime | null = null;
+    let bestD = Infinity;
     for (let i = 0; i < currentRuntimes.length; i += 1) {
       const c = currentRuntimes[i];
-      const dx = position.x - c.spec.position[0];
-      const dy = position.y - c.spec.position[1];
-      const dz = position.z - c.spec.position[2];
-      if (dx * dx + dy * dy + dz * dz <= c.radiusSq) {
-        outVelocity.x += c.dirX * c.spec.speed;
-        outVelocity.y += c.dirY * c.spec.speed;
-        outVelocity.z += c.dirZ * c.spec.speed;
-        hit = true;
+      const b = c.spec.box!;
+      _delta.set(position.x - c.spec.position[0], position.y - c.spec.position[1], position.z - c.spec.position[2]);
+      const d = _delta.lengthSq();
+      if (d >= bestD) continue;
+      _local.copy(_delta).applyQuaternion(c.inv);
+      if (_local.x >= b.min[0] && _local.x <= b.max[0] && _local.y >= b.min[1] && _local.y <= b.max[1]
+        && _local.z >= b.min[2] && _local.z <= b.max[2]) {
+        best = c;
+        bestD = d;
       }
     }
-    return hit;
+    if (!best) return false;
+    outVelocity.set(best.dirX * best.spec.speed, best.dirY * best.spec.speed, best.dirZ * best.spec.speed);
+    return true;
   };
 
   const handleUserGesture = (): void => {

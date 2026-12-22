@@ -13,7 +13,7 @@ WU_PER_LU = 2048.0
 
 Entry = namedtuple("Entry", "type id group offset size")
 Poly = namedtuple("Poly", "flags texture verts")  # verts: [(vertex index, u, v)]
-Layer = namedtuple("Layer", "id name kind width height x z y flags light_dir light_asc light ambient verts cells")
+Layer = namedtuple("Layer", "id name kind width height x z y flags light_dir light_asc light ambient verts cells atmos")
 Cell = namedtuple("Cell", "flip left right uv")  # uv: {corner: (u, v)}, corners a b / c d
 LevelObject = namedtuple("LevelObject", "index id cls pos flags links rot scale fields")
 ClassDef = namedtuple("ClassDef", "id name model rfl fields")
@@ -164,6 +164,7 @@ def _parse_layers(r):
         w, h, y = head[3], head[4], head[7]
         n = (w + 1) * (h + 1)
         verts = [(y + (v - 0x8000) * 2) / WU_PER_LU for _, _, v in struct.iter_unpack("<BBH", blob[:4 * n])]
+        atmos = blob[0:4 * n:4]  # per vertex: the atmosphere byte ("Normal", "Water, Still", "Water, Slow N", ...)
         cells = []
         for c in struct.iter_unpack("<H4H8H", blob[4 * n:4 * n + 26 * w * h]):
             uc, ud, ub, ua, vc, vd, vb, va = (x / 65535.0 for x in c[5:])
@@ -171,7 +172,7 @@ def _parse_layers(r):
                               {"a": (ua, va), "b": (ub, vb), "c": (uc, vc), "d": (ud, vd)}))
         lid, name, kind, w, h, ox, oz, y, flags, direction, ascension, light, ambient = head
         layers.append(Layer(lid, name, kind, w, h, ox, oz, y / WU_PER_LU, flags,
-                            direction, ascension, light, ambient, verts, cells))
+                            direction, ascension, light, ambient, verts, cells, atmos))
     return layers
 
 
