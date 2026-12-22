@@ -185,9 +185,13 @@ export interface LogicState {
 }
 
 /**
- * Push speed in m/s for the original's "Friction" 1 (estimate: no original reference; Rynn walks 1.6 m/s). Higher
- * friction pushes slower (the temple statue: friction 4 -> 0.5 m/s).
+ * A4, confirmed in binary (dragon.rfl, the player's push contact at 0x10079380, factor 0.2 at 0x1016c5b4): while Rynn
+ * pushes, her velocity is scaled by 0.2, so a block moves at a fifth of the speed she walks or runs. The block's
+ * "Friction" only enters the engine's physics as a drag coefficient (x 0.001 at 0x1004386c: the statue's 4 -> 0.004),
+ * too small to change that speed, so it no longer divides it.
  */
+const PUSH_VELOCITY_SCALE = 0.2;
+/** m/s: how fast Rynn's walk into a free boulder sets it rolling (estimate, no original reference). */
 const PUSH_SPEED = 2.0;
 /** Boulder estimates (no original reference): gravity, rolling share of it, how much of the friction slows it. */
 const BOULDER_GRAVITY = 9.8;
@@ -408,7 +412,7 @@ export class LevelLogicSystem {
   }
 
   /** moveDir: Rynn's wanted walking direction (unit or zero), for pushing blocks. */
-  fixedUpdate(dt: number, player: THREE.Vector3 | null, grounded: boolean, moveDir: THREE.Vector3 | null = null): void {
+  fixedUpdate(dt: number, player: THREE.Vector3 | null, grounded: boolean, moveDir: THREE.Vector3 | null = null, wantedSpeed = 0): void {
     this.time += dt;
     for (const t of this.timers.values()) {
       if (!t.running || t.disabled || t.done) {
@@ -434,7 +438,7 @@ export class LevelLogicSystem {
     }
     if (player) {
       this.updateLocks(player);
-      if (moveDir && grounded) this.updatePushables(dt, player, moveDir);
+      if (moveDir && grounded) this.updatePushables(dt, player, moveDir, wantedSpeed);
       this.updateBoulders(dt, player, moveDir ?? null);
       this.updatePlates(dt, player, grounded);
       this.updateHazards(dt, player);
@@ -835,11 +839,11 @@ export class LevelLogicSystem {
   }
 
   /**
-   * Rynn walking into a push block's side moves it away from her along that side's axis, at a speed set by its
-   * original "Friction". It stops at walls, other objects and edges (it never drops off a ledge: inferred, the
+   * Rynn walking into a push block's side moves it away from her along that side's axis, at a fifth of her own speed
+   * (PUSH_VELOCITY_SCALE, confirmed in binary). It stops at walls, other objects and edges (it never drops off a ledge: inferred, the
    * original's behaviour at an edge is not known). Its collision moves with it.
    */
-  private updatePushables(dt: number, player: THREE.Vector3, moveDir: THREE.Vector3): void {
+  private updatePushables(dt: number, player: THREE.Vector3, moveDir: THREE.Vector3, wantedSpeed: number): void {
     if (moveDir.lengthSq() < 0.25) return;
     for (const b of this.pushables) {
       b.soundLeft = Math.max(0, b.soundLeft - dt);
@@ -858,7 +862,8 @@ export class LevelLogicSystem {
       if (gap > RYNN_RADIUS + 0.25 || gap < -0.05 || across > -0.05) continue;
       this._dir.set(alongX ? -Math.sign(dx) : 0, 0, alongX ? 0 : -Math.sign(dz));
       if (moveDir.dot(this._dir) < 0.7) continue;
-      const step = (PUSH_SPEED / b.friction) * dt;
+      const step = PUSH_VELOCITY_SCALE * wantedSpeed * dt;
+      if (step <= 0) continue;
       const id = `prop_${b.ent.def.id}`;
       this.collisionWorld.removeChunk(id);
       let free = true;

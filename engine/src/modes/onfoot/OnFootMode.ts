@@ -122,6 +122,7 @@ export class OnFootMode implements IControlMode {
   private blocking = false;
   /** The swing started from standing: Rynn stays put until it ends. */
   private attackPlanted = false;
+  private wantedSpeed = 0;
   private attackTimer = 0;
   private dead = false;
   private locomotionState: PlayerLocomotionState = 'ground';
@@ -435,6 +436,11 @@ export class OnFootMode implements IControlMode {
   /** The walking direction the player asks for this frame (unit or zero), e.g. for pushing blocks. */
   getMoveInput(out: THREE.Vector3): THREE.Vector3 {
     return out.copy(this._moveInput);
+  }
+
+  /** m/s: the ground speed her input asks for this step (walk or run; 0 while blocking or planted in a swing). */
+  getWantedSpeed(): number {
+    return this.wantedSpeed;
   }
 
   isGrounded(): boolean {
@@ -825,6 +831,7 @@ export class OnFootMode implements IControlMode {
           : shiftHeld
             ? runSpeed
             : walkSpeed;
+      this.wantedSpeed = hasMoveInput ? targetSpeed : 0;
       const targetVx = hasMoveInput ? this._moveInput.x * targetSpeed : 0;
       const targetVz = hasMoveInput ? this._moveInput.z * targetSpeed : 0;
       const accel = this.grounded ? 18.0 : 7.0;

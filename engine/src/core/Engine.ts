@@ -1194,7 +1194,7 @@ export class Engine {
         this.onFootMode.getFeetPosition(this._playerPos);
       }
       this.levelLogic.fixedUpdate(dt, onFoot ? this._playerPos : null, onFoot && this.onFootMode.isGrounded(),
-        onFoot ? this.onFootMode.getMoveInput(this._pushDir) : null);
+        onFoot ? this.onFootMode.getMoveInput(this._pushDir) : null, onFoot ? this.onFootMode.getWantedSpeed() : 0);
     }
     this.worldManager.update(this.elapsedSec);
     this.rendererManager.updateTorches(this.elapsedSec);
