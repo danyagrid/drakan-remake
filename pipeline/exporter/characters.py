@@ -19,7 +19,10 @@ PLAYER_CLIPS = {
     "attack_1": "OneHand RM1", "attack_2": "OneHand RH", "attack_3": "OneHand RL",
     "dodge": "Roll Forward", "hit": "=hitrxn_FSL", "death": ("Ground Death", 0),
     "jump": "Jump", "in_air": "In Air", "land": "Landing", "strafe_l": "Strafe Left OneHanded",
-    "strafe_r": "Strafe Right OneHanded", "backpedal": "Run Backwards", "tread": "Tread Water", "drown": "Drown"}
+    "strafe_r": "Strafe Right OneHanded", "backpedal": "Run Backwards", "tread": "Tread Water", "drown": "Drown",
+    # Ready for Gemini's named-clip call (C3); names avoid the engine's matching words (block -> guard).
+    "crouch": "Noncombat Crouched", "crouch_combat": "Combat Crouched", "crouch_guard": "Crouched Block",
+    "flip_forward": "Flip Forward", "flip_back": "Flip Back", "sheathe": "Sheathe"}
 # Not exported: the original's high-fall death clips airdeathstart / airdeathloop / airdeathimpact (no class field
 # names them) carry 50 joint tracks, Rynn's skeleton has 33: they were made for another skeleton (Wave 6 check).
 ENEMY_CLIPS = {
