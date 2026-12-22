@@ -297,6 +297,18 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
 - Still open: Julian's hands (left hand keyed 155° in all his 1.3 clips: data, not conversion; decision asked);
   680 not started by any logic node; scene leftovers from keys (see the handoff, section 4).
 
+## Wave 6 TODOs from the owner's retest (22 Dec 2026)
+- **Backward flips** (owner: "add backside flips to our TODOs"): Rynn's `flip_back` and `flip_forward` clips are
+  exported (79265cd, class fields Flip Back / Flip Forward). Missing: the input and the move itself (Claude,
+  `modes/onfoot`), and the named-clip call to play them (Gemini, C3 in `AnimationSystem.ts`). Check in the original
+  how a flip is triggered and how far it travels (clip root travel, same as the roll) before wiring it.
+- **Block looks like a slide** (owner: "she slides backwards while blocking"): a blocked hit pushes Rynn back
+  2.2 m/s, and the block pose is one held frame, so her legs don't step. The push has no source in the game data
+  (see `ORIGINAL_ENGINE_NOTES.md`, "to inspect"). Inspect before changing.
+- **Original engine notes:** every value marked "to inspect" in `pipeline/ORIGINAL_ENGINE_NOTES.md` gets inspected
+  eventually (owner). A4 changes from "blocker" to "inspect the executable". A very detailed engine section in this
+  file (own words, no code) is planned after the marathon (owner: "but later").
+
 ## Ruined Village pass (22 Dec 2026; scope: Level 1 only; details in `HANDOFF_TO_GEMINI.md`)
 - 1df6a53 scene root motion modes (mesh / accumulate / ignore per axis), people lifted onto the floor when keyed under it.
 - b7c2abd clips repeat by the original header flag; higher-channel clips play only on that channel's joint subtree;

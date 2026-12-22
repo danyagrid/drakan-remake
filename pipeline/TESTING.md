@@ -148,6 +148,13 @@ formulas and timings. Owner's rules:
 3. Nothing from the binary goes into git: no binaries, no disassembly, no dumps. Work files stay in `pipeline/tmp/`;
    read them in slices of 100 lines or less. Cite findings as "confirmed in binary" with a one-line description.
 4. Tools install inside the project only (SAFEGUARDS section 5), e.g. `pip install --target pipeline/tmp/pylib`.
+5. Original data first (standard, owner 22 Dec 2026): before any gameplay value is changed or kept (speeds, pushes,
+   timings, damage), look it up in the original data (class fields, clips, level data), and in the binary where
+   needed. A value found nowhere is an estimate: `"verified": false`, one named constant, and said so in the report.
+   Exception: a value may be adapted where our engine works differently; then record the original value, what was
+   adapted and why.
+6. Write what was learned into [`ORIGINAL_ENGINE_NOTES.md`](ORIGINAL_ENGINE_NOTES.md), in our own words, so other
+   models and humans can read it; scratch notes in `pipeline/tmp/` are not enough.
 How to find a class's behaviour quickly: anchor on strings the code really uses (warnings such as "Counter ...
 equals zero!"), or on the field indices a class reads together (its field order from the class record); a class's
 event handler switches over the event (load, frame tick, message received, touched).

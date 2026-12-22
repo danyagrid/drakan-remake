@@ -1,0 +1,70 @@
+# Original engine notes: what reading the retail game taught us
+
+Findings from read-only inspection of the retail game's files (class data, clips and the class library
+`dragon.rfl`), written in our own words for other models and humans. No code, bytes or dumps from the binaries are
+kept here or anywhere in git. How this work is done (clean-room rules, original data first) is a guideline and lives
+in [`TESTING.md`](TESTING.md), section "Original binaries: read for mechanics, write our own code".
+
+Each entry: what we learned, where it came from, and what the remake does with it. "Confirmed in binary" means read
+in the class library; "game data" means read from the exported class fields or clips.
+
+## How the class library reads its fields
+- Every class reads its editable fields by index through one accessor; the index is the field's position in that
+  class's own field list. Confirmed in binary.
+- Indices are **per class**: index 42 is a channel in Rynn's class, a sound in several others, "Attack Speed" in the
+  Wartok class. A search for one index across the whole library finds unrelated fields, so a rule must be traced
+  inside one class's handler. Confirmed in binary (Wave 6, A2).
+- Field lists (names, types, values per class) are produced by our exporter's logic probe from the game data and
+  are the map for such a search.
+
+## Rynn (player class)
+Game data unless noted.
+- Clip fields include Noncombat Crouched (crouch), Crouched Block, Flip Forward / Flip Back, Sheathe, Block and
+  ten attack variants. All are exported (`characters.py` `PLAYER_CLIPS`).
+- Block Damage Reduction % = 75: a blocked hit does a quarter of its damage. Exported as verified, checked live.
+- Re-attack Window = 0.06 s.
+- Fall Start Dmg Speed and Fall Death Speed give fall damage and the fatal fall (about 19 m/s). Used by the engine.
+- No field pushes Rynn back when she blocks or is hit. The fields with "Push" in the name (Push Rollable,
+  Push Slidable, Push Object Sounds) are about Rynn pushing objects. Searched all classes (Wave 6): the only
+  related strings in the library are "Knock Down Range (0-1)" and "Knock Down %(1-100)", and no class in the
+  game data has these fields. So the remake's knockback on a blocked hit (2.2 m/s) and on an unblocked hit
+  (4.2 m/s) are **estimates with no source**. See the plans file for the open decision.
+- The roll clip's own root travel is 3.15 m over 0.857 s (3.675 m/s). Since Wave 6 the roll uses these values
+  (exported as verified `dodgeDuration` / `dodgeSpeed`) instead of an estimate of 11.5 m/s for 0.3 s.
+- Recorded clip lengths: roll 0.857 s, landing 0.50 s, hit 1.03 s. Gameplay plays them at recorded speed.
+- The airborne death clips have 50 joint tracks, Rynn's skeleton has 33. They need a retarget before use (A14).
+
+## Wartok (class 0x31, Orc Plate) and other enemies
+Game data.
+- Fields include Attack Radius, Running Attack Radius, Attack Speed and its Perturbation, Damage To Inflict,
+  Defense Speed, Missile Reaction Dist (1.5 LU) and Hit Reaction Cutoff. Spiders have a Hit Reaction Cutoff of 0.
+- Flinch clips: Wartok 1.525 s, Scavenger 0.80 s. Since Wave 6 an enemy stays staggered for its clip's length, and
+  a hit during a flinch does not restart it.
+- The rule tying Attack Speed to the swing could not be traced (indices are per class); the swing stays timed by
+  its clip (A2).
+
+## Pressure plates and counters
+Confirmed in binary (A1, temple).
+- A plate's "Initial State" 1 means it starts pressed down. The decode from the data alone was right once this
+  was known.
+- A counter fires when it reaches zero; its warnings in the library helped find its handler.
+
+## Cutscenes
+Game data.
+- Scene keys are absolute positions. A "cut" key is a jump: the pose holds until its time comes.
+- Keys move walking actors in straight lines between points, often over dips and hills, so the remake keeps their
+  feet on the terrain itself (A6, A7, Wave 6).
+- Some limb snaps (A8) and visible actors sliding between cut keys (A9) are in the original data as written.
+
+## Not in the data yet: to inspect (owner: "What is not in the data, should be inspected eventually")
+These values are estimates today (`verified: false`). Each gets inspected under the clean-room rules, and the
+finding replaces the estimate (or is recorded as an adaptation, with the original value).
+| Value | Remake estimate today | Where it probably lives | Status |
+|---|---|---|---|
+| Knockback on a blocked hit | 2.2 m/s push | executable or the attacker's hit code in the class library; "Knock Down" strings are a lead | to inspect |
+| Knockback on an unblocked hit | 4.2 m/s push | same | to inspect |
+| Jump velocity | 7.5 m/s | executable (movement physics) | to inspect (A4: was "blocker", now "inspect the executable") |
+| Gravity | 20 m/s² | executable | to inspect (A4) |
+| Swim speed | 3.4 m/s | executable, or swim clip root travel | to inspect |
+| Dodge cooldown | 0.65 s (at least the roll's length) | executable or Rynn's class code | to inspect |
+| Arokh's flame energy drain | estimate | dragon class code in the library | to inspect |
