@@ -100,6 +100,12 @@ interface Pushable {
   soundLeft: number;
 }
 
+/**
+ * A pressure plate, as the original class runs it (confirmed in binary: the plate's event handler in dragon.rfl):
+ * state 0 up, 3 sinking, 1 down, 2 rising. `enabled`: it reacts to being stood on ("When Triggered" 1 starts it
+ * disabled until any message). `sentBottom`: it reached the bottom (a plate with "Initial State" 1 starts down with
+ * this set, without sending anything). `pressFrames`: frames left before a plate counts as released.
+ */
 interface Plate {
   node: LogicNode;
   x: number;
@@ -107,6 +113,11 @@ interface Plate {
   z: number;
   radius: number;
   down: boolean;
+  state: 0 | 1 | 2 | 3;
+  enabled: boolean;
+  sentBottom: boolean;
+  pressFrames: number;
+  depth: number; // metres sunk so far (logic only: plate meshes are baked into the level)
 }
 
 interface Floor {
@@ -138,6 +149,8 @@ export interface LogicState {
   shown: string[];
   hidden: string[];
   platesDown: number[];
+  /** Optional, newer saves: per plate [state, enabled, sentBottom]. */
+  plateStates?: Record<string, [number, boolean, boolean]>;
   floorsBroken: string[];
   pushed?: Record<string, [number, number, number]>;
 }
@@ -151,6 +164,13 @@ const RYNN_RADIUS = 0.35;
 
 const MSG_OFF = 0;
 const MSG_ON = 1;
+/** The original's internal "plate released" message (0x1002): a plate rising sends it on to the plates it links to. */
+const MSG_PLATE_RELEASE = 0x1002;
+/** Original world units per level unit (sink distances are in wu, speeds in lu/s); 1 lu = 4 m. */
+const WU_PER_LU = 2048;
+const M_PER_LU = 4;
+/** Frames a plate still counts as pressed after the last frame something stood on it. */
+const PLATE_RELEASE_FRAMES = 2;
 const MAX_DEPTH = 24; // plates and timers can link in circles
 const AXES: Record<string, THREE.Vector3> = {
   x: new THREE.Vector3(1, 0, 0),
@@ -228,7 +248,12 @@ export class LevelLogicSystem {
           const ent = node.entity ? this.entities.get(node.entity) : undefined;
           const at = ent?.def.position ?? node.position;
           const r = typeof ent?.def.params.radius === 'number' ? ent.def.params.radius : 0.8;
-          this.plates.push({ node, x: at[0], y: at[1], z: at[2], radius: r, down: false });
+          const startsDown = this.num(node, 'Initial State', 0) === 1;
+          this.plates.push({
+            node, x: at[0], y: at[1], z: at[2], radius: r, down: startsDown, state: startsDown ? 1 : 0,
+            enabled: this.num(node, 'When Triggered', 0) !== 1, sentBottom: startsDown, pressFrames: 0,
+            depth: startsDown ? this.plateSink(node) : 0,
+          });
           break;
         }
         case 'mover':
@@ -358,7 +383,7 @@ export class LevelLogicSystem {
     if (player) {
       this.updateLocks(player);
       if (moveDir && grounded) this.updatePushables(dt, player, moveDir);
-      this.updatePlates(player, grounded);
+      this.updatePlates(dt, player, grounded);
       this.updateHazards(dt, player);
     }
     for (const m of this.movers.values()) {
@@ -388,6 +413,7 @@ export class LevelLogicSystem {
       shown: [...this.shown],
       hidden: [...this.hiddenIds],
       platesDown: this.plates.filter((p) => p.down).map((p) => p.node.id),
+      plateStates: Object.fromEntries(this.plates.map((p) => [String(p.node.id), [p.state, p.enabled, p.sentBottom]])),
       floorsBroken: [...this.floors.values()].filter((f) => f.broken || f.timer > 0).map((f) => f.ent.def.id),
       pushed: Object.fromEntries(this.pushables.map((b) => [b.ent.def.id, b.ent.root.position.toArray() as [number, number, number]])),
     };
@@ -416,7 +442,20 @@ export class LevelLogicSystem {
     }
     for (const id of state.hidden ?? []) this.setVisible(id, false);
     for (const id of state.shown ?? []) this.setVisible(id, true);
-    for (const p of this.plates) p.down = (state.platesDown ?? []).includes(p.node.id);
+    for (const p of this.plates) {
+      const saved = state.plateStates?.[String(p.node.id)];
+      if (saved) {
+        p.state = (saved[0] === 1 || saved[0] === 3 ? 1 : 0) as 0 | 1;
+        p.enabled = saved[1];
+        p.sentBottom = saved[2];
+      } else if (state.platesDown) {
+        p.state = state.platesDown.includes(p.node.id) ? 1 : 0;
+        p.sentBottom = p.state === 1;
+      }
+      p.down = p.state === 1;
+      p.depth = p.down ? this.plateSink(p.node) : 0;
+      p.pressFrames = 0;
+    }
     for (const b of this.pushables) {
       const at = state.pushed?.[b.ent.def.id];
       if (!at) continue;
@@ -464,16 +503,17 @@ export class LevelLogicSystem {
         break;
       }
       case 'counter': {
-        // The original's Count Down To Zero: +1, -1 or reset by message; fires once on reaching zero.
+        // The original's Count Down To Zero (confirmed in binary): "When Triggered?" 0 counts any message down;
+        // otherwise its increment / decrement / reset messages change the count (no floor at zero). After any
+        // message, a count of exactly zero sends "Message To Send" to its links.
         const before = this.counters.get(id) ?? 0;
         let after = before;
-        if (msg === this.num(node, 'Increment (+1) Message', MSG_OFF)) after = before + 1;
-        else if (msg === this.num(node, 'Decrement (-1) Message', MSG_ON)) after = Math.max(0, before - 1);
+        if (this.num(node, 'When Triggered?', 1) === 0) after = before - 1;
+        else if (msg === this.num(node, 'Increment (+1) Message', MSG_OFF)) after = before + 1;
+        else if (msg === this.num(node, 'Decrement (-1) Message', MSG_ON)) after = before - 1;
         else if (msg === this.num(node, 'Reset Message', 5)) after = this.num(node, 'Initial Counter Value', 1);
         this.counters.set(id, after);
-        if (before !== 0 && after === 0) {
-          this.sendLinks(node, this.num(node, 'Message To Send', MSG_ON), depth);
-        }
+        if (after === 0) this.sendLinks(node, this.num(node, 'Message To Send', MSG_ON), depth);
         break;
       }
       case 'mover': {
@@ -502,14 +542,16 @@ export class LevelLogicSystem {
         break;
       }
       case 'pressure_plate': {
-        // "When Triggered" 2: a message from another plate lifts this one back up ("Send Off Message ...": with its Off).
+        // Confirmed in binary: "When Triggered" 1 or 2: any message enables the plate; 1 does nothing more. 0 or 2:
+        // the release message lifts a plate that is down (or sinking) and not stood on; "Send Off Message When
+        // Triggered?" passes the release on to its links if it had reached the bottom.
         const plate = this.plates.find((p) => p.node === node);
-        if (plate && plate.down && this.num(node, 'When Triggered', 0) === 2) {
-          plate.down = false;
-          if (this.num(node, 'Send Off Message When Triggered?', 0) === 1) {
-            this.sendPlate(plate, this.num(node, 'Message To Send At Top', MSG_OFF), depth);
-          }
-        }
+        if (!plate) break;
+        const mode = this.num(node, 'When Triggered', 0);
+        if (mode !== 0) plate.enabled = true;
+        if (mode === 1 || plate.pressFrames > 0 || msg !== MSG_PLATE_RELEASE) break;
+        if (plate.state !== 1 && plate.state !== 3) break;
+        this.startPlateRise(plate, this.num(node, 'Send Off Message When Triggered?', 0) > 0, depth);
         break;
       }
       case 'breakable_floor': {
@@ -540,26 +582,69 @@ export class LevelLogicSystem {
     }
   }
 
-  private updatePlates(player: THREE.Vector3, grounded: boolean): void {
+  /** One frame of every plate, in the original's order: pressed -> sinking -> down -> (released) rising -> up. */
+  private updatePlates(dt: number, player: THREE.Vector3, grounded: boolean): void {
     for (const p of this.plates) {
-      if (p.down) continue;
-      const byRynn = grounded && this.near(p, player.x, player.y, player.z);
-      // "Triggered by Rynn Only?" 0: a push block resting on the plate presses it too.
-      const byBlock = this.num(p.node, 'Triggered by Rynn Only?', 1) === 0 && this.pushables.some((b) => {
-        this._box.setFromObject(b.ent.root);
-        // Plates are square: the block presses it when its centre is over the plate.
-        const cx = (this._box.min.x + this._box.max.x) / 2 - p.x;
-        const cz = (this._box.min.z + this._box.max.z) / 2 - p.z;
-        return b.ent.root.visible && Math.abs(cx) <= p.radius && Math.abs(cz) <= p.radius && Math.abs(this._box.min.y - p.y) <= 0.8;
-      });
-      if (!byRynn && !byBlock) continue;
-      p.down = true; // "Stay Down When Pressed?" is 1 for every plate of the game's levels we ship
-      this.playClassSound(p.node, 'Sink Sound');
-      // "Send Message When": 0 at the top, 1 at the bottom, 2 both.
-      if (this.num(p.node, 'Send Message When', 2) !== 0) {
-        this.sendPlate(p, this.num(p.node, 'Message To Send At Bottom', MSG_ON));
+      if (p.enabled && this.platePressed(p, player, grounded)) {
+        p.pressFrames = PLATE_RELEASE_FRAMES;
+        if (p.state === 0) {
+          p.state = 3;
+          this.playClassSound(p.node, 'Sink Sound');
+        }
       }
+      if ((p.state === 1 || p.state === 3) && p.pressFrames > 0) p.pressFrames -= 1;
+      // "Stay Down When Pressed?" 0: two frames after nothing presses it, it rises (the release always goes on).
+      if (p.state === 1 && p.pressFrames === 0 && this.num(p.node, 'Stay Down When Pressed?', 1) === 0) {
+        this.startPlateRise(p, true, 0);
+      }
+      const when = this.num(p.node, 'Send Message When', 2); // 0 at the top, 1 at the bottom, 2 both
+      if (p.state === 3) {
+        p.depth += dt * this.num(p.node, 'Sink Speed (lu/s)', 0.05) * M_PER_LU;
+        if (p.depth >= this.plateSink(p.node)) {
+          p.depth = this.plateSink(p.node);
+          p.state = 1;
+          p.sentBottom = true;
+          if (when === 1 || when === 2) this.sendLinks(p.node, this.num(p.node, 'Message To Send At Bottom', MSG_ON), 0);
+        }
+      } else if (p.state === 2) {
+        p.depth -= dt * this.num(p.node, 'Rise Speed (lu/s)', 0.1) * M_PER_LU;
+        if (p.depth <= 0) {
+          p.depth = 0;
+          p.state = 0;
+          if (when === 0 || when === 2) this.sendLinks(p.node, this.num(p.node, 'Message To Send At Top', MSG_OFF), 0);
+        }
+      }
+      p.down = p.state === 1 || p.state === 3;
     }
+  }
+
+  /** The plate starts rising; with `passOn` and a bottom reached earlier it sends the release on to its links. */
+  private startPlateRise(p: Plate, passOn: boolean, depth: number): void {
+    p.state = 2;
+    p.down = false;
+    this.playClassSound(p.node, 'Rise Sound');
+    if (p.sentBottom && passOn) {
+      p.sentBottom = false;
+      this.sendLinks(p.node, MSG_PLATE_RELEASE, depth);
+    }
+  }
+
+  /** Rynn standing on it, or (with "Triggered by Rynn Only?" 0) a push block resting on it. */
+  private platePressed(p: Plate, player: THREE.Vector3, grounded: boolean): boolean {
+    if (grounded && this.near(p, player.x, player.y, player.z)) return true;
+    if (this.num(p.node, 'Triggered by Rynn Only?', 1) !== 0) return false;
+    return this.pushables.some((b) => {
+      this._box.setFromObject(b.ent.root);
+      // Plates are square: the block presses it when its centre is over the plate.
+      const cx = (this._box.min.x + this._box.max.x) / 2 - p.x;
+      const cz = (this._box.min.z + this._box.max.z) / 2 - p.z;
+      return b.ent.root.visible && Math.abs(cx) <= p.radius && Math.abs(cz) <= p.radius && Math.abs(this._box.min.y - p.y) <= 0.8;
+    });
+  }
+
+  /** "Sink Distance (wu)" in metres. */
+  private plateSink(node: LogicNode): number {
+    return (this.num(node, 'Sink Distance (wu)', 75) / WU_PER_LU) * M_PER_LU;
   }
 
   // -- movers -----------------------------------------------------------------------------------------------------------
@@ -661,24 +746,6 @@ export class LevelLogicSystem {
   }
 
   /** Rynn's body (feet to chest) inside an active death zone's box: it hurts at its rate (10000 hp/s kills). */
-  /**
-   * A plate's message. Plates that lift each other ("Send Off Message When Triggered?" 1; only the Ruined Village temple
-   * feeds a counter this way) reach their counter only once every plate linked to it is down: the original's temple
-   * (video, Gemini H4 decision) raises the floor ring only after the statue and both side plates are down, while its
-   * counter starts at 1. Inferred rule, not decoded from the class code.
-   */
-  private sendPlate(p: Plate, msg: number, depth = 0): void {
-    const gated = this.num(p.node, 'Send Off Message When Triggered?', 0) === 1;
-    for (const id of p.node.links ?? []) {
-      const target = this.nodes.get(id);
-      if (gated && target?.kind === 'counter') {
-        const group = this.plates.filter((q) => (q.node.links ?? []).includes(id));
-        if (!group.every((q) => q.down)) continue;
-      }
-      this.receive(id, msg, depth + 1);
-    }
-  }
-
   private near(p: Plate, x: number, y: number, z: number): boolean {
     const dx = x - p.x;
     const dz = z - p.z;

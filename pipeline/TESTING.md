@@ -118,5 +118,22 @@ Goal: no video needed. Method (it worked for the Ruined Village temple; owner, 2
 6. Test the chain like a player (real pushes and steps, wrong order too), then rerun the regression set (rule 6).
 Result for the temple: decoded "the first plate down (normally the statue's) raises the ring; the side plates
 switch on the two cyan lights". Gemini's video summary says all three plates are needed. Asked: does the pit fill
-as soon as the statue reaches its switch? Until answered, the engine follows Gemini's decision (all three, marked
-inferred in `LevelLogicSystem.ts`).
+as soon as the statue reaches its switch? Settled later from the original class code (confirmed in binary, deep-parity
+pass): the decode was right. "Initial State" 1 means the plate starts sunk, so both side plates are down on arrival;
+the statue on plate 02 alone takes counter 441 to 0 and raises the ring. The data-only decode would have been enough;
+the step that was missing was knowing what "Initial State" means, which the binary settled.
+
+### Original binaries: read for mechanics, write our own code (Wave 6, deep-parity pass)
+When the data files leave a rule open, the original class library (`dragon.rfl` on the disc image) may be read,
+read-only and targeted, to learn how a mechanic behaves: its states, the order of events, what each field means,
+formulas and timings. Owner's rules:
+1. Read to understand the mechanic, never to take over the original's code, layout or style. Write the behaviour
+   fresh, in readable TypeScript / Python, driven by the exported class fields.
+2. No hardcoding: no level-specific object ids or special cases; any number the mechanic needs is a named,
+   documented constant (or comes from a field).
+3. Nothing from the binary goes into git: no binaries, no disassembly, no dumps. Work files stay in `pipeline/tmp/`;
+   read them in slices of 100 lines or less. Cite findings as "confirmed in binary" with a one-line description.
+4. Tools install inside the project only (SAFEGUARDS section 5), e.g. `pip install --target pipeline/tmp/pylib`.
+How to find a class's behaviour quickly: anchor on strings the code really uses (warnings such as "Counter ...
+equals zero!"), or on the field indices a class reads together (its field order from the class record); a class's
+event handler switches over the event (load, frame tick, message received, touched).
