@@ -2,6 +2,17 @@ export const FIXED_DT = 1 / 60;
 const MAX_FRAME_DT = 0.1;
 const MAX_SUBSTEPS = 5;
 const STATS_WINDOW_SEC = 0.25;
+/** Tick period of the background driver (ms). */
+const BACKGROUND_TICK_MS = 16;
+
+/**
+ * Test switch `&bgtick` (address bar): keep the game running while its page is hidden (a background tab, a hidden
+ * pane), so several instances can run scripted tests side by side. Browsers stop requestAnimationFrame and slow page
+ * timers in hidden pages, but timers in a Web Worker keep going; the worker only sends ticks. Off in normal play.
+ */
+function wantsBackgroundTicks(): boolean {
+  return typeof location !== 'undefined' && new URLSearchParams(location.search).has('bgtick') && typeof Worker !== 'undefined';
+}
 
 export interface FixedLoopCallbacks {
   onFixedUpdate: (dt: number) => void;
@@ -25,6 +36,7 @@ export class FixedLoop {
   public simStepsLastFrame = 0;
 
   private readonly tickBound: (nowMs: number) => void;
+  private backgroundWorker: Worker | null = null;
   private readonly visibilityBound: () => void;
 
   constructor(callbacks: FixedLoopCallbacks) {
@@ -42,6 +54,17 @@ export class FixedLoop {
     this.lastTimestampMs = performance.now();
     document.addEventListener('visibilitychange', this.visibilityBound);
     this.rafId = requestAnimationFrame(this.tickBound);
+    if (wantsBackgroundTicks()) this.startBackgroundTicks();
+  }
+
+  private startBackgroundTicks(): void {
+    const source = `setInterval(() => postMessage(0), ${BACKGROUND_TICK_MS});`;
+    const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+    this.backgroundWorker = new Worker(url);
+    URL.revokeObjectURL(url);
+    this.backgroundWorker.onmessage = () => {
+      if (this.running && document.hidden) this.step(performance.now());
+    };
   }
 
   stop(): void {
@@ -50,6 +73,8 @@ export class FixedLoop {
     }
     this.running = false;
     document.removeEventListener('visibilitychange', this.visibilityBound);
+    this.backgroundWorker?.terminate();
+    this.backgroundWorker = null;
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -77,6 +102,12 @@ export class FixedLoop {
     if (!this.running) {
       return;
     }
+    this.step(nowMs);
+    this.rafId = requestAnimationFrame(this.tickBound);
+  }
+
+  /** One frame: fixed steps for the time since the last frame, then a render. */
+  private step(nowMs: number): void {
 
     const rawFrameMs = nowMs - this.lastTimestampMs;
     this.lastTimestampMs = nowMs;
@@ -115,7 +146,5 @@ export class FixedLoop {
 
     const alpha = this.paused ? 0 : this.accumulator / FIXED_DT;
     this.callbacks.onRender(alpha, this.paused ? 0 : frameDt);
-
-    this.rafId = requestAnimationFrame(this.tickBound);
   }
 }

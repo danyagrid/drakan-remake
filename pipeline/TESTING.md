@@ -141,8 +141,11 @@ event handler switches over the event (load, frame tick, message received, touch
 ### Parallel game instances for long sweeps (method from Gemini, via the owner, 22 Dec 2026)
 Split a long scripted sweep (corner walks, reach scans, pop-in scans) over several instances of the local game,
 each running its own share of the cases, and merge the results. Notes for our setup:
-- the game advances only while its page gets animation frames: a background tab or a hidden pane is paused by the
-  browser, so each instance needs its own visible window (or the sweep must step the game itself, see below);
+- measured in the app's browser pane: background tabs keep getting frames while the pane is showing (a second tab
+  ran at full rate); only a hidden pane, or a hidden page in a normal browser, pauses the game. For those, add
+  `&bgtick`: a small Web Worker then drives the game loop while the page is hidden (page timers and animation frames
+  are throttled in hidden pages, worker timers are not; off in normal play);
+- list every instance (tab, local link, slice of the cases) for the owner, so all of them can be watched;
 - give each instance a disjoint slice of the cases (`i % n === k`) and store results in `window.__result`;
   poll it instead of keeping one script call open (calls time out after 45 s);
 - start every instance with `&god` and from a fresh load, so no state leaks between slices;
