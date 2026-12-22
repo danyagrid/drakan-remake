@@ -329,7 +329,20 @@ class Exporter:
             if not o.flags & srsc.OBJ_VISIBLE:
                 self.skipped["hidden statics"] += 1
                 continue
-            if model.skinned or cls.name.startswith(("Fire Fly Axis", "Bounding Box")):
+            if cls.name.startswith("Bounding Box") and not model.skinned:
+                # An invisible wall: a box with a fully transparent texture (Ruined Village: the lair overlook, beside
+                # the temple seal, gaps by the priests' door). Solid, never drawn: kept in the invisible node.
+                place, spin, flip = self.placement(o)
+                probe = Glb()
+                self.add_model(probe, lambda mode: "objects", mdb, model, place, spin, flip)
+                dst = solid.batch(INVISIBLE_NODE, solid.material(("invisible", INVISIBLE_NODE), None))
+                for parts in probe.meshes.values():
+                    for batch in parts.values():
+                        for c in batch.idx:
+                            dst.corner(batch.pos[3 * c:3 * c + 3], batch.nrm[3 * c:3 * c + 3], batch.uv[2 * c:2 * c + 2])
+                self.skipped["invisible walls (Bounding Box)"] += 1
+                continue
+            if model.skinned or cls.name.startswith("Fire Fly Axis"):
                 self.skipped["posed cutscene actors" if model.skinned else "editor markers"] += 1
                 continue
             place, spin, flip = self.placement(o)
