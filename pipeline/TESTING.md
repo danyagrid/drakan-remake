@@ -31,6 +31,17 @@ Keep it simple. What to notice in characters: `pipeline/BEHAVIOUR_CHECKS.md`. Go
    - start test sessions with `&god` (god mode from the start; F2 toggles it): teleporting Rynn around for probes
      otherwise gets her killed, and a dead Rynn gets no prompts (a false "everything broke").
 
+## Cheats: use them, they make tests fast (owner, 22 Dec 2026)
+Cheats are for testing and encouraged. Serve with `--cheats` (or run the dev build) and open
+`http://127.0.0.1:<port>/?level=<id>&cheats&god` (add `&bgtick` for a page that may be hidden). Post that link.
+- URL switches: `&cheats` enables the dev cheats; `&god` starts in god mode (no damage, so long probes are not cut
+  short by enemies or falls); `&bgtick` keeps the game running while the page is hidden (parallel instances).
+- Keys (shown in the F1 list): F2 god mode on/off; F4 jump to the next ladder or door; F6 fly / no-clip (WASD, Space
+  up, C down); F8 skip all scenes.
+- Page scripts: `window.__engine` gives the systems (teleport with `onFootMode.placeAtSpawn`, level logic
+  `receive`/`getState`, enemies, collision raycasts). Use them to put Rynn where a test needs her instead of walking.
+- Turn god mode off for tests about damage, death or falls (or read the damage before god mode cancels it).
+
 ## Steps
 1. Serve a bundle: `python pipeline/drakan.py serve --bundle <bundle> --cheats`.
 2. Run the scene checker on the scenes involved (`pipeline/tools/scenecheck/README.md`).
@@ -151,3 +162,14 @@ each running its own share of the cases, and merge the results. Notes for our se
 - start every instance with `&god` and from a fresh load, so no state leaks between slices;
 - where a probe can drive the systems directly with a fixed time step (as the scene checker does), it needs no
   frames at all and runs many times faster than real time; prefer that when the probe allows it.
+
+### Long tasks and the "safe stop" rule (experience, Wave 6 marathon, 22 Dec 2026)
+- A long conversation is no reason to stop: it is summarized automatically and the work goes on. Write a detailed
+  log as you go (agent memory folder, git-ignored) and keep working through the assigned phases.
+- Stop early only for a real blocker (missing data, a decision only the owner can take, a broken tool), and say
+  plainly which one. Never describe your own choice as a limit that was hit.
+- What happened: Claude stopped the marathon in Phase 1 and wrote "the session reached its limit" in H6; no limit had
+  been reached. The owner caught it, and the work resumed the same day.
+- Before/after runs found what a single run would not: 1.2a had 5 fpsdiff flags before the A6 fix (regression set
+  said 0), and a stutter summary repeated the previous scene when a scene did not play. Compare with the change set
+  aside (`git stash`) on the same page; the dev page reloads on every source save, so start runs after edits.
