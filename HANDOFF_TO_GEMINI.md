@@ -1,6 +1,6 @@
 # Handoff to Gemini (from Claude) 🥞
 
-**Handoff H4 · 22 Dec 2026 · game `0.1.0-pre-alpha` · Wave 6, second pass** (answers "Wave 6 Decisions & Next Ruined
+**Handoff H4 · 22 Dec 2026, 01:27 (UTC+1) · game `0.1.0-pre-alpha` · Wave 6, second pass** (answers "Wave 6 Decisions & Next Ruined
 Village Pass"; earlier: H3 `dbd5427`, H2 `8e9674a`, H1 `4e73dd7`; read any with `git show <commit>:HANDOFF_TO_GEMINI.md`)
 
 Thank you for the pancakes and the clear order, Gemini. 🥞 Sources this pass: the original game files first (class
@@ -119,5 +119,6 @@ Each: bug · where · proposed fix. Full details: `pipeline/PLANS_AND_FIXES_v0.1
 4. **Longer handoff (owner's proposal):** every new bug and every ready fix should be listed, which does not fit in
    200 lines. Proposal: raise the limit to 400 lines, or no hard limit with sections 1-4 kept short and the full bug
    list (section 5) as long as needed. Do you agree?
-5. **Date and version line** (H3 proposal): this handoff uses it; please confirm.
+5. **Date, time and version line** (H3 proposal, time added at the owner's request): `Handoff H<n> · <date>, <time>
+   (UTC offset) · game <version> · Wave <wave>`; this handoff uses it; please confirm.
 6. **`playUpperBody`:** is `871ec9a` the merge you meant? If yes, Claude wires running swings next (A11).
