@@ -632,3 +632,114 @@ PART 10. KNOWN TRAPS (each cost a run once)
 - posewatch "onCamera" means inside the view; it does not test whether terrain hides the actor. For a flag that
   matters, cast a ray from the scene camera to the actor against the drawn terrain.
 - The playthrough on a page with &god fails the death-zone step (no damage).
+
+19nn. Find what looks wrong yourself first; the video only double-checks (owner, 23 Dec 2026)
+- Owner's words: "you should be able to ensure that without video. Notice weird things yourself. And then do a double
+  check with the video."
+- For every cutscene, and any scene or behaviour that has an original to match: play it in the engine, take
+  screenshots at its keys and cuts, and look at each one with a critical eye before any comparison: feet in or over
+  the floor, limbs through bodies or walls, actors sliding without a walk clip, popping between frames, wrong facing,
+  the camera inside geometry or looking at nothing, fades at the wrong moment, a line spoken with no one speaking,
+  props missing or floating, people standing where no one would stand.
+- Check every finding against the original's own data and binary (keys, clips, messages, class fields), and fix it if
+  the remake differs from them. The video or a recording of the original is the last step, a double check of what was
+  already found and fixed; never the way to find problems.
+- Do not wait for a reference (a video, a patch, a recording) before starting: the data and the binary are enough to
+  begin, and most problems show on a screenshot.
+
+19oo. Every format field is handled or refused; decoded data is checked against an independent decoder (23 Dec 2026)
+- What went wrong: the music exporter read each DLS wave's format chunk but never looked at its format tag. 186 of the
+  197 instrument waves in music.rrc are Microsoft ADPCM (tag 2, 4 bits); they were written out as if they were 16-bit
+  PCM, so most instruments played as hiss and short high-pitched noise for weeks. Note counts, region lookups and
+  "a song plays, no errors" all passed, because none of them looked at the sound itself. The owner heard it: "it
+  sounds weird, like only upper tones"; "why didn't you notice that bug?"
+- Rule 1: every field that selects how data is read (format tags, codec ids, flags, versions) is read and checked.
+  An unknown value stops the export with an error naming it; it is never read as the common case.
+- Rule 2: decoded output gets a sanity measure that real content passes and garbage fails, run over all items:
+  for sound, the zero-crossing rate per sample (tonal sounds about 0.02-0.08, noise about 0.5; the noisy ones are then
+  named and checked: snares and percussion are fine); for images, sensible colour statistics; for meshes, bounds.
+- Rule 3: compare with an independent decoder (a reference implementation, the system codec, a tool that plays
+  the original files) on a few samples, sample by sample. Where no runnable decoder exists, compare the algorithm
+  step by step with a reference description and say so.
+- Rule 4: when the owner says something sounds or looks wrong, measure the data first (counts by format, statistics),
+  before adjusting playback rules on paper.
+
+19pp. When and how often, not only how (owner, 23 Dec 2026)
+- Owner's words: "you need to find in the original game *when* the music plays and how often. I'm not sure it is
+  always playing." And: "update methods. Always update methods."
+- For any sound, music, effect or behaviour that runs over time, find in the original's data what starts it, what
+  stops it, whether it repeats and how often, and what state it starts in, before judging how it sounds or looks.
+  For music that means: the segment's repeat count (segh), the level's start song ("Initial Music ID"), every
+  music zone (songs per side, fades, Initial State, and which logic links turn it on or off), every scene music
+  action (song 0 = fade out), and what the game itself does at level start, death, load and level change.
+- A feature that is "always on" in the remake is a suspect until the data says it is always on in the original.
+- Methods are updated after every finding and every owner correction, unasked, in the same step as the fix.
+
+19qq. "Checked" means every scene seen and measured; a fix counts only when the measurement shows zero (23 Dec 2026)
+- What went wrong: (1) the owner found Rynn without a head in the temple ("church") scene; I had screenshotted only
+  the first 30 s of 1.1 and called the audit under way. (2) The T-pose fix (hold the last frame of one-off clips)
+  was reported as a fix before posewatch was run; the run showed 999 dip frames over 39 characters, because the
+  real causes were elsewhere (a first clip fading in over nothing, a state mapped to the clip already playing).
+  Owner: "and you mean you won't update methods so it will happen again?"
+- Rule 1: a scene is checked only when every scene of the level has been screenshotted at each camera key and cut
+  and each shot looked at (testing guide 19nn), and posewatch has run over all of it. List the scenes not yet seen.
+- Rule 2: each model shown in a scene: count its mesh parts and nodes against the original's model record (LODs,
+  head and hand parts, attachments); a part that never draws is a fault, also when only one LOD lacks it.
+- Rule 3: a fix is "done" only after the measuring tool shows zero for that fault family (posewatch dips 0, float 0,
+  ...) on the same run that found it, not after the type check or one look. Until then it is "changed, unverified".
+- Rule 4: every finding and every owner correction adds or sharpens a method in this guide in the same step,
+  unasked (19pp). The method names what went wrong, the owner's words, and the check that prevents it.
+
+19rr. Frame by frame where the camera or an actor is near geometry (owner, 23 Dec 2026)
+- Owner: "while she is on the stairs, she misses her head. You missed the moment like second after." My shots of
+  the temple scenes were 2.5 s apart and jumped over a fault that lasts about a second.
+- Screenshots at fixed gaps are a first pass only. Wherever the camera or an actor comes within ~1 m of walls,
+  stairs, ceilings or props, or a camera key cuts, step every 0.1-0.25 s, and measure each frame (near-plane cut,
+  parts hidden by geometry, bones posed out of the mesh) instead of only looking.
+- Scene actors without keys are the level objects themselves: a keyless Rynn stays where the player is (1052).
+- Sharpened (owner, same day): "you should go all frames through in the future, not only with screenshots but with
+  something faster. well you missed it again." Every frame of every scene is stepped by a script that measures
+  each one; screenshots only confirm the frames it flags. Per frame and per visible actor: (1) head bone inside
+  the camera's near distance or behind the camera; (2) head and body points hidden from the camera by level
+  geometry (raycast camera -> head, chest, feet against the drawn world); (3) a skinned part that projects to no
+  pixels while its bone is in view; (4) bones out of the mesh. Tool: posewatch.js / scenecheck "headcheck".
+- And (owner): "the script should capture the frames fast, so you can tell visually. Or better, do both?" Both, on
+  the same pass: the stepping script draws every frame (or every 2nd-3rd) into contact sheets, many small labelled
+  frames per sheet, which are looked through by eye, and it measures each frame; a fault counts as found when either
+  shows it, and as fixed when neither does.
+- Capture method (owner: "use the most appropriate, effective and low computing cost method"): the pause method.
+  Hold the scene clock, advance it by one fixed frame time, measure, and grab the frame from the canvas right after
+  it renders (createImageBitmap into a contact sheet; no per-frame pixel readback). Nothing is skipped and nothing
+  runs in real time, so it costs one render per frame. Tool: scenecheck/headcheck.js.
+- Big scenes (owner: "if you need to test big scenes, it's not effective to use screenshot method, it would take
+  too much time"): scripts first (every frame, pause method, faults flagged by the script), contact sheets grabbed
+  from the canvas for looking, single screenshots only to confirm a frame the script already flagged.
+
+19ss. Actor motion check on every scene frame: jumps, flying, sinking (owner, 23 Dec 2026)
+- Owner: "rynn is jumping randomly and flying in the church cutscene. Update testing methods to detect something
+  like this." Per frame and per visible actor, the stepping script (19rr, pause method) records the world position
+  of the root bone, head, both feet and the object origin, and flags: (1) a jump: the root or a foot moves more
+  than ~2x its key/clip speed in one frame without a cut key in the scene data at that time; (2) flying: both feet
+  more than ~0.25 m above the ground below them (raycast down) for more than a few frames while the clip is not a
+  jump, fall or swim clip; (3) sinking: a foot more than ~0.15 m below the ground; (4) the root bone more than ~1 m
+  from the object origin (clip root motion applied to the mesh but not to the object). Every flag is compared with
+  the scene's own keys and clips: a cut key or a clip change at that time explains a jump; nothing else does.
+
+19tt. Every asset traced to the original files (owner, 23 Dec 2026)
+- Owner: "Rynn steps use Gemini AI generated sound which is wrong. You should find things like these by yourself."
+- Audit unasked, on a schedule (each wave): every sound, texture, model, clip and music file the engine loads is
+  listed with its source: exported from the game files (path inside the bundle written by the exporter) or made
+  in the project. Anything made in the project (generated, synthesized, placeholder, AI-made) that stands in for
+  something the original has is a bug: find the original asset and wire it by the original data (for footsteps:
+  the surface class's "Rynn Foot Sounds" and the walk/run clip sound events). Tool: an inventory script over the
+  engine's load calls and the bundle (pipeline/tools/assetorigin.py).
+
+19uu. Every scene event must have its effect, measured (owner, 23 Dec 2026)
+- Owner: "the book cutscene still shows only one picture ... detect such things yourself?" The book level's ten
+  paintings were baked into the static world and also scene actors: the show/hide events toggled the actors while
+  the baked copies stayed drawn on top of each other. Nothing checked that an event changes the screen.
+- For every scene, the stepping script checks each event at its time: show/hide -> the object's drawn pixels
+  appear or vanish (render with and without it, or count its projected pixels); music -> the song changes; message
+  -> its receiver acts; attach -> the object follows the holder. It also flags any scene actor that is drawn twice
+  (a baked static copy at the same place) and any prop the camera looks at whose look never changes while the
+  data says it should (texture frames, models swapped, visibility). An event without a measured effect is a bug.

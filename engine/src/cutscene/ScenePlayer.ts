@@ -56,6 +56,10 @@ interface SceneEvent {
   joint?: string;
   /** A message to the level object this actor stands for (a fader, a timer...). */
   message?: number;
+  /** The original's "music" action: this song starts (0: the music fades out), with its fade times in seconds. */
+  music?: number;
+  fadeIn?: number;
+  fadeOut?: number;
 }
 
 interface SceneActorData {
@@ -170,6 +174,8 @@ export class ScenePlayer {
     private readonly groundAt: ((x: number, y: number, z: number) => number | null) | null = null,
     /** Delivers a scene's message to the level object an actor stands for. */
     private readonly sendMessage: ((objectId: number, msg: number) => void) | null = null,
+    /** Plays a scene's music action (song 0: fade out). */
+    private readonly playMusic: ((song: number, fadeIn: number, fadeOut: number) => void) | null = null,
   ) {}
 
   /** Where an actor of this class stands at the end of the scene: its last key. */
@@ -204,6 +210,13 @@ export class ScenePlayer {
           root.visible = false;
           // Scene keys move the level object as the level scaled it (contract v1.4 optional `scale`).
           if (actor.scale) root.scale.set(...actor.scale);
+          // Clips move the skeleton far from the object (root motion on the mesh: Rynn walks 2.3 m down the temple
+          // stairs in "1_4down"), while each part's bounds stay at the bind pose. Culled by those stale bounds, single
+          // parts vanished: her head in "Book 1B" at 2.1-3.0 s (owner: "while she is on the stairs, she misses her
+          // head"). Same as the gameplay Rynn and Arokh: skinned parts are never frustum-culled.
+          root.traverse((o) => {
+            if ((o as THREE.SkinnedMesh).isSkinnedMesh) o.frustumCulled = false;
+          });
           this.group.add(root);
           if (gltf.animations.length) {
             mixer = new THREE.AnimationMixer(root);
@@ -267,6 +280,10 @@ export class ScenePlayer {
       if (typeof e.message === 'number' && typeof a.data.object === 'number' && dt > 0 && !this.sent.has(e)) {
         this.sent.add(e);
         this.sendMessage?.(a.data.object, e.message); // not while a skipped scene is wound to its end (dt 0)
+      }
+      if (typeof e.music === 'number' && dt > 0 && !this.sent.has(e)) {
+        this.sent.add(e);
+        this.playMusic?.(e.music, e.fadeIn ?? 0, e.fadeOut ?? 0);
       }
     }
     const keys = a.data.keys ?? [];
@@ -718,6 +735,19 @@ export class ScenePlayer {
   dispose(): void {
     if (this.data && this.sendMessage) {
       for (const m of ScenePlayer.pendingMessages(this.data, this.sent)) this.sendMessage(m.object, m.message);
+    }
+    // A skipped scene leaves the music as its last music action would have (each action once).
+    if (this.data && this.playMusic) {
+      let last: SceneEvent | null = null;
+      for (const a of this.data.actors) {
+        for (const e of a.events ?? []) {
+          if (typeof e.music === 'number' && e.time <= this.data.duration + 0.05 && (!last || e.time >= last.time)) last = e;
+        }
+      }
+      if (last && !this.sent.has(last)) {
+        this.sent.add(last);
+        this.playMusic(last.music as number, last.fadeIn ?? 0, last.fadeOut ?? 0);
+      }
     }
     if (this.keepIn && this.data) {
       const end = this.data.duration;

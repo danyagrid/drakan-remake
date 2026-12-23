@@ -760,3 +760,28 @@ Open (from the audit, testing guide 19ll):
 - The walking run: the stalled leg near the fire at (424.4, 37.3, 367.4) (route now logged); the full run's results.
 - Keys: the original's default keys are E / D / S / F with Space as Use Item; the remake keeps WASD + E (a layout
   choice, actions as in the original); the bottom key hint bar and the F7 looks tip are additions to review.
+
+## Temple scenes, book level, steps (23 Dec 2026, evening)
+
+Fixed (measured with `scenecheck/headcheck.js` and `scenecheck/churchflow.js`):
+- Rynn's head vanished on the temple stairs in "Book 1B" (2.1-3.0 s): skinned scene actors were frustum-culled by
+  bind-pose bounds while root motion carried the skeleton 1.5 m away. Scene actors' skinned parts are never culled.
+  Check: 0 hidden or culled head frames over 591 frames.
+- Jumping / flying at each repeat of "1_4down" (Book 1B 4.23, 8.45, 12.68 s; up to 1.4 m in the air): the
+  exporter's loop-closing key pulled a travelling root back to its first key over one frame. A root that travels
+  (> 0.4 m or > 30 degrees) now restarts with a cut. Check (real-time church flow): no flying frames left.
+- Book level "Backstory" showed one picture: the ten paintings were baked into the static world as well as being
+  scene actors. Objects that a played scene shows/hides are no longer baked (also 1.2a's cart and two wheels, which
+  had stayed in the village as a motionless second copy). Check: paintings take turns as the data says.
+- Keyless scene Rynn (1052 "Book 1A") stood at the level start; she now stands where the player is.
+- Steps: each sound's own record volume, no random pitch (both were made up).
+
+Open, from the original data:
+- Stairs: Rynn's class has "Stairs Up", "Stairs Down" and four stair idles (stairsup, stairsdown, stairsupidlel/R,
+  stairsdownidleL/R) and "Foot Sphere" 15 = her model's sphere 15 (radius 0.16 m, 0.914 m below the origin, on the
+  root joint): she stands and moves on that sphere. Our engine has no stair clips and no foot sphere (owner: "stairs
+  behaviour doesn't match the original"). When the original picks the stair clips needs the binary.
+- Step timing: the original's trigger is not in the animation records (no sound data there) nor in OpenDrakan;
+  drakan-rust documents steps as 3D world sounds (distance and Doppler). Ours: distance estimate, running only.
+- "The Book" (680) is only the stomp player's class default; the placed player plays "Book 1A". Never played.
+- Music zones: Initial State 0 = enabled (as OpenDrakan documents for detectors). Fade-time reading still open.

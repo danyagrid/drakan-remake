@@ -1,16 +1,17 @@
-# STATUS_PIPELINE (Claude) — 22 Dec 2026, Wave 6: Level 1 script, effect and sound audit
-- Scripts: Sound Trigger detectors, Sound Effect / Dynamic Light messages, levers by their Switch links, the push
-  tree (falls, kills the orc by Gib), hidden torches, the fire crystal pickup. scripttrace: 0 dead player sources.
-- Removed additions not in the original: door/lever/heal/equip/"Entering" toasts; locked doors play Rynn's line.
-- Invisible walls: the 7 "Bounding Box" objects (fully transparent texture) are solid and not drawn.
-- Level sound now plays (Gemini's AtmospherePlayer / MusicPlayer were never wired): play modes, per-record volume
-  (millibel) and dropoff range, zone boxes from the class model, Music 1/2 by side, start song from Level
-  Properties "Initial Music ID" (RV 8, Wartok 1). Water Properties: under-water filter #5788ec @ 0.25 and loop.
-- River currents: scaled "Trigger Detector" boxes, flow along local -z at their Speed (4-12 m/s) while swimming.
-- Checks: playthrough runner 26/26 (twice), temple and crypt music sides, 51/51 Wartok currents, 8.06 m in 2 s
-  at 4 m/s, reach walk overlook -> lair with the new walls. Build 0 errors; export w24 VALID 1316 files.
-- No-cheat sample: cellar Wartoks hear Rynn through the tavern floor ("Hearing Distance", any side) and wait idle
-  where they can't follow; recorded, not changed (original unconfirmed).
-- Gemini areas changed by the owner's decision: RendererManager (torch on/off, under-water filter), AudioManager
-  (loop), AtmospherePlayer. Open items: PLANS file, sections "Wave 6, Level 1 ..." (sprites/effects/sound, scripts).
-- Commits: 2952580, acb94d7, 587eed0, c9e81a9, 0b46d00, c50c39a. Not pushed.
+# STATUS_PIPELINE (Claude) — 23 Dec 2026, Wave 6: music, temple scenes, book level, test tools
+- Music: MS ADPCM decoded (186 of 197 DLS waves had played as PCM noise); scene music actions play; 11 kHz lowpass
+  replaces a separate 22 kHz context (it started songs on random clicks); DLS decay and exclusive regions as the
+  reference synthesizer. Music zones: Initial State 0 = enabled; the fade-time reading is still open.
+- T-pose: clips fade only over a live clip; posewatch 0 dip frames.
+- "Book 1B": Rynn's head no longer vanishes on the stairs (skinned scene actors are never frustum-culled); repeats
+  of a travelling root restart with a cut (no flying frames, measured in a real-time temple flow).
+- Book level "Backstory": the ten paintings take turns (objects a played scene shows/hides are not baked into the
+  static world; this also removes 1.2a's leftover cart and wheels). Keyless scene Rynn stands where the player is.
+- Steps: original files at each record's own volume, no random pitch. Timing, 3D placement and stair clips are
+  open (binary lead: 0x10119ef0 reads slots 0x60/0x63, plays one clip or the other reversed).
+- Tools: scenecheck/headcheck.js (every frame, pause method: visibility, jumps, flying, sinking, cullable parts,
+  contact sheets), scenecheck/churchflow.js (temple flow in real time). Methods 19nn-19uu in the testing guide.
+- Checks: build 0 errors; bundle w26 VALID 1316 files; regression playthrough 26/26.
+- Gemini area changed by the owner's decision: render/AnimationSystem.ts (clip fades, clamped one-shot clips).
+- Open: stairs (Rynn's stair clips, foot sphere 15), step timing, all-scene check run, music zone fades, no-cheat
+  walking run, final RE guide. Not pushed.

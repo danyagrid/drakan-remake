@@ -17,6 +17,10 @@ export interface MusicIndexData {
 
 export interface MusicSampleRegion {
   keys: [number, number];
+  /** A new note on the same key cuts this region's sounding one (rgnh without "self non-exclusive"). */
+  exclusive?: boolean;
+  /** Key group: a new note of the group cuts every sounding note of it. */
+  group?: number;
   file: string;
   rootKey: number;
   fineTuneCents: number;
@@ -89,6 +93,10 @@ interface ActiveVoice {
   vibrato: OscillatorNode | null;
   vibratoGain: GainNode | null;
   channel: number;
+  /** Key, start time and the region's key group: an exclusive region's new note cuts the old one (DLS level 1). */
+  key: number;
+  startTime: number;
+  group: number;
   endTime: number;
   active: boolean;
 }
@@ -427,21 +435,21 @@ export function createMusicPlayer(
     }
 
     let ctx: AudioContext | null = null;
-    if (getExternalContext) {
+    if (ownedCtx) {
+      ctx = ownedCtx;
+    } else if (getExternalContext) {
       ctx = getExternalContext();
     } else {
-      if (!ownedCtx) {
-        const AudioCtxCtor =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (!AudioCtxCtor) {
-          return null;
-        }
-        try {
-          ownedCtx = new AudioCtxCtor();
-        } catch {
-          return null;
-        }
+      const AudioCtxCtor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtxCtor) {
+        return null;
+      }
+      try {
+        ownedCtx = new AudioCtxCtor();
+      } catch {
+        return null;
       }
       ctx = ownedCtx;
     }
@@ -460,6 +468,24 @@ export function createMusicPlayer(
         // reverb is on by default (Waves SimpleVerb). Its documented defaults: 1000 ms decay, high frequencies damped
         // almost at once, -10 dB mix. Our own room from those numbers (see makeRoomImpulse).
         const bus = ctx.createGain();
+        // The original synthesizer renders at 22,050 Hz (drakan-refs runtime docs): nothing above 11 kHz sounds. Two
+        // low-pass stages at that frequency give the same band in the shared context. (A context of its own at
+        // 22,050 Hz was tried on 23 Dec: it started suspended and played pending songs on later clicks.)
+        let busIn: AudioNode = bus;
+        try {
+          const lp1 = ctx.createBiquadFilter();
+          const lp2 = ctx.createBiquadFilter();
+          for (const f of [lp1, lp2]) {
+            f.type = 'lowpass';
+            f.frequency.value = Math.min(11025, ctx.sampleRate / 2 - 1);
+            f.Q.value = 0.7071;
+          }
+          lp1.connect(lp2);
+          lp2.connect(bus);
+          busIn = lp1;
+        } catch {
+          busIn = bus;
+        }
         const dry = ctx.createGain();
         dry.gain.value = Math.sqrt(1 - ROOM_MIX * ROOM_MIX);
         bus.connect(dry);
@@ -479,7 +505,7 @@ export function createMusicPlayer(
         for (let i = 0; i < 2; i += 1) {
           const g = ctx.createGain();
           g.gain.value = 0;
-          g.connect(bus);
+          g.connect(busIn);
           decks[i].gainNode = g;
         }
       } catch {
@@ -813,6 +839,23 @@ export function createMusicPlayer(
     const stopAt = startAt + hold + rel + 0.02;
     const bendCents = deck.channelBend.get(chNum) ?? 0;
 
+    // Exclusive regions and key groups: the older voice is taken away with a 15 ms fade (as the reference synthesizer).
+    if (region.exclusive || region.group) {
+      for (const v of deck.voices) {
+        if (!v.active || v.channel !== chNum || v.startTime > startAt) continue;
+        if ((region.exclusive && v.key === effectiveKey) || (region.group && v.group === region.group)) {
+          try {
+            v.gain.gain.cancelScheduledValues(startAt);
+            v.gain.gain.setTargetAtTime(0, startAt, 0.005);
+            v.source.stop(startAt + 0.02);
+          } catch {
+            // Already ended.
+          }
+          v.endTime = Math.min(v.endTime, startAt + 0.07);
+        }
+      }
+    }
+
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.playbackRate.value = Math.pow(
@@ -837,7 +880,19 @@ export function createMusicPlayer(
     const gParam = gain.gain;
     gParam.setValueAtTime(MIN_EXP_GAIN, startAt);
     gParam.linearRampToValueAtTime(peak, startAt + atk);
-    if (sus < 1) gParam.setTargetAtTime(Math.max(MIN_EXP_GAIN, peak * sus), startAt + atk, dec * DB_TAU);
+    if (sus < 1) {
+      // DLS level 1 (as the reference synthesizer): the decay falls 96 dB per decay time, linearly in dB, and stops at
+      // the sustain floor, which it reaches after decay x (1 - sustain). A key let go earlier releases from where the
+      // decay stood then.
+      const floorAt = dec * (1 - susLevel);
+      const heldFor = Math.max(0, hold - atk);
+      if (heldFor >= floorAt) {
+        gParam.exponentialRampToValueAtTime(Math.max(MIN_EXP_GAIN, peak * sus), startAt + atk + floorAt);
+      } else if (heldFor > 0) {
+        const lvl = peak * Math.pow(10, (-DB_RANGE * (heldFor / dec)) / 20);
+        gParam.exponentialRampToValueAtTime(Math.max(MIN_EXP_GAIN, lvl), startAt + hold);
+      }
+    }
     gParam.setTargetAtTime(0, Math.max(startAt + atk, startAt + hold), rel * DB_TAU);
 
     let vibrato: OscillatorNode | null = null;
@@ -867,7 +922,7 @@ export function createMusicPlayer(
 
     source.start(startAt);
     source.stop(stopAt);
-    deck.voices.push({ source, gain, panner, vibrato, vibratoGain, channel: chNum, endTime: stopAt + 0.05, active: true });
+    deck.voices.push({ source, gain, panner, vibrato, vibratoGain, channel: chNum, key: effectiveKey, startTime: startAt, group: region.group ?? 0, endTime: stopAt + 0.05, active: true });
     deck.voiceCount += 1;
   };
 

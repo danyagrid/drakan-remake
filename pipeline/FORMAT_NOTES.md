@@ -213,6 +213,30 @@ counts over all 11 songs and their 11 instrument collections) [M]:
   once, -10 dB mix); the default port has 32 voices at 22,050 Hz; DLS level 1 rules: concave 40 log(127/x) for
   velocity, CC7 and CC11, envelopes linear in amplitude rising and in dB falling, 96 dB to silence, sustain floor
   -(1 - sustain) x 96 dB. Our player now uses 32 voices and its own room from those reverb numbers (not their code).
+- Second pass, rule by rule against the reference synthesizer (owner: "music doesn't sound like it sounds in the
+  original"): (1) nothing above 11,025 Hz sounds, as at the synthesizer's 22,050 Hz rate: two lowpass filters at
+  11,025 Hz (Q 0.707) on the music bus. A separate 22,050 Hz audio context was tried first and removed: it starts
+  suspended and played pending songs at random later clicks (owner: "false musik plays at random times"); (2) the decay
+  now falls linearly in dB at 96 dB per decay time and stops at the sustain floor (reached after decay x (1 -
+  sustain)); it had eased toward the sustain level exponentially; (3) rgnh options and key group are read: a region
+  without "self non-exclusive" cuts its own earlier note on the same key with a 15 ms fade (6 regions, all in song
+  9), key groups are unused. Checked and already equal: velocity, CC7 and CC11 as 40 log(x/127) (our squares),
+  equal-power pan, region pan scale, bend range, vibrato, attack linear in amplitude, release linear in dB. Not used
+  by the data: velocity splits, modulation envelope to pitch, LFO to gain, mod wheel. Remaining difference: the
+  original's linear-interpolation aliasing is not imitated (the browser resamples).
+- Third pass (owner: "sounds weird, like only upper tones"): 186 of the 197 DLS waves are Microsoft ADPCM (wave
+  format 2, 4 bits, block align 512 or 1024 bytes); only 11 are PCM. We had played the ADPCM bytes as 8-bit PCM, which
+  is noise with high tones only. `music.py` now decodes MS ADPCM (block header: predictor index, delta, sample 1,
+  sample 2; output sample 2 then sample 1; nibbles high first; prediction (s1 x c1 + s2 x c2) / 256; delta floor 16;
+  trimmed to the fact chunk's sample count) and refuses any other non-PCM format instead of guessing. Checked: median
+  zero-crossing rate 0.040 over all decoded waves (snares and percussion highest); 4 loops end 1 sample past the
+  wave. Method 19oo: every format field is read and handled or refused.
+- When music plays (owner: "find in the original game *when* the music plays and how often"): every segment repeats
+  32767 times, so a started song plays on until something changes it. Starts and changes come from (a) the level's
+  Initial Music (Ruined Village: song 8), (b) scene music actions (381 "1.1" camera at 11.52 s: song 6, fade in 7,
+  fade out 3; 390 "1.3" camera at 4.58 s: song 0 = stop with a 9 s fade out), now played by the engine, including the
+  last one of a skipped scene, and (c) music zones (class rfl 129, Ruined Village objects 719, 1103, 1711, 1725, 1767,
+  all Initial State 0, no logic links). Not settled: what Initial State 0 means for a music zone, and the zone shape.
 
 ## 11. Cutscene sequences
 

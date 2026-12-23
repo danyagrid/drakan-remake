@@ -139,19 +139,27 @@ function mapClipsToActions(
       mapped.death = action;
     } else if (name.includes('dodge') || name.includes('roll')) {
       action.setLoop(THREE.LoopOnce, 1);
-      action.clampWhenFinished = false;
+      // Holds its last frame until the next clip has faded in: a one-off clip that switched itself off at its end let
+      // the body blend toward the bind pose for ~14 frames after every swing (the T-pose bug).
+      action.clampWhenFinished = true;
       mapped.dodge = action;
     } else if (name.includes('hit') || name.includes('hurt') || name.includes('stagger')) {
       action.setLoop(THREE.LoopOnce, 1);
-      action.clampWhenFinished = false;
+      // Holds its last frame until the next clip has faded in: a one-off clip that switched itself off at its end let
+      // the body blend toward the bind pose for ~14 frames after every swing (the T-pose bug).
+      action.clampWhenFinished = true;
       mapped.hit = action;
     } else if (name.includes('lunge') || name.includes('bite')) {
       action.setLoop(THREE.LoopOnce, 1);
-      action.clampWhenFinished = false;
+      // Holds its last frame until the next clip has faded in: a one-off clip that switched itself off at its end let
+      // the body blend toward the bind pose for ~14 frames after every swing (the T-pose bug).
+      action.clampWhenFinished = true;
       mapped.lunge = action;
     } else if (name.includes('attack') || name.includes('swing') || name.includes('slash')) {
       action.setLoop(THREE.LoopOnce, 1);
-      action.clampWhenFinished = false;
+      // Holds its last frame until the next clip has faded in: a one-off clip that switched itself off at its end let
+      // the body blend toward the bind pose for ~14 frames after every swing (the T-pose bug).
+      action.clampWhenFinished = true;
       attackClips.push(clip);
     } else if (name.includes('block') || name.includes('guard')) {
       mapped.block = action;
@@ -727,10 +735,19 @@ export class AnimationSystem {
       ONE_SHOT_STATES.has(desiredState) && desiredState !== 'death'
         ? Math.min(2.5, Math.max(1, nextAction.getClip().duration / entry.actionDuration))
         : 1;
-    nextAction.fadeIn(fadeSec).play();
-
-    if (entry.activeMixerAction && entry.activeMixerAction !== nextAction) {
-      entry.activeMixerAction.fadeOut(fadeSec);
+    // Fade only over a clip that still applies a pose. A first clip, a clip that has already switched itself off, or a
+    // state that maps to the clip already playing (turn -> idle, run -> walk) faded in from weight 0 over nothing, and
+    // three.js fills the missing weight with the bind pose (the T-pose bug: 999 frames over 39 characters measured).
+    const prev = entry.activeMixerAction;
+    const prevLive = !!prev && prev !== nextAction && prev.enabled && prev.isScheduled() && prev.getEffectiveWeight() > 0.05;
+    if (prevLive && prev) {
+      nextAction.fadeIn(fadeSec).play();
+      prev.fadeOut(fadeSec);
+    } else {
+      nextAction.stopFading();
+      nextAction.setEffectiveWeight(1);
+      nextAction.play();
+      if (prev && prev !== nextAction) prev.stop();
     }
 
     entry.activeMixerAction = nextAction;

@@ -489,7 +489,14 @@ export class Engine {
         steps[name] = surface.rynnFootsteps;
       }
     }
-    this.onFootMode.setFootstepSounds(steps);
+    // Each sound's own volume from the sound record (hundredths of a dB below full: "Dirt Step1" -1795 = -17.95 dB),
+    // as the original plays it; the steps had played at a made-up 0.45 with a made-up random pitch.
+    const table = await this.assetProvider.loadJson<{ sounds?: Record<string, { volume?: number }> }>('audio/original.json');
+    const gains: Record<string, number> = {};
+    for (const [file, info] of Object.entries(table?.sounds ?? {})) {
+      if (typeof info?.volume === 'number') gains[file] = Math.pow(10, info.volume / 2000);
+    }
+    this.onFootMode.setFootstepSounds(steps, gains);
     const doc = await this.assetProvider.loadJson<{ classes: Record<string, { fields: Record<string, Sounds> }> }>('classes.json');
     const classes = doc?.classes ?? {};
     const swooshes: Record<string, string[]> = {};
@@ -672,6 +679,18 @@ export class Engine {
           break;
         }
         const last = !data.next;
+        // A scene actor is the level object itself in the original: Rynn with no keys (1052 "Book 1A") stays where the
+        // player stands. Her placement is the level's start spot; her object origin lies (placement - spawn) above the feet.
+        const spawn = this.worldManager.getLevel()?.spawns?.player;
+        for (const a of data.actors) {
+          if (/^rynn$/i.test(a.class ?? '') && !(a.keys && a.keys.length) && a.place && spawn) {
+            const f = new THREE.Vector3();
+            this.onFootMode.getFeetPosition(f);
+            const up = a.place.position[1] - spawn.position[1];
+            const turn = a.place.rotation[1] - spawn.rotationY;
+            a.place = { position: [f.x, f.y + up, f.z], rotation: [0, this.onFootMode.getFacingYaw() + turn, 0] };
+          }
+        }
         const groundHit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
         const groundFrom = new THREE.Vector3();
         const DOWN = new THREE.Vector3(0, -1, 0);
@@ -686,6 +705,11 @@ export class Engine {
             return groundHit.hit ? groundHit.point.y : null;
           },
           (objectId, msg) => this.levelLogic.sceneMessage(objectId, msg),
+          // The scene's own music action (1.1 starts song 6 at 11.5 s, 1.3 fades the music out at 4.6 s).
+          (song, fadeIn, fadeOut) => {
+            if (song > 0) void this.music.playSong(song, fadeIn, fadeOut);
+            else this.music.stop(fadeOut);
+          },
         );
         await actors.load(this.assetProvider, data);
         // A scene actor is the level object itself in the original (its door, its club, the Scavenger): the level's

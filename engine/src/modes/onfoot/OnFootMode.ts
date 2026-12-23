@@ -774,14 +774,17 @@ export class OnFootMode implements IControlMode {
 
   /** Surface name -> Rynn's footstep sounds, from fx/fx.json "surfaces" (the retail material classes). */
   private footstepSounds: Record<string, string[]> = {};
+  /** File -> gain from its sound record's volume (audio/original.json). */
+  private footstepGains: Record<string, number> = {};
   private stepDistance = 0;
   private lastStep = '';
   private readonly _stepHit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
   private readonly _down = new THREE.Vector3(0, -1, 0);
   private readonly _stepFrom = new THREE.Vector3();
 
-  setFootstepSounds(table: Record<string, string[]>): void {
+  setFootstepSounds(table: Record<string, string[]>, gains: Record<string, number> = {}): void {
     this.footstepSounds = table;
+    this.footstepGains = gains;
   }
 
   /** As in the original, Rynn's steps are heard when she runs; walking (Shift) is quiet. */
@@ -815,7 +818,8 @@ export class OnFootMode implements IControlMode {
       pick = list[(list.indexOf(pick) + 1) % list.length];
     }
     this.lastStep = pick;
-    this.audioManager.playFile(pick, 0.45, 0.96 + Math.random() * 0.08);
+    // The sound record's own volume, at its own pitch (no random pitch: nothing in the original data asks for it).
+    this.audioManager.playFile(pick, this.footstepGains[pick] ?? 0.45, 1);
   }
 
   /** Keyboard and mouse play with the original's controls (Drakan.cfg: Move Forward / Move Backward / Strafe Left /

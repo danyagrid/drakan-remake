@@ -190,6 +190,16 @@ def local_keys(joints, i, track, scale):
     return out
 
 
+def _travels(k_first, k_last):
+    """True when a root key pair (3x3 rows and translation, LU) differs by more than 0.1 LU (0.4 m) in height or
+    horizontal place, or by more than 30 degrees in heading: a clip that moves its actor somewhere, not a cycle."""
+    d_xz = math.hypot(k_last[9] - k_first[9], k_last[11] - k_first[11])
+    d_y = abs(k_last[10] - k_first[10])
+    dot = sum(k_first[i] * k_last[i] for i in (0, 2, 6, 8))  # x and z axes of the two frames, ground plane only
+    norm = math.sqrt(sum(k_first[i] ** 2 for i in (0, 2, 6, 8)) * sum(k_last[i] ** 2 for i in (0, 2, 6, 8))) or 1.0
+    return d_y > 0.1 or d_xz > 0.1 or dot / norm < math.cos(math.radians(30))
+
+
 LOOP_GAP_MAX = 0.07  # s: the one-frame gap (0.033-0.067 s) a looping clip's tracks end before the clip
 
 
@@ -208,6 +218,12 @@ def close_loop(track, duration, root):
     if duration - t_last < 1e-4:
         return track
     if duration - t_last > LOOP_GAP_MAX:
+        return track + [(duration, k_last)]
+    if root and _travels(track[0][1], k_last):
+        # A root that ends far from where it starts (Rynn's "1_4down" walks 2.4 m down the temple stairs and turns
+        # 145 degrees): interpolating back to the first key over the last frame lifted her 1.4 m into the air in
+        # "Book 1B" at each repeat (owner: "rynn is jumping randomly and flying in the church cutscene"). Its repeat
+        # starts with a cut: the last pose holds to the end of the clip.
         return track + [(duration, k_last)]
     k = list(track[0][1])
     if root and len(track) > 1:

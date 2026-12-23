@@ -311,6 +311,28 @@ class Exporter:
             return tuple((p[i] + o.pos[i]) * M_PER_LU for i in range(3))
         return place, r, o.scale[0] * o.scale[1] * o.scale[2] < 0
 
+    def scene_toggled(self):
+        """Ids of level objects that a scene of this level shows or hides (sequence action 6). Such an object is the
+        scene's actor itself: baked into the static world it stayed drawn whatever the scene did (the book level's
+        "Backstory": all ten paintings at once, one picture seen; owner: "the book cutscene still shows only one
+        picture"). They are left to the scene player, which draws and toggles them."""
+        if getattr(self, "_toggled", None) is None:
+            self._toggled = set()
+            # Only scenes the level plays (the same rule as sequences.export): draft scenes also name the stomp cart
+            # and its wheels, which must stay in the world.
+            used = {(d.path, i) for o, _, f, _, _ in self.items for v in f.values() for r in (v if isinstance(v, list) else [v])
+                    if isinstance(r, srsc.Ref) and r.kind == "sequence" for d, i in [self.dbs[o.cls[1]].follow(r)] if d}
+            for db in {d.path: d for d in self.dbs.values() if d}.values():
+                if db.path.startswith(self.folder) and db.archive("ssd"):
+                    for e in db.archive("ssd").of_type(0x0311):
+                        if (db.path, e.id) not in used:
+                            continue
+                        seq = sequences.read_sequence(db.archive("ssd").record(0x0311, e.id))
+                        for a in seq["actors"]:
+                            if any(kind == 6 for kind, _, _ in a["actions"]):
+                                self._toggled.add(a["object"])
+        return self._toggled
+
     def build_world(self):
         solid, visual = Glb(), Glb()
         for layer in self.layers:
@@ -328,6 +350,9 @@ class Exporter:
                 continue  # picked up: an entity of its own
             if not o.flags & srsc.OBJ_VISIBLE:
                 self.skipped["hidden statics"] += 1
+                continue
+            if o.id in self.scene_toggled() and not model.skinned:
+                self.skipped["shown and hidden by a scene (drawn by the scene player)"] += 1
                 continue
             if cls.name.startswith("Bounding Box") and not model.skinned:
                 # An invisible wall: a box with a fully transparent texture (Ruined Village: the lair overlook, beside

@@ -49,6 +49,52 @@ def seconds(time_cents):
     return 0.0 if time_cents <= -2 ** 31 else 2 ** (time_cents / 65536 / 1200)
 
 
+ADPCM_ADAPT = (230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230, 230)
+
+
+def ms_adpcm(data, fmt, ch, align, total=None):
+    """Microsoft ADPCM (WAVE format 2) -> 16-bit PCM bytes, from the published format: per block and channel a predictor
+    index, a delta and two starting samples (older first in the output), then 4-bit codes, high nibble first."""
+    cb, per_block, ncoef = struct.unpack_from("<HHH", fmt, 16)
+    coefs = [struct.unpack_from("<hh", fmt, 22 + 4 * i) for i in range(ncoef)]
+    out = array.array("h")
+    for at in range(0, len(data), align):
+        blk = data[at:at + align]
+        head = 7 * ch
+        if len(blk) < head:
+            break
+        pred = list(blk[0:ch])
+        delta = list(struct.unpack_from("<%dh" % ch, blk, ch))
+        s1 = list(struct.unpack_from("<%dh" % ch, blk, 3 * ch))
+        s2 = list(struct.unpack_from("<%dh" % ch, blk, 5 * ch))
+        c = [coefs[min(p, ncoef - 1)] for p in pred]
+        for k in range(ch):
+            out.append(s2[k])
+        for k in range(ch):
+            out.append(s1[k])
+        n = 2
+        k = 0
+        for byte in blk[head:]:
+            for nib in (byte >> 4, byte & 15):
+                if n >= per_block:
+                    break
+                signed = nib - 16 if nib & 8 else nib
+                v = (s1[k] * c[k][0] + s2[k] * c[k][1]) // 256 + signed * delta[k]
+                v = max(-32768, min(32767, v))
+                out.append(v)
+                s2[k], s1[k] = s1[k], v
+                delta[k] = max(16, ADPCM_ADAPT[nib] * delta[k] // 256)
+                k += 1
+                if k == ch:
+                    k = 0
+                    n += 1
+    if total is not None:
+        del out[total * ch:]
+    if sys.byteorder != "little":
+        out.byteswap()
+    return out.tobytes()
+
+
 def read_collection(b):
     """-> ({(bank, program): {name, regions}}, [(rate, pcm16, loop)])"""
     s, e = find(b, (b"ptbl",), 12)[0]
@@ -61,9 +107,16 @@ def read_collection(b):
             continue
         start[s - 12 - s0] = len(waves)
         f, d = find(b, (b"fmt ",), s, e)[0], find(b, (b"data",), s, e)[0]
-        _, ch, rate, _, _, bits = struct.unpack_from("<HHIIHH", b, f[0])
+        fmt, ch, rate, _, align, bits = struct.unpack_from("<HHIIHH", b, f[0])
         pcm = b[d[0]:d[1]]
-        if bits == 8:
+        if fmt == 2:
+            # 186 of the 197 waves in music.rrc are Microsoft ADPCM (4 bits); read as 16-bit PCM they were noise.
+            fact = find(b, (b"fact",), s, e)
+            total = struct.unpack_from("<I", b, fact[0][0])[0] if fact else None
+            pcm = ms_adpcm(pcm, b[f[0]:f[1]], ch, align, total)
+        elif fmt != 1:
+            raise ValueError("wave format %d in a music collection" % fmt)
+        elif bits == 8:
             pcm = b"".join(struct.pack("<h", (v - 128) << 8) for v in pcm)
         pcm = pcm[:len(pcm) // (2 * ch) * 2 * ch]
         w = find(b, (b"wsmp",), s, e)
@@ -74,13 +127,16 @@ def read_collection(b):
         label = find(b, (b"INFO", b"INAM"), s, e)
         shared, regions = read_art(b, find(b, (b"lart", b"art1"), s, e)), []
         for rs, re_ in find(b, (b"lrgn", b"rgn "), s, e):
-            lo, hi, vlo, vhi, _, _ = struct.unpack_from("<6H", b, find(b, (b"rgnh",), rs, re_)[0][0])
+            lo, hi, vlo, vhi, options, group = struct.unpack_from("<6H", b, find(b, (b"rgnh",), rs, re_)[0][0])
             _, _, _, cue = struct.unpack_from("<HHII", b, find(b, (b"wlnk",), rs, re_)[0][0])
             number = start[cues[cue]]
             ws = find(b, (b"wsmp",), rs, re_)
             sample = read_wsmp(b, ws[0][0]) if ws else waves[number][3] or {"root": 60, "fine": 0, "gain": 0, "loop": None}
             art = read_art(b, find(b, (b"lart", b"art1"), rs, re_)) or shared
-            regions.append(dict({"keys": [lo, hi], "wave": number}, **sample, **(art or {})))
+            # rgnh options bit 0 = F_RGN_OPTION_SELFNONEXCLUSIVE: clear means a new note on the same key cuts the old one;
+            # a key group (non-zero) cuts every sounding note of that group (DLS level 1).
+            regions.append(dict({"keys": [lo, hi], "wave": number, "exclusive": not (options & 1), "group": group},
+                                **sample, **(art or {})))
         inst[bank, program] = {"name": b[label[0][0]:label[0][1]].split(b"\0")[0].decode("latin-1") if label else "", "regions": regions}
     return inst, waves
 
@@ -217,7 +273,8 @@ def export(game, write, write_json):
                 loop = [round(reg["loop"][0] / rate, 6), round(sum(reg["loop"]) / rate, 6)] if reg["loop"] else None
                 regions.append({"keys": reg["keys"], "file": files[reg["wave"]], "rootKey": reg["root"], "fineTuneCents": reg["fine"],
                                 "gainDb": reg["gain"], "loop": loop, **{k: reg[k] for k in ("attack", "decay", "sustain", "release", "pan", "vibratoCents",
-                                                                              "vibratoHz", "vibratoDelay") if k in reg}})
+                                                                              "vibratoHz", "vibratoDelay") if k in reg},
+                                **({"exclusive": True} if reg.get("exclusive") else {}), **({"group": reg["group"]} if reg.get("group") else {})})
             channels[str(ch)] = {"instrument": found["name"], "volume": round(band["volume"] / 127, 3), "pan": round((band["pan"] - 64) / 64, 3),
                                  "transpose": band["transpose"], "regions": regions}
         # Bend range per channel (RPN 0: CC101 = 0, CC100 = 0, then CC6 semitones + CC38 cents; General MIDI default 2)
