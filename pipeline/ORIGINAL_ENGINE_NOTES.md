@@ -189,3 +189,19 @@ finding replaces the estimate (or is recorded as an adaptation, with the origina
   directions), 37-44 Water Phase, 45-49 Shallow Water 92-60%, 53-60 Warping, 61-63 Ceiling Water, 64-71 Underwater,
   72-75 colours. Water effects (shoreline search 0x10024d40) count 1-49 and 61 as water.
 - Open: water carried by objects (`0x100540cc`, property 0xd); what the atmosphere does for currents and wading.
+
+## 23 Dec 2026: field slots, Rynn's stair clips
+
+- **Field slot = position in the raw class record** [binary + data]: `push -1; push <slot>; call [vtable + 4]` reads
+  a field by its position in the class record's field list (0x0102 record, the def index). classes.json leaves some
+  fields out (Rynn's "Huh?", slot 105), so its indices are not slots; the earlier "slot = field + 5" was a guess.
+  Rynn's exact slots: Foot Sphere 26, Push Rollable 86, ladder clips 88-98, Stairs Up 99, Stairs Down 100, stair
+  idles 101-104, Huh? 105, 180 Turn 106.
+- **Rynn's stair clips are never played** [binary, negative search over all forms]: slots 99-104 are read nowhere in
+  her code range (0x10070000-0x1007c000, where all her ladder clips 0x58-0x62 are read at 0x10078400-0x10079000).
+  Other reads of those slot numbers belong to other classes: 0x10119ef0 reads 0x60 / 0x63 of a class whose fields
+  there are "Into Sleep" / "Out Of Sleep" (plays Into Sleep, else Out Of Sleep at speed -1.0); 0x10110ae0 reads 0x66
+  and 0x68 as floats. She takes stairs with her normal walk / run.
+- **Foot Sphere reads** (slot 26): 0x100397a2, 0x1006b973, 0x1006b9e3, 0x1006ba73, 0x1007c3a4; the last uses the
+  value as a 0 / 1 / 2 choice between strings (another class). Which read is Rynn's, and how the original lifts her
+  over steps higher than the sphere (0.16 m), is open.

@@ -775,6 +775,11 @@ Fixed (measured with `scenecheck/headcheck.js` and `scenecheck/churchflow.js`):
   had stayed in the village as a motionless second copy). Check: paintings take turns as the data says.
 - Keyless scene Rynn (1052 "Book 1A") stood at the level start; she now stands where the player is.
 - Steps: each sound's own record volume, no random pitch (both were made up).
+- Missing temple stairs (owner: "some stairs are missing in the church cutscene"): breakable floors export every
+  piece of their "Model List" (Temple Stairs_R 7 steps, Brick Floor 12 10 bricks; only the first was exported).
+  Check: geometry parity (scenecheck/geoparity.js, 19vv) over Book 1A and 1B, 0 missing original objects.
+  Open: the original breaks the pieces one by one ("Pause", "Single Break Sounds", "Collective Break Sound");
+  ours drops the whole floor at once.
 
 Open, from the original data:
 - Stairs: Rynn's class has "Stairs Up", "Stairs Down" and four stair idles (stairsup, stairsdown, stairsupidlel/R,

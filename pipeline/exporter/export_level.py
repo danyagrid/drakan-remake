@@ -173,6 +173,7 @@ class Exporter:
         self.folder = base + "/"
         self.dbs = {i: self.pool.get(srsc.resolve(base, p)) for i, p in deps.items()}
         self.items = []  # (object, class, effective fields, model database, model)
+        self.break_pieces = {}
         for o in objects:
             db = self.dbs.get(o.cls[1])
             cls = db.classes().get(o.cls[0]) if db else None
@@ -184,6 +185,11 @@ class Exporter:
             if cls.rfl == BREAK_FLOOR and fields.get("Model List"):
                 ref = fields["Model List"][0]
             mdb, mid = db.follow(ref)
+            if cls.rfl == BREAK_FLOOR and mdb and mid and len(fields.get("Model List") or []) > 1:
+                # Every piece of a breakable floor is modelled in place (Temple Stairs_R: 7 steps, Brick Floor 12: 10
+                # bricks); the whole floor is all of them, not only the first.
+                pieces = [db.follow(r) for r in fields["Model List"][1:]]
+                self.break_pieces[mdb.path, mid] = [(m, m.model(i)) for m, i in pieces if m and i]
             self.items.append((o, cls, fields, mdb, mdb.model(mid) if mdb and mid else None))
         self.by_index = {it[0].index: it for it in self.items}
         self.incoming = defaultdict(list)
@@ -437,6 +443,10 @@ class Exporter:
             self.add_model(glb, lambda mode: name, mdb, model,
                            lambda v: (v[0] * M_PER_LU, (v[1] - foot) * M_PER_LU, v[2] * M_PER_LU), None,
                            weights=weights)
+            for pdb, piece in self.break_pieces.get((mdb.path, model.id), []):
+                if piece is not None and piece.polys:
+                    self.add_model(glb, lambda mode: name, pdb, piece,
+                                   lambda v: (v[0] * M_PER_LU, v[1] * M_PER_LU, v[2] * M_PER_LU), None)
             fields = dict(animated[1], **({"Weapon Object": weapon} if weapon is not None else {})) if animated else None
             held = self.held_weapon(animated[0], fields) if glb.skin and cls.rfl not in (PLAYER, AROKH) and glb.skin["extra"] else None
             if held:

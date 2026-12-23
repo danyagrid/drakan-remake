@@ -743,3 +743,23 @@ PART 10. KNOWN TRAPS (each cost a run once)
   -> its receiver acts; attach -> the object follows the holder. It also flags any scene actor that is drawn twice
   (a baked static copy at the same place) and any prop the camera looks at whose look never changes while the
   data says it should (texture frames, models swapped, visibility). An event without a measured effect is a bug.
+
+19vv. Geometry parity: what the original draws, we draw (owner, 23 Dec 2026: "some stairs are missing in the church
+     cutscene"), universal, adds to 19rr and 19tt.
+     - A missing model is not seen on a contact sheet when nothing tells the eye what should be there. Check it
+       against the data: cast a grid of camera rays every step of a scene (or along a walk), once against what the
+       engine draws and once against the original level objects placed from the level file
+       (pipeline/tools/scenecheck/origtris.py writes their triangles; scenecheck/geoparity.js casts the rays). An
+       original object hit clearly nearer than the engine's first drawn surface (> 0.3 m, on 3 or more rays) is
+       geometry we do not draw: name the object, find why (not exported, only part exported, hidden, culled).
+     - Leave out what the original never draws: detectors, sound / music / EAX zones, lights, hidden objects,
+       "Bounding Box" walls.
+     - Prove the check on a known fault before trusting a clean result (here: hiding the breakable stairs gave 16
+       rays on "Temple Stairs_R").
+     - Found with it: a breakable floor's "Model List" has one model per piece, modelled in place; only the first
+       was exported (temple stairs 1 of 7 steps, Brick Floor 12 1 of 10 bricks). Every list field is read in full.
+     - Faults of the check itself, each found and fixed before trusting it: one-sided faces counted from behind (a
+       door, a lamppost); transparent helper volumes ("Kill Box" uses the "Bounding Vertices" model); the scene's own
+       show / hide events and moving actors ignored (a generator the scene hides at 5.1 s); a scene with "next" ran
+       on into the following scene. Small decor culled by distance under the quality preset shows as a few rays:
+       run with distance culling off, or read such hits as culled, not missing.

@@ -357,7 +357,8 @@ Evidence words (the same in every project document)
 - Binary attempt [binary, negative]: the slot search found a function at 0x100ca7e0 reading slots 10-26 in order, but
   with integer and float types that do not match Rynn's fields 12-22 (all floats): another class reachable from her
   vtable. The slot offset (field index + 5, from the push clip at slot 86) is not proven for these fields; the code
-  that applies her accelerations is not yet found.
+  that applies her accelerations is not yet found. [Corrected 23 Dec, 4.12: a field's slot is its position in the
+  raw class record; classes.json leaves some fields out, so its indices are not slots.]
 - Result: keyboard and mouse use the original controls (mouse turns her; W / S forward / backward at her class
   speeds; A / D strafe; forward speed changes at Throttle Accel / Decel, sideways at Side Accel, applied linearly:
   estimate of the rule, the values are data); her Ground Strafe, Walk Strafe, Run Backwards and Turn clips play. Touch
@@ -371,6 +372,89 @@ Evidence words (the same in every project document)
 - First results: one leg stalled near a fire at (424.4, 37.3, 367.4); the fight step had picked a Wartok in the
   cellar under the floor (test fault, fixed); the route search was slowed by flooding the whole level (now limited to
   a box and stopped once the target is reached).
+
+4.8 23 Dec: music decoding, when music plays, the T-pose (00956ec)
+- Context: owner, "false musik plays at random times right now and it sounds weird, like only upper tones";
+  "geminis T-Pose bug persists still".
+- Method [measured]: decoded every DLS wave of music.rrc and compared it with an independent decoder; counted the
+  wave formats: 186 of 197 waves are Microsoft ADPCM (format 2), which our player had read as raw PCM (noise heard as
+  "upper tones"). A separate 22 kHz audio context started songs on random user clicks.
+- Found [data]: every segment repeats 32767 times, so a started song plays on; Ruined Village "Initial Music ID" is
+  song 8; scenes start songs by sequence music actions (381 at 11.52 s song 6, 390 at 4.58 s song 0); music zones
+  are class "Music Detector" (Music 1 / 2 ID, fade in / out times; Initial State 0 = enabled, as OpenDrakan documents
+  for detectors). The fade-time reading is still open (the class code has no imports and the field names no xrefs).
+- Result: MS ADPCM decoder in pipeline/exporter/music.py; one audio context with an 11,025 Hz lowpass; DLS decay
+  in dB; exclusive and group cuts as the reference synthesizer; scene music actions play.
+- T-pose: clips faded from a pose that had no live clip under it (bind pose). Fades now start only over a live clip;
+  one-shot clips clamp at their end. Check: posewatch 0 dip frames.
+
+4.9 23 Dec: the temple stairs scene, frame by frame (testing guide 19rr, 19ss)
+- Context: owner, "did you notice something wrong in the church cutscene?", "maybe like her missing the head?",
+  "while she is on the stairs, she misses her head", "a second before your screenshort". Screenshots spaced in time
+  had missed a fault that lasted under a second.
+- Method [measured]: the pause method (the scene update is held at a chosen time, the frame rendered, then the hold
+  moved on), every 1/30 s over the whole scene; per frame and per visible actor: head and chest in view, a per-
+  triangle cast to the camera over the drawn meshes (back faces skipped), parts that can be frustum-culled; contact
+  sheets of 48 frames drawn with createImageBitmap on the GPU (pipeline/tools/scenecheck/headcheck.js).
+- Found: in "Book 1B" Rynn's head was missing 2.1-3.0 s. The ray test first blamed a back face (culled, not drawn);
+  the pixels showed the real cause: three.js frustum-culled the head part by its bind-pose bounds while root motion
+  had carried the skeleton 1.5 m away.
+- Result: skinned scene actors are never frustum-culled (ScenePlayer). Check: 0 head-hidden or cullable frames over
+  591 frames.
+
+4.10 23 Dec: jumping and flying at each repeat of a walk (testing guide 19ss)
+- Context: owner, "rynn is jumping randomly and flying in the church cutscene. Update testing methods to detect
+  something like this."
+- Method [measured]: the motion check added to headcheck.js (root bone moving > 0.35 m in one step without a cut key
+  or clip start; lower foot > 0.3 m above or > 0.15 m below the ground; root > 1.5 m from its object), and a
+  real-time run of the whole temple flow with real keys (pipeline/tools/scenecheck/churchflow.js).
+- Found [data]: clip "1_4down" (4.225 s, loops, root mode "mesh" on all axes) travels 0.39 LU down; its raw track
+  ends at 4.2 s. Our exporter's loop-closing key at 4.225 s pulled the root back to its first key over one frame, so
+  at every repeat (4.23, 8.45, 12.68 s) she rose up to 1.38 m over about 4 frames, then snapped.
+- Result: a travelling root (height or distance > 0.1 LU, or heading > 30 degrees) now restarts with a cut and no
+  fly-back frame (pipeline/exporter/characters.py). Check: no flying frames left; the remaining jumps are the clip's
+  own cuts as the data says, while her head is outside the camera's view (4.0-12.8 s).
+- Also found: the keyless Rynn of "Book 1A" stood at the level's start spot; she now stands where the player is.
+
+4.11 23 Dec: one picture instead of ten, and steps that were made up (testing guide 19tt, 19uu)
+- Context: owner, "the book cutscene still shows only one picture", "detect such things yourself?", "Rynn steps use
+  Gemini AI generated sound which is wrong. You should find things like these by yourself."
+- Found [data]: the book level's scene "1_backstory" (250.5 s) shows and hides ten painting actors one after another;
+  the exporter had also baked the same ten objects into the static world, all drawn at once, so the scene's toggles
+  changed nothing visible. The same rule had left 1.2a's stomp cart and two wheels in the village as a second copy.
+- Result: objects that a played scene shows or hides are drawn only by the scene player (export_level.py,
+  scene_toggled). Check: the pictures take turns as the data says (image 1 ... image 10, measured over the scene).
+- Steps [data]: the step files are original ("Dirt Step", "Rock Step" from the sound database); the volume (0.45)
+  and random pitch (0.96-1.04) were made up. Each sound record has its own volume in hundredths of a dB ("Dirt
+  Step1" -1795); steps now play at that volume, at their own pitch. The step timing and 3D placement are still
+  open (drakan-rust documents steps as 3D world sounds; the trigger is not in the animation records).
+
+4.12 23 Dec: some stairs missing, and the stair clips (testing guide 19vv)
+- Context: owner, "some stairs are missing in the church cutscene"; "stairs behaviour doesn't match the original".
+- Method [measured]: geometry parity (pipeline/tools/scenecheck/origtris.py + geoparity.js): every step of a scene,
+  a grid of camera rays is cast against what the engine draws and against the original level objects placed from the
+  level file (one-sided faces from the front only, as the exporter winds them; double-sided polygons both ways;
+  never-drawn helpers left out; the scene's own show / hide events and moving actors respected). An original object
+  hit nearer than the engine's first drawn surface is geometry we do not draw. The check was proven on the known
+  fault before a clean result was trusted (hiding the breakable stairs: 16 rays on "Temple Stairs_R").
+- Found [data]: a breakable floor's "Model List" holds one model per piece, modelled in place; the exporter took
+  only the first (Temple Stairs_R: 1 of 7 steps; Brick Floor 12 (Break): 1 of 10 bricks).
+- Result: every piece is exported. Check: Book 1A and 1B 0 missing original objects. Open: the original breaks the
+  pieces one by one ("Pause", single and collective break sounds); ours drops the whole floor.
+- First readings that were wrong, and how they were caught: the brown surface filling the stair shaft looked like
+  missing steps; the data ray test showed no original object there (the camera, 3 cm inside the shaft wall, sees the
+  cave's ceiling layer in the original too). Hits on a lamppost and a "Kill Box" were faults of the check (back faces
+  counted; a transparent helper volume), fixed in the tool.
+- Stair clips [binary]: the slot of a class field is its position in the raw field list, which includes a field
+  that classes.json leaves out (Rynn's "Huh?", slot 105); with that, the earlier "slot = field + 5" guess is
+  replaced by the exact list. Rynn's "Stairs Up / Down" and four stair idles (slots 99-104) are read nowhere in her
+  code (0x10070000-0x1007c000, where all her ladder clips are read); the only reads of those slot numbers belong to
+  other classes (0x10119ef0 is a monster's "Into Sleep", else "Out Of Sleep" played backwards). So the original
+  never plays Rynn's stair clips: she takes stairs with her walk and run.
+- Our stairs, measured on the tavern stairs (rise 0.26-0.53 m per step): she climbs by instant lifts of 0.26-0.34 m
+  per frame (our invented 0.52 m capsule step-up) and drops 0.3 m for one frame at the top. The original stands her
+  on "Foot Sphere" 15 (radius 0.16 m, 0.914 m below her origin); how it lifts her over steps higher than that is not
+  yet found. Open.
 
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------
@@ -394,6 +478,17 @@ Each line: when, the mistake or question that taught it, the rule kept (TESTING_
   time (check that the module is imported and called, then measure its effect in the engine).
 - 23 Dec: the zone side was a guess in that code -> a convention (which side is front, which way water flows) is
   measured on known places in the level (a roof, a downhill river) before it is used everywhere.
+- 23 Dec: music played as noise and at random times -> 19oo, 19pp: every format field handled or refused, decoded
+  data checked against an independent decoder; find when and how often, not only how.
+- 23 Dec: the owner saw the headless frames, we did not -> 19nn, 19qq, 19rr: find what looks wrong yourself first;
+  every frame of a scene by script (pause method), contact sheets on the GPU, never big scenes by screenshots.
+- 23 Dec: jumping and flying at clip repeats -> 19ss: actor motion measured on every frame against cut keys.
+- 23 Dec: made-up step volume and pitch -> 19tt: every asset and every number traced to the original files.
+- 23 Dec: ten pictures drawn at once -> 19uu: every scene event must have a measured effect.
+- 23 Dec: stairs pieces missing -> 19vv: geometry parity against the original level objects, proven on a known fault
+  first; every list field read in full.
+- 23 Dec: "slot = field + 5" had been a guess -> a field's slot is its position in the raw class record; a filtered
+  list (classes.json) is never used to count slots.
 
 
 6. HOW TO CONTINUE THE SAME WAY (OPEN QUESTIONS AND HOW TO ATTACK THEM)
@@ -407,7 +502,15 @@ Each line: when, the mistake or question that taught it, the rule kept (TESTING_
 - Push Over Mode 5 direction; whether a fallen tree is walkable (needs the original running or a video).
 - Water Droplet effects (13 in Level 1: Type 0, Period 2 s, Deviation 6 s): behaviour of the falling drop.
 - Hearing through floors (4.4): the original's hearing test in the creature class (slot of "Hearing Distance").
-- Music zones' "Initial State" (all 0 in Level 1): unused until a level needs it.
+- Music zones' "Initial State" (all 0 in Level 1): 0 = enabled, as OpenDrakan documents for detectors (23 Dec).
+- Music zones' fade times (Music 1 / 2 Fade In / Out): which song fades, and when. The class code imports nothing
+  and the field names have no xrefs; lead: the slot reads of the Music Detector class (slot = raw field position).
+- Stairs: how the original lifts Rynn over steps higher than her 0.16 m foot sphere (Level 1 steps 0.26-0.53 m).
+  Leads: the reads of "Foot Sphere" (slot 26; reads at 0x100397a2, 0x1006b973-0x1006ba73, 0x1007c3a4, each still to
+  be tied to its class), and the engine's sphere-against-world code they call.
+- Footstep timing and placement: what starts a step sound (no sound data in the animation records); drakan-rust's
+  translated code around its 3D sound calls is the next targeted read.
+- Breakable floors: the order and timing of pieces ("Pause", "Single Break Sounds", "Collective Break Sound").
 - The general recipe: (1) state the question; (2) find every field that names it (classes.json, levelaudit);
   (3) count values over the whole level and over all levels; (4) test the meaning against geometry or a known
   scene; (5) if still unknown, anchor in the binary on a string the code uses, trace one class's handlers, read
