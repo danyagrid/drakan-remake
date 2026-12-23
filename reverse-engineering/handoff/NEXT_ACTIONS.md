@@ -3,8 +3,8 @@
 Steps 1-4 of the first plan are done (23 Dec 2026): tools approved and verified, both retail binaries analysed,
 `.mcp.json` written and tested. Owner review done; stage 2 under way (commit c92014f).
 
-0. Owner: MCP servers approved 23 Dec (they load in a new session). Still open: decide on committing
-   `.mcp.json` (it points at git-ignored tools).
+0. (done) Owner, 23 Dec: MCP servers approved (they load in a new session); `.mcp.json` stays out of git (in
+   `.gitignore`).
 Done 23 Dec (stage 2): message numbers (1/2/4/8), field registration (resource OBJECTS/ROC), see
    `structures/classes.md`. Remaining, in order:
 1. (done) Message numbers: list the `case` values of a few class handlers (Rynn 0x10068470, a counter, a door) and the
@@ -47,3 +47,13 @@ Done 23 Dec (stage 2, part 2): 2 (world pointer, LIKELY), 2c (LANDTYPES), and th
 
 6. Correlate with `pipeline/FORMAT_NOTES.md` and OpenDrakan's documentation (read only, GPL: never copy code) in
    `resources/` (phase 6), only after the core architecture is mapped.
+7. Extra scope (owner approved, 23 Dec 2026), after the retail work above or when the retail build runs out of
+   answers. Never mix addresses between builds (`inventory/hashes.sha256`):
+   a. Patch 1.445: extract the InstallShield payload (`.cab`) of `drakan_patch445_eng` into `pipeline/tmp/` with a
+      local, approved extractor (data only, nothing from it is run), hash the patched `Dragon.rfl` / `Drakan.exe`,
+      and diff their functions against retail (what 1.445 changed in gameplay).
+   b. AiO 2.170 binaries (community patch on 1.445, rebased): use only to confirm or date retail findings.
+   c. Editor (Oct 1999 tools: `Level Editor.exe`, `Engine.exe`, `DEM.dll`, `Control.rfl`, `Modeler.exe`): the
+      editor knows the field and resource layouts by name, so it can confirm field meanings (for example the
+      unknown second argument 1/2/3 of the field accessor) and the ROC / LANDTYPES editor colours.
+

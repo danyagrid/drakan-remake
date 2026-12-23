@@ -35,3 +35,6 @@ build/
 
 # Reference material added by the owner (third-party and original-game code): never in git
 drakan-refs/
+
+# Local Retrokit MCP launcher config (points at git-ignored tools; owner: keep out of git, 23 Dec 2026)
+.mcp.json

@@ -412,6 +412,9 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
 - Open: 4 block while unarmed (needs the original: one shared "block" clip only); 9 relativeTo keys (no Level 1
   scene uses them); 13 debug HUD speed; 18-19 Julian/Huege model distortions and Mvillager 2's leg in 964_1_2a
   (to re-check against our models); 20 frame-time spikes.
+- 23 Dec 2026 (owner): strike fixed lines in that file; remove it (after a backup) once none is open. Struck now:
+  1, 3, 5-8, 10-12, 14-17 and the weapon switch. Also open: 2 subtitles (raw keys, `Wrynn:`, trailing dots; not
+  yet checked on our source).
 
 ## Wave 6, deep-parity marathon part 7 (22 Dec 2026): scene floor at any frame rate, slope creep, wall leaks (local)
 - **Checkers made deterministic:** `stutter.js` and `baseline.js` pause the game's own loop while they drive a scene
