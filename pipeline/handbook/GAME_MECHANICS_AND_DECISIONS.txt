@@ -60,12 +60,16 @@ B6. Block. ORIGINAL [data]: "Block Damage Reduction %" 75; the block clip is pla
     guard stays up and steady; a blocked hit does a quarter of its damage; blocking holds her in place; a swing
     lowers the guard for the swing, then it comes back. A blocked hit does not push her (F3: no data gives a push).
     An unblocked hit knocks Rynn back with an engine scale of 4.2 (CombatSystem.ts; no source, to inspect).
+    UPDATE 23 Dec 2026: ORIGINAL [data]: block02 lasts 0.64 s (blade up, short hold, down). The last frame alone shows a
+    lowered blade. REMAKE: the whole clip ("parry"), waiting with the blade up while the button is held.
 B7. Attacks. ORIGINAL [data]: Rynn's class has standing ("S") full-body attacks and running / strafing ("R", "UB")
     upper-body attacks; "Re-attack Window" 0.06 s. [video]: running up, she attacks in a lunge or planted stance.
     REMAKE: a swing from standing roots her; a swing while moving plays the original upper-body clips over moving
     legs at walking pace. Each swing lasts its original clip (0.77-0.93 s). Combo damage steps 1.0 / 1.1 / 1.35
     (CombatSystem.ts COMBO_MULT, no source). Bare hands: the original gives Rynn no bare-hand attack, so the
     remake's 3 damage is an estimate below the weakest blade (5).
+    UPDATE 23 Dec 2026: standing swings are RM, RH, RM (never RL: recorded kneeling); two-handed weapons ("Weapon Type" 1)
+    use their own set th_rm, th_rh, th_ub. The blue swing disc and the white hit flash had no source and are gone.
 B8. Weapons [data]: Damage Maximum Short Sword 5, Magic Short Sword 10, Atimar Blade 5, Mace 10, Long Sword 15,
     Battle Axe 25, 2-Handed 20, Battle Hammer 30 (the placed Ruined Village hammer has 15, and keeps it). Reach from
     the "Weapon Range" index (2.2 / 2.6 / 3.0 m) and the swing cooldown from "Weapon Speed" (0.45-0.62 s in
@@ -249,3 +253,11 @@ PART I. DECISIONS LOG (date, decision, by whom, reason)
 22 Dec  A loaded save is the checkpoint.                                       Claude (remake decision)
 22 Dec  No pickups through walls or unbroken barrels.                          Claude, from data
 22 Dec  One testing guide; handbook txt files; code documentation planned.     owner
+
+OWNER'S DESIGN DECISIONS OF 23 DEC 2026 (they differ from the original on purpose)
+- Health sphere in the top left corner. Movement on WASD (already so); other keys more modern: which ones is not decided.
+- The inventory opens without Rynn turning to the player. Instead she reaches into her pocket with her right hand (clip
+  "pocket", engine/src/render/pocketClip.ts; nothing plays it until the inventory exists). Weapon changing stays original.
+- The inventory holds everything, sorted by category, without category titles. The owner draws its pictures and the touch
+  buttons (art_kit/FORMAT.txt, on the owner's PC only). Look, key and a drawn weapon: to be discussed. Do not improvise.
+- Steps sound when a foot lands, at the recorded pitch.

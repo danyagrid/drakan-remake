@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SeamSmoother } from './SeamSmoother';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { IAssetProvider } from '../assets/IAssetProvider';
 import type { CutsceneKeyframe } from '../core/types';
@@ -135,6 +136,8 @@ interface LiveActor {
   standFoot: number;
   lift: number;
   liftSet: boolean;
+  /** Glides over pose jumps in the middle of a shot. */
+  seams?: SeamSmoother;
   /** Horizontal speed the keys move the actor at right now (m/s; 0 between cut keys). */
   keySpeed?: number;
 }
@@ -257,13 +260,19 @@ export class ScenePlayer {
     this.scene.add(this.group);
   }
 
-  update(t: number, dt: number): void {
+  /** `sinceCut`: seconds since the camera last cut (a pose may switch at once there). */
+  update(t: number, dt: number, sinceCut = 0): void {
     while (this.nextSound < this.sounds.length && this.sounds[this.nextSound].at <= t) {
       const s = this.sounds[this.nextSound++];
       this.stops.push(this.playVoice(s.file, s.volume));
     }
     for (const a of this.actors) {
+      a.seams?.restore();
       this.updateActor(a, t, dt);
+      if (!a.root || !a.mixer) continue;
+      a.seams ??= new SeamSmoother(a.root);
+      const key = a.data.keys?.[a.keyIndex];
+      a.seams.apply(dt, a.root.visible, key?.curve === 'cut' ? Math.min(sinceCut, t - key.time) : sinceCut, a.actions);
     }
   }
 
@@ -733,6 +742,7 @@ export class ScenePlayer {
   }
 
   dispose(): void {
+    for (const a of this.actors) a.seams?.restore();
     if (this.data && this.sendMessage) {
       for (const m of ScenePlayer.pendingMessages(this.data, this.sent)) this.sendMessage(m.object, m.message);
     }

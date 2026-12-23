@@ -8,6 +8,8 @@
 //       missing:     clear line within 1.4 m and no prompt at all (another object's prompt does not count);
 //       unusable:    a pickup with no prompt from any spot 0.6-1 m away;
 //       enclosed:    pickups inside an unbroken barrel or jug (no prompt until it is broken; not scanned).
+//   __leverSides()                    -> per lever: spots where it can be used although she would have to walk a long way
+//     round to stand at it (another room, floor or side of a gate). Gates and doors count as they are now.
 //   __popinScan({ maxDist })          -> returns the list (also window.__popinOut)
 //     Every creature trigger and each dormant enemy it wakes: a clear line from eye height in the trigger to the
 //     enemy's chest means it appears in plain sight of someone standing there.
@@ -91,6 +93,56 @@
       if (o.kind === 'pickup' && !closeOk) out.unusable.push(o.id);
     }
     window.__reachDone = true;
+    return out;
+  };
+
+  // The game's own rule (older builds have only the general one).
+  const usableFrom = (p, root) => { const IS = window.__engine.interactableSystem; return IS.canReachLever ? IS.canReachLever(p, root) : IS.canReach(p, root, false); };
+
+  window.__leverSides = () => {
+    const e = window.__engine, IS = e.interactableSystem, cw = e.collisionWorld, V = e._playerPos.constructor;
+    const hit = { hit: false, distance: 0, point: new V(), normal: new V() }, S = 0.25, N = 22;
+    const ray = (o, d, len) => { cw.raycast(o, d, len, hit); return hit.hit; };
+    const out = {};
+    for (const l of IS.levers) {
+      const c = l.root.getWorldPosition(new V()), nodes = new Map(), key = (i, j, k) => `${i},${j},${k}`;
+      for (let i = -N; i <= N; i++) for (let j = -N; j <= N; j++) {
+        let top = c.y + 3.6, k = 0; // every floor from 2.6 m above to 3 m below the lever
+        while (top > c.y - 3 && k < 6) {
+          if (!ray(new V(c.x + i * S, top, c.z + j * S), new V(0, -1, 0), top - c.y + 3)) break;
+          const y = hit.point.y;
+          if (hit.normal.y > 0.6 && !ray(new V(c.x + i * S, y + 0.1, c.z + j * S), new V(0, 1, 0), 1.5)) nodes.set(key(i, j, k), { i, j, k, y, walk: Infinity });
+          top = y - 0.05; k += 1;
+        }
+      }
+      const at = (n, h) => new V(c.x + n.i * S, n.y + h, c.z + n.j * S);
+      const open = (a, b) => {
+        if (Math.abs(a.y - b.y) > 0.5) return false;
+        return [0.6, 1.2].every((h) => { const p = at(a, h), d = at(b, h).sub(p), len = d.length(); return !ray(p, d.divideScalar(len), len); });
+      };
+      // Walking distance from the lever itself (spots within 0.8 m with a clear line at chest height).
+      const queue = [];
+      for (const n of nodes.values()) {
+        const d = Math.hypot(n.i, n.j) * S;
+        if (d < 0.8 && d > 0.2 && Math.abs(n.y - c.y) < 0.6 && IS.canReach(at(n, 0), l.root, false)) { n.walk = d; queue.push(n); }
+      }
+      while (queue.length) {
+        queue.sort((a, b) => a.walk - b.walk);
+        const n = queue.shift();
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) for (let k = 0; k < 6; k++) {
+          const m = nodes.get(key(n.i + di, n.j + dj, k)), w = n.walk + Math.hypot(di, dj) * S;
+          if (m && w < m.walk - 1e-6 && open(n, m)) { m.walk = w; queue.push(m); }
+        }
+      }
+      const wrong = []; let usable = 0;
+      for (const n of nodes.values()) {
+        const d = Math.hypot(n.i, n.j) * S;
+        if (d < 0.3 || d > 2.65 || Math.abs(n.y - c.y) > 2.4 || !(IS.canReachLever ? IS.canReachLever(at(n, 0), l.root) : IS.canReach(at(n, 0), l.root, false))) continue;
+        usable += 1;
+        if (n.walk > d + 2) wrong.push({ x: +(c.x + n.i * S).toFixed(2), y: +n.y.toFixed(2), z: +(c.z + n.j * S).toFixed(2), away: +d.toFixed(2), up: +(n.y - c.y).toFixed(2), walk: Number.isFinite(n.walk) ? +n.walk.toFixed(1) : 'no way' });
+      }
+      out[l.id] = { usable, wrongSide: wrong.length, examples: wrong.filter((_, q) => q % Math.max(1, Math.floor(wrong.length / 5)) === 0).slice(0, 5) };
+    }
     return out;
   };
 

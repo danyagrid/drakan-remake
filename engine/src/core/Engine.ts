@@ -35,6 +35,7 @@ import type { RaycastHit, SpawnTransform } from './types';
 import { EventBus } from './EventBus';
 import { LevelLogicSystem, type LogicState } from '../world/LevelLogicSystem';
 import { FixedLoop } from './FixedLoop';
+import { StepSmoother } from './StepSmoother';
 import { createAtmospherePlayer, type AtmospherePlayerHandle } from '../audio/AtmospherePlayer';
 import { createMusicPlayer, type MusicPlayerHandle } from '../audio/MusicPlayer';
 import { InputManager } from './InputManager';
@@ -195,6 +196,7 @@ export class Engine {
   private readonly menu: MainMenu;
   private touch: TouchControls | null = null;
   private readonly loop: FixedLoop;
+  private readonly stepSmoother = new StepSmoother();
 
   private activeBalance: BalanceData = DEFAULT_BALANCE;
   private activeLevelId = '';
@@ -510,6 +512,8 @@ export class Engine {
         swooshes[id] = list;
       }
     }
+    this.combatSystem.setTwoHanded(new Set(Object.entries(classes)
+      .filter(([, cls]) => (cls.fields as Record<string, unknown>)['Weapon Type'] === 1).map(([id]) => id)));
     this.combatSystem.setOriginalSounds(files(classes.rynn?.fields['Attack Grunts']), swooshes);
     this.levelLogic.setClasses(classes as Record<string, { fields?: Record<string, unknown> }>);
     for (const [id, cls] of Object.entries(classes)) {
@@ -968,7 +972,6 @@ export class Engine {
     this.screenFader.dispose();
     this.keyLegend.dispose();
     this.questTracker.dispose();
-    this.combatSystem.dispose();
     this.interactableSystem.dispose();
     this.enemyManager.dispose();
     this.controlModes.dispose();
@@ -1364,6 +1367,8 @@ export class Engine {
       this.cutscenePlayer.skip(); // dev cheat
     }
     this.elapsedSec += dt;
+    this.stepSmoother.track(this.worldManager.getSpawnedEntities());
+    this.stepSmoother.beginStep();
     {
       // Level machinery runs during scenes too (the temple floor opens while the book scene plays).
       const onFoot = this.controlModes.isEnabled() && this.controlModes.getActiveModeId() === 'on_foot' && !this.combatSystem.isDead();
@@ -1615,6 +1620,7 @@ export class Engine {
 
   private render(alpha: number, frameDt: number): void {
     if (!this.loop.isPaused()) {
+      this.stepSmoother.apply(alpha);
       this.flightMode.updateAlways(frameDt);
       this.screenFader.update(frameDt);
       this.animationSystem.update(frameDt);

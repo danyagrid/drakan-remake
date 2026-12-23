@@ -54,12 +54,6 @@ function readEvents(raw: unknown): Map<number, PathEvent> | null {
   return out.size > 0 ? out : null;
 }
 
-interface MaterialFlashEntry {
-  material: THREE.MeshStandardMaterial;
-  baseHex: number;
-  baseIntensity: number;
-}
-
 interface EnemyInternal extends EnemyActor {
   /** Ducking (class "Defense %", "Defense Speed", "Defense Attack %", "Defend Radius"); 0 chance: never ducks. */
   defenseChance: number;
@@ -127,11 +121,9 @@ interface EnemyInternal extends EnemyActor {
   /** What it leaves when it dies ("Death Items Discarded"), taken once by takeDrops. */
   drops: unknown[];
   attackDidStrike: boolean;
-  hitFlashTimer: number;
 
   hpBarGroup: THREE.Group;
   hpBarFill: THREE.Mesh;
-  flashEntries: MaterialFlashEntry[];
 }
 
 interface EnemyArchetypeDefaults {
@@ -557,22 +549,6 @@ export class EnemyManager {
       hpBarGroup.add(bgMesh, fillMesh);
       spawned.root.add(hpBarGroup);
 
-      const flashEntries: MaterialFlashEntry[] = [];
-      spawned.bodyPivot.traverse((child) => {
-        const mesh = child as THREE.Mesh;
-        if (!mesh.isMesh) {
-          return;
-        }
-        const mat = mesh.material;
-        if (mat instanceof THREE.MeshStandardMaterial) {
-          flashEntries.push({
-            material: mat,
-            baseHex: mat.emissive.getHex(),
-            baseIntensity: mat.emissiveIntensity,
-          });
-        }
-      });
-
       this.animationSystem.registerActor(
         def.id,
         spawned.root,
@@ -649,11 +625,9 @@ export class EnemyManager {
         fleeBelowHp: typeof def.params.fleeBelowHp === 'number' ? def.params.fleeBelowHp : 0,
         drops: Array.isArray(def.params.drops) ? [...(def.params.drops as unknown[])] : [],
         attackDidStrike: false,
-        hitFlashTimer: 0,
 
         hpBarGroup,
         hpBarFill: fillMesh,
-        flashEntries,
       };
 
       this.enemies.push(enemy);
@@ -720,13 +694,6 @@ export class EnemyManager {
     // The original shows nothing over enemies: the floating bars stay off (HP is kept for a HUD target bar).
     enemy.hpBarGroup.visible = SHOW_FLOATING_HP_BARS && enemy.hp > 0;
 
-    enemy.hitFlashTimer = 0.16;
-    for (let i = 0; i < enemy.flashEntries.length; i += 1) {
-      const f = enemy.flashEntries[i];
-      f.material.emissive.setHex(0xffffff);
-      f.material.emissiveIntensity = 0.65;
-    }
-
     const kLen = Math.hypot(knockDirX, knockDirZ);
     const kx = kLen > 1e-4 ? knockDirX / kLen : 0;
     const kz = kLen > 1e-4 ? knockDirZ / kLen : 0;
@@ -778,18 +745,6 @@ export class EnemyManager {
     this.lastPlayerPos.copy(playerPos);
     for (let i = 0; i < count; i += 1) {
       const enemy = this.enemies[i];
-
-      if (enemy.hitFlashTimer > 0) {
-        enemy.hitFlashTimer -= dt;
-        if (enemy.hitFlashTimer <= 0) {
-          enemy.hitFlashTimer = 0;
-          for (let f = 0; f < enemy.flashEntries.length; f += 1) {
-            const entry = enemy.flashEntries[f];
-            entry.material.emissive.setHex(entry.baseHex);
-            entry.material.emissiveIntensity = entry.baseIntensity;
-          }
-        }
-      }
 
       if (enemy.hpBarGroup.visible) {
         enemy.hpBarGroup.rotation.y =
@@ -1075,11 +1030,6 @@ export class EnemyManager {
       const enemy = this.enemies[i];
       this.animationSystem.unregisterActor(enemy.id);
       enemy.root.remove(enemy.hpBarGroup);
-      for (let f = 0; f < enemy.flashEntries.length; f += 1) {
-        const entry = enemy.flashEntries[f];
-        entry.material.emissive.setHex(entry.baseHex);
-        entry.material.emissiveIntensity = entry.baseIntensity;
-      }
     }
     this.enemies.length = 0;
     this.enemiesById.clear();

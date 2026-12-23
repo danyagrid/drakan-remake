@@ -150,20 +150,24 @@ body.retro .hud-target-trail {
 
 /* --- health: Rynn's red orb held by the gold claw ------------------------------------------- */
 
+body.retro #hud-root {
+  --under-orb: 184px;
+}
+
 body.retro .hud-status-cluster {
-  left: 6px;
-  bottom: 6px;
-  align-items: center;
-  gap: 0;
+  left: 14px;
+  bottom: 14px;
 }
 
 body.retro .hud-gear-panel {
-  margin-left: -14px;
   min-width: 162px;
   max-width: 204px;
 }
 
 body.retro .hud-health-orb {
+  top: 4px;
+  left: 4px;
+  transform-origin: top left;
   width: 192px;
   height: 182px;
   border: 0;
@@ -290,6 +294,14 @@ body.retro .arokh-hud .fire s {
 }
 
 @media (max-width: 1080px) {
+  body.retro #hud-root {
+    --under-orb: 146px;
+  }
+
+  body.retro .hud-health-orb {
+    transform: scale(0.78);
+  }
+
   body.retro .hud-status-cluster {
     transform: scale(0.78);
     transform-origin: bottom left;
@@ -297,6 +309,14 @@ body.retro .arokh-hud .fire s {
 }
 
 @media (max-width: 640px) {
+  body.retro #hud-root {
+    --under-orb: 108px;
+  }
+
+  body.retro .hud-health-orb {
+    transform: scale(0.56);
+  }
+
   body.retro .hud-status-cluster {
     transform: scale(0.56);
     transform-origin: bottom left;
@@ -304,10 +324,16 @@ body.retro .arokh-hud .fire s {
 }
 
 /* Keep touch layout dominant even though retro.css loads after touch.css. */
-.touch body.retro .hud-status-cluster {
+.touch body.retro .hud-health-orb {
   top: calc(env(safe-area-inset-top) + 6px);
-  bottom: auto;
   left: calc(env(safe-area-inset-left) + 8px);
+  transform: scale(0.54);
+}
+
+.touch body.retro .hud-status-cluster {
+  top: calc(env(safe-area-inset-top) + 34px);
+  bottom: auto;
+  left: calc(env(safe-area-inset-left) + 104px);
   transform: scale(0.54);
   transform-origin: top left;
 }

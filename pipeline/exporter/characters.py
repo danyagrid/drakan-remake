@@ -47,7 +47,11 @@ PLAYER_CLIPS.update({  # later additions; names again avoid the engine's keyword
     "backpedal_1h": "Run Backwards One Handed",
     # Swings from a run or strafe: the original's upper-body clips, played over the legs' run (Wave 6, A11).
     "ub_swing_1": "OneHand UB1", "ub_swing_2": "OneHand UB2", "ub_swing_3": "OneHand UB3",
-    "ub_side_swing_l": "Strafe Attack L UB", "ub_side_swing_r": "Strafe Attack R UB"})
+    "ub_side_swing_l": "Strafe Attack L UB", "ub_side_swing_r": "Strafe Attack R UB",
+    # Two-handed weapons ("Weapon Type" 1) have swings of their own; the engine asks for them by name.
+    "th_rm": "TwoHand RM1", "th_rh": "TwoHand RH", "th_rl": "TwoHand RL", "th_ub": "TwoHand UB1",
+    # The whole block: blade up, a short hold, down again. "block" is only its last frame (blade already down).
+    "parry": "Block"})
 DRAGON_CLIPS = {
     "idle": "Ready", "walk": "Walk", "run": "Run", "walk_back": "Walk Backward", "strafe_l": "Ground Strafe L",
     "strafe_r": "Ground Strafe R", "fly": "Fly", "fly_to_hover": "Fly-->Hover", "hover": "Hover", "hover_back": "Hover Backwards",

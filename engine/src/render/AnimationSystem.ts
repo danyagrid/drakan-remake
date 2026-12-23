@@ -30,6 +30,41 @@ interface SubtreeBoneInfo {
   sig: string;
 }
 
+/**
+ * Every change of clip continues from the pose on the screen: the difference between that pose and the new clip's is
+ * kept per bone and fades to nothing. The clips themselves switch at once, so a change in the middle of a change, or a
+ * clip starting over (hit after hit), never jumps; cross-fading by weights did (up to 142 degrees in one frame,
+ * pipeline/tools/scenecheck/posejumps.js). Seven numbers per bone: position, rotation.
+ */
+interface PoseBlend {
+  bones: THREE.Object3D[];
+  shown: Float32Array;
+  raw: Float32Array; // the clips' own pose, which the mixer must find again before its next update
+  offset: Float32Array;
+  rawSaved: boolean; // the bones hold a blended pose, `raw` the clips' own
+  pending: boolean; // a clip changed: work out the offset at the next update
+  elapsed: number;
+  seconds: number; // 0: no blend running
+}
+
+function readPose(bones: readonly THREE.Object3D[], out: Float32Array): void {
+  for (let i = 0, k = 0; i < bones.length; i += 1, k += 7) {
+    bones[i].position.toArray(out, k);
+    bones[i].quaternion.toArray(out, k + 3);
+  }
+}
+
+function writePose(bones: readonly THREE.Object3D[], from: Float32Array): void {
+  for (let i = 0, k = 0; i < bones.length; i += 1, k += 7) {
+    bones[i].position.fromArray(from, k);
+    bones[i].quaternion.fromArray(from, k + 3);
+  }
+}
+
+const _bq = new THREE.Quaternion();
+const _bq2 = new THREE.Quaternion();
+const _identity = new THREE.Quaternion();
+
 interface ActorAnimEntry {
   id: string;
   root: THREE.Object3D;
@@ -44,13 +79,8 @@ interface ActorAnimEntry {
   upperBodyAction: THREE.AnimationAction | null;
   upperBodyElapsed: number;
   upperBodyDuration: number;
-  upperBodyBlendIn: number;
-  upperBodyBlendOut: number;
-  upperBodyCrossfadingIn: boolean;
-  outgoingUpperAction: THREE.AnimationAction | null;
-  outgoingUpperStartWeight: number;
-  outgoingUpperElapsed: number;
-  outgoingUpperDuration: number;
+  blend: PoseBlend | null;
+  idleFor: number;
   rig: ProceduralRigParts | null;
 
   baseBodyX: number;
@@ -72,7 +102,11 @@ interface ActorAnimEntry {
   locomotion: LocomotionAnimState;
   speedNorm: number;
   guarding: boolean;
+  /** The block clip is a whole parry (blade up, down again): it waits with the blade up while the block is held. */
+  parry: boolean;
+  guardAgain: boolean; // raised again while the blade was still going down: the clip starts over
   action: ActionAnimState | null;
+  actionClip: THREE.AnimationAction | null; // a clip of its own instead of the one mapped to the action
   actionElapsed: number;
   actionDuration: number;
   phase: number;
@@ -82,22 +116,18 @@ interface ActorAnimEntry {
 const UPPER_BODY_DEFAULT_JOINT = 'j_01_upperbody';
 // Matches ScenePlayer OVERLAY_WEIGHT: Three.js averages simultaneous weights, so 40 gives ~97.6% dominance.
 const UPPER_BODY_PEAK_WEIGHT = 40;
-const UPPER_BODY_BLEND_IN = 0.06;
-const UPPER_BODY_BLEND_OUT = 0.1;
+const UPPER_BODY_BLEND_IN = 0.09;
+const UPPER_BODY_BLEND_OUT = 0.16;
+const ONE_SHOT_BLEND = 0.1;
+const LOCOMOTION_BLEND = 0.2;
+/** Rynn's whole block clip (block02, 0.64 s) and the part of it at which the blade is up in front of her. */
+const PARRY_CLIP = 'parry';
+const PARRY_HOLD = 0.5;
+/** Standing still for less than this between two moves (combo swings, an enemy between steps) does not show. */
+const IDLE_DELAY = 0.06;
 
 // Leak-free cache of filtered upper-body AnimationClip copies keyed by source clip -> `${rootJoint}\0${boneSig}`.
 const filteredClipCache = new WeakMap<THREE.AnimationClip, Map<string, THREE.AnimationClip | null>>();
-
-function shareToOverlayWeight(share: number): number {
-  if (share <= 0) {
-    return 0;
-  }
-  if (share >= 1) {
-    return UPPER_BODY_PEAK_WEIGHT;
-  }
-  const raw = share / (1 - share);
-  return raw < UPPER_BODY_PEAK_WEIGHT ? raw : UPPER_BODY_PEAK_WEIGHT;
-}
 
 const ONE_SHOT_STATES = new Set<AnimState>([
   'attack_1',
@@ -229,13 +259,8 @@ export class AnimationSystem {
       upperBodyAction: null,
       upperBodyElapsed: 0,
       upperBodyDuration: 0,
-      upperBodyBlendIn: 0,
-      upperBodyBlendOut: 0,
-      upperBodyCrossfadingIn: false,
-      outgoingUpperAction: null,
-      outgoingUpperStartWeight: 0,
-      outgoingUpperElapsed: 0,
-      outgoingUpperDuration: 0,
+      blend: null,
+      idleFor: 0,
       rig: rig ?? null,
 
       baseBodyX: body.position.x,
@@ -257,12 +282,24 @@ export class AnimationSystem {
       locomotion: 'idle',
       speedNorm: 0,
       guarding: false,
+      parry: false,
+      guardAgain: false,
       action: null,
+      actionClip: null,
       actionElapsed: 0,
       actionDuration: 0.4,
       phase: 0,
       dead: false,
     };
+
+    const parry = rawClips.get(PARRY_CLIP);
+    if (mixer && parry) {
+      const action = mixer.clipAction(parry);
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = true;
+      clipActions.block = action;
+      entry.parry = true;
+    }
 
     this.actors.set(id, entry);
     this.actorList.push(entry);
@@ -282,7 +319,8 @@ export class AnimationSystem {
     if (idx >= 0) {
       this.actorList.splice(idx, 1);
     }
-    this.clearUpperBodyImmediate(entry);
+    this.clearUpperBody(entry);
+    this.endBlend(entry);
     entry.upperBodyActions.clear();
     entry.subtreeBoneNames.clear();
     entry.rawClips.clear();
@@ -307,6 +345,7 @@ export class AnimationSystem {
     if (!entry || entry.dead) {
       return;
     }
+    if (guarding && !entry.guarding && entry.activeClipState === 'block') entry.guardAgain = true;
     entry.guarding = guarding;
   }
 
@@ -322,7 +361,8 @@ export class AnimationSystem {
     return this.resolveSourceClip(entry, state)?.duration ?? null;
   }
 
-  playAction(id: string, action: ActionAnimState, durationSec = 0.4): void {
+  /** `clip`: the clip to show, when it is not the one mapped to the action (a two-handed weapon's swing). */
+  playAction(id: string, action: ActionAnimState, durationSec = 0.4, clip?: string): void {
     const entry = this.actors.get(id);
     if (!entry) {
       return;
@@ -332,9 +372,16 @@ export class AnimationSystem {
     }
 
     // Full-body priority actions (death, dodge, hit, lunge, land, standing attacks) cancel any upper-body overlay.
-    this.clearUpperBodyImmediate(entry);
+    this.clearUpperBody(entry);
 
     entry.action = action;
+    entry.actionClip = null;
+    const named = clip && entry.mixer ? this.resolveSourceClip(entry, clip) : null;
+    if (named && entry.mixer) {
+      entry.actionClip = entry.mixer.clipAction(named);
+      entry.actionClip.setLoop(THREE.LoopOnce, 1);
+      entry.actionClip.clampWhenFinished = true;
+    }
     entry.actionElapsed = 0;
     entry.actionDuration = Math.max(0.05, durationSec);
     if (action === 'death') {
@@ -377,73 +424,33 @@ export class AnimationSystem {
     const reqDur = Math.max(0.05, seconds);
     const timeScale = clipDur > reqDur ? Math.min(2.5, clipDur / reqDur) : 1;
     const totalDuration = Math.min(reqDur, clipDur / timeScale);
-    const blendIn = Math.min(UPPER_BODY_BLEND_IN, totalDuration * 0.25);
-    const blendOut = Math.min(UPPER_BODY_BLEND_OUT, totalDuration * 0.3);
 
-    // Stop any previously fading outgoing overlay first so weights never stack across rapid swings.
-    if (entry.outgoingUpperAction) {
-      entry.outgoingUpperAction.stopFading();
-      entry.outgoingUpperAction.stop();
-      entry.outgoingUpperAction.setEffectiveWeight(0);
-      entry.outgoingUpperAction = null;
-    }
 
-    if (entry.upperBodyAction && entry.upperBodyAction !== nextAction) {
-      if (entry.upperBodyAction.isRunning()) {
-        entry.outgoingUpperAction = entry.upperBodyAction;
-        entry.outgoingUpperStartWeight = entry.upperBodyAction.getEffectiveWeight();
-        entry.outgoingUpperElapsed = 0;
-        entry.outgoingUpperDuration = Math.max(0.02, blendIn);
-        entry.upperBodyCrossfadingIn = true;
-      } else {
-        entry.upperBodyAction.stopFading();
+    this.changeClips(entry, UPPER_BODY_BLEND_IN, () => {
+      if (entry.upperBodyAction && entry.upperBodyAction !== nextAction) {
         entry.upperBodyAction.stop();
-        entry.upperBodyAction.setEffectiveWeight(0);
-        entry.upperBodyCrossfadingIn = false;
       }
-    } else {
-      entry.upperBodyCrossfadingIn = false;
-    }
-
-    nextAction.stopFading();
-    nextAction.reset();
-    nextAction.setLoop(THREE.LoopOnce, 1);
-    nextAction.clampWhenFinished = true;
-    nextAction.timeScale = timeScale;
-    nextAction.setEffectiveWeight(blendIn > 0 ? 0 : UPPER_BODY_PEAK_WEIGHT);
-    nextAction.play();
+      nextAction.reset();
+      nextAction.setLoop(THREE.LoopOnce, 1);
+      nextAction.clampWhenFinished = true;
+      nextAction.timeScale = timeScale;
+      nextAction.setEffectiveWeight(UPPER_BODY_PEAK_WEIGHT);
+      nextAction.play();
+    });
 
     entry.upperBodyAction = nextAction;
     entry.upperBodyElapsed = 0;
     entry.upperBodyDuration = totalDuration;
-    entry.upperBodyBlendIn = blendIn;
-    entry.upperBodyBlendOut = blendOut;
   }
-
-  /** Cancels any active upper-body overlay immediately (default) or fades it out over `fadeOutSec`. */
+  /** Ends any active upper-body overlay; the arms move on to the other clips' pose (over `fadeOutSec`, if given). */
   stopUpperBody(entityId: string, fadeOutSec = 0): void {
     const entry = this.actors.get(entityId);
     if (!entry) {
       return;
     }
 
-    if (fadeOutSec > 0 && entry.upperBodyAction && entry.upperBodyAction.isRunning()) {
-      if (entry.outgoingUpperAction) {
-        entry.outgoingUpperAction.stopFading();
-        entry.outgoingUpperAction.stop();
-        entry.outgoingUpperAction.setEffectiveWeight(0);
-        entry.outgoingUpperAction = null;
-      }
-      entry.upperBodyDuration = entry.upperBodyElapsed + fadeOutSec;
-      entry.upperBodyBlendOut = fadeOutSec;
-      entry.upperBodyBlendIn = 0;
-      entry.upperBodyCrossfadingIn = false;
-      return;
-    }
-
-    this.clearUpperBodyImmediate(entry);
+    this.clearUpperBody(entry, fadeOutSec > 0 ? fadeOutSec : UPPER_BODY_BLEND_OUT);
   }
-
   /** Show an actor already dead: the death clip on its last frame, without playing it (corpses placed by the level). */
   poseDead(id: string): void {
     const entry = this.actors.get(id);
@@ -453,8 +460,7 @@ export class AnimationSystem {
     this.playAction(id, 'death', 0.05);
     const action = entry.activeMixerAction;
     if (entry.mixer && action) {
-      action.stopFading();
-      action.setEffectiveWeight(1);
+      this.endBlend(entry);
       for (const other of Object.values(entry.clipActions)) {
         if (other && other !== action) {
           other.stop();
@@ -470,6 +476,7 @@ export class AnimationSystem {
     for (let i = 0; i < count; i += 1) {
       const entry = this.actorList[i];
       if (!entry.root.visible) {
+        this.endBlend(entry); // nobody saw the old pose
         continue;
       }
 
@@ -481,16 +488,29 @@ export class AnimationSystem {
         }
       }
 
-      const effectiveState: AnimState = entry.action
+      let effectiveState: AnimState = entry.action
         ? entry.action
         : entry.guarding
           ? 'block'
-          : entry.locomotion;
+          : this.isLoweringGuard(entry)
+            ? 'block'
+            : entry.locomotion;
+      if (effectiveState === 'idle' && entry.activeClipState !== null && entry.activeClipState !== 'idle') {
+        entry.idleFor += dt;
+        if (entry.idleFor < IDLE_DELAY) effectiveState = entry.activeClipState;
+      } else {
+        entry.idleFor = 0;
+      }
 
       if (entry.mixer) {
-        this.syncMixerClip(entry, effectiveState, false);
+        this.syncMixerClip(entry, effectiveState, effectiveState === 'block' && entry.guardAgain);
+        entry.guardAgain = false;
+        if (effectiveState === 'block' && entry.parry && entry.activeMixerAction) {
+          const block = entry.activeMixerAction;
+          block.timeScale = entry.guarding && block.time >= block.getClip().duration * PARRY_HOLD ? 0 : 1;
+        }
         this.updateUpperBody(entry, dt);
-        entry.mixer.update(dt);
+        this.updateMixer(entry, dt);
         continue;
       }
 
@@ -500,10 +520,17 @@ export class AnimationSystem {
     }
   }
 
+  /** The block was let go while she stands: the blade goes down as recorded. Any move or action ends it. */
+  private isLoweringGuard(entry: ActorAnimEntry): boolean {
+    const block = entry.activeMixerAction;
+    return entry.parry && !entry.dead && entry.activeClipState === 'block' && entry.locomotion === 'idle' &&
+      block !== null && block.time < block.getClip().duration - 0.01;
+  }
+
   clear(): void {
     for (let i = 0; i < this.actorList.length; i += 1) {
       const entry = this.actorList[i];
-      this.clearUpperBodyImmediate(entry);
+      this.clearUpperBody(entry);
       entry.upperBodyActions.clear();
       entry.subtreeBoneNames.clear();
       entry.rawClips.clear();
@@ -521,29 +548,85 @@ export class AnimationSystem {
     this.clear();
   }
 
-  private clearUpperBodyImmediate(entry: ActorAnimEntry): void {
-    if (entry.upperBodyAction) {
-      entry.upperBodyAction.stopFading();
-      entry.upperBodyAction.stop();
-      entry.upperBodyAction.setEffectiveWeight(0);
+  private clearUpperBody(entry: ActorAnimEntry, blendSec = UPPER_BODY_BLEND_OUT): void {
+    const action = entry.upperBodyAction;
+    if (action) {
+      this.changeClips(entry, blendSec, () => action.stop());
       entry.upperBodyAction = null;
-    }
-    if (entry.outgoingUpperAction) {
-      entry.outgoingUpperAction.stopFading();
-      entry.outgoingUpperAction.stop();
-      entry.outgoingUpperAction.setEffectiveWeight(0);
-      entry.outgoingUpperAction = null;
     }
     entry.upperBodyElapsed = 0;
     entry.upperBodyDuration = 0;
-    entry.upperBodyBlendIn = 0;
-    entry.upperBodyBlendOut = 0;
-    entry.upperBodyCrossfadingIn = false;
-    entry.outgoingUpperStartWeight = 0;
-    entry.outgoingUpperElapsed = 0;
-    entry.outgoingUpperDuration = 0;
   }
 
+  /** Runs `change` (starting and stopping clips) so that the shown pose moves on smoothly from where it is. */
+  private changeClips(entry: ActorAnimEntry, blendSec: number, change: () => void): void {
+    if (!entry.mixer || !entry.activeMixerAction) {
+      change(); // the first clip: nothing shown yet
+      return;
+    }
+    if (!entry.blend) {
+      const bones: THREE.Object3D[] = [];
+      entry.root.traverse((o) => { if ((o as THREE.Bone).isBone) bones.push(o); });
+      const size = bones.length * 7;
+      entry.blend = {
+        bones, shown: new Float32Array(size), raw: new Float32Array(size), offset: new Float32Array(size),
+        rawSaved: false, pending: false, elapsed: 0, seconds: 0,
+      };
+    }
+    const b = entry.blend;
+    readPose(b.bones, b.shown);
+    if (b.rawSaved) writePose(b.bones, b.raw); // stopping a clip lets three.js put bones back: on the clips' own pose
+    change();
+    readPose(b.bones, b.raw);
+    writePose(b.bones, b.shown);
+    b.rawSaved = true;
+    b.seconds = b.pending ? Math.max(b.seconds, blendSec) : blendSec;
+    b.pending = true;
+  }
+
+  private endBlend(entry: ActorAnimEntry): void {
+    const b = entry.blend;
+    if (!b) return;
+    if (b.rawSaved) writePose(b.bones, b.raw);
+    b.rawSaved = false;
+    b.pending = false;
+    b.seconds = 0;
+  }
+
+  /** The clips' pose for this frame, plus what is left of the difference to the pose before the last change. */
+  private updateMixer(entry: ActorAnimEntry, dt: number): void {
+    const b = entry.blend;
+    if (b?.rawSaved) {
+      writePose(b.bones, b.raw);
+      b.rawSaved = false;
+    }
+    entry.mixer?.update(dt);
+    if (!b || b.seconds <= 0) return;
+
+    const { bones, raw, offset, shown } = b;
+    readPose(bones, raw);
+    if (b.pending) {
+      b.pending = false;
+      b.elapsed = 0;
+      for (let k = 0; k < raw.length; k += 7) {
+        for (let a = 0; a < 3; a += 1) offset[k + a] = shown[k + a] - raw[k + a];
+        _bq.fromArray(shown, k + 3).multiply(_bq2.fromArray(raw, k + 3).invert()).toArray(offset, k + 3);
+      }
+    }
+    b.elapsed += dt;
+    const u = b.elapsed / b.seconds;
+    if (u >= 1) {
+      b.seconds = 0;
+      return;
+    }
+    const left = 1 - u * u * (3 - 2 * u);
+    for (let i = 0, k = 0; i < bones.length; i += 1, k += 7) {
+      const p = bones[i].position;
+      p.set(p.x + offset[k] * left, p.y + offset[k + 1] * left, p.z + offset[k + 2] * left);
+      bones[i].quaternion.premultiply(_bq.slerpQuaternions(_identity, _bq2.fromArray(offset, k + 3), left));
+    }
+    b.rawSaved = true;
+  }
   private resolveSourceClip(entry: ActorAnimEntry, clipName: string): THREE.AnimationClip | null {
     const exact = entry.rawClips.get(clipName);
     if (exact) {
@@ -651,54 +734,27 @@ export class AnimationSystem {
   }
 
   private updateUpperBody(entry: ActorAnimEntry, dt: number): void {
-    if (entry.outgoingUpperAction) {
-      entry.outgoingUpperElapsed += dt;
-      if (
-        entry.outgoingUpperElapsed >= entry.outgoingUpperDuration ||
-        !entry.outgoingUpperAction.isRunning()
-      ) {
-        entry.outgoingUpperAction.stopFading();
-        entry.outgoingUpperAction.stop();
-        entry.outgoingUpperAction.setEffectiveWeight(0);
-        entry.outgoingUpperAction = null;
-      } else {
-        const u = entry.outgoingUpperElapsed / entry.outgoingUpperDuration;
-        entry.outgoingUpperAction.setEffectiveWeight(entry.outgoingUpperStartWeight * (1 - u));
-      }
-    }
-
-    const active = entry.upperBodyAction;
-    if (!active) {
+    if (!entry.upperBodyAction) {
       return;
     }
-
     entry.upperBodyElapsed += dt;
-    if (entry.upperBodyElapsed >= entry.upperBodyDuration || !active.isRunning()) {
-      this.clearUpperBodyImmediate(entry);
-      return;
+    // Let go a little before the clip ends, so the arms are back in step when it would have.
+    if (entry.upperBodyElapsed >= entry.upperBodyDuration - Math.min(UPPER_BODY_BLEND_OUT, entry.upperBodyDuration * 0.3)) {
+      this.clearUpperBody(entry);
     }
-
-    const remaining = entry.upperBodyDuration - entry.upperBodyElapsed;
-    let weight = UPPER_BODY_PEAK_WEIGHT;
-    if (entry.upperBodyBlendIn > 0 && entry.upperBodyElapsed < entry.upperBodyBlendIn) {
-      const share = entry.upperBodyElapsed / entry.upperBodyBlendIn;
-      weight = entry.upperBodyCrossfadingIn
-        ? UPPER_BODY_PEAK_WEIGHT * share
-        : shareToOverlayWeight(share);
-    } else if (entry.upperBodyBlendOut > 0 && remaining < entry.upperBodyBlendOut) {
-      const share = remaining / entry.upperBodyBlendOut;
-      weight = shareToOverlayWeight(share);
-    }
-    active.setEffectiveWeight(weight);
   }
-
   private syncMixerClip(entry: ActorAnimEntry, desiredState: AnimState, forceRestart: boolean): void {
     const mixer = entry.mixer;
     if (!mixer) {
       return;
     }
 
-    let nextAction = entry.clipActions[desiredState];
+    if (!forceRestart && entry.action === null && entry.activeMixerAction && entry.activeClipState === desiredState &&
+        ONE_SHOT_STATES.has(desiredState)) {
+      return; // the action is over and its last frame stays for a moment (IDLE_DELAY): whatever clip it was
+    }
+
+    let nextAction = entry.action === desiredState && entry.actionClip ? entry.actionClip : entry.clipActions[desiredState];
     if (!nextAction && desiredState === 'lunge') {
       nextAction = entry.clipActions.attack_1;
     } else if (!nextAction && (desiredState === 'attack_2' || desiredState === 'attack_3')) {
@@ -728,28 +784,25 @@ export class AnimationSystem {
       return;
     }
 
-    const fadeSec = ONE_SHOT_STATES.has(desiredState) ? 0.08 : 0.16;
-    nextAction.reset();
-    // One-shot clips are fitted to the gameplay duration, but never slower than recorded or over 2.5x.
-    nextAction.timeScale =
-      ONE_SHOT_STATES.has(desiredState) && desiredState !== 'death'
-        ? Math.min(2.5, Math.max(1, nextAction.getClip().duration / entry.actionDuration))
-        : 1;
-    // Fade only over a clip that still applies a pose. A first clip, a clip that has already switched itself off, or a
-    // state that maps to the clip already playing (turn -> idle, run -> walk) faded in from weight 0 over nothing, and
-    // three.js fills the missing weight with the bind pose (the T-pose bug: 999 frames over 39 characters measured).
+    const next = nextAction;
     const prev = entry.activeMixerAction;
-    const prevLive = !!prev && prev !== nextAction && prev.enabled && prev.isScheduled() && prev.getEffectiveWeight() > 0.05;
-    if (prevLive && prev) {
-      nextAction.fadeIn(fadeSec).play();
-      prev.fadeOut(fadeSec);
-    } else {
-      nextAction.stopFading();
-      nextAction.setEffectiveWeight(1);
-      nextAction.play();
-      if (prev && prev !== nextAction) prev.stop();
-    }
-
+    // Walk and run are recorded in step: changing pace keeps the stride instead of starting it over.
+    const keepsStride = prev !== null && prev !== next && !forceRestart &&
+      (desiredState === 'walk' || desiredState === 'run') && (entry.activeClipState === 'walk' || entry.activeClipState === 'run');
+    const stride = keepsStride ? prev.time / prev.getClip().duration : 0;
+    this.changeClips(entry, ONE_SHOT_STATES.has(desiredState) || (desiredState === 'block' && entry.parry) ? ONE_SHOT_BLEND : LOCOMOTION_BLEND, () => {
+      if (prev && prev !== next) prev.stop();
+      next.reset();
+      next.time = stride * next.getClip().duration;
+      // One-shot clips are fitted to the gameplay duration, but never slower than recorded or over 2.5x.
+      next.timeScale =
+        ONE_SHOT_STATES.has(desiredState) && desiredState !== 'death'
+          ? Math.min(2.5, Math.max(1, next.getClip().duration / entry.actionDuration))
+          : 1;
+      // Always at full weight: three.js fills missing weight with the bind pose (the T-pose bug).
+      next.setEffectiveWeight(1);
+      next.play();
+    });
     entry.activeMixerAction = nextAction;
     entry.activeClipState = desiredState;
   }

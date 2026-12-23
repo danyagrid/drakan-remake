@@ -37,3 +37,7 @@ Other tools here (same loading: copy into the bundle folder, `eval` the fetched 
 - `reach.js`: levers and pickups from rings of standing spots (`__reachScan()`: through-wall, missing, unusable,
   enclosed) and dormant enemies seen from their trigger's outline (`__popinScan()`).
 - `baseline.js`, `airscan.js`, `posewatch.js`: scene traces, air scan, pose watch (see the testing guide, Part 3).
+
+- `posejumps.js`: Rynn's and enemies' movements with real key input (`await __poseJumps({})`): bones that jump in one frame,
+  poses shown under 0.1 s, enemies standing still for single frames. `reach.js` also has `__leverSides()`: levers usable
+  from the wrong side of a wall.

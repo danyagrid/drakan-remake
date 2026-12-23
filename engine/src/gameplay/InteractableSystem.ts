@@ -17,6 +17,8 @@ import { formatItemName, type Inventory } from './Inventory';
 const INTERACT_RADIUS = 2.65;
 const REACH_CHEST = 1.2; // ray starts above her feet
 const REACH_KNEE = 0.5;
+const REACH_HIP = 0.7; // a lever also needs this line: a railing or low wall between them blocks it
+const LEVER_MAX_RISE = 1.2; // m between her feet and the lever's foot: not from the top of a wall or the floor above
 const REACH_SLACK = 0.4; // free distance at the object's end of the ray
 const REACH_AIM_UP = 0.4; // aim above the object's origin, clear of the floor it stands on
 const BOX_REACH_TOLERANCE = 0.05; // m: a hit this close to the item's box is its own surface or the floor under it
@@ -756,7 +758,7 @@ export class InteractableSystem {
     for (let i = 0; i < this.levers.length; i += 1) {
       const l = this.levers[i];
       const score = this.scoreCandidate(playerPos, playerForward, l.root.position, maxSq);
-      if (score < bestScore && this.canReach(playerPos, l.root, false)) {
+      if (score < bestScore && this.canReachLever(playerPos, l.root)) {
         bestScore = score;
         bestKind = 'lever';
         bestIndex = i;
@@ -768,7 +770,7 @@ export class InteractableSystem {
     for (let i = 0; i < this.doors.length; i += 1) {
       const d = this.doors[i];
       const score = this.scoreCandidate(playerPos, playerForward, d.closedPos, (INTERACT_RADIUS + 0.55) * (INTERACT_RADIUS + 0.55));
-      if (score < bestScore) {
+      if (score < bestScore && this.canReachDoor(playerPos, d)) {
         bestScore = score;
         bestKind = 'door';
         bestIndex = i;
@@ -841,6 +843,44 @@ export class InteractableSystem {
 
   private readonly _itemBoxes = new WeakMap<THREE.Object3D, THREE.Box3>();
   private readonly _propBox = new THREE.Box3();
+
+  /**
+   * A lever is pulled standing beside it: same floor, and clear at chest and at hip height. The chest line alone let
+   * levers be used over a railing and from the top of a wall 2 m above them (found by reach.js __leverSides: Grimstone
+   * Mines, Wartok Canyons). The lever's own base may stand in the way of the hip line, hence REACH_SLACK.
+   */
+  private canReachLever(playerPos: THREE.Vector3, lever: THREE.Object3D): boolean {
+    if (Math.abs(lever.position.y - playerPos.y) > LEVER_MAX_RISE || !this.canReach(playerPos, lever, false)) return false;
+    this._reachFrom.set(playerPos.x, playerPos.y + REACH_HIP, playerPos.z);
+    this._reachDir.set(lever.position.x - playerPos.x, 0, lever.position.z - playerPos.z);
+    const dist = this._reachDir.length() - REACH_SLACK;
+    if (dist <= 0) return true;
+    this._reachDir.normalize();
+    this.collisionWorld.raycast(this._reachFrom, this._reachDir, dist, this._reachHit);
+    return !this._reachHit.hit;
+  }
+
+  /** A door or gate is used from in front of it, not through the wall beside it: a clear line to its nearest edge or middle. */
+  private canReachDoor(playerPos: THREE.Vector3, door: DoorRecord): boolean {
+    const box = this._doorBox.setFromObject(door.root);
+    if (box.isEmpty()) return true;
+    const y = playerPos.y + REACH_CHEST;
+    for (let k = 0; k < 2; k += 1) {
+      if (k === 0) box.getCenter(this._doorAim);
+      else box.clampPoint(this._doorAim.set(playerPos.x, y, playerPos.z), this._doorAim);
+      this._reachFrom.set(playerPos.x, y, playerPos.z);
+      this._reachDir.set(this._doorAim.x - playerPos.x, 0, this._doorAim.z - playerPos.z);
+      const dist = this._reachDir.length();
+      if (dist <= REACH_SLACK) return true;
+      this._reachDir.multiplyScalar(1 / dist);
+      this.collisionWorld.raycast(this._reachFrom, this._reachDir, dist, this._reachHit);
+      if (!this._reachHit.hit || this._reachHit.distance >= dist - REACH_SLACK) return true; // the leaf itself or its frame
+    }
+    return false;
+  }
+
+  private readonly _doorBox = new THREE.Box3();
+  private readonly _doorAim = new THREE.Vector3();
 
   private canReach(playerPos: THREE.Vector3, item: THREE.Object3D, lowItem: boolean): boolean {
     // From her chest or her knees: a steep ray from the chest can clip the edge of the crate or table a pickup lies by.

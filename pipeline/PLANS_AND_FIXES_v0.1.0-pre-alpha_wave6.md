@@ -871,3 +871,12 @@ the classes (grunts, swooshes, the start of Arokh's flame) were missing. The dev
 so the fix above was heard there only. Now: a `music` pack, the 330 sounds in the shared pack, all 2,304 files in b5, and
 the pack maker stops with an error when a file is in no pack. The music pack is not thrown out with old levels
 (`EmbeddedBundle.ts`). Checked with `scenecheck/release_sound.mjs` on the release itself, opened from file:// in Edge.
+
+## Stutters, levers, combat, steps, health sphere, pocket clip (23 Dec 2026, night)
+
+The whole way with numbers: `debug/2026-12-23_animation_combat_hud/PROCESS.txt`. Releases b6 and b7 (b7 has everything).
+- Fixed: levers and doors through walls; pose jumps in play and at scene seams; kneeling third swing; one-handed clips on
+  two-handed weapons; block showing a lowered blade; white hit flash; invented swing disc; steps out of time.
+- New: health sphere top left; clip "pocket" (not triggered yet); `art_kit/` for the owner's drawings.
+- Open: inventory (design with the owner first); other keys; blade through the leg if she reaches into the pocket armed;
+  outhouse door without a prompt from 24 of 30 spots; six weapons without an original icon (texture 0x1022 is empty).

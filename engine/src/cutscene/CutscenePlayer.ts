@@ -14,6 +14,15 @@ export type CutsceneCompleteCallback = (
   skipped: boolean,
 ) => void;
 
+/** Time of the camera's last cut (two keys 1 ms apart) up to `t`; the start of the scene counts as one. */
+function lastCut(track: CutsceneData, t: number): number {
+  const frames = track.keyframes;
+  for (let i = frames.length - 1; i > 0; i -= 1) {
+    if (frames[i].time <= t && frames[i].time - frames[i - 1].time < 0.005) return frames[i].time;
+  }
+  return 0;
+}
+
 export class CutscenePlayer {
   private readonly root: HTMLElement;
   private readonly camera: THREE.PerspectiveCamera;
@@ -202,7 +211,7 @@ export class CutscenePlayer {
     if (track.keyframes.length >= 2) {
       this.evaluateTrack(track, t, dt);
     }
-    this.actors?.update(t, dt);
+    this.actors?.update(t, dt, t - lastCut(track, t));
 
     if (this.activeElapsed >= duration) {
       this.finish(false);

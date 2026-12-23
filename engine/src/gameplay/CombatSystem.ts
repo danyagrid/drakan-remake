@@ -13,6 +13,14 @@ const DEG_TO_RAD = Math.PI / 180;
 /** Share of swings with a grunt: an estimate, the original picks per attack animation. */
 const GRUNT_CHANCE = 0.6;
 const COMBO_ANIMS: readonly ActionAnimState[] = ['attack_1', 'attack_2', 'attack_3'];
+/**
+ * The clips of the three standing swings. Never "RL" (attack_3): that one is recorded on one knee, and as the third
+ * swing it made her drop to the ground in the middle of a fight. "RH" ends as "RM" begins.
+ */
+const ONE_HAND_SWINGS: readonly string[] = ['attack_1', 'attack_2', 'attack_1'];
+/** The same for weapons of "Weapon Type" 1, which the original swings with both hands. */
+const TWO_HAND_SWINGS: readonly string[] = ['th_rm', 'th_rh', 'th_rm'];
+const TWO_HAND_UB = 'th_ub';
 /** The original's upper-body swings (Rynn's "OneHand UB1-3", "Strafe Attack L/R UB"), for swings from a run or strafe. */
 const UB_SWINGS: readonly string[] = ['ub_swing_1', 'ub_swing_2', 'ub_swing_3'];
 const UB_SIDE_SWINGS = { left: 'ub_side_swing_l', right: 'ub_side_swing_r' } as const;
@@ -46,9 +54,6 @@ export class CombatSystem {
   private drownTickTimer = 0;
 
   private readonly swingHitIds = new Set<string>();
-  private readonly slashGeo: THREE.RingGeometry;
-  private readonly slashMat: THREE.MeshBasicMaterial;
-  private readonly slashMesh: THREE.Mesh;
   private readonly _enemyTargetPos = new THREE.Vector3();
 
   public readonly resolveEnemyAttackBound: (attacker: EnemyActor) => void;
@@ -73,21 +78,6 @@ export class CombatSystem {
     this.audioManager = audioManager;
     this.eventBus = eventBus;
 
-    this.slashGeo = new THREE.RingGeometry(0.85, 1.85, 16, 1, -Math.PI * 0.38, Math.PI * 0.76);
-    this.slashGeo.rotateX(-Math.PI * 0.5);
-    this.slashGeo.rotateY(Math.PI * 0.5);
-    this.slashMat = new THREE.MeshBasicMaterial({
-      color: '#bae6fd',
-      transparent: true,
-      opacity: 0,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    this.slashMesh = new THREE.Mesh(this.slashGeo, this.slashMat);
-    this.slashMesh.position.set(0, 1.02, 0);
-    this.slashMesh.visible = false;
-    this.onFootMode.getAvatarGroup().add(this.slashMesh);
-
     this.resolveEnemyAttackBound = this.resolveEnemyAttack.bind(this);
     this.setBalance(playerBalance);
     this.reset();
@@ -96,8 +86,15 @@ export class CombatSystem {
   /** Rynn's "Attack Grunts" and each weapon's "Swoosh Sounds", from classes.json. */
   private originalSounds: { grunts: string[]; swooshes: Record<string, string[]> } = { grunts: [], swooshes: {} };
 
+  private twoHanded: ReadonlySet<string> = new Set();
+
   setOriginalSounds(grunts: string[], swooshes: Record<string, string[]>): void {
     this.originalSounds = { grunts, swooshes };
+  }
+
+  /** Weapons that the original swings with both hands ("Weapon Type" 1). */
+  setTwoHanded(ids: ReadonlySet<string>): void {
+    this.twoHanded = ids;
   }
 
   setBalance(playerBalance: PlayerBalance): void {
@@ -144,8 +141,6 @@ export class CombatSystem {
     this.comboWindowTimer = 0;
     this.drownTickTimer = 0;
     this.swingHitIds.clear();
-    this.slashMesh.visible = false;
-    this.slashMat.opacity = 0;
     this.onFootMode.consumeFallImpactSpeed();
     this.onFootMode.setBlocking(false);
     this.onFootMode.setDead(false);
@@ -155,7 +150,6 @@ export class CombatSystem {
   fixedUpdate(dt: number, playerPos: THREE.Vector3, playerForward: THREE.Vector3): void {
     if (this.dead) {
       this.onFootMode.consumeFallImpactSpeed();
-      this.slashMesh.visible = false;
       return;
     }
 
@@ -246,10 +240,12 @@ export class CombatSystem {
       // From a run or strafe the original swings with the arms only while the legs keep running (upper-body clips);
       // from standing, the full-body swing. Bundles without the upper-body clips keep the full-body one.
       const motion = this.onFootMode.swingMotion();
-      const ubClip = motion === 'forward' ? UB_SWINGS[this.comboStep] : motion === 'planted' ? null : UB_SIDE_SWINGS[motion];
+      const bothHands = this.twoHanded.has(weapon.id) && this.animationSystem.getClipDuration('player', TWO_HAND_UB) !== null;
+      const swing = (bothHands ? TWO_HAND_SWINGS : ONE_HAND_SWINGS)[this.comboStep];
+      const ubClip = motion === 'forward' ? (bothHands ? TWO_HAND_UB : UB_SWINGS[this.comboStep]) : motion === 'planted' ? null : UB_SIDE_SWINGS[motion];
       const ubLength = ubClip ? this.animationSystem.getClipDuration('player', ubClip) : null;
       const upperBody = !!ubClip && !!ubLength && ubLength > 0.1;
-      const clipLength = upperBody ? ubLength : this.animationSystem.getClipDuration('player', COMBO_ANIMS[this.comboStep]);
+      const clipLength = upperBody ? ubLength : this.animationSystem.getClipDuration('player', swing);
       this.swingDuration = clipLength && clipLength > 0.1 ? clipLength : Math.min(0.42, Math.max(0.24, weapon.attackCooldown * 0.85));
       this.swingTimer = this.swingDuration;
       this.hitActiveStart = this.swingDuration * 0.2; // hit window inside the swing: estimate
@@ -262,10 +258,10 @@ export class CombatSystem {
       if (upperBody && ubClip) {
         this.animationSystem.playUpperBody('player', ubClip, this.swingDuration);
       } else {
-        this.animationSystem.playAction('player', COMBO_ANIMS[this.comboStep], this.swingDuration);
+        this.animationSystem.playAction('player', COMBO_ANIMS[this.comboStep], this.swingDuration, swing);
       }
       this.onFootMode.startAttack(this.swingDuration);
-      // Empty hands: no blade, so no swoosh and no slash arc (the swing still hits, with the unarmed numbers).
+      // Empty hands: no blade, so no swoosh (the swing still hits, with the unarmed numbers).
       const armed = weapon.id !== UNARMED_WEAPON_STATS.id;
       const swooshes = this.originalSounds.swooshes[weapon.id];
       if (!armed) {
@@ -280,10 +276,6 @@ export class CombatSystem {
         this.audioManager.playFile(grunts[Math.floor(Math.random() * grunts.length)], 0.8);
       }
 
-      const scaleFactor = weapon.range / 2.2;
-      this.slashMesh.scale.set(scaleFactor, 1, scaleFactor);
-      this.slashMesh.rotation.z = this.comboStep === 0 ? -0.18 : this.comboStep === 1 ? 0.22 : 0.78;
-      this.slashMesh.visible = armed;
     }
 
     if (this.swingTimer > 0) {
@@ -291,16 +283,7 @@ export class CombatSystem {
       const elapsed = this.swingDuration - this.swingTimer;
 
       if (elapsed >= this.hitActiveStart && elapsed <= this.hitActiveEnd) {
-        const u = (elapsed - this.hitActiveStart) / Math.max(0.01, this.hitActiveEnd - this.hitActiveStart);
-        this.slashMat.opacity = Math.sin(u * Math.PI) * (this.comboStep === 2 ? 0.52 : 0.36);
         this.evaluatePlayerSwingHits(playerPos, playerForward);
-      } else {
-        this.slashMat.opacity = 0;
-      }
-
-      if (this.swingTimer <= 0) {
-        this.slashMesh.visible = false;
-        this.slashMat.opacity = 0;
       }
     }
   }
@@ -324,12 +307,6 @@ export class CombatSystem {
 
   isBlocking(): boolean {
     return this.blocking;
-  }
-
-  dispose(): void {
-    this.onFootMode.getAvatarGroup().remove(this.slashMesh);
-    this.slashGeo.dispose();
-    this.slashMat.dispose();
   }
 
   /** Turn to the closest living enemy in front of the camera and just outside weapon range. */
@@ -577,7 +554,6 @@ export class CombatSystem {
       this.dead = true;
       this.blocking = false;
       this.swingTimer = 0;
-      this.slashMesh.visible = false;
       this.onFootMode.setDead(true);
       this.animationSystem.setGuarding('player', false);
       const deathDur = this.animationSystem.getClipDuration('player', 'death') ?? 1.2;

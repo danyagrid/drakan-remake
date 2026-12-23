@@ -198,7 +198,7 @@ export class HudManager {
 
     this.targetEl.append(targetHeader, targetTrack);
 
-    // Bottom-left classic Drakan-inspired red health orb + weapon/potion badge.
+    // Red health orb in the top-left corner (the owner's design); the weapon and potion panel stays at the bottom left.
     this.statusClusterEl = document.createElement('div');
     this.statusClusterEl.className = 'hud-status-cluster';
 
@@ -281,7 +281,7 @@ export class HudManager {
     this.keysRowEl.className = 'hud-keys-row hidden';
 
     this.gearPanelEl.append(weaponRow, potionsRow, this.keysRowEl);
-    this.statusClusterEl.append(this.hpOrbEl, this.gearPanelEl);
+    this.statusClusterEl.append(this.gearPanelEl);
 
     // [E] Interact prompt above oxygen bar.
     this.interactEl = document.createElement('div');
@@ -352,6 +352,7 @@ export class HudManager {
 
     this.root.append(
       this.vignetteEl,
+      this.hpOrbEl,
       this.badgeEl,
       this.objectivesEl,
       this.debugEl,

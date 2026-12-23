@@ -47,11 +47,13 @@ body,
   inset: 0;
   pointer-events: none;
   z-index: 10;
+  /* Where the space under the health orb in the top-left corner begins: level badge first, then the objectives. */
+  --under-orb: 112px;
 }
 
 .hud-badge {
   position: absolute;
-  top: 14px;
+  top: var(--under-orb);
   left: 14px;
   display: inline-flex;
   align-items: center;
@@ -299,7 +301,7 @@ body,
 
 .hud-objectives {
   position: absolute;
-  top: 52px;
+  top: calc(var(--under-orb) + 38px);
   left: 14px;
   min-width: 225px;
   max-width: 290px;
@@ -365,7 +367,9 @@ body,
 }
 
 .hud-health-orb {
-  position: relative;
+  position: absolute;
+  top: 14px;
+  left: 14px;
   width: 86px;
   height: 86px;
   border-radius: 999px;
@@ -1188,15 +1192,18 @@ body,
 }
 
 @media (max-width: 640px) {
+  #hud-root {
+    --under-orb: 86px;
+  }
+
   .hud-badge {
-    top: 8px;
     left: 8px;
     padding: 4px 8px;
     font-size: 10px;
   }
 
   .hud-objectives {
-    top: 40px;
+    top: calc(var(--under-orb) + 32px);
     left: 8px;
     min-width: 170px;
     padding: 6px 8px;
@@ -1204,8 +1211,11 @@ body,
 
   .hud-target-bar,
   .hud-target-bar[data-boss='true'] {
-    top: 46px;
-    width: calc(100vw - 20px);
+    top: 8px;
+    left: auto;
+    right: 10px;
+    transform: none;
+    width: calc(100vw - 134px);
     padding: 6px 10px 7px;
   }
 
@@ -1214,6 +1224,8 @@ body,
   }
 
   .hud-health-orb {
+    top: 8px;
+    left: 8px;
     width: 68px;
     height: 68px;
   }

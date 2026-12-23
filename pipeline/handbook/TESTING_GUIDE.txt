@@ -834,3 +834,12 @@ PART 10. KNOWN TRAPS (each cost a run once)
      - After each release: `node pipeline/tools/scenecheck/release_sound.mjs --site <release> --browser <msedge.exe>
        --profile <new folder in pipeline/tmp>` opens index.html from file://, clicks like a player and measures the sound
        in the menu, the opening scenes and the game. Run it on an older, broken release too: it must fail there.
+
+19fff. Every task ends with a debug folder (owner, 23 Dec 2026), universal.
+     - `debug/<date>_<topic>/PROCESS.txt`: the whole way in order, for a person or an AI without context: problem, method,
+       finding, dead ends, fix, result, what was not tested. No private data. The text goes to GitHub.
+     - `debug/<date>_<topic>/images/`: every picture made on the way. Git-ignored, never uploaded.
+
+19ggg. Look at a clip as a row of pictures before using it, and find the cause of a pose jump before smoothing (23 Dec 2026).
+     - scenecheck/posejumps.js: bone turns per frame while playing. A jump is a seam, a camera cut or the recording itself;
+       only seams are smoothed (engine/src/cutscene/SeamSmoother.ts).

@@ -42,3 +42,9 @@ drakan-refs/
 # The owner's original game folders (disc image, installed copy): never in git
 /Drakan/
 /Game/
+
+# Drawing kit for the owner: holds original game textures, never in git
+/art_kit/
+
+# Pictures of the debug logs stay on this PC; only the text is in git (owner, 23 Dec 2026)
+/debug/**/images/

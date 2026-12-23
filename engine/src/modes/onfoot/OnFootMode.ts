@@ -16,6 +16,7 @@ import type {
   WaterQueryResult,
 } from '../../core/types';
 import type { AnimationSystem } from '../../render/AnimationSystem';
+import { makePocketClip } from '../../render/pocketClip';
 import type { RendererManager } from '../../render/RendererManager';
 import type { CapsuleResolution, CollisionWorld } from '../../world/CollisionWorld';
 import type { WorldManager } from '../../world/WorldManager';
@@ -23,8 +24,10 @@ import type { IControlMode } from '../ControlModeManager';
 
 /** m/s: slower than this when a swing starts, it is the standing (planted) one. */
 const PLANTED_SPEED = 0.8;
-/** Metres between two footsteps when running (estimate: one step per run-cycle half). */
-const STEP_LENGTH = 1.6;
+/** An ankle this far above its rest pose is in the air; back below the second value the foot is down (planted, her
+ * clips hold it 0.08-0.11 above). In her running, strafing and backward clips each foot does this once per cycle. */
+const FOOT_UP = 0.22;
+const FOOT_DOWN = 0.14;
 const HEAD_HEIGHT = 1.62;
 const SWIM_ENTER_DEPTH = 1.05;
 const SWIM_EXIT_HEIGHT = 0.95;
@@ -39,6 +42,7 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 const AIR_POSE_DELAY = 0.25;
 /** Turning faster than this while standing plays the turn clips (rad/s; estimate, the original's threshold is not traced). */
 const TURN_CLIP_RATE = 0.6;
+const TURN_CLIP_HOLD = 0.25; // s
 const MOUSE_SENSITIVITY = 0.0028;
 const ZOOM_MIN = 2.4;
 const ZOOM_MAX = 6.5;
@@ -302,8 +306,10 @@ export class OnFootMode implements IControlMode {
       child.frustumCulled = false;
     });
     this.bodyPivot.add(gltf.scene);
-    this.avatarClips = gltf.animations;
+    const pocket = makePocketClip(gltf.scene, gltf.animations);
+    this.avatarClips = pocket ? [...gltf.animations, pocket] : gltf.animations;
     this.avatarBody = gltf.scene;
+    this.findFeet(gltf.scene);
     this.handNode = gltf.scene.getObjectByName('weapon_r') ?? null;
     this.weaponLoader = loadWeapon;
   }
@@ -329,6 +335,7 @@ export class OnFootMode implements IControlMode {
     });
     this.avatarBody?.removeFromParent();
     this.avatarBody = gltf.scene;
+    this.findFeet(gltf.scene);
     applySkin(gltf.scene, 'rynn', this.skin);
     this.bodyPivot.add(gltf.scene);
     this.handNode = gltf.scene.getObjectByName('weapon_r') ?? null;
@@ -743,7 +750,8 @@ export class OnFootMode implements IControlMode {
         this.animationSystem.setLocomotion('player', this.jumped && this.velocity.y > 0 ? 'jump' : 'fall', 0);
       } else if (this.grounded && horizSpeed > 0.35) {
         const isRunning = horizSpeed > this.balance.walkSpeed.value * 1.15;
-        this.footsteps(dt, isRunning, horizSpeed);
+        this.turnPose = 0;
+        this.footsteps(isRunning);
         const speedNorm = this.balance.runSpeed.value > 0 ? horizSpeed / this.balance.runSpeed.value : 0.5;
         const walkHeld = this.input.isKeyDown('ShiftLeft') || this.input.isKeyDown('ShiftRight');
         if (this.originalControls() && this.moveSide !== 'fwd') {
@@ -752,15 +760,36 @@ export class OnFootMode implements IControlMode {
             : this.moveSide === 'left' ? (walkHeld ? 'wstrafe_l' : 'gstrafe_l') : (walkHeld ? 'wstrafe_r' : 'gstrafe_r');
           this.animationSystem.setLocomotion('player', state, 1);
         } else {
-          this.animationSystem.setLocomotion('player', isRunning ? 'run' : 'walk', speedNorm);
+          // The pace she wants, not the speed of the moment: gaining speed or stopping showed three frames of walk.
+          this.slowFor = isRunning ? 0 : this.slowFor + dt;
+          if (this.wantedSpeed > 0) this.runPose = this.wantedSpeed > this.balance.walkSpeed.value * 1.15;
+          this.animationSystem.setLocomotion('player', this.runPose && this.slowFor < 0.2 ? 'run' : 'walk', speedNorm);
         }
-      } else if (this.grounded && this.originalControls() && Math.abs(this.turnRate) > TURN_CLIP_RATE) {
+      } else if (this.grounded && this.originalControls() && this.turnsOnTheSpot(dt)) {
         // Standing and turning with the mouse: her turn-on-the-spot clips (yaw grows to her left).
-        this.animationSystem.setLocomotion('player', this.turnRate > 0 ? 'turn_l' : 'turn_r', 1);
+        this.animationSystem.setLocomotion('player', this.turnPose > 0 ? 'turn_l' : 'turn_r', 1);
       } else {
         this.animationSystem.setLocomotion('player', 'idle', 0);
       }
     }
+  }
+
+  private slowFor = 0;
+  private runPose = false;
+  private turnPose = 0;
+  private turnPoseFor = 0;
+
+  /** Her turn clip starts at TURN_CLIP_RATE and then stays for a moment: an uneven mouse flipped it on and off. */
+  private turnsOnTheSpot(dt: number): boolean {
+    this.turnPoseFor += dt;
+    const rate = Math.abs(this.turnRate);
+    if (this.turnPose !== 0 && (this.turnPoseFor < TURN_CLIP_HOLD || (rate > TURN_CLIP_RATE * 0.4 && Math.sign(this.turnRate) === this.turnPose))) {
+      return true;
+    }
+    const pose = rate > TURN_CLIP_RATE ? Math.sign(this.turnRate) : 0;
+    if (pose !== this.turnPose) this.turnPoseFor = 0;
+    this.turnPose = pose;
+    return pose !== 0;
   }
 
   // -- footsteps ---------------------------------------------------------------
@@ -769,28 +798,52 @@ export class OnFootMode implements IControlMode {
   private footstepSounds: Record<string, string[]> = {};
   /** File -> gain from its sound record's volume (audio/original.json). */
   private footstepGains: Record<string, number> = {};
-  private stepDistance = 0;
+  /** Her two ankles, their height in the rest pose, and whether each has left the ground since its last step. */
+  private feet: { joint: THREE.Object3D; rest: number; up: boolean }[] = [];
   private lastStep = '';
   private readonly _stepHit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
   private readonly _down = new THREE.Vector3(0, -1, 0);
   private readonly _stepFrom = new THREE.Vector3();
+  private readonly _footPos = new THREE.Vector3();
 
   setFootstepSounds(table: Record<string, string[]>, gains: Record<string, number> = {}): void {
     this.footstepSounds = table;
     this.footstepGains = gains;
   }
 
+  private findFeet(body: THREE.Object3D): void {
+    this.feet = [];
+    body.traverse((o) => {
+      const mesh = o as THREE.SkinnedMesh;
+      if (!mesh.isSkinnedMesh || this.feet.length > 0) return;
+      mesh.skeleton.bones.forEach((joint, i) => {
+        // The rest pose is stored in the skeleton itself; the joints may already be posed.
+        if (/_[lr]foot$/.test(joint.name)) this.feet.push({ joint, rest: -mesh.skeleton.boneInverses[i].elements[13], up: false });
+      });
+    });
+  }
+
+  /** True in the moment one of her feet comes down. */
+  private footLands(): boolean {
+    let landed = false;
+    const ground = this.avatarGroup.getWorldPosition(this._footPos).y;
+    for (const foot of this.feet) {
+      const height = foot.joint.getWorldPosition(this._footPos).y - ground - foot.rest;
+      if (height > FOOT_UP) {
+        foot.up = true;
+      } else if (foot.up && height < FOOT_DOWN) {
+        foot.up = false;
+        landed = true;
+      }
+    }
+    return landed;
+  }
+
   /** As in the original, Rynn's steps are heard when she runs; walking (Shift) is quiet. */
-  private footsteps(dt: number, running: boolean, speed: number): void {
-    if (!running) {
-      this.stepDistance = 0;
+  private footsteps(running: boolean): void {
+    if (!this.footLands() || !running) {
       return;
     }
-    this.stepDistance += speed * dt;
-    if (this.stepDistance < STEP_LENGTH) {
-      return;
-    }
-    this.stepDistance -= STEP_LENGTH;
     let surface = 'dirt';
     if (this.inWater) {
       surface = 'water';

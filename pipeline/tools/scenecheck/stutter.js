@@ -51,6 +51,8 @@
     const track = await start(level, id);
     if (!track) { e.setPaused(false); return null; }
     const logs = new Map();
+    const kf = track.keyframes;
+    logs.cuts = [0, ...kf.filter((k, i) => i > 0 && (k.time - kf[i - 1].time < 0.005 || k.curve === 'cut')).map((k) => k.time)];
     const names = (a) => a.data.name + (a.data.actorId !== undefined ? `#${a.data.actorId}` : '');
     const steps = Math.ceil(track.duration * fps) - 1;
     for (let i = 0; i < steps && c.activeTrack === track; i++) {
@@ -72,7 +74,9 @@
 
   function detect(logs, fps) {
     const flags = [];
-    const add = (actor, kind, t, info) => flags.push({ actor, kind, t: +t.toFixed(2), info });
+    // A pose may switch at once where the camera cuts (or just after): nobody sees the frame before.
+    const atCut = (t) => (logs.cuts || []).some((c) => t > c - 0.034 && t < c + 0.12);
+    const add = (actor, kind, t, info) => !(/pop|jerk/.test(kind) && atCut(t)) && flags.push({ actor, kind, t: +t.toFixed(2), info });
     for (const [actor, { frames }] of logs) {
       const f = frames.filter((x) => x.s);
       if (f.length < 8) continue;

@@ -186,7 +186,7 @@ export class AudioManager {
     }
     void loading.then((buffer) => {
       if (buffer && !this.disposed && !this.muted && this.ctx === ctx) {
-        this.triggerBuffer(ctx, buffer, volume, rate === 1 ? 0.03 : 0, rate);
+        this.triggerBuffer(ctx, buffer, volume, 0, rate); // as recorded: no random pitch
       }
     });
   }
