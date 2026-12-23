@@ -28,7 +28,7 @@
 
 ## Workspaces / MCP
 - `pipeline/tmp/reverse-engineering/retrokit/dragon_rfl_retail_analysis/`, `.../drakan_exe_retail_analysis/`.
-- `.mcp.json` (servers `retrokit-rfl`, `retrokit-exe`): written, tested by stdio client; app approval pending.
+- `.mcp.json` (servers `retrokit-rfl`, `retrokit-exe`): written, tested by stdio client; approved by the owner 23 Dec (loads in a new session); committing it is still the owner's decision.
 
 ## Confirmed (CONFIRMED)
 - The engine loads the game library by name (0x00437ab0 -> 0x00411c00), requires RiotDllIdentifier() == 0x101 or

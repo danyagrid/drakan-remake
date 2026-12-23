@@ -1,9 +1,9 @@
 # Next actions (in order)
 
 Steps 1-4 of the first plan are done (23 Dec 2026): tools approved and verified, both retail binaries analysed,
-`.mcp.json` written and tested. Waiting for owner review before stage 2.
+`.mcp.json` written and tested. Owner review done; stage 2 under way (commit c92014f).
 
-0. Owner: approve the two project MCP servers in the app (they appear in a new session); decide on committing
+0. Owner: MCP servers approved 23 Dec (they load in a new session). Still open: decide on committing
    `.mcp.json` (it points at git-ignored tools).
 Done 23 Dec (stage 2): message numbers (1/2/4/8), field registration (resource OBJECTS/ROC), see
    `structures/classes.md`. Remaining, in order:
