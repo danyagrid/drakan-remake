@@ -8,6 +8,7 @@ import type {
   WaterQueryResult,
   WaterVolumeDef,
 } from '../core/types';
+import { disposeSkeletons } from '../render/disposeSkeletons';
 import type { CollisionWorld } from './CollisionWorld';
 import { buildProceduralArena, type ProceduralArenaResult } from './ProceduralArena';
 
@@ -122,14 +123,9 @@ export class WorldManager {
     return found ? (found.def.params as Record<string, unknown>) : null;
   }
 
-  async loadLevel(levelId: string): Promise<LoadedWorldInfo> {
+  /** Takes down the stage that is there and builds this one, already read and checked by LevelRepository. */
+  async loadLevel(level: LevelData): Promise<LoadedWorldInfo> {
     this.clearLevel();
-
-    const levelPath = `levels/${levelId}/level.json`;
-    const level = await this.assetProvider.loadJson<LevelData>(levelPath);
-    if (!level) {
-      throw new Error(`Failed to load level definition: ${levelPath}`);
-    }
     this.activeLevel = level;
 
     let usedProceduralFallback = false;
@@ -328,6 +324,7 @@ export class WorldManager {
     }
 
     for (let i = 0; i < this.loadedRoots.length; i += 1) {
+      disposeSkeletons(this.loadedRoots[i]);
       this.loadedRoots[i].removeFromParent();
     }
     this.loadedRoots.length = 0;

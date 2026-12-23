@@ -23,7 +23,7 @@ import type { IControlMode } from '../ControlModeManager';
 /** m/s: slower than this when a swing starts, it is the standing (planted) one. */
 const PLANTED_SPEED = 0.8;
 const CAPSULE_RADIUS = 0.35;
-/** Metres between two footsteps when running (estimate: one step per run-cycle half). */
+/** Metres between two footsteps when the clip shows no foot contacts (estimate: one step per run-cycle half). */
 const STEP_LENGTH = 1.6;
 /**
  * Rynn's own height: her bind-pose mesh is 1.653 m from feet to top (original model, read 22 Dec 2026). The original
@@ -464,6 +464,20 @@ export class OnFootMode implements IControlMode {
     this.registerAnimation();
   }
 
+  getVelocity(out: THREE.Vector3): THREE.Vector3 {
+    return out.copy(this.velocity);
+  }
+
+  getCameraPitch(): number {
+    return this.cameraPitch;
+  }
+
+  /** After placeAtSpawn through a level exit: she goes on as she passed it, instead of from a standstill. */
+  resumeMotion(velocity: THREE.Vector3, cameraPitch: number): void {
+    this.velocity.copy(velocity);
+    this.cameraPitch = cameraPitch;
+  }
+
   blendFromCamera(pos: THREE.Vector3, quat: THREE.Quaternion, durationSec = 0.75): void {
     this.blendStartPos.copy(pos);
     this.blendStartQuat.copy(quat);
@@ -789,15 +803,22 @@ export class OnFootMode implements IControlMode {
 
   /** As in the original, Rynn's steps are heard when she runs; walking (Shift) is quiet. */
   private footsteps(dt: number, running: boolean, speed: number): void {
+    // Foot contacts of the clip that is playing; null: a body whose clip shows none, then by distance (estimate).
+    const contacts = this.animationSystem.takeFootContacts('player');
     if (!running) {
       this.stepDistance = 0;
       return;
     }
-    this.stepDistance += speed * dt;
-    if (this.stepDistance < STEP_LENGTH) {
-      return;
+    if (contacts !== null) {
+      this.stepDistance = 0;
+      if (contacts === 0) return;
+    } else {
+      this.stepDistance += speed * dt;
+      if (this.stepDistance < STEP_LENGTH) {
+        return;
+      }
+      this.stepDistance -= STEP_LENGTH;
     }
-    this.stepDistance -= STEP_LENGTH;
     let surface = 'dirt';
     if (this.inWater) {
       surface = 'water';

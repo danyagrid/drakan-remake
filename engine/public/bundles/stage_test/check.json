@@ -1,0 +1,138 @@
+{
+  "stage_1": [
+    {
+      "to": [
+        0,
+        -9
+      ],
+      "y": 0.9,
+      "name": "step-up: three 0.3 m steps",
+      "surface": "stone"
+    },
+    {
+      "to": [
+        0,
+        -17
+      ],
+      "y": 0,
+      "name": "ground following down a ramp",
+      "surface": "wood",
+      "airborneMax": 0.05
+    },
+    {
+      "to": [
+        0,
+        -26
+      ],
+      "y": 2,
+      "name": "ground following up a ramp"
+    },
+    {
+      "to": [
+        0,
+        -33
+      ],
+      "y": 0.05,
+      "name": "falling 2 m and landing",
+      "landed": true
+    },
+    {
+      "jump": true,
+      "name": "jump and landing"
+    },
+    {
+      "use": "weapon_1",
+      "name": "weapon pickup"
+    },
+    {
+      "use": "potion_1",
+      "name": "potion pickup"
+    },
+    {
+      "use": "key_1",
+      "name": "key pickup"
+    },
+    {
+      "to": [
+        0,
+        -32
+      ]
+    },
+    {
+      "to": [
+        0,
+        -39
+      ],
+      "y": 0.05,
+      "name": "footsteps on another surface",
+      "surface": "gravel"
+    },
+    {
+      "blocked": [
+        0,
+        -44
+      ],
+      "name": "solid object stops the player"
+    },
+    {
+      "to": [
+        2.8,
+        -42
+      ],
+      "name": "round the object"
+    },
+    {
+      "to": [
+        2.8,
+        -46.5
+      ],
+      "name": "past the object"
+    },
+    {
+      "to": [
+        0,
+        -47
+      ],
+      "name": "back to the middle"
+    },
+    {
+      "use": "door_1",
+      "name": "locked door opens with the key"
+    },
+    {
+      "to": [
+        0,
+        -52
+      ],
+      "y": 0,
+      "name": "through the door"
+    },
+    {
+      "hp": 63
+    }
+  ],
+  "stage_2": [
+    {
+      "to": [
+        -2,
+        0
+      ],
+      "y": 0.4,
+      "name": "step-up after the handoff",
+      "surface": "gravel"
+    },
+    {
+      "to": [
+        -6,
+        0
+      ],
+      "y": 0,
+      "name": "step down after the handoff",
+      "surface": "wood"
+    },
+    {
+      "jump": true,
+      "name": "jump and landing after the handoff"
+    }
+  ]
+}

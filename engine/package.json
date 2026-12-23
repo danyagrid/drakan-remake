@@ -8,7 +8,10 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "brief": "node scripts/make-brief.mjs",
-    "test:collision": "node scripts/collision_course.ts"
+    "test:collision": "node scripts/collision_course.ts",
+    "test:handoff": "node scripts/play_check.ts --bundle stage_test",
+    "test:levels": "node scripts/level_tool_test.ts",
+    "level": "node scripts/level_tool.ts"
   },
   "dependencies": {
     "three": "^0.187.0",

@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "id": "stage_2",
+  "displayName": "Stage 2",
+  "modesAllowed": [
+    "on_foot"
+  ],
+  "lighting": {
+    "timeOfDay": "day",
+    "ambientColor": "#808080",
+    "fogColor": "#a0a0a0",
+    "fogNear": 80,
+    "fogFar": 250
+  },
+  "chunks": [
+    {
+      "id": "main",
+      "mesh": "levels/stage_2/world.glb",
+      "collision": true,
+      "bounds": [
+        [
+          -16,
+          -1,
+          -11
+        ],
+        [
+          16,
+          4,
+          11
+        ]
+      ]
+    }
+  ],
+  "spawns": {
+    "player": {
+      "position": [
+        0,
+        0.4,
+        8
+      ],
+      "rotationY": 0
+    },
+    "points": {
+      "entry": {
+        "position": [
+          11,
+          0,
+          0
+        ],
+        "rotationY": 1.5707963267948966
+      }
+    }
+  },
+  "waterVolumes": [],
+  "entities": [
+    {
+      "id": "exit_2_trigger",
+      "type": "trigger",
+      "position": [
+        -12,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "model": null,
+      "params": {
+        "box": {
+          "center": [
+            -12,
+            1,
+            0
+          ],
+          "half": [
+            0.5,
+            2,
+            3
+          ],
+          "axes": [
+            [
+              1,
+              0
+            ],
+            [
+              0,
+              1
+            ]
+          ]
+        },
+        "event": "exit",
+        "once": false
+      }
+    },
+    {
+      "id": "exit_2",
+      "type": "zone_portal",
+      "position": [
+        -12,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "model": null,
+      "params": {
+        "targetLevel": "stage_1",
+        "triggeredBy": [
+          "exit_2_trigger"
+        ],
+        "keepPosition": true
+      }
+    }
+  ],
+  "requiredAssets": []
+}

@@ -65,3 +65,36 @@ Suggestions:
   merges what it wants, commits, and from then on the pipeline sends one small patch per feature against the newest
   `engine/`.
 - Nothing is pushed to `main`. Gemini decides what goes there.
+
+## 5. Level runtime refactoring (23 Dec 2026)
+
+Goal: no level content in the engine, and a level change that either works completely or changes nothing.
+How to use it: `docs/LEVEL_AUTHORING.md`.
+
+| Area | Before | Now | Why |
+|---|---|---|---|
+| Reading a level | `WorldManager` fetched `level.json` after the old level was gone, unchecked | `src/level/LevelRepository.prepare()` reads, checks and preloads first; `WorldManager.loadLevel(level)` gets a checked definition | a missing or broken file left the player in an empty world |
+| Rules of the format | only described in the contract | `level.schema.json` + `validateLevel.ts`, used by the engine and `scripts/level_tool.ts` | one set of rules, so the tool and the game cannot disagree |
+| Return from a short visit | level names in `Engine.ts` (`levelReturnsHere`) | read from the target's own portals (`isShortVisit`) | names of levels do not belong in code |
+| `switchLevel`, `loadActiveLevel` | no result | return `true` / `false` | an exit is marked as done only after it worked |
+| Arrival | always the level's default spawn, standing still, unless `keepPosition` | `targetSpawn` + `spawns.points`, `keepVelocity`; `keepPosition` keeps speed and camera pitch | `targetSpawn` was in the format but ignored |
+| Health | full again in each level | carried over | the handoff lost it |
+| Autosave at a level change | silently blocked by the `restarting` flag | written directly from a snapshot | there was no autosave of the new level |
+| Restart | the level's start state | what she arrived with (`SaveGame.entry`, optional: old saves still load) | a restart lost the inventory |
+| Footsteps | by distance | when the clip puts a foot down (`findFootContacts`), by distance for bodies without clips | steps drifted from the picture |
+| Collision queries | every chunk for every query | `CollisionWorld.gatherNearby`: once per move, chunks within 2 m | cheaper, and the hook for nearby-object queries (`queryNearby`) |
+| Memory | models of earlier levels stayed loaded; each character leaked its skeleton texture | `releaseGltf` for world geometry, `disposeSkeletons` for cloned bodies | 30 textures lost per round trip between two full levels |
+| Bundles | one export folder | `?bundle=<name>` with its own saved games | test levels cannot touch real progress |
+
+Rules for later changes:
+1. Nothing of the running level may be freed before `prepare()` has succeeded.
+2. New level fields: schema, `types.ts`, contract and authoring guide in the same commit; always optional.
+3. Anything made with `SkeletonUtils.clone` goes through `disposeSkeletons` when it is dropped.
+4. Data about the player at an exit is read before the first `await`: she keeps moving during one.
+5. `src/dev/` is loaded by the dev server only. Nothing in the game may import it.
+
+Checks: `test:handoff` 48/48, `test:levels` 25/25, `test:collision` 61/61; export_v9: 13 levels valid, Ruined Village
+-> Wartok Canyons 21/21 and no growth over three rounds.
+
+Left: `Engine.ts` still holds both the frame loop and the level change. Next split: a `LevelSession` with
+`switchLevel`, `loadActiveLevel`, the arrival types and the level-change saves; the checks above protect that move.

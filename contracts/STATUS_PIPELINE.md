@@ -1,17 +1,16 @@
 # STATUS_PIPELINE (Claude, 23 Dec 2026)
 
-- Stage 2 part 4: collision. Engine change is a new headless test only (no gameplay code changed).
-- CONFIRMED: the engine frame loop (exe 0x0040aa80) moves no object; each object moves itself and calls the
-  collision service world+0x1bc (exe object 0x0047f628, vtable 0x475374): +0 segment walk through 2048-wu cells,
-  +4 gather contacts in an N x N cell box, +8 hit event 0x10, +0xc wrapper.
-- CONFIRMED: per-cell test 0x00403b00 uses a class-pair byte table (solid / touch / inactive bits); solid pairs
-  go to narrow phase 0x00402230 (not read in full); 0x24-byte contact records, 0x18-byte contact points.
-- CONFIRMED: Rynn's contact step 0x10064530 sorts contacts into touch, static-solid and moving-solid lists and
-  sends a hit event per solid contact. No step height in it: model step limit still unknown, port keeps 0.52 m
-  (estimate). Roll Back lifts her object 50 wu during the query (purpose unknown).
-- Test: `npm --prefix engine run test:collision` (engine/scripts/collision_course.ts), original box / ramp
-  geometry through the real CollisionWorld at 60 Hz, 30 Hz and uneven frames: 61 / 61 pass (steps, stairs,
-  platforms, ledges, drops and landings, slopes, low bars, headroom, surface names). Build passes.
-- Docs: functions/world.md (collision service), functions/player.md (contacts, port test), TESTING_GUIDE 19aaa.
-- Next: narrow phase 0x00402230 and the step / push-out response; second animation pass (0x00417a20);
-  footstep trigger (animation frames vs distance).
+- Data-driven level runtime: any level that passes the schema runs without engine changes; no level names in Engine.ts.
+- Loader checks and preloads the next level before the running one is removed; a missing or broken level is refused
+  with file, field and problem in the console, and the running level goes on.
+- Handoff: health, inventory, speed, facing, named spawn points (`targetSpawn`), autosave, restart with entry state.
+- Fixed on the way: no autosave on level change, health reset in each level, `targetSpawn` ignored, 30 skeleton
+  textures leaked per round trip between two full-size levels.
+- Footsteps follow the foot contacts of the clip; collision gathers nearby chunks once per move.
+- Tools: `npm --prefix engine run level -- validate|new`, `test:handoff` (automatic playthrough in a hidden browser).
+- Results: test:handoff 48/48, test:levels 25/25, test:collision 61/61, build passes. export_v9: 13 levels, 0 errors,
+  1 warning; Ruined Village -> Wartok Canyons 21/21, three rounds without growth, book visit 6/6.
+- Not proven: walking a full-size level from start to exit (the check starts next to the exit); flying after arrival.
+- Contract: optional additions only (`spawns.points`, `requiredAssets`, `schemaVersion`, portal fields).
+- Docs: docs/LEVEL_AUTHORING.md, pipeline/REFACTORING_NOTES.md section 5, TESTING_GUIDE 19bbb.
+- Next: narrow phase 0x00402230 and the push-out response; second animation pass (0x00417a20); open Gemini bugs.

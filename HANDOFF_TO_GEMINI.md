@@ -243,3 +243,9 @@ flame drain, weapon speed and range, durability).
 **Video checks:** V9 keyed jumps with no camera cut (list at the top), V1 temple (pit after the statue alone), V2 Julian's hand height (A12), V3 Wartok swing gap,
 V5 the three distant "On" Wartoks / scavenger, plus tc12/tc13's enemies: in sight when they appear? V8 1.2a Fvillager1 at 30-47 s: standing on the fence? V6 does Rynn hold the Atimar Blade when
 control starts? V7 the Wartok that pounds a boulder down the hill near the barrels: does it roll at Rynn, and how fast?
+
+## Level runtime (23 Dec 2026)
+
+- `src/render/AnimationSystem.ts` changed: `findFootContacts`, `takeFootContacts` (footsteps from the clips).
+- New `src/render/disposeSkeletons.ts`: call it for any body made with `SkeletonUtils.clone` when it is dropped.
+- New `docs/LEVEL_AUTHORING.md`: level format, exits, checks.

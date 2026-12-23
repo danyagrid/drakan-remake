@@ -809,3 +809,17 @@ PART 10. KNOWN TRAPS (each cost a run once)
        a fix. A case fails if its geometry ends before the check (first run: a 2 m step box let her run off it and
        read as a failed climb), so give each case room to finish.
      - New movement bug = new case in the course first, then the fix, then a few in-engine samples.
+
+19bbb. Level changes and level files run the automatic playthrough (23 Dec 2026), universal.
+     - npm --prefix engine run test:handoff plays two plain stages in a hidden browser by key and mouse input and
+       compares the player on both sides of the exit. For real levels, from engine/:
+       node scripts/play_check.ts --dir ../pipeline/dist/<export> --stages <a>,<b> --part handoff (and --part rounds,
+       at the same time in a second process).
+     - Always run a full-size pair too. The plain stages passed the leak check while full-size levels lost 30
+       skeleton textures per round trip, because the plain stages had no skinned characters.
+     - Measure leaks with renderer.info.memory over several rounds: a value that grows each round is a leak, one that
+       grows once is a cache.
+     - A level that starts in flight mode cannot be checked by walking; the check says so and skips those steps.
+     - Validate every definition first: npm --prefix engine run level -- validate <bundle folder>. A new kind of fault
+       in a level file becomes a case in engine/scripts/level_tool_test.ts.
+     - A test route must aim past the thing it tests: a target at the edge of a drop was reached before the landing.

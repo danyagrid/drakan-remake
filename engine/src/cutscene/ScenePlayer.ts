@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { IAssetProvider } from '../assets/IAssetProvider';
+import { disposeSkeletons } from '../render/disposeSkeletons';
 import type { CutsceneKeyframe } from '../core/types';
 
 /**
@@ -779,7 +780,9 @@ export class ScenePlayer {
     this.stops.length = 0;
     for (const a of this.actors) {
       // Stopping an action puts the bones back in the bind pose (the T-pose): who stays keeps their last pose.
-      if (!a.root?.userData.keptPose) a.mixer?.stopAllAction();
+      if (a.root?.userData.keptPose) continue;
+      a.mixer?.stopAllAction();
+      if (a.root) disposeSkeletons(a.root);
     }
     this.scene.remove(this.group);
     this.captionEl.textContent = '';

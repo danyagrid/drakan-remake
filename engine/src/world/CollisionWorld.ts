@@ -16,6 +16,8 @@ export interface CapsuleResolution {
 }
 
 interface CollisionChunk {
+  id: string;
+  bounds: THREE.Box3;
   geometry: THREE.BufferGeometry;
   bvh: MeshBVH;
   /** Surface of each original triangle (index into surfaceNames), from glTF material extras.surface. */
@@ -30,6 +32,8 @@ const WALKABLE_NORMAL_Y = 0.47;
  *  are at most 110 wu above it (110/2048 lu = 0.215 m), however steep it is; a steep one (normal y < 0.47) is a slide.
  *  Higher than that she switches to the air state. */
 const GROUND_FOLLOW_M = (110 / 2048) * 4;
+/** Spare distance of the nearby pass around everything one step can touch. */
+const NEARBY_REACH_M = 2;
 /** Original (0x10062f14-0x10062fa7): falling in the air state, she lands once her feet are within 105 wu of the surface
  *  below (0.205 m), however steep; then she is in the ground state (a slide on a steep surface). */
 const AIR_LAND_M = (105 / 2048) * 4;
@@ -42,6 +46,8 @@ export class CollisionWorld {
   private readonly surfaceNames: string[] = [''];
   private readonly chunks = new Map<string, CollisionChunk>();
   private readonly chunkList: CollisionChunk[] = [];
+  /** The chunks within reach of the capsule being resolved. */
+  private readonly nearby: CollisionChunk[] = [];
 
   // Pooled temporaries for zero-allocation queries inside hot simulation loops.
   private readonly _tempBox = new THREE.Box3();
@@ -224,7 +230,8 @@ export class CollisionWorld {
     const merged = new THREE.BufferGeometry();
     merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const bvh = new MeshBVH(merged);
-    const chunk: CollisionChunk = { geometry: merged, bvh, surfaceOf: anySurface ? surfaceOf : null };
+    const bounds = bvh.getBoundingBox(new THREE.Box3());
+    const chunk: CollisionChunk = { id: chunkId, bounds, geometry: merged, bvh, surfaceOf: anySurface ? surfaceOf : null };
     this.chunks.set(chunkId, chunk);
     this.chunkList.push(chunk);
   }
@@ -243,11 +250,26 @@ export class CollisionWorld {
   }
 
   clear(): void {
+    this.nearby.length = 0;
     for (let i = 0; i < this.chunkList.length; i += 1) {
       this.chunkList[i].geometry.dispose();
     }
     this.chunkList.length = 0;
     this.chunks.clear();
+  }
+
+  /** Ids of the solid things (world chunks, props, doors) whose bounds come within `reach` of a point. */
+  queryNearby(point: THREE.Vector3, reach: number): string[] {
+    this.gatherNearby(point, reach);
+    return this.nearby.map((chunk) => chunk.id);
+  }
+
+  private gatherNearby(point: THREE.Vector3, reach: number): void {
+    this.nearby.length = 0;
+    const reachSq = reach * reach;
+    for (const chunk of this.chunkList) {
+      if (chunk.bounds.distanceToPoint(point) ** 2 <= reachSq) this.nearby.push(chunk);
+    }
   }
 
   resolveCapsule(
@@ -269,6 +291,9 @@ export class CollisionWorld {
       return;
     }
 
+    // The nearby pass: one look at every object's bounds, then all tests of this step run on the few within reach.
+    this.gatherNearby(feetPos, NEARBY_REACH_M + height + maxStepHeight + radius * 9);
+
     this._origFeet.copy(feetPos);
     const preHorizX = velocity.x;
     const preHorizZ = velocity.z;
@@ -285,7 +310,7 @@ export class CollisionWorld {
       // Stage A: check ceiling headroom before lifting the capsule.
       this._upRay.origin.set(feetPos.x, feetPos.y + Math.max(radius, height - radius), feetPos.z);
       this._upRay.direction.set(0, 1, 0);
-      this.raycastInternal(this._upRay, maxStepHeight + 0.06, this._upHit);
+      this.raycastInternal(this._upRay, maxStepHeight + 0.06, this._upHit, this.nearby);
       const actualLift = Math.min(
         maxStepHeight,
         this._upHit.hit ? Math.max(0, this._upHit.distance - 0.05) : maxStepHeight,
@@ -320,7 +345,7 @@ export class CollisionWorld {
             this._candidateFeet.y + 0.04,
             this._candidateFeet.z + dirZ * offset,
           );
-          this.raycastInternal(this._downRay, probeDist, this._probeHit);
+          this.raycastInternal(this._downRay, probeDist, this._probeHit, this.nearby);
           if (
             this._probeHit.hit &&
             this._probeHit.normal.y >= WALKABLE_NORMAL_Y &&
@@ -365,7 +390,7 @@ export class CollisionWorld {
       const snapDist = Math.max(SLOPE_SNAP_DISTANCE, maxStepHeight > 0 ? maxStepHeight + 0.08 : SLOPE_SNAP_DISTANCE);
       this._downRay.origin.set(feetPos.x, feetPos.y + 0.15, feetPos.z);
       this._downRay.direction.set(0, -1, 0);
-      this.raycastInternal(this._downRay, Math.max(snapDist, GROUND_FOLLOW_M + radius * 9) + 0.15, this._downHit);
+      this.raycastInternal(this._downRay, Math.max(snapDist, GROUND_FOLLOW_M + radius * 9) + 0.15, this._downHit, this.nearby);
       if (this._downHit.hit && this._downHit.normal.y < WALKABLE_NORMAL_Y && this._downHit.normal.y > 0) {
         // Too steep to stand on: on the ground she keeps to it within 110 wu, falling she lands on it within 105 wu,
         // and she slides (GROUND_FOLLOW_M, AIR_LAND_M). How fast the original slides is not traced: gravity acts
@@ -449,8 +474,8 @@ export class CollisionWorld {
       this._iterWallHit = false;
       this._iterCeilingHit = false;
 
-      for (let c = 0; c < this.chunkList.length; c += 1) {
-        this.chunkList[c].bvh.shapecast(this._depenerateCallbacks);
+      for (let c = 0; c < this.nearby.length; c += 1) {
+        this.nearby[c].bvh.shapecast(this._depenerateCallbacks);
       }
 
       if (this._iterGroundHit) {
@@ -487,7 +512,7 @@ export class CollisionWorld {
     for (let k = 0; k < 8; k += 1) {
       const a = (k * Math.PI) / 4;
       this._downRay.origin.set(feetPos.x + Math.sin(a) * radius * 0.9, feetPos.y + 0.15, feetPos.z + Math.cos(a) * radius * 0.9);
-      this.raycastInternal(this._downRay, 0.2, this._probeHit);
+      this.raycastInternal(this._downRay, 0.2, this._probeHit, this.nearby);
       if (this._probeHit.hit && this._probeHit.normal.y >= WALKABLE_NORMAL_Y && Math.abs(this._probeHit.point.y - feetPos.y) <= 0.03) {
         return true;
       }
@@ -495,20 +520,20 @@ export class CollisionWorld {
     return false;
   }
 
-  private raycastInternal(ray: THREE.Ray, maxDistance: number, outHit: RaycastHit): void {
+  private raycastInternal(ray: THREE.Ray, maxDistance: number, outHit: RaycastHit, chunks = this.chunkList): void {
     outHit.hit = false;
     outHit.surface = '';
     outHit.distance = maxDistance;
 
     let closest = maxDistance;
-    for (let i = 0; i < this.chunkList.length; i += 1) {
-      const hit = this.chunkList[i].bvh.raycastFirst(ray, THREE.DoubleSide, 0, closest);
+    for (let i = 0; i < chunks.length; i += 1) {
+      const hit = chunks[i].bvh.raycastFirst(ray, THREE.DoubleSide, 0, closest);
       if (hit && hit.distance < closest) {
         closest = hit.distance;
         outHit.hit = true;
         outHit.distance = hit.distance;
         outHit.point.copy(hit.point);
-        outHit.surface = this.surfaceAt(this.chunkList[i], hit.faceIndex ?? undefined);
+        outHit.surface = this.surfaceAt(chunks[i], hit.faceIndex ?? undefined);
         if (hit.face) {
           outHit.normal.copy(hit.face.normal).normalize();
           if (outHit.normal.dot(ray.direction) > 0) {

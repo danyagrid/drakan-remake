@@ -25,13 +25,14 @@ import { MainMenu } from '../ui/MainMenu';
 import { TouchControls } from '../ui/TouchControls';
 import { CollisionWorld } from '../world/CollisionWorld';
 import { WorldManager } from '../world/WorldManager';
+import { LevelLoadError, LevelRepository } from '../level/LevelRepository';
 import { ScenePlayer, type SceneData } from '../cutscene/ScenePlayer';
 import { ScreenFader } from '../cutscene/ScreenFader';
 import { KeyLegendOverlay } from '../ui/KeyLegend';
 import { parseLadders } from '../gameplay/Ladders';
 import { CHEAT_KEYS, Cheats, cheatsAllowed } from '../dev/Cheats';
 import { loadSkinChoice, nextSkin, saveSkinChoice, SKINS, type SkinTarget } from '../render/Skins';
-import type { RaycastHit, SpawnTransform } from './types';
+import type { EntityDef, LevelData, RaycastHit, SpawnTransform } from './types';
 import { EventBus } from './EventBus';
 import { LevelLogicSystem, type LogicState } from '../world/LevelLogicSystem';
 import { FixedLoop } from './FixedLoop';
@@ -123,6 +124,24 @@ const DEFAULT_BALANCE: BalanceData = {
   notes: [],
 };
 
+/** Where an exit's `targetSpawn` puts her in the new stage. */
+interface SpawnArrival {
+  /** 'player' or a name in the new stage's spawns.points. */
+  spawn: string;
+  /** With `keepVelocity`: her velocity as she passed the exit, relative to the way she faced. */
+  velocity: THREE.Vector3 | null;
+}
+
+/** Where and how she passed an exit, in the exit's own frame. */
+interface PortalArrival {
+  offset: THREE.Vector3;
+  yaw: number;
+  riding: boolean;
+  /** On foot: her velocity and the camera's pitch, so she runs or falls on through the level change. */
+  velocity: THREE.Vector3;
+  cameraPitch: number;
+}
+
 export interface EngineElements {
   canvas: HTMLCanvasElement;
   hudRoot: HTMLElement;
@@ -132,6 +151,8 @@ export interface EngineElements {
 export interface EngineOptions {
   touch?: boolean;
   assetBase?: string;
+  /** Play public/bundles/<name>/ alone, with saved games of its own. */
+  bundle?: string;
 }
 
 export class Engine {
@@ -139,6 +160,8 @@ export class Engine {
   private readonly canvas: HTMLCanvasElement;
   private readonly input: InputManager;
   private readonly assetProvider: LayeredAssetProvider;
+  private readonly levels: LevelRepository;
+  private readonly saves: SaveSystem;
   /** The level's own sound: placed 3D sounds, ambient transitions, music zones (atmosphere.json) and the songs. */
   private readonly music: MusicPlayerHandle;
   private readonly atmosphere: AtmospherePlayerHandle;
@@ -236,7 +259,9 @@ export class Engine {
   constructor(elements: EngineElements, options: EngineOptions = {}) {
     this.canvas = elements.canvas;
     this.input = new InputManager(this.canvas);
-    this.assetProvider = new LayeredAssetProvider(options.assetBase);
+    this.assetProvider = new LayeredAssetProvider(options.assetBase, options.bundle ?? null);
+    this.levels = new LevelRepository(this.assetProvider);
+    this.saves = new SaveSystem(options.bundle);
     this.qualityManager = new QualityManager(this.eventBus, options.touch ? 'low' : 'medium');
     this.rendererManager = new RendererManager(this.canvas, this.qualityManager.getConfig());
     this.animationSystem = new AnimationSystem();
@@ -417,7 +442,7 @@ export class Engine {
   }
 
   async boot(): Promise<void> {
-    this.loadingScreen.show('ruined_village', 'Drakan');
+    this.loadingScreen.show('', 'Loading');
     this.loadingScreen.setProgress(10, 'Initializing assets...');
     await this.assetProvider.init();
     this.loadingScreen.setProgress(25, 'Loading manifest & audio...');
@@ -458,6 +483,7 @@ export class Engine {
     const wanted = new URLSearchParams(window.location.search).get('level');
     let first = wanted && /^[a-z0-9_]+$/.test(wanted) ? wanted : null;
     this.levelIds = manifest.levels ?? [manifest.defaultLevel];
+    this.levels.setLevelIds(this.levelIds);
     const hasMenu = await this.menu.load(this.levelIds);
     let choice: MenuChoice = null;
     if (!first && hasMenu) {
@@ -587,23 +613,30 @@ export class Engine {
   /** Set by New Game: the next level load plays its opening even if an earlier game finished that level. */
   private freshStart = false;
 
-  async switchLevel(levelId: string, keepInventory: boolean): Promise<void> {
+  /** False when the stage could not be loaded: the running one then simply goes on. `via`: the exit she takes. */
+  async switchLevel(levelId: string, keepInventory: boolean, via?: { portal: EntityDef; from: string }): Promise<boolean> {
     if (this.restarting || this.disposed) {
-      return;
+      return false;
     }
     this.restarting = true;
     try {
-      await this.loadActiveLevel(levelId, false, keepInventory);
+      return await this.loadActiveLevel(levelId, false, keepInventory, null, via);
     } finally {
       this.restarting = false;
     }
   }
 
   private levelIds: readonly string[] = [];
+  /** The stage being played; null until the first one stands, and while one is replaced by the next. */
+  private runningLevel: LevelData | null = null;
   /** The level Rynn just left through an exit (for the exit she comes back through: its "Entrance Sequence"). */
   private arrivingFrom: string | null = null;
   /** Rynn (or Arokh, riding) relative to the exit she took, for the original's "Maintain Player Position". */
-  private keepArrival: { offset: THREE.Vector3; yaw: number; riding: boolean } | null = null;
+  private keepArrival: PortalArrival | null = null;
+  /** Without keepPosition: the arrival point the exit names. */
+  private spawnArrival: SpawnArrival | null = null;
+  /** The game as this level was entered (inventory, health): what Restart Level goes back to. */
+  private levelEntry: SaveGame | null = null;
   /** Screen fader state of a level left for a short visit, restored with the level. */
   private readonly faderStash = new Map<string, ReturnType<ScreenFader['snapshot']>>();
   /** The level now loading is one Rynn left for a short visit, restored as she left it. */
@@ -750,11 +783,6 @@ export class Engine {
     return rynn;
   }
 
-  /** True when the level `target` only plays its opening and leaves back to the level Rynn is in (the book). */
-  private levelReturnsHere(target: string): boolean {
-    return this.activeLevelId === 'ruined_village' && target === 'ruined_village_book';
-  }
-
   /** Next or previous weapon (V, ] and [, the mouse wheel on foot), empty hands included. */
   private cycleWeapon(step: number): void {
     const cycled = this.inventory.cycleWeapon(step);
@@ -790,7 +818,6 @@ export class Engine {
 
   // -- saved games ------------------------------------------------------------
 
-  private readonly saves = new SaveSystem();
   /** Armour body Rynn wears, so a loaded game shows it again. */
   private bodyModel: string | null = null;
   private levelStartedAt = 0;
@@ -800,8 +827,14 @@ export class Engine {
     if (!this.activeLevelId || this.combatSystem.isDead() || this.restarting || this.cutscenePlayer.isPlaying() || this.sceneDepth > 0) {
       return false;
     }
-    const game = this.snapshotGame();
+    const game = this.withEntry(this.snapshotGame());
     return game ? this.saves.write(slot, game) : false;
+  }
+
+  /** A save also holds how its level was entered, so Restart Level still knows it after a load. */
+  private withEntry(game: SaveGame | null): SaveGame | null {
+    if (game && this.levelEntry?.levelId === game.levelId) game.entry = this.levelEntry;
+    return game;
   }
 
   /** The game as it is now, as a save (also kept in memory when Rynn visits another level and comes back). */
@@ -857,7 +890,8 @@ export class Engine {
     }
     this.restarting = true;
     try {
-      await this.loadActiveLevel(game.levelId, false, false, game);
+      if (slot === 'auto') this.levelEntry = game;
+      if (!(await this.loadActiveLevel(game.levelId, false, false, game))) return false;
     } finally {
       this.restarting = false;
     }
@@ -917,7 +951,9 @@ export class Engine {
     }
     this.restarting = true;
     try {
-      await this.loadActiveLevel(this.activeLevelId, false);
+      // Back to how she entered this level: what she brought from the level before is hers (it was lost).
+      const entry = this.levelEntry?.levelId === this.activeLevelId ? this.levelEntry : null;
+      await this.loadActiveLevel(this.activeLevelId, false, false, entry);
       this.eventBus.emit('player:respawned', { levelId: this.activeLevelId });
       this.hud.showToast('Level restarted');
     } finally {
@@ -1016,32 +1052,48 @@ export class Engine {
               this.hud.showToast(`${formatItemName(String(targetLevel))} is not part of this build`, 3);
               return;
             }
-            const back = this.levelReturnsHere(String(targetLevel));
-            if (this.activeLevelId && !back) {
-              this.saves.markFinished(this.activeLevelId);
-            }
             // The exit's own scene first (original field "ExitSequence": Ruined Village's altar plays "Book 1B"), then
             // the new level; after this simulation step: the level must not change while its entities are being updated.
             const exitScene = typeof def.params.exitScene === 'string' ? def.params.exitScene : '';
             const from = this.activeLevelId;
             setTimeout(() => void (async () => {
-              if (exitScene) await this.playScene(exitScene);
+              const twoFrames = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+              if (exitScene) {
+                await this.playScene(exitScene);
+                await twoFrames(); // so she stands where the scene left her
+              }
               if (this.disposed || this.activeLevelId !== from) return;
-              // A short visit (Ruined Village's book): the level is kept as she leaves it, after the exit's scene (which
+              // Read before anything is waited for: she runs on while the next stage is looked up.
+              this.keepArrival = def.params.keepPosition === true ? this.relativeToPortal(def) : null;
+              this.spawnArrival = {
+                spawn: typeof def.params.targetSpawn === 'string' ? def.params.targetSpawn : 'player',
+                velocity: def.params.keepVelocity === true && this.controlModes.getActiveModeId() === 'on_foot'
+                  ? this.onFootMode.getVelocity(new THREE.Vector3()).applyAxisAngle(new THREE.Vector3(0, 1, 0), -this.onFootMode.getFacingYaw())
+                  : null,
+              };
+              const back = !!from && (def.params.keepState === true || (await this.levels.isShortVisit(String(targetLevel), from)));
+              if (this.disposed || this.activeLevelId !== from) return;
+              // A short visit, said by the exit (`keepState`) or by a target that only plays a scene and leads back
+              // here (Ruined Village's book): the level is kept as she leaves it, after the exit's scene (which
               // moves her: original "Maintain Player Position" is where "Book 1B" ends), its fader too (held black).
               if (from && back) {
                 // Two frames so she stands where the scene left her (the save takes her last firm ground).
-                await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+                await twoFrames();
                 if (this.disposed || this.activeLevelId !== from) return;
-                const game = this.snapshotGame();
+                const game = this.withEntry(this.snapshotGame());
                 if (game) this.levelStash.set(from, game);
                 this.faderStash.set(from, this.screenFader.snapshot());
               }
               this.arrivingFrom = from;
               // Original "Maintain Player Position": she arrives at the same place relative to the matching transition
               // of the new level as she left this one (Ruined Village -> Wartok Canyons: out of the cave).
-              this.keepArrival = def.params.keepPosition === true ? this.relativeToPortal(def) : null;
-              await this.switchLevel(String(targetLevel), true);
+              const arrived = await this.switchLevel(String(targetLevel), true, from ? { portal: def, from } : undefined);
+              if (!arrived && from) {
+                this.levelStash.delete(from);
+                this.faderStash.delete(from);
+              } else if (from && !back) {
+                this.saves.markFinished(from);
+              }
             })(), 0);
             return;
           }
@@ -1093,10 +1145,38 @@ export class Engine {
     }
   }
 
-  private async loadActiveLevel(levelId: string, playIntro: boolean, keepInventory = false, save: SaveGame | null = null): Promise<void> {
+  /**
+   * Loads and checks a stage, takes the running one down and starts it. When the check fails the running stage goes on
+   * (false); with none running there is nothing to go back to, and the LevelLoadError is thrown.
+   */
+  private async loadActiveLevel(
+    levelId: string,
+    playIntro: boolean,
+    keepInventory = false,
+    save: SaveGame | null = null,
+    via?: { portal: EntityDef; from: string },
+  ): Promise<boolean> {
+    const controlsWereOn = this.controlModes.isEnabled();
     this.controlModes.setEnabled(false);
     this.loadingScreen.show(levelId);
+    this.loadingScreen.setProgress(5, 'Checking stage...');
+    let level: LevelData;
+    try {
+      level = await this.levels.prepare(levelId, via);
+    } catch (err) {
+      this.loadingScreen.hide();
+      this.arrivingFrom = null;
+      this.keepArrival = null;
+      this.spawnArrival = null;
+      if (!(err instanceof LevelLoadError) || !this.runningLevel) throw err;
+      this.controlModes.setEnabled(controlsWereOn);
+      this.hud.showToast(err.message, 6);
+      return false;
+    }
+    if (this.disposed) return false;
     this.loadingScreen.setProgress(15, 'Loading world chunks...');
+    const leaving = this.runningLevel;
+    this.runningLevel = null;
     this.activeLevelId = levelId;
     this.music.unloadLevel();
     void this.atmosphere.loadLevel(levelId).then(() => {
@@ -1123,13 +1203,22 @@ export class Engine {
       this.inventory.reset();
       this.bodyModel = null;
     }
+    // Through an exit she keeps the health she has (reset() fills it up): a level change is no healing.
+    const carriedHp = keepInventory && !this.combatSystem.isDead() ? this.combatSystem.getHp() : null;
     this.combatSystem.reset();
+    if (carriedHp !== null) this.combatSystem.setHp(carriedHp);
     this.hud.setDead(false);
 
     let world: Awaited<ReturnType<WorldManager['loadLevel']>>;
     let initialMode: ControlModeId;
     try {
-      world = await this.worldManager.loadLevel(levelId);
+      world = await this.worldManager.loadLevel(level);
+      if (leaving) {
+        // The old stage is off the screen: free its geometry, unless this stage shows the same file.
+        const kept = new Set(level.chunks.map((c) => c.mesh));
+        for (const { mesh } of leaving.chunks) if (!kept.has(mesh)) void this.assetProvider.releaseGltf(mesh);
+        console.info(`[Level] ${leaving.id} unloaded`);
+      }
       this.loadingScreen.setTitle(world.level.displayName);
       this.loadingScreen.setProgress(60, 'Spawning entities & lighting...');
       this.rendererManager.applyLevelLighting(world.level.lighting);
@@ -1189,13 +1278,19 @@ export class Engine {
       this.controlModes.setAllowedModes(
         this.flightMode.hasArokh() ? world.level.modesAllowed : world.level.modesAllowed.filter((m) => m !== 'flight'),
       );
-      this.onFootMode.placeAtSpawn(world.level.spawns.player);
+      const arrival = save ? null : this.spawnArrival;
+      this.spawnArrival = null;
+      const spawn = (arrival && world.level.spawns.points?.[arrival.spawn]) || world.level.spawns.player;
+      this.onFootMode.placeAtSpawn(spawn);
       this.loadingScreen.setProgress(95, 'Finalizing scene...');
       this.onFootMode.setLadders(parseLadders(world.level.extras?.ladders));
       this.onFootMode.setEquippedWeaponVisual(this.inventory.getSnapshot().equippedWeaponId);
       this.levelStartedAt = this.elapsedSec;
       this.saves.markReached(levelId);
       if (save) {
+        // A chapter save (the autosave) is itself the entry; a restart passes the entry it already has.
+        const entry = save.entry ?? (save === this.levelEntry ? save : null);
+        this.levelEntry = entry?.levelId === levelId ? entry : null;
         this.applySave(save);
         playIntro = false;
       }
@@ -1213,6 +1308,11 @@ export class Engine {
       if (keep && initialMode === 'flight') this.placeAtMatchingPortal(world.level.entities, levelId, keep, true);
       this.controlModes.setMode(initialMode);
       if (initialMode !== 'on_foot') this.onFootMode.setHidden(true); // no on-foot mode was left, so hide her here
+      if (arrival?.velocity && initialMode === 'on_foot') {
+        this.onFootMode.resumeMotion(
+          arrival.velocity.applyAxisAngle(new THREE.Vector3(0, 1, 0), spawn.rotationY), this.onFootMode.getCameraPitch(),
+        );
+      }
       if (keep && initialMode === 'on_foot') this.placeAtMatchingPortal(world.level.entities, levelId, keep, false);
       if (save?.player.mode === 'flight' && save.arokh?.riding && this.flightMode.hasArokh()) {
         this.controlModes.setMode('flight'); // back in the saddle where the game was saved
@@ -1225,10 +1325,17 @@ export class Engine {
         usedProceduralFallback: world.usedProceduralFallback,
       });
       this.eventBus.emit('engine:ready', { levelId: world.level.id, source });
+      this.runningLevel = world.level;
+      console.info(
+        `[Level] ${levelId} loaded: ${world.level.chunks.length} chunks, ${world.level.entities.length} entities${via ? `, from ${via.from}` : ''}`,
+      );
       this.loadingScreen.setProgress(100, 'Ready');
       this.menu.close();
       if (!save && world.level.spawns.player) {
-        this.saveGame('auto'); // the start of every level, as a chapter save
+        // The start of every level, as a chapter save. Not through saveGame(): that refuses while a level change runs,
+        // which is exactly now, so only the very first level of a session was ever saved. Restart Level uses it too.
+        this.levelEntry = this.snapshotGame();
+        if (this.levelEntry) this.saves.write('auto', this.levelEntry);
       }
     } finally {
       this.loadingScreen.hide();
@@ -1303,6 +1410,7 @@ export class Engine {
       this.controlModes.setEnabled(true);
       this.input.setPointerLockEnabled(true);
     }
+    return true;
   }
 
   private static portalYaw(def: { rotation?: readonly number[] }): number {
@@ -1311,9 +1419,7 @@ export class Engine {
     return new THREE.Euler().setFromQuaternion(q, 'YXZ').y;
   }
 
-  private relativeToPortal(def: { position: readonly number[]; rotation?: readonly number[] }): {
-    offset: THREE.Vector3; yaw: number; riding: boolean;
-  } {
+  private relativeToPortal(def: { position: readonly number[]; rotation?: readonly number[] }): PortalArrival {
     const riding = this.controlModes.getActiveModeId() === 'flight' && this.flightMode.isActive();
     const pos = new THREE.Vector3();
     let yaw: number;
@@ -1328,14 +1434,15 @@ export class Engine {
     const portalYaw = Engine.portalYaw(def);
     const offset = pos.sub(new THREE.Vector3(def.position[0], def.position[1], def.position[2]))
       .applyAxisAngle(new THREE.Vector3(0, 1, 0), -portalYaw);
-    return { offset, yaw: yaw - portalYaw, riding: !!arokh };
+    const velocity = this.onFootMode.getVelocity(new THREE.Vector3()).applyAxisAngle(new THREE.Vector3(0, 1, 0), -portalYaw);
+    return { offset, yaw: yaw - portalYaw, riding: !!arokh, velocity, cameraPitch: this.onFootMode.getCameraPitch() };
   }
 
   /** The new level's transition back to the level she left: she (or Arokh with her) is placed relative to it. */
   private placeAtMatchingPortal(
     entities: readonly { type: string; position: readonly number[]; rotation?: readonly number[]; params: Record<string, unknown> }[],
     levelId: string,
-    keep: { offset: THREE.Vector3; yaw: number; riding: boolean },
+    keep: PortalArrival,
     arokh: boolean,
   ): void {
     const from = this.arrivingFrom;
@@ -1351,6 +1458,9 @@ export class Engine {
       if (st) this.flightMode.applySaveState({ ...st, position: [at.x, at.y, at.z], yaw, riding: 'ground' });
     } else {
       this.onFootMode.placeAtSpawn({ position: [at.x, at.y, at.z], rotationY: yaw });
+      if (!keep.riding) {
+        this.onFootMode.resumeMotion(keep.velocity.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), portalYaw), keep.cameraPitch);
+      }
     }
   }
 

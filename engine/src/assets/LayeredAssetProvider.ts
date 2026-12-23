@@ -1,4 +1,5 @@
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { Texture, type Mesh } from 'three';
 import type { AssetSourceInfo, ManifestData } from '../core/types';
 import type { IAssetProvider } from './IAssetProvider';
 
@@ -22,9 +23,10 @@ export class LayeredAssetProvider implements IAssetProvider {
     label: 'MOCK MODE',
   };
 
-  constructor(baseUrl: string = import.meta.env.BASE_URL ?? './') {
+  /** `bundle`: read everything from bundles/<name>/ and from nowhere else. */
+  constructor(baseUrl: string = import.meta.env.BASE_URL ?? './', private readonly bundle: string | null = null) {
     this.baseUrl = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
-    this.layers = [
+    this.layers = bundle ? [`${this.baseUrl}bundles/${bundle}/`] : [
       `${this.baseUrl}overrides/`,
       `${this.baseUrl}export/`,
       `${this.baseUrl}export-mock/`,
@@ -32,6 +34,19 @@ export class LayeredAssetProvider implements IAssetProvider {
   }
 
   async init(): Promise<void> {
+    if (this.bundle) {
+      const manifest = await this.tryFetchJson(`${this.layers[0]}manifest.json`);
+      if (!manifest) throw new Error(`bundles/${this.bundle}/manifest.json is missing or not valid JSON.`);
+      const version = typeof manifest.exportVersion === 'number' ? manifest.exportVersion : 1;
+      this.sourceInfo = {
+        mode: 'REAL EXPORT', // its own complete content: no stand-in geometry, no made-up objectives
+        exportVersion: version,
+        contractVersion: manifest.contractVersion ?? '1.3',
+        label: `BUNDLE ${this.bundle}`,
+      };
+      this.jsonCache.set('manifest.json', manifest);
+      return;
+    }
     const exportManifest = await this.tryFetchJson(`${this.baseUrl}export/manifest.json`);
     if (exportManifest && typeof exportManifest.contractVersion === 'string') {
       const version = typeof exportManifest.exportVersion === 'number' ? exportManifest.exportVersion : 1;
@@ -147,6 +162,24 @@ export class LayeredAssetProvider implements IAssetProvider {
 
     this.gltfCache.set(normalized, promise);
     return promise;
+  }
+
+  /** Frees the geometry, materials and textures of a model nothing shows any more. It loads again when asked for. */
+  async releaseGltf(relativePath: string): Promise<void> {
+    const normalized = this.normalizePath(relativePath);
+    const cached = this.gltfCache.get(normalized);
+    if (!cached) return;
+    this.gltfCache.delete(normalized);
+    const gltf = await cached;
+    gltf?.scene.traverse((obj) => {
+      const mesh = obj as Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.dispose();
+      for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        for (const value of Object.values(material)) if (value instanceof Texture) value.dispose();
+        material.dispose();
+      }
+    });
   }
 
   loadAudioBuffer(relativePath: string, audioContext: AudioContext): Promise<AudioBuffer | null> {

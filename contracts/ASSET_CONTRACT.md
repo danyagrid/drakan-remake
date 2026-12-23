@@ -163,7 +163,11 @@ This document defines the strict interface between `pipeline/` (offline exporter
   - `id`, `mesh` (`.glb` path), `collision` (`boolean`), `bounds` (`[[minX,minY,minZ],[maxX,maxY,maxZ]]`).
 - `spawns`:
   - `player`: `{ "position": [x, y, z], "rotationY": number }` (radians).
-  - `arokh`: Same transform object or `null` when unavailable in the level.
+  - `arokh`: Same transform object or `null` when unavailable in the level (optional since 23 Dec 2026).
+  - `points` (optional): named arrival points `{ "<name>": { "position", "rotationY" } }`, chosen by `targetSpawn`.
+- `schemaVersion` (optional): `1`. The machine-readable schema is `engine/src/level/level.schema.json`; the engine
+  refuses a level that breaks it. Guide: `docs/LEVEL_AUTHORING.md`.
+- `requiredAssets` (optional): paths without which the level is refused.
 - `waterVolumes[]`: Axis-aligned volumes enabling swimming/diving (required for underwater tunnels in Ruined Village):
   - `id`: Unique string identifier.
   - `bounds`: `[[minX, minY, minZ], [maxX, maxY, maxZ]]`.
@@ -235,6 +239,12 @@ Each entity has:
 | `cutscenes` | `trigger` | Scene ids it starts (`levels/<id>/cutscenes/<scene>.json`). |
 | `mover` | `prop_static` | Id of the `logic.json` mover node that moves this prop. |
 | `afterIntro` | `zone_portal` | `true`: take this exit as soon as the level's `intro.scene` chain ends (a level that is only a scene, such as the book). |
+
+| `targetSpawn` | `zone_portal` | `"player"` or a name in the target's `spawns.points`. |
+| `keepVelocity` | `zone_portal` | `true`: arrive at the spawn still moving, turned to its facing. |
+| `keepPosition` | `zone_portal` | `true`: arrive at the same place relative to the target's portal back here that also has `keepPosition`. |
+| `keepState` | `zone_portal` | `true`: this level is kept as she left it and found so on return. |
+| `once` | `trigger` | `false`: fires each time she enters (default `true`). |
 
 #### Reserved Entity Types (M2+)
 | Type | Purpose | Common `params` |
