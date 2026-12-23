@@ -1621,6 +1621,41 @@ A171. Wed 23 Dec 2026 00:03  be04f08  docs(status): Level 1 script, effect and s
 A172. Wed 23 Dec 2026 00:06  4c5f44e  docs(handbook): chronological reverse engineering guide; methods 19hh-19kk
       files: pipeline/handbook/REVERSE_ENGINEERING_GUIDE_CHRONOLOGICAL.txt, pipeline/handbook/TESTING_GUIDE.txt
 
+A173. Wed 23 Dec 2026 02:29  2b26a49  fix(level1): music and Rynn's controls as in the original; player-like walk test; full RE record
+      - Music: volume steps reach sounding notes, pitch bends with RPN bend range, region pan, vibrato, sustain pedal,
+        DLS envelopes in dB, 32 voices with stealing, default synthesizer reverb (1000 ms, -10 dB) of the port Drakan opens
+      - Rynn: original controls on keyboard and mouse (Drakan.cfg commands): mouse turns her, forward / backward / strafe at
+        her class speeds, Throttle Accel / Decel and Side Accel; strafe, backward and turn-on-the-spot clips
+      - Playthrough walk mode: reachwalk routes walked with real keys, mouse turning, failed legs logged; serve_frozen.py
+        for parallel runs; route search boxed and stopped at the target
+      - Testing guide 19ll (audit core mechanics in full), 19mm (parallel runs on a frozen build)
+      - RE guide: narrative 4.5-4.7 and generated complete record (every commit, notes, logs, own messages)
+      - drakan-refs/ ignored (third-party and original-game code, never in git)
+      files: .gitignore, engine/src/audio/MusicPlayer.ts, engine/src/core/types.ts, engine/src/modes/onfoot/OnFootMode.ts, engine/src/render/AnimationSystem.ts, pipeline/FORMAT_NOTES.md, pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md, pipeline/exporter/characters.py, pipeline/exporter/export_level.py, pipeline/exporter/music.py, pipeline/handbook/EXTERNAL_REFERENCE_NOTES.txt, pipeline/handbook/REVERSE_ENGINEERING_GUIDE_CHRONOLOGICAL.txt, pipeline/handbook/TESTING_GUIDE.txt, pipeline/tools/scenecheck/playthrough_l1.js, pipeline/tools/scenecheck/reachwalk.js, pipeline/tools/serve_frozen.py
+
+A174. Wed 23 Dec 2026 03:21  00956ec  fix(level1): temple scenes, book level pictures, music decoding, step volume; frame-by-frame scene checks
+      - Music: MS ADPCM DLS waves decoded (played as noise before); scene music actions play; lowpass instead of a
+        separate 22 kHz context; DLS decay and exclusive regions as the reference synthesizer.
+      - T-pose: clips fade only over a live clip.
+      - Book 1B: Rynn's head no longer culled away on the stairs; travelling root loops restart with a cut (no flying).
+      - Book level: scene-toggled objects are not baked, so the ten backstory paintings take turns.
+      - Keyless scene Rynn stands at the player; steps at their record volume without random pitch.
+      - Tools: scenecheck/headcheck.js and churchflow.js; testing methods 19nn-19uu.
+      files: contracts/STATUS_PIPELINE.md, engine/src/audio/MusicPlayer.ts, engine/src/core/Engine.ts, engine/src/cutscene/ScenePlayer.ts, engine/src/modes/onfoot/OnFootMode.ts, engine/src/render/AnimationSystem.ts, pipeline/FORMAT_NOTES.md, pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md, pipeline/exporter/characters.py, pipeline/exporter/export_level.py, pipeline/exporter/music.py, pipeline/handbook/TESTING_GUIDE.txt, pipeline/tools/scenecheck/churchflow.js, pipeline/tools/scenecheck/headcheck.js
+
+A175. Wed 23 Dec 2026 03:53  a211411  fix(level1): breakable floors export every piece (missing temple stairs); geometry parity check
+      - Breakable floors draw every model of their "Model List" (modelled in place): Temple Stairs_R had 1 of 7 steps,
+        Brick Floor 12 (Break) 1 of 10 bricks.
+      - New check: scenecheck/origtris.py writes the original level objects' triangles, scenecheck/geoparity.js casts
+        camera rays against them and against what the engine draws, every step of a scene. Ruined Village scenes
+        1.1, 1.2a, 1.3, Arokh awakening, Book 1A, Book 1B: no missing original object.
+      - Binary: a field's slot is its position in the raw class record; Rynn's stair clips are never read by her code.
+      - Testing method 19vv; RE guide sections 4.8-4.12; open questions updated.
+      files: pipeline/ORIGINAL_ENGINE_NOTES.md, pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md, pipeline/exporter/export_level.py, pipeline/handbook/REVERSE_ENGINEERING_GUIDE_CHRONOLOGICAL.txt, pipeline/handbook/TESTING_GUIDE.txt, pipeline/tools/scenecheck/geoparity.js, pipeline/tools/scenecheck/origtris.py
+
+A176. Wed 23 Dec 2026 04:03  d42ed83  docs(status): stairs, geometry parity, method 19vv notes
+      files: contracts/STATUS_PIPELINE.md
+
 APPENDIX B - EVERY BINARY FINDING (pipeline/ORIGINAL_ENGINE_NOTES.md, as written)
 ---------------------------------------------------------------------------------
 Findings read in dragon.rfl with addresses as clues; no bytes or disassembly.
@@ -1816,6 +1851,22 @@ Findings read in dragon.rfl with addresses as clues; no bytes or disassembly.
     directions), 37-44 Water Phase, 45-49 Shallow Water 92-60%, 53-60 Warping, 61-63 Ceiling Water, 64-71 Underwater,
     72-75 colours. Water effects (shoreline search 0x10024d40) count 1-49 and 61 as water.
   - Open: water carried by objects (`0x100540cc`, property 0xd); what the atmosphere does for currents and wading.
+  
+  ## 23 Dec 2026: field slots, Rynn's stair clips
+  
+  - **Field slot = position in the raw class record** [binary + data]: `push -1; push <slot>; call [vtable + 4]` reads
+    a field by its position in the class record's field list (0x0102 record, the def index). classes.json leaves some
+    fields out (Rynn's "Huh?", slot 105), so its indices are not slots; the earlier "slot = field + 5" was a guess.
+    Rynn's exact slots: Foot Sphere 26, Push Rollable 86, ladder clips 88-98, Stairs Up 99, Stairs Down 100, stair
+    idles 101-104, Huh? 105, 180 Turn 106.
+  - **Rynn's stair clips are never played** [binary, negative search over all forms]: slots 99-104 are read nowhere in
+    her code range (0x10070000-0x1007c000, where all her ladder clips 0x58-0x62 are read at 0x10078400-0x10079000).
+    Other reads of those slot numbers belong to other classes: 0x10119ef0 reads 0x60 / 0x63 of a class whose fields
+    there are "Into Sleep" / "Out Of Sleep" (plays Into Sleep, else Out Of Sleep at speed -1.0); 0x10110ae0 reads 0x66
+    and 0x68 as floats. She takes stairs with her normal walk / run.
+  - **Foot Sphere reads** (slot 26): 0x100397a2, 0x1006b973, 0x1006b9e3, 0x1006ba73, 0x1007c3a4; the last uses the
+    value as a 0 / 1 / 2 choice between strings (another class). Which read is Rynn's, and how the original lifts her
+    over steps higher than the sphere (0.16 m), is open.
 
 APPENDIX C - EVERY FORMAT FINDING (pipeline/FORMAT_NOTES.md, as written)
 ------------------------------------------------------------------------
@@ -2036,6 +2087,30 @@ File layouts and their meaning.
     once, -10 dB mix); the default port has 32 voices at 22,050 Hz; DLS level 1 rules: concave 40 log(127/x) for
     velocity, CC7 and CC11, envelopes linear in amplitude rising and in dB falling, 96 dB to silence, sustain floor
     -(1 - sustain) x 96 dB. Our player now uses 32 voices and its own room from those reverb numbers (not their code).
+  - Second pass, rule by rule against the reference synthesizer (owner: "music doesn't sound like it sounds in the
+    original"): (1) nothing above 11,025 Hz sounds, as at the synthesizer's 22,050 Hz rate: two lowpass filters at
+    11,025 Hz (Q 0.707) on the music bus. A separate 22,050 Hz audio context was tried first and removed: it starts
+    suspended and played pending songs at random later clicks (owner: "false musik plays at random times"); (2) the decay
+    now falls linearly in dB at 96 dB per decay time and stops at the sustain floor (reached after decay x (1 -
+    sustain)); it had eased toward the sustain level exponentially; (3) rgnh options and key group are read: a region
+    without "self non-exclusive" cuts its own earlier note on the same key with a 15 ms fade (6 regions, all in song
+    9), key groups are unused. Checked and already equal: velocity, CC7 and CC11 as 40 log(x/127) (our squares),
+    equal-power pan, region pan scale, bend range, vibrato, attack linear in amplitude, release linear in dB. Not used
+    by the data: velocity splits, modulation envelope to pitch, LFO to gain, mod wheel. Remaining difference: the
+    original's linear-interpolation aliasing is not imitated (the browser resamples).
+  - Third pass (owner: "sounds weird, like only upper tones"): 186 of the 197 DLS waves are Microsoft ADPCM (wave
+    format 2, 4 bits, block align 512 or 1024 bytes); only 11 are PCM. We had played the ADPCM bytes as 8-bit PCM, which
+    is noise with high tones only. `music.py` now decodes MS ADPCM (block header: predictor index, delta, sample 1,
+    sample 2; output sample 2 then sample 1; nibbles high first; prediction (s1 x c1 + s2 x c2) / 256; delta floor 16;
+    trimmed to the fact chunk's sample count) and refuses any other non-PCM format instead of guessing. Checked: median
+    zero-crossing rate 0.040 over all decoded waves (snares and percussion highest); 4 loops end 1 sample past the
+    wave. Method 19oo: every format field is read and handled or refused.
+  - When music plays (owner: "find in the original game *when* the music plays and how often"): every segment repeats
+    32767 times, so a started song plays on until something changes it. Starts and changes come from (a) the level's
+    Initial Music (Ruined Village: song 8), (b) scene music actions (381 "1.1" camera at 11.52 s: song 6, fade in 7,
+    fade out 3; 390 "1.3" camera at 4.58 s: song 0 = stop with a 9 s fade out), now played by the engine, including the
+    last one of a skipped scene, and (c) music zones (class rfl 129, Ruined Village objects 719, 1103, 1711, 1725, 1767,
+    all Initial State 0, no logic links). Not settled: what Initial State 0 means for a music zone, and the zone shape.
   
   ## 11. Cutscene sequences
   
@@ -2229,6 +2304,26 @@ Claude's problem log, newest entries last.
   - 23 Dec 2026: asked the owner "should I continue with the open items?" (and how to answer) although the Level 1
     prompt says "every step, without asking". Rule tightened in finish-prompt-continue.md / no-stop-midtask.md.
   - 23 Dec 2026: Rynn's basic movement was never audited against her original class fields / dragon.rfl; only single values were used. Rule 19ll + audit-core-mechanics.md.
+  
+  ## 23 Dec 2026: music waves were ADPCM, exported as PCM
+  - 186 of 197 DLS waves are Microsoft ADPCM; music.py ignored the format tag. Owner heard "only upper tones".
+  - I had spent two passes on synth rules (reverb, voices, envelopes, a 22 kHz context that caused random starts)
+    instead of measuring the samples. Fixed: ms_adpcm decoder (same algorithm as drakan-rust's MIT decoder), unknown
+    formats raise, method 19oo.
+  - Also found: scene music actions (1.1 song 6 at 11.5 s; 1.3 fade-out at 4.6 s) were exported but never played.
+  
+  ## 23 Dec 2026: faults the owner saw before I did (temple scenes, book level, stairs)
+  - Headless Rynn in Book 1B (2.1-3.0 s): my screenshots were seconds apart and missed it twice. Cause: frustum
+    culling by bind-pose bounds. Fix + rule 19rr (every frame by script, pause method, GPU contact sheets).
+  - Jumping / flying at each repeat of 1_4down: my exporter's loop-closing key flew a travelling root back. Rule 19ss.
+  - Step sounds at a made-up volume and random pitch: I had kept Gemini's numbers without tracing them. Rule 19tt.
+  - Book backstory one picture: paintings baked into the world and also scene actors. Rule 19uu.
+  - Missing temple stairs: breakable floors exported only the first of their Model List pieces. Rule 19vv
+    (geometry parity). My first reading (the brown shaft) was wrong; the data ray test disproved it.
+  - "slot = field + 5" was a guess built on a filtered list (classes.json drops "Huh?"); slots are raw positions.
+  - Test faults: teleporting into the tavern skipped its interior toggler (stairs hidden); the parity check counted
+    back faces and helper volumes, ignored the scene's show / hide, and ran on into chained scenes. Each fixed in the
+    tool before trusting a clean result.
 
 APPENDIX F - SESSION LOGS (.claude/memory/logs/*.md, as written)
 ---------------------------------------------------------------
@@ -2373,6 +2468,26 @@ APPENDIX F - SESSION LOGS (.claude/memory/logs/*.md, as written)
   Tests: playthrough 26/26 twice; music sides; 51/51 Wartok currents; reach walk to lair with walls.
   No-cheat sample only (tavern start; cellar Wartoks hear through floor, wait idle). Full no-cheat run still open.
   Server left running: bhnzfqmtk (w24, port 5191); release server bjv29vy2g (port 5192).
+
+  == .claude/memory/logs/2026-12-23_temple_scenes_parity.md
+  # Session log 23 Dec 2026 (evening): music decoding, temple scenes, book level, geometry parity
+  
+  Commits (main, not pushed): 00956ec (music ADPCM, T-pose, head culling, loop fly-back, book paintings, step volume,
+  headcheck/churchflow tools, methods 19nn-19uu). Later in the evening, uncommitted at the time of writing: breakable
+  floor pieces, geometry parity tools (origtris.py, geoparity.js), method 19vv, RE guide 4.8-4.12.
+  
+  - Book 1B head: frustum culling by bind-pose bounds (root motion 1.5 m away); scene actors' skinned parts never culled.
+  - 1_4down loop: exporter's loop-closing key flew a travelling root back; now a cut. No flying frames.
+  - Backstory one picture: scene-toggled objects were also baked; now only the scene player draws them.
+  - Steps: original files, now each record's volume (mB/2000 -> gain), no random pitch.
+  - Missing stairs: breakable floor Model List exported only piece 1 (Temple Stairs_R 1/7, Brick Floor 12 1/10). Fixed.
+    Proven with geoparity on a known fault (16 rays). Brown "missing" area = the cave ceiling layer, original data too.
+  - Field slots: position in the raw class record (classes.json drops "Huh?" slot 105). Rynn's stair clips 99-104 are
+    never read in her code: the original never plays them. Stairs lift rule (foot sphere 0.16 m vs 0.26-0.53 m steps)
+    still open; ours: instant 0.26-0.34 m lifts per frame, 0.3 m one-frame drop at the top.
+  - Test faults found and fixed: teleporting into the tavern skipped the interior toggler (stairs hidden, walked
+    through); parity counted back faces and helper volumes, ignored scene show/hide, ran on into chained scenes.
+  - Bundles: pipeline/tmp/w26, w27 (VALID 1316 files). Server port 5191 serves w27.
 
 
 APPENDIX G - CLAUDE'S OWN MESSAGES ABOUT REVERSE ENGINEERING (in-project transcript copy, 20 Dec 2026)
