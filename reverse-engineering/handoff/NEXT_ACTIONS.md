@@ -12,7 +12,9 @@ Done 23 Dec (stage 2): message numbers (1/2/4/8), field registration (resource O
 2. Vtable slot 2 (0x10013600) and the global 0x1017ae98: the engine object handed to the game.
 Done 23 Dec (stage 2, part 2): 2 (world pointer, LIKELY), 2c (LANDTYPES), and the stair-field part of 2b (no
    read of the Stairs fields; see `functions/player.md`). Next, in order:
-2a. Ground / step response: Rynn's frame code 0x10069500 callees that touch position (engine object +8..+0x10),
+2a. (in part done 23 Dec, part 3: terrain side, see `functions/world.md`; open: the model / polygon collision
+   response for model stairs, where 0x1005b310 writes the ground height back, engine object +0x74 / +0x3c)
+   Ground / step response: Rynn's frame code 0x10069500 callees that touch position (engine object +8..+0x10),
    the layer column queries 0x10002680 / 0x10002010 / 0x100021d0 (table row 8), and the engine's sphere tests;
    find the step height and whether the foot sphere takes part.
 2b. (in part done) Movement and collision: inside Rynn's message 4 (0x10068470 -> 0x10069500 and its callees), find the

@@ -1,0 +1,65 @@
+# World: terrain layers in memory (retail `dragon.rfl`)
+
+Binary: retail `dragon.rfl`, SHA-256 `9b6496b65e962cf35dd1e18f424f2c8af08ceade78331dcc0b6da332ce844ac3`, base 0x10000000.
+Raw output: `pipeline/tmp/reverse-engineering/retrokit/dragon_rfl_retail_analysis/` (git-ignored). Names below are
+proposals (`notes/names_world.csv` in that workspace), not original symbols. Started 23 Dec 2026 (stage 2, part 3).
+
+## Entry points
+| Address | Proposed name | Confidence | What it does |
+|---|---|---|---|
+| 0x100021d0 | `layer_height_at` | LIKELY | height and surface normal of one layer at x, z; 92 callers |
+| 0x10002680 | `layer_find_below` | LIKELY | highest layer surface at x, z at or below a height y; 39 callers |
+| 0x10002c60 | (unnamed) | UNKNOWN | the other layer picker `layer_height_at` uses when flag 2 is not set |
+| 0x10002010 | (unnamed) | UNKNOWN | caller of `layer_find_below` (priority table row 8) |
+
+The layer system object is reached as world (+0x194), world = the DLL global 0x1017ae98 (LIKELY the engine object
+0x00483928, see `modules.md` section 7). 92 callers of `layer_height_at` include Rynn, Dragon Control, creatures and
+projectiles, so terrain height is one shared query.
+
+## Memory layout seen in the two functions (CONFIRMED offsets, meanings LIKELY)
+Layer system object:
+- +0x04 / +0x08: world size in cells (x, z); positions are rejected outside `size << 11` (2048 wu per cell).
+- +0x0c: array of layer records, stride 0xa8.
+- +0x14: number of layers (used when no start layer is given).
+- +0x3c + i * 0x28: a 0x28-byte table indexed by the first byte of each vertex; its float is added to the vertex
+  height (UNKNOWN purpose; candidates: per-vertex height group or animated offset).
+
+Layer record (0xa8 bytes):
+| Offset | Use in code | File field (`pipeline/FORMAT_NOTES.md` section 1) |
+|---|---|---|
+| +0x08 | float added to every vertex height | `f32 y` (layer base height) |
+| +0x10 / +0x14 | cell origin x / z of the layer's rectangle | `x`, `z` |
+| +0x18 / +0x1c | width / height in cells | `width`, `height` |
+| +0x20 | cell array, 0x16 bytes per cell; bit 0 of the first byte = diagonal; shorts at +2 / +4 = left / right triangle, -1 = hole | 26-byte cell: `u16 flags; ref left; ref right; uv[4]` (UVs not kept here, or kept elsewhere) |
+| +0x24 | vertex array, 10 bytes per vertex: byte 0 = table index, float at +6 = height | 4-byte vertex `u8 ?, u8 ?, u16 h` |
+| +0x28 | layer kind: 0 floor, 1 ceiling, 2 between | `kind` |
+| +0x44, +0x48, +0x4a, +0x4c, +0x54 | the column's list of neighbouring layers (count, range, index array) walked by `layer_find_below` | `u32 n; u32[n] visible layers` (LIKELY the same list) |
+
+## Behaviour (from the code)
+- Interpolation: the cell under x, z is split by its diagonal flag exactly as FORMAT_NOTES section 1 describes;
+  the height is linear in the chosen triangle. CONFIRMED match between the exporter's reading and the engine.
+- Normal: from the triangle's two edges with the 2048 wu cell size (flag 1 of the call skips normalising).
+  Ceiling layers (kind 1) always flip the normal; "between" layers (kind 2, water) flip it when the query point is
+  on the other side, so water surfaces work from above and below. CONFIRMED in code.
+- Out of the layer's rectangle: `layer_height_at` picks a new layer (through `layer_find_below` with flags 5 or
+  the caller's flags, or 0x10002c60 with 0x11) and recurses on it.
+- `layer_find_below` flags: 1 = treat hole triangles as missing, 2 = only a surface below y (no fallback),
+  4 = accept a surface below y only from floor layers (kind 0), 8 = accept a surface above y only from ceiling
+  layers (kind 1), 0x20 = ignore ceiling layers, 0x10 = skip kind-2 (water) layers, 0x40 = do not remember the
+  first surface above. Returns NaN when nothing fits. (Read from the conditions in the code; what each caller
+  means by them is LIKELY.)
+
+## Use by Rynn
+See `functions/player.md`, "Ground state on terrain layers": her ground is read at her ORIGIN height, so a
+higher layer surface still below her origin is taken as ground (LIKELY step-up rule on terrain); she falls
+when her feet are more than 110 wu above the ground.
+
+## Postmortem comparison
+The postmortem's "layer-based landscape" with height-field layers that can lie above each other (caves, bridges)
+is what these structures implement: several layers per column, each a height field, chosen by height. Historical
+statement now backed by code (CONFIRMED for the query side; the renderer side is not traced).
+
+## Open
+- 0x10002c60 and 0x10002010; where the layer records are filled from the `.lvl` record 0x0001 (loader not located).
+- The +0x3c table (0x28-byte entries) and why vertices keep a byte index into it.
+- Collision against placed models (polygon tests for Rynn, bounding volumes for AI) is engine-side and not located.

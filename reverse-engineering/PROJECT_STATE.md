@@ -20,6 +20,9 @@
 - Stage 2, part 2: message 0x10 = hit event (engine 0x00403ff0), the field accessor (object +0xa4, slot 1, by
   schema index), the world pointer, LANDTYPES decoded (`functions/modules.md` section 7); first player findings
   and the stair result (`functions/player.md`); catalog now 31 functions; guide section 4.16.
+- Stage 2, part 3: terrain height query 0x100021d0 / 0x10002680 and its memory layout, matched to the exporter's
+  terrain format (`functions/world.md`); Rynn's ground state 0x1005b310 reads the ground at her origin height
+  (`functions/player.md`); catalog 35 functions; guide section 4.17.
 
 ## Analysed binaries
 - `pipeline/tmp/game/dragon.rfl` SHA-256 `9b6496b65e962cf3...`: 5,036 functions (1,293 named).

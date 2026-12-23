@@ -39,6 +39,25 @@ Raw output (decompiled slices) stays in `pipeline/tmp/re/` and is not tracked.
   from the general ground movement and collision response (not yet located). Still open: an indirect read through
   a table of indices would escape all three searches.
 
+## Ground state on terrain layers (stage 2, part 3, 23 Dec 2026)
+- Rynn's ground update is 0x1005b310 (6 860 bytes; the 110 wu check at 0x1005b5b3 sits inside it). CONFIRMED from
+  the disassembly at 0x1005b528-0x1005b5e2:
+  - ground height = 0x100021d0 (`layer_height_at`, name proposed) called on the world's layer system (world +0x194)
+    with her current layer index (engine object +0xac), her x and z, and her ORIGIN height y (engine object +0xc),
+    not her feet; it also returns the surface normal.
+  - if (engine object [+0x74] +0x3c) + y - ground > 110 wu she changes to state 6 (the air state) through 0x1005a830;
+    the +0x74 / +0x3c value is LIKELY the offset from her origin down to her feet (UNKNOWN which structure).
+- 0x100021d0 interpolates one height-field layer: 2048 wu cells, two triangles per cell (diagonal chosen by bit 0 of
+  the 0x16-byte cell record), corner heights = vertex height + per-cell offset + layer base. Outside the layer's
+  rectangle it asks 0x10002680 (`layer_find_below`) for another layer and recurses.
+- 0x10002680 walks the layers listed for that column and returns the highest one whose surface at x, z is at or
+  below the given y (flags: 1 skip holes, 2 below only, 4 / 8 / 0x20 filter layer types, 0x10 skip type-2 layers).
+- Consequence (LIKELY): on terrain, a step up to another layer is accepted whenever the new surface is below her
+  origin, so the step-up limit on layers is her feet-to-origin height, not a separate step value; the 110 wu rule
+  only limits stepping down before she falls. Where the new height is applied to her position is not traced yet.
+- Not covered: stairs that are models (the tavern's are), whose collision is the engine's model / polygon test.
+
 ## Open
-- Where the ground / step response runs (inside 0x10069500's callees or an engine call), the foot sphere's role
-  there, and the step height it allows.
+- The model (polygon) collision response that lifts her over model steps (engine side, through a world interface
+  call; not located), and where 0x1005b310 writes the ground height back to her position.
+- The structure behind engine object +0x74 / +0x3c (LIKELY the feet offset).

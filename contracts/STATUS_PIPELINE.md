@@ -10,6 +10,9 @@
 - LIKELY: the retail game never plays Rynn's stair clips (same as guide 4.12, now recall-checked over the whole
   library); stair climbing comes from general movement and collision (not yet located).
 - LANDTYPES decoded: names of the terrain vertex "atmosphere" types the exporter already reads.
-- Docs: functions/modules.md section 7, functions/player.md (new), function catalog (31 functions).
-- Logging: full guide section 4.16; RE-only log rebuilt; testing guide 19zz (recall-checked "nothing reads it").
-- Next: ground / step response in Rynn's frame code and the layer column queries; second animation pass.
+- CONFIRMED: terrain height = one shared query (0x100021d0 / 0x10002680, 92 callers); its memory layout matches
+  the exporter's .lvl terrain reading. Rynn's ground (0x1005b310) is read at her origin height; feet > 110 wu above
+  ground = air state. LIKELY: terrain step-up limit = her feet-to-origin height. Model stairs: engine side, open.
+- Docs: functions/modules.md section 7, functions/player.md, functions/world.md (new), catalog (35 functions).
+- Logging: guide sections 4.16 and 4.17; RE-only log rebuilt; testing guide 19zz (recall-checked "nothing reads it").
+- Next: model (polygon) collision response; where 0x1005b310 writes her height back; second animation pass.

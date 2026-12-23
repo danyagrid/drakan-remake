@@ -630,6 +630,31 @@ Evidence words (the same in every project document)
   Written to: reverse-engineering/functions/modules.md section 7, functions/player.md (new),
   ghidra/function_catalog.csv (10 more rows, 31 in all), structures/classes.md (LANDTYPES), testing guide 19zz.
 
+4.17 23 Dec, afternoon: the terrain height query and Rynn's ground state (stage 2, part 3)
+  Goal: find where the original keeps Rynn on the ground and how she gets onto a higher step (NEXT_ACTIONS 2a).
+  First tried: her per-frame function 0x10069500's own calls. Her class's vtable is at 0x1016bad8 (read with
+  pipeline/tmp/re/rfl_read.py, because the MCP read_bytes tool answered "not in a loaded block" for that address);
+  slot 5 (0x1006f9d0, called seven times per frame) only sets state flags, no movement. Dead end for the step
+  question, recorded so nobody repeats it.
+  What worked: the port's own code comment (engine/src/world/CollisionWorld.ts) already named Rynn's ground check
+  at 0x1005b5b3, found during the port work. The rule from 19zz again: search what is written down first. Its
+  containing function is 0x1005b310 (6 860 bytes). The disassembly just before 0x1005b5b3 shows the ground height
+  coming from 0x100021d0 on the world's layer system (world +0x194), with her layer index, x, z and her ORIGIN
+  height, not her feet. The comparison constant at 0x1016c930 reads 110.0 (read from the file): feet more than
+  110 world units above the ground switch her to the air state (state 6).
+  0x100021d0 decompiled: one height-field layer, 2048-unit cells, two triangles per cell by a diagonal flag,
+  the normal flipped for ceilings and, depending on the side, for water ("between") layers. Outside its layer it
+  asks 0x10002680, which walks the layers of that column and returns the highest surface at or below a height.
+  These memory structures match the exporter's reading of the .lvl terrain record field for field (x, z, width,
+  height, base y, kind, diagonal flag, hole = -1), which is an independent confirmation of pipeline/FORMAT_NOTES.md
+  section 1 from the program's side.
+  Result (LIKELY): on terrain a higher layer below her origin is simply taken as the new ground, so the step-up
+  limit on layers is her feet-to-origin height; the 110 rule only limits stepping down. Model stairs (the tavern's)
+  go through the engine's polygon collision instead, still not located. Where the new height is written back to her
+  position is not traced yet.
+  Written to: reverse-engineering/functions/world.md (new), functions/player.md (ground section),
+  ghidra/function_catalog.csv (4 more rows, 35 in all), name proposals in the workspace (notes/names_world.csv).
+
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------
 Each line: when, the mistake or question that taught it, the rule kept (TESTING_GUIDE.txt numbers where they exist).
