@@ -57,7 +57,25 @@ Raw output (decompiled slices) stays in `pipeline/tmp/re/` and is not tracked.
   only limits stepping down before she falls. Where the new height is applied to her position is not traced yet.
 - Not covered: stairs that are models (the tavern's are), whose collision is the engine's model / polygon test.
 
+## Contacts with models (0x10064530, Rynn vtable slot 21 via 0x10070cd0; 23 Dec 2026)
+- Sets the class-pair table of the collision service for her (calls on world+0x1bc -> +0x4c8 slots 8 / 0xc /
+  0x10 / 0x1c / 0x20 / 0x28 with class numbers), then calls slot +4 `(her object, &list, 1 or 5, 3)`: mode 5 when
+  her flag +0x7a2 bit 2 is set (CONFIRMED). If her current animation is the one in field 0x51 (Roll Back), her
+  object is lifted 50 wu before the query and lowered after it (CONFIRMED code, purpose UNKNOWN).
+- Contacts are sorted into three lists of 0x58-byte entries (CONFIRMED): touch-only (record bit 2) at +0xac2,
+  solid with a static object (+0x78 == 0) at +0xab6, solid with a moving object at +0xaaa. Every solid contact
+  gets hit event slot +8 `(record, her, other, 0, 0, 1, 0)`. Touch contacts with class 9 or 10 objects, or with
+  two given class handlers, go to 0x100705d0 and then to a pick-up / use list at +0xa9e.
+- No step height appears in this routine (CONFIRMED by reading it): the model step limit is not found yet. The
+  port keeps MAX_STEP_HEIGHT 0.52 m as an estimate (engine/src/modes/onfoot/OnFootMode.ts).
+
+## Port test (23 Dec 2026)
+- `npm --prefix engine run test:collision` runs `engine/scripts/collision_course.ts`: original box / ramp test
+  geometry through the real CollisionWorld at 60 Hz, 30 Hz and uneven frame times. 61 of 61 pass: steps 0.1 to
+  0.5 m climbed; 0.6, 0.8 and 1.2 m blocked; stairs, running and walking; 0.15 m ledge followed with no air time;
+  0.5 m and 3 m drops land once; 20 deg slope walked; 70 deg not; low bar and low headroom block; surfaces read.
+
 ## Open
-- The model (polygon) collision response that lifts her over model steps (engine side, through a world interface
-  call; not located), and where 0x1005b310 writes the ground height back to her position.
+- The model (polygon) collision response that lifts her over model steps (the exe narrow phase 0x00402230 and
+  what her code does with the solid lists), and where 0x1005b310 writes the ground height back to her position.
 - The structure behind engine object +0x74 / +0x3c (LIKELY the feet offset).

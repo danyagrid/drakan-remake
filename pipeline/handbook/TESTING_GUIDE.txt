@@ -800,3 +800,12 @@ PART 10. KNOWN TRAPS (each cost a run once)
        then may zero hits for the field in question be written down, and only as LIKELY (a computed index or a
        table of field numbers would escape the search). Compare hit addresses with the class's code range: the
        same N is a different field in another class.
+
+19aaa. Movement and collision changes run the headless collision course first (23 Dec 2026), universal.
+     - `npm --prefix engine run test:collision` (engine/scripts/collision_course.ts) drives the real CollisionWorld
+       over original test geometry: steps below and above the limit, stairs (run and walk), platforms, small and big
+       drops, slopes either side of the walkable limit, low bars, low headroom over a step, surface names.
+     - Every case runs at 60 Hz, 30 Hz and uneven 7-50 ms frames: a fix that passes at one frame rate only is not
+       a fix. A case fails if its geometry ends before the check (first run: a 2 m step box let her run off it and
+       read as a failed climb), so give each case room to finish.
+     - New movement bug = new case in the course first, then the fix, then a few in-engine samples.

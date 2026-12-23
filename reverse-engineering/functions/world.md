@@ -59,7 +59,24 @@ The postmortem's "layer-based landscape" with height-field layers that can lie a
 is what these structures implement: several layers per column, each a height field, chosen by height. Historical
 statement now backed by code (CONFIRMED for the query side; the renderer side is not traced).
 
+## Collision service (drakan.exe, stage 2 part 4, 23 Dec 2026)
+- The engine frame loop 0x0040aa80 sends messages 4 / 8 and runs the animation passes, but moves no object
+  (CONFIRMED): each object moves itself and asks the collision service, world+0x1bc (exe global 0x00483ae4 ->
+  object 0x0047f628, vtable 0x475374, built in 0x00407390). The DLL's DAT_1017ae98 is LIKELY that world object.
+- Slots (CONFIRMED addresses, meanings LIKELY): +0 0x00404460 walks a segment through the 2048-wu cells (DDA) and
+  tests each cell (0x00404780); +4 0x00403580 gathers contacts for one object from an N x N box of cells around it
+  (usual call `(obj, &list, mode, 3)`), using the layer system and 0x00420e10 (the exe's `layer_find_below`);
+  +8 0x00403ff0 sends hit event 0x10 (0x34-byte record); +0xc 0x00404430 is +8 with an extra 0.
+- 0x00403b00 (per cell, from +4) walks the cell's object chain; a class-pair byte table at service+0x4d0 decides
+  per pair: bit 1 = solid test, bit 2 = flag passed on, bit 4 = also test inactive objects, bit 8 = touch only.
+  Objects with flag 0x400000 are skipped. A solid pair goes to 0x00402230 (narrow phase: both objects' collision
+  data at +0x74, transformed by their matrices; 4,938 bytes, not read in full), which appends contact points
+  (0x18 bytes each) to a contact record (0x24 bytes: flags, two point arrays, the other object at +0x20).
+  Record flag bit 1 = solid contact, bit 2 = touch. The call returns true when the list is not empty.
+- 57 DLL call sites use these slots. Rynn's is 0x10064530 (see functions/player.md).
+
 ## Open
 - 0x10002c60 and 0x10002010; where the layer records are filled from the `.lvl` record 0x0001 (loader not located).
 - The +0x3c table (0x28-byte entries) and why vertices keep a byte index into it.
-- Collision against placed models (polygon tests for Rynn, bounding volumes for AI) is engine-side and not located.
+- The narrow phase 0x00402230 in full (sphere vs polygon or polygon vs polygon), and the response that pushes an
+  object out of a model or lifts it onto a model step (LIKELY in each object's own code, after slot +4).

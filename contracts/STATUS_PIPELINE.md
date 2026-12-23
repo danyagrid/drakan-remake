@@ -1,18 +1,17 @@
 # STATUS_PIPELINE (Claude, 23 Dec 2026)
 
-- Binary RE mission stage 2 in progress (no engine or browser code changed). Stage 1 pushed (e11b880, 36d70b7).
-- CONFIRMED: dragon.rfl carries the schema of all 145 classes as the Win32 resource OBJECTS/ROC; all 4,203 retail
-  .odb class records match it exactly; the engine refuses a mismatch.
-- CONFIRMED: handler messages 1 create, 2 destroy, 4 update, 8 second pass, 0x10 hit event (engine 0x00403ff0,
-  record in 0x00483bc4), 0x20 (meaning open). Dragon handles 0x10 in DragonControl::HandleCollision; Rynn does not.
-- CONFIRMED: game code reads class fields by schema index through engine object +0xa4, slot 1.
-- LIKELY: the library's world pointer 0x1017ae98 = engine object 0x00483928 (frame time at +0x1c).
-- LIKELY: the retail game never plays Rynn's stair clips (same as guide 4.12, now recall-checked over the whole
-  library); stair climbing comes from general movement and collision (not yet located).
-- LANDTYPES decoded: names of the terrain vertex "atmosphere" types the exporter already reads.
-- CONFIRMED: terrain height = one shared query (0x100021d0 / 0x10002680, 92 callers); its memory layout matches
-  the exporter's .lvl terrain reading. Rynn's ground (0x1005b310) is read at her origin height; feet > 110 wu above
-  ground = air state. LIKELY: terrain step-up limit = her feet-to-origin height. Model stairs: engine side, open.
-- Docs: functions/modules.md section 7, functions/player.md, functions/world.md (new), catalog (35 functions).
-- Logging: guide sections 4.16 and 4.17; RE-only log rebuilt; testing guide 19zz (recall-checked "nothing reads it").
-- Next: model (polygon) collision response; where 0x1005b310 writes her height back; second animation pass.
+- Stage 2 part 4: collision. Engine change is a new headless test only (no gameplay code changed).
+- CONFIRMED: the engine frame loop (exe 0x0040aa80) moves no object; each object moves itself and calls the
+  collision service world+0x1bc (exe object 0x0047f628, vtable 0x475374): +0 segment walk through 2048-wu cells,
+  +4 gather contacts in an N x N cell box, +8 hit event 0x10, +0xc wrapper.
+- CONFIRMED: per-cell test 0x00403b00 uses a class-pair byte table (solid / touch / inactive bits); solid pairs
+  go to narrow phase 0x00402230 (not read in full); 0x24-byte contact records, 0x18-byte contact points.
+- CONFIRMED: Rynn's contact step 0x10064530 sorts contacts into touch, static-solid and moving-solid lists and
+  sends a hit event per solid contact. No step height in it: model step limit still unknown, port keeps 0.52 m
+  (estimate). Roll Back lifts her object 50 wu during the query (purpose unknown).
+- Test: `npm --prefix engine run test:collision` (engine/scripts/collision_course.ts), original box / ramp
+  geometry through the real CollisionWorld at 60 Hz, 30 Hz and uneven frames: 61 / 61 pass (steps, stairs,
+  platforms, ledges, drops and landings, slopes, low bars, headroom, surface names). Build passes.
+- Docs: functions/world.md (collision service), functions/player.md (contacts, port test), TESTING_GUIDE 19aaa.
+- Next: narrow phase 0x00402230 and the step / push-out response; second animation pass (0x00417a20);
+  footstep trigger (animation frames vs distance).

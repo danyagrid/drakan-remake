@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "brief": "node scripts/make-brief.mjs"
+    "brief": "node scripts/make-brief.mjs",
+    "test:collision": "node scripts/collision_course.ts"
   },
   "dependencies": {
     "three": "^0.187.0",
