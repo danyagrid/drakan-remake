@@ -763,3 +763,12 @@ PART 10. KNOWN TRAPS (each cost a run once)
        show / hide events and moving actors ignored (a generator the scene hides at 5.1 s); a scene with "next" ran
        on into the following scene. Small decor culled by distance under the quality preset shows as a few rays:
        run with distance culling off, or read such hits as culled, not missing.
+
+19ww. Routes are planned against the world as the player will meet it (23 Dec 2026), universal, adds to 19mm.
+     - Interiors switched by visibility togglers (the tavern: hidden by a timer at the start, shown by the door
+       detectors) have no collision while hidden. A route planned from outside saw no tavern floor and led Rynn
+       "down through the floor" by the fireplace to the cellar; walking in showed the interior and its floor blocked
+       the drop: a stall that looked like a level fault (424.4, 37.3, 367.4).
+     - Before blaming the level for a stalled leg, check the hidden set at planning time against the set on arrival;
+       plan with toggler-switched interiors present (they are shown whenever the player is inside), and leave hidden
+       only what an event reveals later (moving stairs, secret walls).

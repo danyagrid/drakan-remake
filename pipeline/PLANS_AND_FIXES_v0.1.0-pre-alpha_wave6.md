@@ -790,3 +790,13 @@ Open, from the original data:
   drakan-rust documents steps as 3D world sounds (distance and Doppler). Ours: distance estimate, running only.
 - "The Book" (680) is only the stomp player's class default; the placed player plays "Book 1A". Never played.
 - Music zones: Initial State 0 = enabled (as OpenDrakan documents for detectors). Fade-time reading still open.
+
+No-cheat walking run (23 Dec, frozen build a211411 + w27, &bgtick): stopped after stage B.
+- Passed: frame rate 53/s, opening scenes, start state, weapon pickup, barrel broken.
+- Route legs failed: by the tavern fireplace (planned while the interior was hidden: test fault, method 19ww), then
+  16.5 m and 5.9 m short of the fight waypoints (420.7, 31.1, 353.1; 409.5, 28.3, 339.6): not yet judged.
+- Fights from those spots: Wartok alive (hp 20) after 81 swings (swinging from afar); Scavenger killed Rynn
+  (88 -> 0 hp, 1 potion). Next: plan routes with toggled interiors present, rerun, then judge the fights (damage
+  values against the class data) before calling anything a game fault.
+- The route search runs on the game thread at about 100 nodes/s (30,000-node tries take minutes): needs a faster
+  search before the walking run is practical.
