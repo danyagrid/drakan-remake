@@ -38,3 +38,7 @@ drakan-refs/
 
 # Local Retrokit MCP launcher config (points at git-ignored tools; owner: keep out of git, 23 Dec 2026)
 .mcp.json
+
+# The owner's original game folders (disc image, installed copy): never in git
+/Drakan/
+/Game/
