@@ -1656,6 +1656,12 @@ A175. Wed 23 Dec 2026 03:53  a211411  fix(level1): breakable floors export every
 A176. Wed 23 Dec 2026 04:03  d42ed83  docs(status): stairs, geometry parity, method 19vv notes
       files: contracts/STATUS_PIPELINE.md
 
+A177. Wed 23 Dec 2026 04:03  b0da543  docs(handbook): RE guide record regenerated (176 commits, notes, problems, session logs to 23 Dec)
+      files: pipeline/handbook/REVERSE_ENGINEERING_GUIDE_CHRONOLOGICAL.txt
+
+A178. Wed 23 Dec 2026 04:05  28f56ad  docs(testing): method 19ww (routes against toggled interiors); no-cheat walking run results
+      files: pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md, pipeline/handbook/TESTING_GUIDE.txt
+
 APPENDIX B - EVERY BINARY FINDING (pipeline/ORIGINAL_ENGINE_NOTES.md, as written)
 ---------------------------------------------------------------------------------
 Findings read in dragon.rfl with addresses as clues; no bytes or disassembly.
