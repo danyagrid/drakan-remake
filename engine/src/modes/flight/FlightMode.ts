@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { disposeSkeletons } from '../../render/disposeSkeletons';
 import { applySkin } from '../../render/Skins';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { IAssetProvider } from '../../assets/IAssetProvider';
@@ -247,7 +246,6 @@ export class FlightMode implements IControlMode {
   }
 
   detach(): void {
-    disposeSkeletons(this.riderGroup);
     this.riderGroup.removeFromParent();
     this.anim?.dispose();
     this.anim = null;
@@ -446,7 +444,6 @@ export class FlightMode implements IControlMode {
     this.hud.setVisible(true);
 
     const rider = this.hooks.rider();
-    disposeSkeletons(this.riderGroup);
     this.riderGroup.clear();
     this.riderAnim = null;
     if (rider) {

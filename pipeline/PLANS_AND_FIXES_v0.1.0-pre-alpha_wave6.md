@@ -803,16 +803,3 @@ No-cheat walking run (23 Dec, frozen build a211411 + w27, &bgtick): stopped afte
   values against the class data) before calling anything a game fault.
 - The route search runs on the game thread at about 100 nodes/s (30,000-node tries take minutes): needs a faster
   search before the walking run is practical.
-
-## Data-driven level runtime (23 Dec 2026)
-
-Done: schema and validator, checked loader, named spawns, handoff (health, inventory, speed, facing, autosave,
-restart), bundles, scaffold tool, automatic playthrough, guide (`docs/LEVEL_AUTHORING.md`), refactoring notes
-(`REFACTORING_NOTES.md` section 5).
-
-Open:
-- Handoffs that arrive in flight mode are checked for state and teardown, not for flying itself.
-- The playthrough places the player next to the exit in levels without a `check.json` route: it does not prove that a
-  full-size level can be walked from start to exit.
-- Step limit 0.52 m is an estimate until the original's push-out response (narrow phase 0x00402230) is read.
-- `Engine.ts`: split out a `LevelSession` (REFACTORING_NOTES section 5).

@@ -131,9 +131,7 @@ export interface SpawnTransform {
 
 export interface LevelSpawns {
   player: SpawnTransform;
-  arokh?: SpawnTransform | null;
-  /** Named arrival points, for the exits of other stages (zone_portal `targetSpawn`). */
-  points?: Record<string, SpawnTransform>;
+  arokh: SpawnTransform | null;
 }
 
 export interface WaterVolumeDef {
@@ -191,8 +189,6 @@ export interface LevelData {
   entities: EntityDef[];
   /** Pipeline extras; ladders: climbing strips (see gameplay/Ladders.ts). */
   extras?: { ladders?: unknown; [key: string]: unknown };
-  /** Optional: files that must exist, or the stage is refused. */
-  requiredAssets?: string[];
   /** Optional: the level's own physics (original Level Properties "Gravity (wu/s^2)", in m/s^2). */
   physics?: { gravity?: VerifiedNumber };
 }

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ASSET_PREFIXES = ['/overrides/', '/export/', '/export-mock/', '/bundles/'];
+const ASSET_PREFIXES = ['/overrides/', '/export/', '/export-mock/'];
 
 function strictAsset404Plugin(): Plugin {
   const publicDir = path.resolve(__dirname, 'public');

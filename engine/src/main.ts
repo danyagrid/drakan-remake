@@ -35,18 +35,12 @@ async function waitForStart(): Promise<HTMLElement> {
   return screenEl;
 }
 
-/** `?bundle=<name>`: play public/bundles/<name>/ alone, with saved games of its own. */
-function wantedBundle(): string | undefined {
-  const name = new URLSearchParams(window.location.search).get('bundle');
-  return name && /^[a-z0-9_]+$/.test(name) ? name : undefined;
-}
-
 async function start(canvas: HTMLCanvasElement, hudRoot: HTMLElement, cutsceneRoot: HTMLElement): Promise<void> {
   const touch = isTouchDevice();
   const startScreen = touch ? await waitForStart() : null;
   // Let the "Loading" text paint before the heavy work starts.
   await new Promise((resolve) => setTimeout(resolve, 50));
-  const engine = new Engine({ canvas, hudRoot, cutsceneRoot }, { touch, assetBase: installEmbeddedBundle(), bundle: wantedBundle() });
+  const engine = new Engine({ canvas, hudRoot, cutsceneRoot }, { touch, assetBase: installEmbeddedBundle() });
   if (!touch) {
     window.addEventListener('touchstart', () => engine.enableTouch(), { once: true, passive: true });
   }
@@ -54,11 +48,6 @@ async function start(canvas: HTMLCanvasElement, hudRoot: HTMLElement, cutsceneRo
   if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__engine = engine;
   await engine.boot();
   startScreen?.remove();
-  const check = new URLSearchParams(window.location.search).get('check');
-  if (import.meta.env.DEV && check) {
-    const { startLevelCheck } = await import('./dev/LevelCheck');
-    void startLevelCheck(engine, check.split(','));
-  }
 }
 
 const canvas = document.getElementById('viewport') as HTMLCanvasElement | null;

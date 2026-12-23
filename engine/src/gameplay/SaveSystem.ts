@@ -8,8 +8,8 @@
 import type { ArokhSave } from '../modes/flight/FlightMode';
 
 export const SAVE_VERSION = 1; // new fields are optional, so version 1 saves stay readable
-const DEFAULT_SAVES_KEY = 'drakan-remake.saves.v1';
-const DEFAULT_PROGRESS_KEY = 'drakan-remake.progress.v1';
+const SAVES_KEY = 'drakan-remake.saves.v1';
+const PROGRESS_KEY = 'drakan-remake.progress.v1';
 
 export const MANUAL_SLOTS = ['slot_1', 'slot_2', 'slot_3', 'slot_4', 'slot_5', 'slot_6'] as const;
 export type SaveSlotId = 'auto' | 'quick' | (typeof MANUAL_SLOTS)[number];
@@ -68,8 +68,6 @@ export interface SaveGame {
   inventory: InventoryState;
   world: WorldState;
   quests: QuestState;
-  /** The game as this level was entered, for Restart Level after a load. Optional: older saves have none. */
-  entry?: SaveGame;
 }
 
 export interface Progress {
@@ -146,13 +144,7 @@ export class SaveSystem {
   private saves: Partial<Record<SaveSlotId, SaveGame>>;
   private progress: Progress;
 
-  private readonly savesKey: string;
-  private readonly progressKey: string;
-
-  /** `space`: a bundle's name; its games are kept apart from those of the main game. */
-  constructor(space = '') {
-    const SAVES_KEY = (this.savesKey = space ? `${DEFAULT_SAVES_KEY}.bundle.${space}` : DEFAULT_SAVES_KEY);
-    const PROGRESS_KEY = (this.progressKey = space ? `${DEFAULT_PROGRESS_KEY}.bundle.${space}` : DEFAULT_PROGRESS_KEY);
+  constructor() {
     // Everything stored is kept as it is, also saves this version cannot read (another version, damaged): they are
     // skipped by read() and list(), but writing a slot never drops them. Text that is not JSON at all is copied
     // to a backup entry once, before anything could overwrite it.
@@ -196,7 +188,7 @@ export class SaveSystem {
 
   write(slot: SaveSlotId, game: SaveGame): boolean {
     this.saves[slot] = game;
-    return writeJson(this.savesKey, this.saves);
+    return writeJson(SAVES_KEY, this.saves);
   }
 
   getProgress(): Readonly<Progress> {
@@ -208,13 +200,13 @@ export class SaveSystem {
       this.progress.reached.push(levelId);
     }
     this.progress.lastLevel = levelId;
-    writeJson(this.progressKey, this.progress);
+    writeJson(PROGRESS_KEY, this.progress);
   }
 
   markFinished(levelId: string): void {
     if (!this.progress.finished.includes(levelId)) {
       this.progress.finished.push(levelId);
-      writeJson(this.progressKey, this.progress);
+      writeJson(PROGRESS_KEY, this.progress);
     }
   }
 }

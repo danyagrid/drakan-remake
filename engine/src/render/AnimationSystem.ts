@@ -77,8 +77,6 @@ interface ActorAnimEntry {
   actionDuration: number;
   phase: number;
   dead: boolean;
-  /** Feet put down since takeFootContacts was last called. */
-  steps: number;
 }
 
 const UPPER_BODY_DEFAULT_JOINT = 'j_01_upperbody';
@@ -100,68 +98,6 @@ function shareToOverlayWeight(share: number): number {
   const raw = share / (1 - share);
   return raw < UPPER_BODY_PEAK_WEIGHT ? raw : UPPER_BODY_PEAK_WEIGHT;
 }
-
-/** Moving on the ground: the states whose clips put feet down. */
-const STEP_STATES = new Set<AnimState>(['walk', 'run', 'gstrafe_l', 'gstrafe_r', 'wstrafe_l', 'wstrafe_r', 'backpedal']);
-const FOOT_JOINT = /^j_\d+_[lr]foot$/;
-const CONTACT_SAMPLES = 60;
-/** A foot is down once it is within this share of its lowest point in the clip (estimate). */
-const CONTACT_SHARE = 0.15;
-/** Clips whose feet lift less than this (metres) show no steps. */
-const CONTACT_MIN_LIFT = 0.03;
-
-/** Times (s) at which a foot comes down in a looping clip, read from the clip itself; null when it shows none. */
-export function findFootContacts(root: THREE.Object3D, clip: THREE.AnimationClip): number[] | null {
-  const feet: THREE.Object3D[] = [];
-  const pose: [THREE.Object3D, THREE.Vector3, THREE.Quaternion, THREE.Vector3][] = [];
-  root.traverse((o) => {
-    if (FOOT_JOINT.test(o.name.toLowerCase())) feet.push(o);
-    pose.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]);
-  });
-  if (feet.length === 0 || clip.duration <= 0) return null;
-
-  // A mixer of its own on the same body; the pose is put back below, so the running animation is not disturbed.
-  const mixer = new THREE.AnimationMixer(root);
-  const action = mixer.clipAction(clip);
-  action.play();
-  const heights = feet.map(() => new Array<number>(CONTACT_SAMPLES).fill(0));
-  const v = new THREE.Vector3();
-  for (let i = 0; i < CONTACT_SAMPLES; i += 1) {
-    action.time = (i / CONTACT_SAMPLES) * clip.duration;
-    mixer.update(0);
-    root.updateWorldMatrix(true, true);
-    for (let f = 0; f < feet.length; f += 1) heights[f][i] = root.worldToLocal(feet[f].getWorldPosition(v)).y;
-  }
-  mixer.stopAllAction();
-  mixer.uncacheRoot(root);
-  for (const [o, position, quaternion, scale] of pose) {
-    o.position.copy(position);
-    o.quaternion.copy(quaternion);
-    o.scale.copy(scale);
-  }
-  root.updateWorldMatrix(true, true);
-
-  const times: number[] = [];
-  for (const h of heights) {
-    const low = Math.min(...h);
-    const lift = Math.max(...h) - low;
-    if (lift < CONTACT_MIN_LIFT) continue;
-    const down = low + lift * CONTACT_SHARE;
-    let armed = false; // the foot must rise past half way before it can come down again
-    for (let i = 0; i < CONTACT_SAMPLES * 2; i += 1) {
-      const y = h[i % CONTACT_SAMPLES];
-      if (y > low + lift * 0.5) armed = true;
-      else if (armed && y <= down) {
-        armed = false;
-        if (i >= CONTACT_SAMPLES) times.push(((i - CONTACT_SAMPLES) / CONTACT_SAMPLES) * clip.duration);
-      }
-    }
-  }
-  return times.length > 0 ? times.sort((a, b) => a - b) : null;
-}
-
-/** Per clip: when its feet come down (null: it shows no steps). Read when first asked for, kept over respawns. */
-const footContacts = new WeakMap<THREE.AnimationClip, number[] | null>();
 
 const ONE_SHOT_STATES = new Set<AnimState>([
   'attack_1',
@@ -326,7 +262,6 @@ export class AnimationSystem {
       actionDuration: 0.4,
       phase: 0,
       dead: false,
-      steps: 0,
     };
 
     this.actors.set(id, entry);
@@ -509,37 +444,6 @@ export class AnimationSystem {
     this.clearUpperBodyImmediate(entry);
   }
 
-  /**
-   * Feet put down since the last call, from the clip that is playing. Null when that clip shows no steps (or no clip
-   * plays, or an attack or dodge covers it): the caller then has to time its footsteps itself.
-   */
-  takeFootContacts(id: string): number | null {
-    const entry = this.actors.get(id);
-    if (!entry) return null;
-    const steps = entry.steps;
-    entry.steps = 0;
-    const action = entry.activeMixerAction;
-    if (!entry.mixer || !action || !entry.activeClipState || !STEP_STATES.has(entry.activeClipState)) return null;
-    const clip = action.getClip();
-    let times = footContacts.get(clip);
-    if (times === undefined) {
-      times = findFootContacts(entry.root, clip);
-      footContacts.set(clip, times);
-    }
-    return times === null ? null : steps;
-  }
-
-  private countSteps(entry: ActorAnimEntry, action: THREE.AnimationAction, from: number): void {
-    if (!entry.activeClipState || !STEP_STATES.has(entry.activeClipState)) return;
-    const times = footContacts.get(action.getClip());
-    if (!times) return;
-    const to = action.time;
-    for (const t of times) {
-      // to < from: the clip has started over.
-      if (to >= from ? t > from && t <= to : t > from || t <= to) entry.steps += 1;
-    }
-  }
-
   /** Show an actor already dead: the death clip on its last frame, without playing it (corpses placed by the level). */
   poseDead(id: string): void {
     const entry = this.actors.get(id);
@@ -586,10 +490,7 @@ export class AnimationSystem {
       if (entry.mixer) {
         this.syncMixerClip(entry, effectiveState, false);
         this.updateUpperBody(entry, dt);
-        const moving = entry.activeMixerAction;
-        const from = moving ? moving.time : 0;
         entry.mixer.update(dt);
-        if (moving) this.countSteps(entry, moving, from);
         continue;
       }
 
