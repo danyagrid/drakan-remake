@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "brief": "node scripts/make-brief.mjs",
+    "test:music": "esbuild scripts/music_timing.ts --bundle --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/music_timing.mjs && node node_modules/.cache/music_timing.mjs",
     "test:collision": "esbuild scripts/collision_course.ts --bundle --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/collision_course.mjs && node node_modules/.cache/collision_course.mjs"
   },
   "dependencies": {

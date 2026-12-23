@@ -822,3 +822,15 @@ PART 10. KNOWN TRAPS (each cost a run once)
      - scenecheck/reachwalk.js takes `maxStep`: flood the same closed box with the old and the new value (`jumps: false`)
        and list the places only the old one reached. Use a box, not a cell limit: a cut-off search ends at a different
        edge each time and cannot be compared.
+
+19ddd. Music and sound are tested on the sound clock, at bad picture rates (23 Dec 2026), universal.
+     - `npm --prefix engine run test:music` plays every exported song through the real MusicPlayer on a make-believe
+       clock at 60 fps, uneven 12 fps and with 0.6 s stalls, past the repeat point, and compares every note with the file.
+     - Never time sound by frames. After a fix, also check in the game that songs start, stop and come back: scene music,
+       then the next zone; the last zone's song is not proof that it still plays.
+
+19eee. A fix counts only when it is seen in the finished release, opened as the player opens it (23 Dec 2026), universal.
+     - What went wrong: music was tested on the development server; no release had the music files at all.
+     - After each release: `node pipeline/tools/scenecheck/release_sound.mjs --site <release> --browser <msedge.exe>
+       --profile <new folder in pipeline/tmp>` opens index.html from file://, clicks like a player and measures the sound
+       in the menu, the opening scenes and the game. Run it on an older, broken release too: it must fail there.

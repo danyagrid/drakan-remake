@@ -5,6 +5,7 @@ python pipeline/android/make_packs.py --bundle <export dir> --out-dir <release>/
 Writes into --out-dir (which must not exist yet, or be empty):
   index.js           window.__drakanPackIndex: which pack holds each file, plus pack sizes
   shared.js          files every level uses (manifest, classes, balance, menu, fx, Rynn, swooshes, ...)
+  music.js           the songs and their instrument samples, loaded with the first song
   levels/<id>.js     one pack per level: its whole levels/<id>/ folder and the models and sounds only it names
 Each pack is a zip (deflate) as base64 inside a <script> file: script tags load from file:// (double-click on PC),
 from the Android app's assets and over HTTP alike, where fetch() of neighbouring files is blocked on file://.
@@ -49,6 +50,7 @@ def main():
     # Files any level may need: the phone bundle's base list, plus every menu and effect file.
     base = base_files(files, load) | {f for f in files if f.startswith(("menu/", "fx/"))}
     base |= {"balance.json", "classes.json"}
+    music = {f for f in files if f.startswith("music/")}
 
     per_level = {}
     for level in levels:
@@ -66,9 +68,17 @@ def main():
         for f in s - base:
             count[f] = count.get(f, 0) + 1
     shared = base | {f for f, n in count.items() if n > 1}
-    packs = {"shared": sorted(shared & files)}
+    # Sounds no level names: the classes name them (grunts, swooshes, Arokh's flame), so any level may play them.
+    shared |= {f for f in files if f.startswith("audio/")} - set().union(*per_level.values())
+    packs = {"shared": sorted((shared & files) - music), "music": sorted(music)}
     for level in levels:
-        packs["levels/" + level] = sorted((per_level[level] - shared) & files)
+        packs["levels/" + level] = sorted((per_level[level] - shared - music) & files)
+    # Nothing may be missing from a release without a word (the first ones had no music and 330 sounds too few).
+    packed = {f for rels in packs.values() for f in rels} | {"manifest.json"}
+    partial = set(levels) != set(manifest["levels"])
+    left = sorted(f for f in files - packed if not (partial and f.startswith(("levels/", "models/", "audio/"))))
+    if left:
+        raise SystemExit("in no pack: %d files, e.g. %s" % (len(left), ", ".join(left[:5])))
 
     m = dict(manifest, levels=levels, defaultLevel=levels[0],
              stats={k: v for k, v in manifest.get("stats", {}).items() if k in levels})

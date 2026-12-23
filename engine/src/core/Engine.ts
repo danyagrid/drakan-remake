@@ -462,7 +462,11 @@ export class Engine {
     let choice: MenuChoice = null;
     if (!first && hasMenu) {
       this.loadingScreen.hide();
+      // The original menu's own song ("Background Music ID", song 4); browsers let it sound after the first click or key.
+      const menuData = await this.assetProvider.loadJson<{ music?: number }>('menu/menu.json');
+      if (menuData?.music) void this.music.playSong(menuData.music, 0, 0);
       choice = await this.menu.open(null);
+      this.music.stop(1);
     }
     if (choice && 'load' in choice && (await this.loadGame(choice.load))) {
       this.loop.start();

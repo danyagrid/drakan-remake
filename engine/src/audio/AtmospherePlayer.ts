@@ -245,6 +245,10 @@ export function createAtmospherePlayer(
   const bufferInflight = new Map<string, Promise<AudioBuffer | null>>();
 
   let hasActiveZone = false;
+  /** Music zone and side she is in now (index x 2 + side), -1 outside all. */
+  let insideZone = -1;
+  const zoneFrom = new THREE.Vector3(1e9, 1e9, 1e9);
+  const zoneAt = new THREE.Vector3();
   const _activeZone: ActiveMusicZone = { node: -1, songId: 0, fadeInSec: 1.2, fadeOutSec: 1.0 };
 
   // Pre-allocated scratch math objects (zero allocations inside update() / sampleCurrentAt()).
@@ -527,6 +531,8 @@ export function createAtmospherePlayer(
     loaded = false;
     activeLevelId = '';
     hasActiveZone = false;
+    insideZone = -1;
+    zoneFrom.set(1e9, 1e9, 1e9);
     _activeZone.node = -1;
     _activeZone.songId = 0;
   };
@@ -728,7 +734,18 @@ export function createAtmospherePlayer(
       }
     }
 
-    // Throttle proximity checks for looping 3D sounds, ambient transitions, and music zones.
+    // Zones are thin (0.8 m and up): test her way since the last frame in short pieces, so neither a run through one nor
+    // the side she leaves it on is missed. A jump of more than 5 m is a teleport: only the new place counts.
+    const here = zonePos ?? listenerPos;
+    const way = zoneFrom.distanceTo(here);
+    const pieces = way > 0.2 && way < 5 ? Math.ceil(way / 0.2) : 1;
+    for (let i = 1; i < pieces; i += 1) {
+      testZones(zoneAt.lerpVectors(zoneFrom, here, i / pieces));
+    }
+    testZones(here);
+    zoneFrom.copy(here);
+
+    // Throttle proximity checks for looping 3D sounds.
     checkTimer += dt;
     if (checkTimer < SOUND_CHECK_INTERVAL_SEC) {
       return;
@@ -751,12 +768,16 @@ export function createAtmospherePlayer(
         stopSoundRuntime(rt);
       }
     }
+  };
 
+  /** Ambient transitions and music zones at one point of her way. */
+  const testZones = (at: Readonly<THREE.Vector3>): void => {
+    if (!data) return;
     const transitions = data.ambientTransitions;
     if (Array.isArray(transitions)) {
       for (let i = 0; i < transitions.length; i += 1) {
         const tr = transitions[i];
-        if (!isInsideOrientedBox(zonePos ?? listenerPos, tr.position, tr.rotation, tr.scale, tr.box)) {
+        if (!isInsideOrientedBox(at, tr.position, tr.rotation, tr.scale, tr.box)) {
           continue;
         }
         // Front is the local -z side (checked at the temple door: inside interior_1, outside the wind).
@@ -768,36 +789,39 @@ export function createAtmospherePlayer(
     }
 
     const zones = data.music;
-    if (Array.isArray(zones)) {
-      for (let i = 0; i < zones.length; i += 1) {
-        const z = zones[i];
-        if (!isInsideOrientedBox(zonePos ?? listenerPos, z.position, z.rotation, z.scale, z.box)) {
-          continue;
-        }
-        // Like the ambient transitions: Music 1 on the front (local -z) side, Music 2 on the back; 0 = none (the
-        // music fades out). The choice holds after leaving the zone, until another zone changes it.
-        const side = _local.z < 0 ? 0 : 1;
-        const songId = z.songs[side] > 0 ? z.songs[side] : 0;
-        if (!hasActiveZone || _activeZone.songId !== songId) {
-          hasActiveZone = true;
-          _activeZone.node = z.node;
-          _activeZone.songId = songId;
-          _activeZone.fadeInSec = z.fadeIn[side];
-          _activeZone.fadeOutSec = z.fadeOut[side];
-          if (musicPlayer) {
-            if (songId > 0) {
-              void musicPlayer.playSong(songId, _activeZone.fadeInSec, _activeZone.fadeOutSec);
-            } else {
-              musicPlayer.stop(_activeZone.fadeOutSec);
-            }
-          }
-          onMusicZoneChange?.(_activeZone);
-        }
-        break;
+    if (!Array.isArray(zones)) return;
+    for (let i = 0; i < zones.length; i += 1) {
+      const z = zones[i];
+      if (!isInsideOrientedBox(at, z.position, z.rotation, z.scale, z.box)) {
+        continue;
       }
+      // Like the ambient transitions: Music 1 on the front (local -z) side, Music 2 on the back; 0 = none (the
+      // music fades out). The choice holds after leaving the zone, until another zone changes it.
+      const side = _local.z < 0 ? 0 : 1;
+      const inside = i * 2 + side;
+      if (inside === insideZone) return;
+      insideZone = inside;
+      // Acts on every entry or change of side, not only when its song differs from the last zone's: a scene may have
+      // changed or stopped the music since (Ruined Village: scene 1.3 fades it out, the first zone brings song 8 back).
+      // The player itself ignores a song that is already playing.
+      const songId = z.songs[side] > 0 ? z.songs[side] : 0;
+      hasActiveZone = true;
+      _activeZone.node = z.node;
+      _activeZone.songId = songId;
+      _activeZone.fadeInSec = z.fadeIn[side];
+      _activeZone.fadeOutSec = z.fadeOut[side];
+      if (musicPlayer) {
+        if (songId > 0) {
+          void musicPlayer.playSong(songId, _activeZone.fadeInSec, _activeZone.fadeOutSec);
+        } else {
+          musicPlayer.stop(_activeZone.fadeOutSec);
+        }
+      }
+      onMusicZoneChange?.(_activeZone);
+      return;
     }
+    insideZone = -1;
   };
-
   const sampleCurrentAt = (
     position: Readonly<THREE.Vector3>,
     outVelocity: THREE.Vector3,

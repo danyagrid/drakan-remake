@@ -116,15 +116,17 @@ interface DeckState {
   song: MusicSongData | null;
   samples: Map<string, AudioBuffer | null>;
   playing: boolean;
-  playhead: number;
+  /** Sound-clock time of song second 0 in the current pass through the loop; null until the song's first step. */
+  origin: number | null;
+  /** Sound-clock time up to which notes are handed over. */
+  scheduledTo: number;
   loopStart: number;
   loopEnd: number;
   noteCursor: number;
   changeCursor: number;
-  fadeFrom: number;
   fadeTo: number;
-  fadeElapsed: number;
-  fadeDuration: number;
+  /** Sound-clock time the running fade ends (0: none). */
+  fadeEnd: number;
   stopWhenFaded: boolean;
   channelVol: Map<number, number>;
   channelPan: Map<number, number>;
@@ -137,7 +139,12 @@ interface DeckState {
   voiceCount: number;
 }
 
-const LOOKAHEAD_SEC = 0.25;
+/** Notes are handed to the browser's sound clock this far ahead, so a slow or stalled picture does not touch them. */
+const LOOKAHEAD_SEC = 1.0;
+/** The player runs on its own timer: music goes on in the menu, in the pause and while a level loads. */
+const TICK_MS = 100;
+/** Head start of a song, so its first notes are not already late. */
+const START_DELAY_SEC = 0.05;
 /** The Microsoft software synthesizer's default port: 32 voices (a further note takes a voice). */
 const MAX_ACTIVE_VOICES = 32;
 /** Default synthesizer reverb: -10 dB mix, 1000 ms decay (to -60 dB). */
@@ -152,7 +159,6 @@ const MAX_RELEASE_SEC = 40.0;
 const DB_RANGE = 96;
 /** An exponential with time constant tau falls 8.686 dB per tau: 96 dB in time T means tau = T * DB_TAU. */
 const DB_TAU = (20 * Math.LOG10E) / DB_RANGE;
-const MAX_STEP_DT = 0.1;
 
 /**
  * Impulse response of the music's room: decorrelated stereo noise falling 60 dB over ROOM_DECAY_SEC, passed through a
@@ -236,15 +242,14 @@ function createDeck(): DeckState {
     song: null,
     samples: new Map(),
     playing: false,
-    playhead: 0,
+    origin: null,
+    scheduledTo: 0,
     loopStart: 0,
     loopEnd: 0,
     noteCursor: 0,
     changeCursor: 0,
-    fadeFrom: 0,
     fadeTo: 0,
-    fadeElapsed: 0,
-    fadeDuration: 0,
+    fadeEnd: 0,
     stopWhenFaded: false,
     channelVol: new Map(),
     channelPan: new Map(),
@@ -305,7 +310,8 @@ function stopDeckVoices(deck: DeckState): void {
   deck.voiceCount = 0;
 }
 
-function resetDeckChannels(deck: DeckState, song: MusicSongData, upToTime: number): void {
+/** Channels as they stand at song time `upToTime`, taking effect at sound-clock time `at` (default: now). */
+function resetDeckChannels(deck: DeckState, song: MusicSongData, upToTime: number, at = 0): void {
   deck.channelVol.clear();
   deck.channelPan.clear();
   deck.channelData.clear();
@@ -332,7 +338,7 @@ function resetDeckChannels(deck: DeckState, song: MusicSongData, upToTime: numbe
     }
     setChannelState(deck, ev[1], ev[2], ev[3]);
   }
-  const t = deck.gainNode ? deck.gainNode.context.currentTime : 0;
+  const t = Math.max(at, deck.gainNode ? deck.gainNode.context.currentTime : 0);
   deck.channelNodes.forEach((nodes, ch) => {
     nodes.gain.gain.cancelScheduledValues(t);
     nodes.gain.gain.setValueAtTime(channelGainValue(deck, ch), t);
@@ -376,13 +382,13 @@ function clearDeck(deck: DeckState): void {
   });
   deck.channelNodes.clear();
   deck.events = [];
-  deck.playhead = 0;
+  deck.origin = null;
+  deck.scheduledTo = 0;
   deck.loopStart = 0;
   deck.loopEnd = 0;
   deck.noteCursor = 0;
   deck.changeCursor = 0;
-  deck.fadeElapsed = 0;
-  deck.fadeDuration = 0;
+  deck.fadeEnd = 0;
   deck.stopWhenFaded = false;
 }
 
@@ -519,17 +525,21 @@ export function createMusicPlayer(
 
   const beginDeckFade = (deck: DeckState, toGain: number, durationSec: number, stopAtEnd: boolean): void => {
     const dur = Math.max(0, durationSec);
-    const currentGain = deck.gainNode ? deck.gainNode.gain.value : deck.fadeTo;
-    deck.fadeFrom = currentGain;
     deck.fadeTo = clamp01(toGain);
-    deck.fadeElapsed = 0;
-    deck.fadeDuration = dur;
     deck.stopWhenFaded = stopAtEnd;
-    if (dur <= 0 && deck.gainNode && boundCtx) {
-      deck.gainNode.gain.setValueAtTime(deck.fadeTo, boundCtx.currentTime);
-      if (stopAtEnd && deck.fadeTo <= 0.0001) {
-        clearDeck(deck);
-      }
+    deck.fadeEnd = 0;
+    if (!deck.gainNode || !boundCtx) return;
+    const now = boundCtx.currentTime;
+    const param = deck.gainNode.gain;
+    const from = param.value;
+    param.cancelScheduledValues(now);
+    if (dur > 0) {
+      param.setValueAtTime(from, now);
+      param.linearRampToValueAtTime(deck.fadeTo, now + dur);
+      deck.fadeEnd = now + dur;
+    } else {
+      param.setValueAtTime(deck.fadeTo, now);
+      if (stopAtEnd && deck.fadeTo <= 0.0001) clearDeck(deck);
     }
   };
 
@@ -681,7 +691,6 @@ export function createMusicPlayer(
     incoming.song = song;
     incoming.samples = sampleMap;
     incoming.playing = true;
-    incoming.playhead = 0;
     incoming.loopStart = Array.isArray(song.loop) && song.loop[0] >= 0 ? song.loop[0] : 0;
     incoming.loopEnd =
       Array.isArray(song.loop) && song.loop[1] > incoming.loopStart
@@ -697,6 +706,8 @@ export function createMusicPlayer(
     }
 
     if (incoming.gainNode) {
+      incoming.gainNode.gain.cancelScheduledValues(ctx.currentTime);
+      incoming.gainNode.gain.value = 0;
       incoming.gainNode.gain.setValueAtTime(0, ctx.currentTime);
     }
     activeDeckIdx = nextIdx;
@@ -774,23 +785,25 @@ export function createMusicPlayer(
     if (!deck.gainNode) {
       return;
     }
+    const startAt = Math.max(ctx.currentTime, when);
     if (deck.voiceCount >= MAX_ACTIVE_VOICES) {
-      // Voice stealing (the synthesizer takes the voice closest to its end) instead of dropping the new note.
-      let oldest = -1;
-      for (let i = 0; i < deck.voices.length; i += 1) {
-        if (deck.voices[i].active && (oldest < 0 || deck.voices[i].endTime < deck.voices[oldest].endTime)) oldest = i;
+      // Voice stealing (the synthesizer takes the voice closest to its end) instead of dropping the new note. Notes are
+      // handed over early, so what counts is who still sounds when this note starts, and the voice ends only then.
+      let sounding = 0;
+      let first: ActiveVoice | null = null;
+      for (const v of deck.voices) {
+        if (!v.active || v.endTime <= startAt) continue;
+        sounding += 1;
+        if (!first || v.endTime < first.endTime) first = v;
       }
-      if (oldest < 0) return;
-      const v = deck.voices[oldest];
-      v.active = false;
-      try {
-        v.source.stop();
-      } catch {
-        // Already ended.
+      if (first && sounding >= MAX_ACTIVE_VOICES) {
+        try {
+          first.source.stop(startAt);
+        } catch {
+          // Already ended.
+        }
+        first.endTime = startAt;
       }
-      releaseVoiceNodes(v);
-      deck.voices.splice(oldest, 1);
-      deck.voiceCount = deck.voices.length;
     }
     const chNum = note[2];
     const ch = deck.channelData.get(chNum);
@@ -828,7 +841,6 @@ export function createMusicPlayer(
       return;
     }
 
-    const startAt = Math.max(ctx.currentTime, when);
     const hold = Math.max(MIN_NOTE_HOLD, note[1]);
     const atk = Math.max(0.002, region.attack ?? 0.002);
     const dec = Math.max(0.01, region.decay ?? 0.01);
@@ -926,22 +938,15 @@ export function createMusicPlayer(
     deck.voiceCount += 1;
   };
 
-  const stepDeck = (ctx: AudioContext, deck: DeckState, stepDt: number, now: number): void => {
+  const stepDeck = (ctx: AudioContext, deck: DeckState, now: number): void => {
     if (!deck.playing || !deck.song) {
       return;
     }
-
-    if (deck.fadeDuration > 0 && deck.gainNode) {
-      deck.fadeElapsed = Math.min(deck.fadeDuration, deck.fadeElapsed + stepDt);
-      const t = deck.fadeElapsed / deck.fadeDuration;
-      const g = deck.fadeFrom + (deck.fadeTo - deck.fadeFrom) * t;
-      deck.gainNode.gain.setValueAtTime(clamp01(g), now);
-      if (deck.fadeElapsed >= deck.fadeDuration) {
-        deck.fadeDuration = 0;
-        if (deck.stopWhenFaded && deck.fadeTo <= 0.0001) {
-          clearDeck(deck);
-          return;
-        }
+    if (deck.fadeEnd > 0 && now >= deck.fadeEnd) {
+      deck.fadeEnd = 0;
+      if (deck.stopWhenFaded && deck.fadeTo <= 0.0001) {
+        clearDeck(deck);
+        return;
       }
     }
 
@@ -951,54 +956,60 @@ export function createMusicPlayer(
       return;
     }
 
+    if (deck.origin === null) {
+      deck.origin = now + START_DELAY_SEC;
+      deck.scheduledTo = deck.origin;
+    } else if (now > deck.scheduledTo) {
+      // Stalled for longer than the lookahead: the song waits that long, so nothing is lost or rushed.
+      deck.origin += now - deck.scheduledTo + START_DELAY_SEC;
+    }
     const song = deck.song;
-    const prevHead = deck.playhead;
-    const windowEnd = prevHead + LOOKAHEAD_SEC;
     const changes = deck.events;
     const notes = song.notes;
+    const windowEnd = now + LOOKAHEAD_SEC;
 
     // Events and notes in time order, so a note starts with the bend in force at its own time.
     for (;;) {
       const evT = deck.changeCursor < changes.length ? changes[deck.changeCursor][0] : Infinity;
       const noT = deck.noteCursor < notes.length ? notes[deck.noteCursor][0] : Infinity;
-      if (Math.min(evT, noT) > windowEnd) break;
+      const next = Math.min(evT, noT);
+      if (next >= deck.loopEnd) {
+        // Nothing left in this pass: the next one starts exactly at the loop's end, first notes included.
+        const seam = deck.origin + deck.loopEnd;
+        if (seam > windowEnd) break;
+        deck.origin += Math.max(0.1, deck.loopEnd - deck.loopStart);
+        resetDeckChannels(deck, song, deck.loopStart, seam);
+        deck.noteCursor = findFirstNoteAtOrAfter(notes, deck.loopStart);
+        deck.changeCursor = findFirstChangeAtOrAfter(changes, deck.loopStart);
+        continue;
+      }
+      if (deck.origin + next > windowEnd) break;
       if (evT <= noT) {
         const ev = changes[deck.changeCursor++];
-        applyEvent(ctx, deck, ev, now + Math.max(0, ev[0] - prevHead));
+        applyEvent(ctx, deck, ev, deck.origin + ev[0]);
       } else {
         const note = notes[deck.noteCursor++];
-        const delta = note[0] - prevHead;
-        if (delta < -0.05) {
-          continue;
-        }
-        scheduleDeckNote(ctx, deck, note, now + Math.max(0, delta));
+        scheduleDeckNote(ctx, deck, note, deck.origin + note[0]);
       }
     }
-
-    deck.playhead += stepDt;
-    if (deck.playhead >= deck.loopEnd) {
-      const loopSpan = Math.max(0.1, deck.loopEnd - deck.loopStart);
-      deck.playhead = deck.loopStart + ((deck.playhead - deck.loopStart) % loopSpan);
-      resetDeckChannels(deck, song, deck.playhead);
-      deck.noteCursor = findFirstNoteAtOrAfter(notes, deck.playhead);
-      deck.changeCursor = findFirstChangeAtOrAfter(changes, deck.playhead);
-    }
+    deck.scheduledTo = windowEnd;
   };
 
-  const update = (dt: number): void => {
-    if (disposed || dt <= 0) {
-      return;
-    }
+  const step = (): void => {
     const ctx = boundCtx;
-    if (!ctx) {
+    if (disposed || !ctx) {
       return;
     }
-    const stepDt = dt > MAX_STEP_DT ? MAX_STEP_DT : dt;
     const now = ctx.currentTime;
-    stepDeck(ctx, decks[0], stepDt, now);
-    stepDeck(ctx, decks[1], stepDt, now);
+    stepDeck(ctx, decks[0], now);
+    stepDeck(ctx, decks[1], now);
   };
+  const timer = setInterval(step, TICK_MS);
 
+  /** Extra step from the game loop (the timer does the same); the song's time is the sound clock, not `dt`. */
+  const update = (dt: number): void => {
+    if (dt > 0) step();
+  };
   const handleUserGesture = (): void => {
     if (disposed) {
       return;
@@ -1044,6 +1055,7 @@ export function createMusicPlayer(
       return;
     }
     disposed = true;
+    clearInterval(timer);
     if (typeof window !== 'undefined') {
       window.removeEventListener('pointerdown', handleUserGesture);
       window.removeEventListener('keydown', handleUserGesture);

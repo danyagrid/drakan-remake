@@ -847,3 +847,27 @@ so they are not affected. Re-check: compare `Game/` with `pipeline/tmp/game/`.
   9,751 spots, Alwarren (45 m) 1,674 both, Islands (45 m) 3,166 to 3,148; no place out of reach (nearest spot within
   1.3 m). The other levels and the rest of these three were not compared.
 - Known difference: on terrain layers the original accepts higher steps; the port uses one limit for both.
+
+**Music fixed (owner: "the music is broken", 23 Dec, night).** The exported songs and all 155 samples were fine; the
+player was not (`engine/src/audio/MusicPlayer.ts`, `AtmospherePlayer.ts`, `core/Engine.ts`):
+- Song time was counted in picture frames (capped at 0.1 s) and notes were set only 0.25 s ahead. At an uneven 12 fps a
+  song ran 4-12 s late, notes were 25-57 ms off and 12-92 notes were lost. Now the sound clock counts, 1 s ahead, on the
+  player's own timer; music also goes on in the menu, in the pause and while loading.
+- At the repeat point the first notes were lost and the seam was late by up to 4 s. Now the repeat is exact.
+- A zone acted only when its song differed from the last zone's. After scene 1.3 had faded the music out, Ruined
+  Village's first zone (song 8) stayed silent. Now every entry and every change of side acts.
+- Zones (0.8 m deep) were tested every 0.2 s, so a run (4.4 m/s) could miss one or its exit side. Now the whole way is
+  tested in pieces of 0.2 m.
+- The start menu plays its own song (menu.json `music`, song 4), after the first click or key (browser rule).
+- Checked: `npm --prefix engine run test:music`: 33 of 33 (11 songs, 3 picture rates), before the fix 0 of 33. In the
+  game: menu song 4; scenes 8, 6 at 11.6 s, fade out; zone 719 back side song 2, front side song 8. Real sound level
+  measured for songs 1, 2, 6 and 8. Release `..._b4`.
+- Open: credits song 7 (`creditsMusic`) is not played; what the original plays in the pause menu is not known (we keep
+  the level's song). The owner listened to release b5 and confirmed that the music works.
+
+**No music in any release until b4: the files were never packed (owner found it, 23 Dec, night).**
+`pipeline/android/make_packs.py` packed only files a level names, so `music/` (167 files) and 330 sounds named only by
+the classes (grunts, swooshes, the start of Arokh's flame) were missing. The development server reads the full export,
+so the fix above was heard there only. Now: a `music` pack, the 330 sounds in the shared pack, all 2,304 files in b5, and
+the pack maker stops with an error when a file is in no pack. The music pack is not thrown out with old levels
+(`EmbeddedBundle.ts`). Checked with `scenecheck/release_sound.mjs` on the release itself, opened from file:// in Edge.

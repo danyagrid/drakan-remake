@@ -3,7 +3,7 @@
  * EMBEDDED_BASE so the asset provider stays the same. data/index.js says which pack holds each file; a pack (a zip
  * as base64 in a <script> file) is loaded by a script tag the first time one of its files is asked for. Script tags
  * work from file://, in the Android app's assets and over HTTP, where fetch() of neighbouring files does not.
- * The shared pack stays; of the level packs only the last MAX_LEVEL_PACKS used are kept.
+ * The shared and music packs stay; of the level packs only the last MAX_LEVEL_PACKS used are kept.
  */
 const EMBEDDED_BASE = 'https://embedded.invalid/';
 
@@ -103,8 +103,8 @@ function installPackedBundle(index: PackIndex): string {
   };
 
   const use = (name: string): void => {
-    if (name === 'shared') {
-      return;
+    if (!name.startsWith('levels/')) {
+      return; // shared and music stay
     }
     const at = recent.indexOf(name);
     if (at >= 0) {
