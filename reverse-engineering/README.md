@@ -18,6 +18,6 @@ is a separate implementation and is **not** evidence of original behaviour.
 - `references/POSTMORTEM_ANALYSIS.md`: the 2000 Game Developer postmortem, read in full.
 - `tooling/`: setup report (downloads, checksums, launcher) and MCP status.
 - `inventory/`: every executable module with SHA-256 and header facts (`binaries.csv/json`, `hashes.sha256`, `modules/`).
-  Regenerate with `python pipeline/tools/re/pe_inventory.py --root . --out reverse-engineering/inventory --scan Drakan --scan pipeline/tmp/game --classify pipeline/tools/re/inventory_rules.json`.
+  Regenerate with `python pipeline/tools/re/pe_inventory.py --root . --out reverse-engineering/inventory --scan Drakan --scan pipeline/tmp/game --scan Game --classify pipeline/tools/re/inventory_rules.json`.
 - `dependencies/`: imports and exports, module graph, interaction map.
-- `retrokit/analysis_status.md`: workspaces (none yet). `handoff/`: handoff and next actions.
+- `retrokit/analysis_status.md`: workspaces and how to rebuild them. `handoff/`: handoff and next actions.

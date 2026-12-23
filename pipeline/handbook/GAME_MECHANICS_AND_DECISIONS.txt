@@ -222,7 +222,7 @@ H1. The release is a folder (index.html, engine, data packs) that runs by double
     one 158 MB page (owner and Gemini, 21 Dec 2026).
 H2. Cheats (F2 god, F4 next ladder or door, F6 fly, F8 skip scenes) only in dev builds or with ?cheats; they never
     write saves. &god and &bgtick are test switches.
-H3. Graphics quality keys 1 / 2 / 3; optional looks (F7 / Shift+F7) from the owner's references.
+H3. Graphics quality keys 0 (potato, for PCs without a graphics card) / 1 / 2 / 3; optional looks (F7 / Shift+F7) from the owner's references.
 H4. Lighting, HUD, menus, skins and the animation blending system are Gemini's area; Claude reports bugs there to
     the owner instead of changing them.
 

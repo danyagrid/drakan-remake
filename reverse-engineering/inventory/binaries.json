@@ -16982,5 +16982,5911 @@
   "rich": null,
   "rtti_classes": [],
   "packing": []
+ },
+ {
+  "path": "Game/Dragon.rfl",
+  "size": 1765376,
+  "sha256": "cb5afb2177634f916f24198e278569de15d1d43dd3e6593f65ad0a9be0ed7089",
+  "format": "PE",
+  "category": "installed copy, community-patched (AiO 2.170)",
+  "machine": "x86 (i386)",
+  "dll": true,
+  "timestamp": "2000-02-08 02:50:22 UTC",
+  "linker": "6.00",
+  "subsystem": "Windows GUI",
+  "image_base": "0x68700000",
+  "entry_rva": "0x163dc0",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 1521223,
+    "rptr": 4096,
+    "rsize": 1523712,
+    "flags": 1610612768,
+    "entropy": 6.53
+   },
+   {
+    "name": ".rdata",
+    "va": 1527808,
+    "vsize": 36332,
+    "rptr": 1527808,
+    "rsize": 36864,
+    "flags": 1073741888,
+    "entropy": 4.989
+   },
+   {
+    "name": ".data",
+    "va": 1564672,
+    "vsize": 42688,
+    "rptr": 1564672,
+    "rsize": 28672,
+    "flags": 3221225536,
+    "entropy": 4.796
+   },
+   {
+    "name": ".data2",
+    "va": 1609728,
+    "vsize": 4096,
+    "rptr": 0,
+    "rsize": 0,
+    "flags": 3221225600,
+    "entropy": 0.0
+   },
+   {
+    "name": ".rsrc",
+    "va": 1613824,
+    "vsize": 100482,
+    "rptr": 1593344,
+    "rsize": 102400,
+    "flags": 1073741888,
+    "entropy": 4.787
+   },
+   {
+    "name": ".reloc",
+    "va": 1716224,
+    "vsize": 69562,
+    "rptr": 1695744,
+    "rsize": 69632,
+    "flags": 1107296320,
+    "entropy": 6.575
+   }
+  ],
+  "imports": [
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "OutputDebugStringA",
+     "FindClose",
+     "FindNextFileA",
+     "FindFirstFileA",
+     "LockResource",
+     "GlobalHandle",
+     "GetSystemDefaultLCID",
+     "GetTickCount",
+     "CreateProcessA",
+     "CloseHandle",
+     "SetFilePointer",
+     "ReadFile",
+     "CreateFileA",
+     "WriteFile",
+     "GlobalFree",
+     "GlobalLock",
+     "GlobalUnlock",
+     "GlobalReAlloc",
+     "LoadResource",
+     "FindResourceA",
+     "GetVersion",
+     "VirtualAlloc",
+     "VirtualFree",
+     "SetEnvironmentVariableA",
+     "CompareStringW",
+     "RtlUnwind",
+     "GetTimeZoneInformation",
+     "GetSystemTime",
+     "GetLocalTime",
+     "HeapAlloc",
+     "HeapFree",
+     "HeapReAlloc",
+     "GetLastError",
+     "FileTimeToSystemTime",
+     "FileTimeToLocalFileTime",
+     "GetDriveTypeA",
+     "GetCommandLineA",
+     "GlobalAlloc",
+     "GetProcAddress",
+     "GetModuleHandleA",
+     "RaiseException",
+     "ExitProcess",
+     "TerminateProcess",
+     "GetCurrentProcess",
+     "HeapSize",
+     "WideCharToMultiByte",
+     "MultiByteToWideChar",
+     "LCMapStringA",
+     "LCMapStringW",
+     "HeapDestroy",
+     "HeapCreate",
+     "SetEndOfFile",
+     "CompareStringA",
+     "IsBadWritePtr",
+     "GetFullPathNameA",
+     "GetCurrentDirectoryA",
+     "SetHandleCount",
+     "GetStdHandle",
+     "GetFileType",
+     "GetStartupInfoA",
+     "GetModuleFileNameA",
+     "FreeEnvironmentStringsA",
+     "FreeEnvironmentStringsW",
+     "GetEnvironmentStrings",
+     "GetEnvironmentStringsW",
+     "SetUnhandledExceptionFilter",
+     "IsBadReadPtr",
+     "IsBadCodePtr",
+     "SetStdHandle",
+     "FlushFileBuffers",
+     "GetStringTypeA",
+     "GetStringTypeW",
+     "GetCPInfo",
+     "GetACP",
+     "GetOEMCP",
+     "LoadLibraryA"
+    ]
+   },
+   {
+    "dll": "USER32.dll",
+    "functions": [
+     "SetRect",
+     "wsprintfA",
+     "GetAsyncKeyState"
+    ]
+   },
+   {
+    "dll": "ADVAPI32.dll",
+    "functions": [
+     "RegQueryValueExA",
+     "GetUserNameA",
+     "RegOpenKeyExA",
+     "RegCreateKeyExA",
+     "RegCloseKey",
+     "RegSetValueExA"
+    ]
+   }
+  ],
+  "exports": {
+   "dll_name": "Dragon.rfl",
+   "functions": [
+    {
+     "ordinal": 1,
+     "rva": "0x17830",
+     "name": "GetRFLInterface"
+    },
+    {
+     "ordinal": 2,
+     "rva": "0x17730",
+     "name": "IsObjectLight"
+    },
+    {
+     "ordinal": 3,
+     "rva": "0x17720",
+     "name": "RiotDllIdentifier"
+    },
+    {
+     "ordinal": 4,
+     "rva": "0x17700",
+     "name": "DllMain"
+    }
+   ]
+  },
+  "resources": [
+   "named x3",
+   "BITMAP x1",
+   "DIALOG x25"
+  ],
+  "version": null,
+  "debug": null,
+  "rich": [
+   {
+    "product": 12,
+    "build": 7291,
+    "count": 2
+   },
+   {
+    "product": 10,
+    "build": 8168,
+    "count": 128
+   },
+   {
+    "product": 11,
+    "build": 8168,
+    "count": 23
+   },
+   {
+    "product": 14,
+    "build": 7299,
+    "count": 35
+   },
+   {
+    "product": 19,
+    "build": 8034,
+    "count": 7
+   },
+   {
+    "product": 1,
+    "build": 0,
+    "count": 88
+   },
+   {
+    "product": 11,
+    "build": 8447,
+    "count": 236
+   },
+   {
+    "product": 6,
+    "build": 1735,
+    "count": 1
+   },
+   {
+    "product": 4,
+    "build": 8447,
+    "count": 1
+   }
+  ],
+  "rtti_classes": [
+   ".?AVfilebuf@@",
+   ".?AVifstream@@",
+   ".?AVios@@",
+   ".?AVistream@@",
+   ".?AVofstream@@",
+   ".?AVostream@@",
+   ".?AVstreambuf@@",
+   ".?AVtype_info@@"
+  ],
+  "packing": []
+ },
+ {
+  "path": "Game/Drakan.exe",
+  "size": 561152,
+  "sha256": "0d0cbabc9a2603a9e467c8ee595806edd09c476ba37d9272f9badf0558bb598b",
+  "format": "PE",
+  "category": "installed copy, community-patched (AiO 2.170)",
+  "machine": "x86 (i386)",
+  "dll": false,
+  "timestamp": "2000-02-02 02:57:49 UTC",
+  "linker": "6.00",
+  "subsystem": "Windows GUI",
+  "image_base": "0x400000",
+  "entry_rva": "0x6c460",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 488813,
+    "rptr": 4096,
+    "rsize": 491520,
+    "flags": 1610612768,
+    "entropy": 6.539
+   },
+   {
+    "name": ".rdata",
+    "va": 495616,
+    "vsize": 24356,
+    "rptr": 495616,
+    "rsize": 24576,
+    "flags": 1073741888,
+    "entropy": 5.899
+   },
+   {
+    "name": ".data",
+    "va": 520192,
+    "vsize": 53080,
+    "rptr": 520192,
+    "rsize": 20480,
+    "flags": 3221225536,
+    "entropy": 4.678
+   },
+   {
+    "name": ".data2",
+    "va": 573440,
+    "vsize": 4096,
+    "rptr": 540672,
+    "rsize": 4096,
+    "flags": 3221225536,
+    "entropy": 0.29
+   },
+   {
+    "name": ".rsrc",
+    "va": 577536,
+    "vsize": 12983,
+    "rptr": 544768,
+    "rsize": 16384,
+    "flags": 1073741888,
+    "entropy": 3.507
+   }
+  ],
+  "imports": [
+   {
+    "dll": "DSOUND.dll",
+    "functions": [
+     "#1",
+     "#2"
+    ]
+   },
+   {
+    "dll": "DINPUT.dll",
+    "functions": [
+     "DirectInputCreateA"
+    ]
+   },
+   {
+    "dll": "DDRAW.dll",
+    "functions": [
+     "DirectDrawCreate",
+     "DirectDrawEnumerateA"
+    ]
+   },
+   {
+    "dll": "COMCTL32.dll",
+    "functions": [
+     "ImageList_LoadImageA",
+     "#17",
+     "ImageList_Destroy"
+    ]
+   },
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "CloseHandle",
+     "CreateFileA",
+     "SetCurrentDirectoryA",
+     "GetLastError",
+     "SetFileAttributesA",
+     "GetVolumeInformationA",
+     "GetDiskFreeSpaceA",
+     "GetDriveTypeA",
+     "OutputDebugStringA",
+     "LockResource",
+     "LoadResource",
+     "FindResourceA",
+     "FreeLibrary",
+     "GetProcAddress",
+     "LoadLibraryA",
+     "QueryPerformanceFrequency",
+     "FindClose",
+     "FindFirstFileA",
+     "GetFullPathNameA",
+     "WaitForSingleObject",
+     "LeaveCriticalSection",
+     "ResumeThread",
+     "SetThreadPriority",
+     "InitializeCriticalSection",
+     "DeleteCriticalSection",
+     "WaitForMultipleObjects",
+     "SetEvent",
+     "SetFilePointer",
+     "ReadFile",
+     "WriteFile",
+     "TerminateThread",
+     "CreateEventA",
+     "EnterCriticalSection",
+     "GetFileSize",
+     "FindNextFileA",
+     "GetCommandLineA",
+     "SizeofResource",
+     "GlobalReAlloc",
+     "GetTimeZoneInformation",
+     "GetStringTypeW",
+     "SetStdHandle",
+     "HeapSize",
+     "TlsGetValue",
+     "SetLastError",
+     "TlsAlloc",
+     "GetStdHandle",
+     "SetHandleCount",
+     "GetCurrentProcess",
+     "TerminateProcess",
+     "ExitThread",
+     "TlsSetValue",
+     "GetCurrentThreadId",
+     "CreateThread",
+     "ExitProcess",
+     "GetVersion",
+     "GetStartupInfoA",
+     "GetModuleHandleA",
+     "HeapReAlloc",
+     "HeapFree",
+     "HeapAlloc",
+     "WideCharToMultiByte",
+     "InterlockedIncrement",
+     "InterlockedDecrement",
+     "GetFileType",
+     "PeekNamedPipe",
+     "GetFileInformationByHandle",
+     "FileTimeToLocalFileTime",
+     "FileTimeToSystemTime",
+     "DeleteFileA",
+     "CreateDirectoryA",
+     "RtlUnwind",
+     "SetEndOfFile",
+     "MultiByteToWideChar",
+     "LCMapStringA",
+     "LCMapStringW",
+     "RaiseException",
+     "HeapDestroy",
+     "HeapCreate",
+     "VirtualFree",
+     "VirtualAlloc",
+     "IsBadWritePtr",
+     "UnhandledExceptionFilter",
+     "GetModuleFileNameA",
+     "FreeEnvironmentStringsA",
+     "FreeEnvironmentStringsW",
+     "GetEnvironmentStrings",
+     "GetCPInfo",
+     "GetEnvironmentStringsW",
+     "Sleep",
+     "GetStringTypeA",
+     "SetEnvironmentVariableA",
+     "CompareStringW",
+     "CompareStringA",
+     "QueryPerformanceCounter",
+     "GetTickCount",
+     "GlobalFree",
+     "GlobalHandle",
+     "GlobalUnlock",
+     "GetCurrentDirectoryA",
+     "GlobalLock",
+     "GlobalAlloc",
+     "IsBadCodePtr",
+     "FlushFileBuffers",
+     "IsBadReadPtr",
+     "GetOEMCP",
+     "GetACP",
+     "SetUnhandledExceptionFilter"
+    ]
+   },
+   {
+    "dll": "USER32.dll",
+    "functions": [
+     "ShowCursor",
+     "ShowWindow",
+     "RedrawWindow",
+     "GetSystemMetrics",
+     "SystemParametersInfoA",
+     "PeekMessageA",
+     "GetMessageA",
+     "FindWindowA",
+     "RegisterClassExA",
+     "InflateRect",
+     "GetDC",
+     "ReleaseDC",
+     "GetClientRect",
+     "AdjustWindowRectEx",
+     "SetCursor",
+     "IsRectEmpty",
+     "SetRect",
+     "UnregisterClassA",
+     "DefDlgProcA",
+     "GetWindowLongA",
+     "SetFocus",
+     "CreateDialogIndirectParamA",
+     "MapWindowPoints",
+     "SetWindowLongA",
+     "SetDlgItemTextA",
+     "wsprintfA",
+     "SendMessageA",
+     "IsDlgButtonChecked",
+     "GetDlgItem",
+     "EnableWindow",
+     "CheckDlgButton",
+     "GetAsyncKeyState",
+     "GetDesktopWindow",
+     "GetWindowRect",
+     "SetWindowPos",
+     "SetWindowTextA",
+     "IsIconic",
+     "BeginPaint",
+     "EndPaint",
+     "PostQuitMessage",
+     "DestroyWindow",
+     "GetKeyState",
+     "DefWindowProcA",
+     "GetActiveWindow",
+     "ClipCursor",
+     "LoadIconA",
+     "LoadCursorA",
+     "RegisterClassA",
+     "CreateWindowExA",
+     "SetClassLongA",
+     "MessageBoxA",
+     "DispatchMessageA",
+     "TranslateMessage",
+     "CharUpperA",
+     "PostMessageA",
+     "LoadStringA"
+    ]
+   },
+   {
+    "dll": "GDI32.dll",
+    "functions": [
+     "GetDeviceCaps",
+     "GetStockObject",
+     "CreatePalette",
+     "DeleteObject"
+    ]
+   },
+   {
+    "dll": "comdlg32.dll",
+    "functions": [
+     "GetSaveFileNameA",
+     "GetOpenFileNameA"
+    ]
+   },
+   {
+    "dll": "ADVAPI32.dll",
+    "functions": [
+     "RegSetValueExA",
+     "RegCloseKey",
+     "RegQueryValueExA",
+     "RegOpenKeyA",
+     "RegFlushKey",
+     "RegCreateKeyExA",
+     "RegOpenKeyExA"
+    ]
+   },
+   {
+    "dll": "ole32.dll",
+    "functions": [
+     "CoUninitialize",
+     "CoInitialize",
+     "CoCreateInstance"
+    ]
+   },
+   {
+    "dll": "MPR.dll",
+    "functions": [
+     "WNetGetConnectionA"
+    ]
+   },
+   {
+    "dll": "WS2_32.dll",
+    "functions": [
+     "#101",
+     "#4",
+     "#20",
+     "#17",
+     "#8",
+     "#52",
+     "#19",
+     "#16",
+     "#9",
+     "#3",
+     "#2",
+     "#1",
+     "#6",
+     "WSAEnumNetworkEvents",
+     "#112",
+     "#23",
+     "#116",
+     "#15",
+     "#12",
+     "#21",
+     "#13",
+     "#11",
+     "#10",
+     "#111",
+     "#115",
+     "WSAEventSelect",
+     "#5"
+    ]
+   },
+   {
+    "dll": "WINMM.dll",
+    "functions": [
+     "mciSendCommandA"
+    ]
+   }
+  ],
+  "exports": null,
+  "resources": [
+   "CURSOR x3",
+   "BITMAP x1",
+   "ICON x6",
+   "MENU x1",
+   "STRING x1",
+   "GROUP_CURSOR x2",
+   "GROUP_ICON x3",
+   "VERSION x1",
+   "MANIFEST x1"
+  ],
+  "version": {
+   "FileVersion(fixed)": "1.0.0.1",
+   "ProductVersion(fixed)": "1.0.0.1",
+   "CompanyName": "Surreal Software, Inc.",
+   "FileDescription": "Engine",
+   "FileVersion": "1, 0, 0, 1",
+   "InternalName": "Engine",
+   "LegalCopyright": "Copyright \u00a9 1998",
+   "OriginalFilename": "Engine.exe",
+   "ProductName": "Surreal Software Riot Engine",
+   "ProductVersion": "1, 0, 0, 1"
+  },
+  "debug": null,
+  "rich": [
+   {
+    "product": 12,
+    "build": 7291,
+    "count": 1
+   },
+   {
+    "product": 14,
+    "build": 7299,
+    "count": 36
+   },
+   {
+    "product": 11,
+    "build": 8168,
+    "count": 24
+   },
+   {
+    "product": 1,
+    "build": 0,
+    "count": 219
+   },
+   {
+    "product": 19,
+    "build": 8034,
+    "count": 27
+   },
+   {
+    "product": 0,
+    "build": 0,
+    "count": 21
+   },
+   {
+    "product": 10,
+    "build": 8168,
+    "count": 142
+   },
+   {
+    "product": 11,
+    "build": 8447,
+    "count": 118
+   },
+   {
+    "product": 6,
+    "build": 1735,
+    "count": 1
+   }
+  ],
+  "rtti_classes": [
+   ".?AVfilebuf@@",
+   ".?AVifstream@@",
+   ".?AVios@@",
+   ".?AVistream@@",
+   ".?AVstreambuf@@",
+   ".?AVtype_info@@"
+  ],
+  "packing": []
+ },
+ {
+  "path": "Game/DrakanServer.exe",
+  "size": 7168,
+  "sha256": "e53358f8d8449781f1680c50a52e60b120d2a69d70efcf11696935204292b49d",
+  "format": "PE",
+  "category": "community addition (AiO 2.170)",
+  "machine": "x86 (i386)",
+  "dll": false,
+  "timestamp": "2018-08-02 15:22:11 UTC",
+  "linker": "6.00",
+  "subsystem": "Windows GUI",
+  "image_base": "0x400000",
+  "entry_rva": "0x1200",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 908,
+    "rptr": 1024,
+    "rsize": 1024,
+    "flags": 1610612768,
+    "entropy": 5.601
+   },
+   {
+    "name": ".rdata",
+    "va": 8192,
+    "vsize": 752,
+    "rptr": 2048,
+    "rsize": 1024,
+    "flags": 1073741888,
+    "entropy": 3.806
+   },
+   {
+    "name": ".data",
+    "va": 12288,
+    "vsize": 156,
+    "rptr": 3072,
+    "rsize": 512,
+    "flags": 3221225536,
+    "entropy": 1.326
+   },
+   {
+    "name": ".rsrc",
+    "va": 16384,
+    "vsize": 3496,
+    "rptr": 3584,
+    "rsize": 3584,
+    "flags": 1073741888,
+    "entropy": 4.146
+   }
+  ],
+  "imports": [
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "GetPriorityClass",
+     "CloseHandle",
+     "GetExitCodeProcess",
+     "WaitForSingleObject",
+     "CreateProcessA",
+     "GetCurrentProcess",
+     "GetVersionExA",
+     "GetModuleHandleA",
+     "GetStartupInfoA"
+    ]
+   },
+   {
+    "dll": "MSVCRT.dll",
+    "functions": [
+     "_pctype",
+     "__mb_cur_max",
+     "_isctype",
+     "_exit",
+     "_XcptFilter",
+     "_snprintf",
+     "_acmdln",
+     "__getmainargs",
+     "_initterm",
+     "__setusermatherr",
+     "_adjust_fdiv",
+     "__p__commode",
+     "__p__fmode",
+     "__set_app_type",
+     "_except_handler3",
+     "_controlfp",
+     "_strnicmp",
+     "exit"
+    ]
+   }
+  ],
+  "exports": null,
+  "resources": [
+   "ICON x1",
+   "GROUP_ICON x1",
+   "VERSION x1"
+  ],
+  "version": {
+   "FileVersion(fixed)": "1.0.0.0",
+   "ProductVersion(fixed)": "1.0.0.0",
+   "CompanyName": "UCyborg",
+   "FileDescription": "Drakan: OOTF Dedicated Server Launcher",
+   "FileVersion": "1, 0, 0, 0",
+   "InternalName": "DrakanServer",
+   "LegalCopyright": "Copyright \u00a9 2017 - 2018 UCyborg",
+   "OriginalFilename": "DrakanServer.exe",
+   "ProductName": "Drakan Server Launcher",
+   "ProductVersion": "1, 0, 0, 0",
+   "Comments": "Launches Drakan: Order of the Flame dedicated server and restarts it if it crashes."
+  },
+  "debug": null,
+  "rich": [
+   {
+    "product": 10,
+    "build": 8047,
+    "count": 11
+   },
+   {
+    "product": 14,
+    "build": 7299,
+    "count": 1
+   },
+   {
+    "product": 4,
+    "build": 8047,
+    "count": 2
+   },
+   {
+    "product": 93,
+    "build": 4035,
+    "count": 3
+   },
+   {
+    "product": 1,
+    "build": 0,
+    "count": 29
+   },
+   {
+    "product": 48,
+    "build": 9044,
+    "count": 1
+   },
+   {
+    "product": 6,
+    "build": 1735,
+    "count": 1
+   }
+  ],
+  "rtti_classes": [],
+  "packing": []
+ },
+ {
+  "path": "Game/RERES.dll",
+  "size": 49152,
+  "sha256": "c89cc9f692c4a3d34ad017fdfda73bc0daa802fcf01a61c8e6dd9db135c20dae",
+  "format": "PE",
+  "category": "installed copy, community-patched (AiO 2.170)",
+  "machine": "x86 (i386)",
+  "dll": true,
+  "timestamp": "1999-09-30 16:39:05 UTC",
+  "linker": "6.00",
+  "subsystem": "Windows GUI",
+  "image_base": "0x10000000",
+  "entry_rva": "0x10e9",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 10934,
+    "rptr": 4096,
+    "rsize": 12288,
+    "flags": 1610612768,
+    "entropy": 6.127
+   },
+   {
+    "name": ".rdata",
+    "va": 16384,
+    "vsize": 2066,
+    "rptr": 16384,
+    "rsize": 4096,
+    "flags": 1073741888,
+    "entropy": 3.26
+   },
+   {
+    "name": ".data",
+    "va": 20480,
+    "vsize": 2272,
+    "rptr": 20480,
+    "rsize": 4096,
+    "flags": 3221225536,
+    "entropy": 0.628
+   },
+   {
+    "name": ".rsrc",
+    "va": 24576,
+    "vsize": 19784,
+    "rptr": 24576,
+    "rsize": 20480,
+    "flags": 1073741888,
+    "entropy": 2.892
+   },
+   {
+    "name": ".reloc",
+    "va": 45056,
+    "vsize": 1206,
+    "rptr": 45056,
+    "rsize": 4096,
+    "flags": 1107296320,
+    "entropy": 2.189
+   }
+  ],
+  "imports": [
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "HeapCreate",
+     "GetVersion",
+     "ExitProcess",
+     "TerminateProcess",
+     "GetCurrentProcess",
+     "GetCurrentThreadId",
+     "TlsSetValue",
+     "TlsAlloc",
+     "TlsFree",
+     "TlsGetValue",
+     "SetHandleCount",
+     "GetStdHandle",
+     "GetFileType",
+     "GetStartupInfoA",
+     "DeleteCriticalSection",
+     "GetModuleFileNameA",
+     "FreeEnvironmentStringsA",
+     "FreeEnvironmentStringsW",
+     "WideCharToMultiByte",
+     "GetEnvironmentStrings",
+     "GetEnvironmentStringsW",
+     "HeapDestroy",
+     "GetCommandLineA",
+     "VirtualFree",
+     "HeapFree",
+     "WriteFile",
+     "InitializeCriticalSection",
+     "EnterCriticalSection",
+     "LeaveCriticalSection",
+     "HeapAlloc",
+     "GetCPInfo",
+     "GetACP",
+     "GetOEMCP",
+     "VirtualAlloc",
+     "HeapReAlloc",
+     "GetProcAddress",
+     "LoadLibraryA",
+     "MultiByteToWideChar",
+     "LCMapStringA",
+     "LCMapStringW",
+     "GetStringTypeA",
+     "GetStringTypeW",
+     "RtlUnwind"
+    ]
+   }
+  ],
+  "exports": {
+   "dll_name": "RERES.dll",
+   "functions": []
+  },
+  "resources": [
+   "BITMAP x2",
+   "ICON x2",
+   "DIALOG x4",
+   "STRING x3",
+   "GROUP_ICON x1",
+   "VERSION x1"
+  ],
+  "version": {
+   "FileVersion(fixed)": "1.0.0.1",
+   "ProductVersion(fixed)": "1.0.0.1",
+   "CompanyName": "Surreal Software, Inc.",
+   "FileDescription": "Engine",
+   "FileVersion": "1, 0, 0, 1",
+   "InternalName": "Engine",
+   "LegalCopyright": "Copyright \u00a9 1998",
+   "OriginalFilename": "Engine.exe",
+   "ProductName": "Surreal Software Riot Engine",
+   "ProductVersion": "1, 0, 0, 1"
+  },
+  "debug": null,
+  "rich": [
+   {
+    "product": 11,
+    "build": 8168,
+    "count": 1
+   },
+   {
+    "product": 10,
+    "build": 8168,
+    "count": 22
+   },
+   {
+    "product": 14,
+    "build": 7299,
+    "count": 9
+   },
+   {
+    "product": 1,
+    "build": 0,
+    "count": 49
+   },
+   {
+    "product": 19,
+    "build": 8034,
+    "count": 3
+   },
+   {
+    "product": 11,
+    "build": 8447,
+    "count": 1
+   },
+   {
+    "product": 6,
+    "build": 1735,
+    "count": 1
+   },
+   {
+    "product": 4,
+    "build": 8447,
+    "count": 1
+   }
+  ],
+  "rtti_classes": [],
+  "packing": []
+ },
+ {
+  "path": "Game/d3dim.dll",
+  "size": 6144,
+  "sha256": "e231abb41207d958f7a5538e8eeab59afaa74d08fad2284b3d215e952ab9e2e4",
+  "format": "PE",
+  "category": "community wrapper DLL (AiO 2.170)",
+  "machine": "x86 (i386)",
+  "dll": true,
+  "timestamp": "2017-03-28 08:36:28 UTC",
+  "linker": "6.00",
+  "subsystem": "Windows GUI",
+  "image_base": "0x6a300000",
+  "entry_rva": "0x137b",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 1054,
+    "rptr": 1024,
+    "rsize": 1536,
+    "flags": 1610612768,
+    "entropy": 4.743
+   },
+   {
+    "name": ".rdata",
+    "va": 8192,
+    "vsize": 759,
+    "rptr": 2560,
+    "rsize": 1024,
+    "flags": 1073741888,
+    "entropy": 3.896
+   },
+   {
+    "name": ".data",
+    "va": 12288,
+    "vsize": 344,
+    "rptr": 3584,
+    "rsize": 512,
+    "flags": 3221225536,
+    "entropy": 2.97
+   },
+   {
+    "name": ".rsrc",
+    "va": 16384,
+    "vsize": 1136,
+    "rptr": 4096,
+    "rsize": 1536,
+    "flags": 1073741888,
+    "entropy": 2.611
+   },
+   {
+    "name": ".reloc",
+    "va": 20480,
+    "vsize": 206,
+    "rptr": 5632,
+    "rsize": 512,
+    "flags": 1107296320,
+    "entropy": 2.179
+   }
+  ],
+  "imports": [
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "VirtualProtect",
+     "LoadLibraryA",
+     "GetSystemDirectoryA",
+     "DisableThreadLibraryCalls",
+     "GetProcAddress"
+    ]
+   },
+   {
+    "dll": "MSVCRT.dll",
+    "functions": [
+     "memchr",
+     "free",
+     "_initterm",
+     "malloc",
+     "_adjust_fdiv"
+    ]
+   }
+  ],
+  "exports": {
+   "dll_name": "d3dim.dll",
+   "functions": [
+    {
+     "ordinal": 1,
+     "rva": "0x10a0",
+     "name": "D3DFree"
+    },
+    {
+     "ordinal": 2,
+     "rva": "0x1080",
+     "name": "D3DMalloc"
+    },
+    {
+     "ordinal": 3,
+     "rva": "0x1090",
+     "name": "D3DRealloc"
+    },
+    {
+     "ordinal": 4,
+     "rva": "0x10b0",
+     "name": "Direct3DCreateDevice"
+    },
+    {
+     "ordinal": 5,
+     "rva": "0x10c0",
+     "name": "Direct3DCreateTexture"
+    },
+    {
+     "ordinal": 6,
+     "rva": "0x1140",
+     "name": "Direct3DGetSWRastZPixFmts"
+    },
+    {
+     "ordinal": 7,
+     "rva": "0x10d0",
+     "name": "Direct3DCreate"
+    },
+    {
+     "ordinal": 8,
+     "rva": "0x1130",
+     "name": "Direct3D_HALCleanUp"
+    },
+    {
+     "ordinal": 9,
+     "rva": "0x1120",
+     "name": "FlushD3DDevices2"
+    },
+    {
+     "ordinal": 10,
+     "rva": "0x1110",
+     "name": "FlushD3DDevices"
+    },
+    {
+     "ordinal": 11,
+     "rva": "0x10f0",
+     "name": "PaletteAssociateNotify"
+    },
+    {
+     "ordinal": 12,
+     "rva": "0x10e0",
+     "name": "PaletteUpdateNotify"
+    },
+    {
+     "ordinal": 13,
+     "rva": "0x1100",
+     "name": "SurfaceFlipNotify"
+    }
+   ]
+  },
+  "resources": [
+   "VERSION x1"
+  ],
+  "version": {
+   "FileVersion(fixed)": "1.0.0.0",
+   "ProductVersion(fixed)": "1.0.0.0",
+   "CompanyName": "UCyborg",
+   "FileDescription": "Direct3D 6 resolution limit remover",
+   "FileVersion": "1, 0, 0, 0",
+   "InternalName": "d3dim.dll",
+   "LegalCopyright": "Copyright \u00a9 2016 UCyborg",
+   "OriginalFilename": "d3dim.dll",
+   "ProductName": "Direct3D 6 resolution limit remover",
+   "ProductVersion": "1, 0, 0, 0",
+   "Comments": "Removes the artificial resolution limit from Direct3D 6 and below so the width/height can go above 2048 pixels."
+  },
+  "debug": null,
+  "rich": [
+   {
+    "product": 10,
+    "build": 8047,
+    "count": 4
+   },
+   {
+    "product": 4,
+    "build": 8047,
+    "count": 2
+   },
+   {
+    "product": 1,
+    "build": 0,
+    "count": 12
+   },
+   {
+    "product": 93,
+    "build": 2179,
+    "count": 3
+   },
+   {
+    "product": 48,
+    "build": 9044,
+    "count": 1
+   },
+   {
+    "product": 6,
+    "build": 1735,
+    "count": 1
+   },
+   {
+    "product": 4,
+    "build": 8447,
+    "count": 1
+   }
+  ],
+  "rtti_classes": [],
+  "packing": []
+ },
+ {
+  "path": "Game/dinput.dll",
+  "size": 36864,
+  "sha256": "91665b8aa2569597f5d943cee33c74dec7f4d2d64519a7236689b860ff265ddc",
+  "format": "PE",
+  "category": "community wrapper DLL (AiO 2.170)",
+  "machine": "x86 (i386)",
+  "dll": true,
+  "timestamp": "2019-03-14 19:44:30 UTC",
+  "linker": "6.00",
+  "subsystem": "Windows GUI",
+  "image_base": "0x67000000",
+  "entry_rva": "0x59ca",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 19611,
+    "rptr": 1024,
+    "rsize": 19968,
+    "flags": 1610612768,
+    "entropy": 6.381
+   },
+   {
+    "name": ".rdata",
+    "va": 24576,
+    "vsize": 7617,
+    "rptr": 20992,
+    "rsize": 7680,
+    "flags": 1073741888,
+    "entropy": 4.925
+   },
+   {
+    "name": ".data",
+    "va": 32768,
+    "vsize": 3924,
+    "rptr": 28672,
+    "rsize": 3072,
+    "flags": 3221225536,
+    "entropy": 4.905
+   },
+   {
+    "name": ".rsrc",
+    "va": 36864,
+    "vsize": 1032,
+    "rptr": 31744,
+    "rsize": 1536,
+    "flags": 1073741888,
+    "entropy": 2.405
+   },
+   {
+    "name": ".reloc",
+    "va": 40960,
+    "vsize": 3520,
+    "rptr": 33280,
+    "rsize": 3584,
+    "flags": 1107296320,
+    "entropy": 6.17
+   }
+  ],
+  "imports": [
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "CloseHandle",
+     "WaitForSingleObject",
+     "CreateEventA",
+     "ResumeThread",
+     "CreateMutexA",
+     "CreateThread",
+     "ReleaseMutex",
+     "Sleep",
+     "QueryPerformanceCounter",
+     "VirtualProtect",
+     "WritePrivateProfileStringA",
+     "GetProcAddress",
+     "GetModuleHandleA",
+     "GetPrivateProfileStringA",
+     "QueryPerformanceFrequency",
+     "GetPrivateProfileIntA",
+     "CopyFileA",
+     "SetErrorMode",
+     "CreateDirectoryA",
+     "FreeLibrary",
+     "LoadLibraryA",
+     "GetFileAttributesA",
+     "UnmapViewOfFile",
+     "GetFileSize",
+     "MapViewOfFile",
+     "CreateFileMappingA",
+     "CreateFileA",
+     "GetModuleFileNameA",
+     "GetPrivateProfileSectionA",
+     "GetSystemDirectoryA",
+     "DisableThreadLibraryCalls",
+     "RaiseException",
+     "InterlockedExchange",
+     "LocalAlloc",
+     "GetLastError",
+     "OutputDebugStringA",
+     "GetCurrentProcess",
+     "FlushInstructionCache",
+     "SetLastError"
+    ]
+   },
+   {
+    "dll": "USER32.dll",
+    "functions": [
+     "MessageBoxA",
+     "SetWindowLongA",
+     "GetSystemMetrics"
+    ]
+   },
+   {
+    "dll": "DDRAW.dll",
+    "functions": [
+     "DirectDrawCreate"
+    ]
+   },
+   {
+    "dll": "imagehlp.dll",
+    "functions": [
+     "CheckSumMappedFile"
+    ]
+   },
+   {
+    "dll": "WINMM.dll",
+    "functions": [
+     "timeGetTime"
+    ]
+   },
+   {
+    "dll": "WS2_32.dll",
+    "functions": [
+     "#19",
+     "#16",
+     "#15",
+     "#111",
+     "#12",
+     "#22",
+     "WSAWaitForMultipleEvents",
+     "WSAEventSelect"
+    ]
+   },
+   {
+    "dll": "MSVCRT.dll",
+    "functions": [
+     "strncmp",
+     "_adjust_fdiv",
+     "_initterm",
+     "memcpy",
+     "_vsnprintf",
+     "free",
+     "malloc",
+     "atoi",
+     "_itoa",
+     "_except_handler3",
+     "sprintf",
+     "strchr",
+     "_strnicmp",
+     "realloc",
+     "_stricmp",
+     "strrchr",
+     "memmove",
+     "atof",
+     "qsort",
+     "??3@YAXPAX@Z",
+     "??2@YAPAXI@Z"
+    ]
+   }
+  ],
+  "exports": {
+   "dll_name": "dinput.dll",
+   "functions": [
+    {
+     "ordinal": 1,
+     "rva": "0x3d70",
+     "name": "DirectInputCreateA"
+    },
+    {
+     "ordinal": 2,
+     "rva": "0x3db0",
+     "name": "DirectInputCreateEx"
+    },
+    {
+     "ordinal": 3,
+     "rva": "0x3df0",
+     "name": "DirectInputCreateW"
+    },
+    {
+     "ordinal": 4,
+     "rva": "0x3e30",
+     "name": "DllCanUnloadNow"
+    },
+    {
+     "ordinal": 5,
+     "rva": "0x3e40",
+     "name": "DllGetClassObject"
+    }
+   ]
+  },
+  "resources": [
+   "VERSION x1"
+  ],
+  "version": {
+   "FileVersion(fixed)": "1.0.0.0",
+   "ProductVersion(fixed)": "1.0.0.0",
+   "CompanyName": "UCyborg",
+   "FileDescription": "Drakan: OOTF Patch Library",
+   "FileVersion": "1, 0, 0, 0",
+   "InternalName": "Arokh",
+   "LegalCopyright": "Copyright \u00a9 2015 - 2018 UCyborg",
+   "OriginalFilename": "dinput.dll",
+   "ProductName": "Drakan AiO Patch",
+   "ProductVersion": "1, 0, 0, 0",
+   "Comments": "Implements various functional enhancements for Drakan: Order of the Flame."
+  },
+  "debug": null,
+  "rich": [
+   {
+    "product": 14,
+    "build": 7299,
+    "count": 4
+   },
+   {
+    "product": 10,
+    "build": 8047,
+    "count": 4
+   },
+   {
+    "product": 4,
+    "build": 8047,
+    "count": 2
+   },
+   {
+    "product": 29,
+    "build": 9254,
+    "count": 2
+   },
+   {
+    "product": 19,
+    "build": 8034,
+    "count": 3
+   },
+   {
+    "product": 11,
+    "build": 8168,
+    "count": 3
+   },
+   {
+    "product": 93,
+    "build": 4035,
+    "count": 11
+   },
+   {
+    "product": 1,
+    "build": 0,
+    "count": 94
+   },
+   {
+    "product": 48,
+    "build": 9044,
+    "count": 1
+   },
+   {
+    "product": 6,
+    "build": 1735,
+    "count": 1
+   },
+   {
+    "product": 4,
+    "build": 8447,
+    "count": 1
+   }
+  ],
+  "rtti_classes": [],
+  "packing": []
+ },
+ {
+  "path": "Game/miniupnpc.dll",
+  "size": 36352,
+  "sha256": "f9b1bc1d6d3589f0e14dda4d3f46dba8419a42534637cb28c3213dba92a81bcb",
+  "format": "PE",
+  "category": "community addition (third-party library, AiO 2.170)",
+  "machine": "x86 (i386)",
+  "dll": true,
+  "timestamp": "2019-03-10 19:15:32 UTC",
+  "linker": "6.00",
+  "subsystem": "Windows GUI",
+  "image_base": "0x65800000",
+  "entry_rva": "0x70e7",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 25008,
+    "rptr": 1024,
+    "rsize": 25088,
+    "flags": 1610612768,
+    "entropy": 6.424
+   },
+   {
+    "name": ".rdata",
+    "va": 32768,
+    "vsize": 2603,
+    "rptr": 26112,
+    "rsize": 3072,
+    "flags": 1073741888,
+    "entropy": 4.669
+   },
+   {
+    "name": ".data",
+    "va": 36864,
+    "vsize": 3988,
+    "rptr": 29184,
+    "rsize": 4096,
+    "flags": 3221225536,
+    "entropy": 5.156
+   },
+   {
+    "name": ".rsrc",
+    "va": 40960,
+    "vsize": 992,
+    "rptr": 33280,
+    "rsize": 1024,
+    "flags": 1073741888,
+    "entropy": 3.199
+   },
+   {
+    "name": ".reloc",
+    "va": 45056,
+    "vsize": 1664,
+    "rptr": 34304,
+    "rsize": 2048,
+    "flags": 1107296320,
+    "entropy": 5.687
+   }
+  ],
+  "imports": [
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "FreeLibrary",
+     "LoadLibraryA",
+     "GetSystemDirectoryA",
+     "GetProcAddress",
+     "HeapFree",
+     "HeapAlloc",
+     "GetProcessHeap",
+     "DisableThreadLibraryCalls"
+    ]
+   },
+   {
+    "dll": "iphlpapi.dll",
+    "functions": [
+     "GetIpAddrTable",
+     "GetBestInterface"
+    ]
+   },
+   {
+    "dll": "WS2_32.dll",
+    "functions": [
+     "#18",
+     "#6",
+     "#21",
+     "#2",
+     "#20",
+     "#19",
+     "#56",
+     "#15",
+     "#51",
+     "#9",
+     "#55",
+     "#11",
+     "#52",
+     "#8",
+     "#12",
+     "#112",
+     "#4",
+     "#3",
+     "#23",
+     "#111",
+     "#16"
+    ]
+   },
+   {
+    "dll": "MSVCRT.dll",
+    "functions": [
+     "_adjust_fdiv",
+     "_initterm",
+     "strncmp",
+     "sscanf",
+     "perror",
+     "strstr",
+     "realloc",
+     "__mb_cur_max",
+     "_isctype",
+     "_pctype",
+     "atoi",
+     "memmove",
+     "_strdup",
+     "malloc",
+     "sprintf",
+     "strchr",
+     "strtoul",
+     "calloc",
+     "_memicmp",
+     "free",
+     "_snprintf",
+     "fprintf",
+     "_iob",
+     "strncpy"
+    ]
+   }
+  ],
+  "exports": {
+   "dll_name": "miniupnpc.dll",
+   "functions": [
+    {
+     "ordinal": 1,
+     "rva": "0x4e10",
+     "name": "FreePortListing"
+    },
+    {
+     "ordinal": 2,
+     "rva": "0x3540",
+     "name": "FreeUPNPUrls"
+    },
+    {
+     "ordinal": 3,
+     "rva": "0x32e0",
+     "name": "GetUPNPUrls"
+    },
+    {
+     "ordinal": 4,
+     "rva": "0x4b90",
+     "name": "ParsePortListing"
+    },
+    {
+     "ordinal": 5,
+     "rva": "0x3590",
+     "name": "UPNPIGD_IsConnected"
+    },
+    {
+     "ordinal": 6,
+     "rva": "0x5770",
+     "name": "UPNP_AddAnyPortMapping"
+    },
+    {
+     "ordinal": 7,
+     "rva": "0x6520",
+     "name": "UPNP_AddPinhole"
+    },
+    {
+     "ordinal": 8,
+     "rva": "0x55d0",
+     "name": "UPNP_AddPortMapping"
+    },
+    {
+     "ordinal": 9,
+     "rva": "0x68f0",
+     "name": "UPNP_CheckPinholeWorking"
+    },
+    {
+     "ordinal": 10,
+     "rva": "0x6810",
+     "name": "UPNP_DeletePinhole"
+    },
+    {
+     "ordinal": 11,
+     "rva": "0x5940",
+     "name": "UPNP_DeletePortMapping"
+    },
+    {
+     "ordinal": 12,
+     "rva": "0x5a50",
+     "name": "UPNP_DeletePortMappingRange"
+    },
+    {
+     "ordinal": 13,
+     "rva": "0x52b0",
+     "name": "UPNP_GetConnectionTypeInfo"
+    },
+    {
+     "ordinal": 14,
+     "rva": "0x54d0",
+     "name": "UPNP_GetExternalIPAddress"
+    },
+    {
+     "ordinal": 15,
+     "rva": "0x6270",
+     "name": "UPNP_GetFirewallStatus"
+    },
+    {
+     "ordinal": 16,
+     "rva": "0x5b90",
+     "name": "UPNP_GetGenericPortMappingEntry"
+    },
+    {
+     "ordinal": 17,
+     "rva": "0x39e0",
+     "name": "UPNP_GetIGDFromUrl"
+    },
+    {
+     "ordinal": 18,
+     "rva": "0x53a0",
+     "name": "UPNP_GetLinkLayerMaxBitRates"
+    },
+    {
+     "ordinal": 19,
+     "rva": "0x6100",
+     "name": "UPNP_GetListOfPortMappings"
+    },
+    {
+     "ordinal": 20,
+     "rva": "0x6390",
+     "name": "UPNP_GetOutboundPinholeTimeout"
+    },
+    {
+     "ordinal": 21,
+     "rva": "0x6a10",
+     "name": "UPNP_GetPinholePackets"
+    },
+    {
+     "ordinal": 22,
+     "rva": "0x5df0",
+     "name": "UPNP_GetPortMappingNumberOfEntries"
+    },
+    {
+     "ordinal": 23,
+     "rva": "0x5ed0",
+     "name": "UPNP_GetSpecificPortMappingEntry"
+    },
+    {
+     "ordinal": 24,
+     "rva": "0x5140",
+     "name": "UPNP_GetStatusInfo"
+    },
+    {
+     "ordinal": 25,
+     "rva": "0x4fc0",
+     "name": "UPNP_GetTotalBytesReceived"
+    },
+    {
+     "ordinal": 26,
+     "rva": "0x4f20",
+     "name": "UPNP_GetTotalBytesSent"
+    },
+    {
+     "ordinal": 27,
+     "rva": "0x50c0",
+     "name": "UPNP_GetTotalPacketsReceived"
+    },
+    {
+     "ordinal": 28,
+     "rva": "0x5040",
+     "name": "UPNP_GetTotalPacketsSent"
+    },
+    {
+     "ordinal": 29,
+     "rva": "0x3610",
+     "name": "UPNP_GetValidIGD"
+    },
+    {
+     "ordinal": 30,
+     "rva": "0x6710",
+     "name": "UPNP_UpdatePinhole"
+    },
+    {
+     "ordinal": 31,
+     "rva": "0x6b20",
+     "name": "freeUPNPDevlist"
+    },
+    {
+     "ordinal": 32,
+     "rva": "0x4330",
+     "name": "miniwget"
+    },
+    {
+     "ordinal": 33,
+     "rva": "0x46f0",
+     "name": "miniwget_getaddr"
+    },
+    {
+     "ordinal": 34,
+     "rva": "0x2e40",
+     "name": "parserootdesc"
+    },
+    {
+     "ordinal": 35,
+     "rva": "0x2220",
+     "name": "ssdpDiscoverDevices"
+    },
+    {
+     "ordinal": 36,
+     "rva": "0x6b50",
+     "name": "strupnperror"
+    },
+    {
+     "ordinal": 37,
+     "rva": "0x3210",
+     "name": "upnpDiscover"
+    },
+    {
+     "ordinal": 38,
+     "rva": "0x3250",
+     "name": "upnpDiscoverAll"
+    },
+    {
+     "ordinal": 39,
+     "rva": "0x3290",
+     "name": "upnpDiscoverDevice"
+    },
+    {
+     "ordinal": 40,
+     "rva": "0x31d0",
+     "name": "upnpDiscoverDevices"
+    }
+   ]
+  },
+  "resources": [
+   "VERSION x1"
+  ],
+  "version": {
+   "FileVersion(fixed)": "1.0.0.0",
+   "ProductVersion(fixed)": "1.0.0.0",
+   "CompanyName": "Thomas BERNARD",
+   "FileDescription": "MiniUPnPc Library",
+   "FileVersion": "1, 0, 0, 0",
+   "InternalName": "miniupnpc",
+   "LegalCopyright": "Copyright \u00a9 2007 - 2019 Thomas BERNARD",
+   "OriginalFilename": "miniupnpc.dll",
+   "ProductName": "MiniUPnPc Library",
+   "ProductVersion": "1, 0, 0, 0",
+   "Comments": "Client library implementing UPnP protocol."
+  },
+  "debug": null,
+  "rich": [
+   {
+    "product": 12,
+    "build": 7291,
+    "count": 1
+   },
+   {
+    "product": 10,
+    "build": 8047,
+    "count": 5
+   },
+   {
+    "product": 4,
+    "build": 8047,
+    "count": 2
+   },
+   {
+    "product": 95,
+    "build": 4035,
+    "count": 1
+   },
+   {
+    "product": 93,
+    "build": 4035,
+    "count": 7
+   },
+   {
+    "product": 1,
+    "build": 0,
+    "count": 57
+   },
+   {
+    "product": 48,
+    "build": 9044,
+    "count": 13
+   },
+   {
+    "product": 6,
+    "build": 1735,
+    "count": 1
+   },
+   {
+    "product": 4,
+    "build": 8447,
+    "count": 1
+   }
+  ],
+  "rtti_classes": [],
+  "packing": []
+ },
+ {
+  "path": "Game/natpmp.dll",
+  "size": 8192,
+  "sha256": "c2664dd4bff925545d4d2df3b498820ea5500610054fa99b33204b45225ffb15",
+  "format": "PE",
+  "category": "community addition (third-party library, AiO 2.170)",
+  "machine": "x86 (i386)",
+  "dll": true,
+  "timestamp": "2019-03-02 18:10:55 UTC",
+  "linker": "6.00",
+  "subsystem": "Windows GUI",
+  "image_base": "0x68600000",
+  "entry_rva": "0x1985",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 2632,
+    "rptr": 1024,
+    "rsize": 3072,
+    "flags": 1610612768,
+    "entropy": 5.943
+   },
+   {
+    "name": ".rdata",
+    "va": 8192,
+    "vsize": 735,
+    "rptr": 4096,
+    "rsize": 1024,
+    "flags": 1073741888,
+    "entropy": 3.478
+   },
+   {
+    "name": ".data",
+    "va": 12288,
+    "vsize": 564,
+    "rptr": 5120,
+    "rsize": 1024,
+    "flags": 3221225536,
+    "entropy": 3.036
+   },
+   {
+    "name": ".rsrc",
+    "va": 16384,
+    "vsize": 1048,
+    "rptr": 6144,
+    "rsize": 1536,
+    "flags": 1073741888,
+    "entropy": 2.461
+   },
+   {
+    "name": ".reloc",
+    "va": 20480,
+    "vsize": 242,
+    "rptr": 7680,
+    "rsize": 512,
+    "flags": 1107296320,
+    "entropy": 2.639
+   }
+  ],
+  "imports": [
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "GetSystemTimeAsFileTime",
+     "DisableThreadLibraryCalls"
+    ]
+   },
+   {
+    "dll": "iphlpapi.dll",
+    "functions": [
+     "GetBestRoute"
+    ]
+   },
+   {
+    "dll": "WS2_32.dll",
+    "functions": [
+     "#19",
+     "#14",
+     "#3",
+     "#15",
+     "#17",
+     "#23",
+     "#10",
+     "#9",
+     "#4",
+     "#11",
+     "#111"
+    ]
+   },
+   {
+    "dll": "MSVCRT.dll",
+    "functions": [
+     "_adjust_fdiv",
+     "malloc",
+     "_initterm",
+     "free"
+    ]
+   }
+  ],
+  "exports": {
+   "dll_name": "natpmp.dll",
+   "functions": [
+    {
+     "ordinal": 1,
+     "rva": "0x1140",
+     "name": "closenatpmp"
+    },
+    {
+     "ordinal": 2,
+     "rva": "0x1200",
+     "name": "getnatpmprequesttimeout"
+    },
+    {
+     "ordinal": 3,
+     "rva": "0x1050",
+     "name": "initnatpmp"
+    },
+    {
+     "ordinal": 4,
+     "rva": "0x1330",
+     "name": "readnatpmpresponse"
+    },
+    {
+     "ordinal": 5,
+     "rva": "0x14d0",
+     "name": "readnatpmpresponseorretry"
+    },
+    {
+     "ordinal": 6,
+     "rva": "0x12b0",
+     "name": "sendnewportmappingrequest"
+    },
+    {
+     "ordinal": 7,
+     "rva": "0x1280",
+     "name": "sendpublicaddressrequest"
+    },
+    {
+     "ordinal": 8,
+     "rva": "0x15d0",
+     "name": "strnatpmperr"
+    }
+   ]
+  },
+  "resources": [
+   "VERSION x1"
+  ],
+  "version": {
+   "FileVersion(fixed)": "1.0.0.0",
+   "ProductVersion(fixed)": "1.0.0.0",
+   "CompanyName": "Thomas BERNARD",
+   "FileDescription": "NAT-PMP Library",
+   "FileVersion": "1, 0, 0, 0",
+   "InternalName": "natpmp",
+   "LegalCopyright": "Copyright \u00a9 2007 - 2018 Thomas BERNARD",
+   "OriginalFilename": "natpmp.dll",
+   "ProductName": "NAT-PMP Library",
+   "ProductVersion": "1, 0, 0, 0",
+   "Comments": "Client library implementing port forwarding functionality using NAT-PMP protocol."
+  },
+  "debug": null,
+  "rich": [
+   {
+    "product": 14,
+    "build": 7299,
+    "count": 2
+   },
+   {
+    "product": 10,
+    "build": 8047,
+    "count": 5
+   },
+   {
+    "product": 4,
+    "build": 8047,
+    "count": 2
+   },
+   {
+    "product": 93,
+    "build": 4035,
+    "count": 7
+   },
+   {
+    "product": 1,
+    "build": 0,
+    "count": 20
+   },
+   {
+    "product": 48,
+    "build": 9044,
+    "count": 3
+   },
+   {
+    "product": 6,
+    "build": 1735,
+    "count": 1
+   },
+   {
+    "product": 4,
+    "build": 8447,
+    "count": 1
+   }
+  ],
+  "rtti_classes": [],
+  "packing": []
+ },
+ {
+  "path": "Game/Editor/Control.rfl",
+  "size": 57344,
+  "sha256": "c59d41b25f7d56fd1e293f701943c3672b43e148f87c47b29a70196b5fc5dff0",
+  "format": "PE",
+  "category": "official editing tools, community-patched (AiO 2.170)",
+  "machine": "x86 (i386)",
+  "dll": true,
+  "timestamp": "1999-10-08 02:00:47 UTC",
+  "linker": "6.00",
+  "subsystem": "Windows GUI",
+  "image_base": "0x65300000",
+  "entry_rva": "0x48a3",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 39260,
+    "rptr": 4096,
+    "rsize": 40960,
+    "flags": 1610612768,
+    "entropy": 6.676
+   },
+   {
+    "name": ".rdata",
+    "va": 45056,
+    "vsize": 3052,
+    "rptr": 45056,
+    "rsize": 4096,
+    "flags": 1073741888,
+    "entropy": 4.39
+   },
+   {
+    "name": ".data",
+    "va": 49152,
+    "vsize": 9152,
+    "rptr": 49152,
+    "rsize": 4096,
+    "flags": 3221225536,
+    "entropy": 3.379
+   },
+   {
+    "name": ".reloc",
+    "va": 61440,
+    "vsize": 2706,
+    "rptr": 53248,
+    "rsize": 4096,
+    "flags": 1107296320,
+    "entropy": 4.32
+   }
+  ],
+  "imports": [
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "GetFileType",
+     "GlobalAlloc",
+     "GlobalFree",
+     "GlobalUnlock",
+     "GlobalHandle",
+     "FreeEnvironmentStringsA",
+     "GetModuleFileNameA",
+     "CloseHandle",
+     "FlushFileBuffers",
+     "GetCommandLineA",
+     "GetVersion",
+     "GetProcAddress",
+     "GetModuleHandleA",
+     "RaiseException",
+     "HeapReAlloc",
+     "HeapAlloc",
+     "ExitProcess",
+     "TerminateProcess",
+     "GetCurrentProcess",
+     "HeapSize",
+     "HeapDestroy",
+     "HeapCreate",
+     "VirtualFree",
+     "HeapFree",
+     "SetHandleCount",
+     "GetStdHandle",
+     "GlobalLock",
+     "GetStartupInfoA",
+     "SetStdHandle",
+     "RtlUnwind",
+     "FreeEnvironmentStringsW",
+     "WideCharToMultiByte",
+     "GetEnvironmentStrings",
+     "GetEnvironmentStringsW",
+     "WriteFile",
+     "VirtualAlloc",
+     "GetLastError",
+     "SetFilePointer",
+     "GetCPInfo",
+     "GetACP",
+     "GetOEMCP",
+     "LoadLibraryA",
+     "MultiByteToWideChar",
+     "GetStringTypeA",
+     "GetStringTypeW",
+     "LCMapStringA",
+     "LCMapStringW"
+    ]
+   },
+   {
+    "dll": "USER32.dll",
+    "functions": [
+     "SetRect",
+     "RedrawWindow",
+     "PostMessageA"
+    ]
+   }
+  ],
+  "exports": {
+   "dll_name": "Control.rfl",
+   "functions": [
+    {
+     "ordinal": 1,
+     "rva": "0x22e0",
+     "name": "GetRFLInterface"
+    },
+    {
+     "ordinal": 2,
+     "rva": "0x22c0",
+     "name": "RiotDllIdentifier"
+    },
+    {
+     "ordinal": 3,
+     "rva": "0x22a0",
+     "name": "DllMain"
+    }
+   ]
+  },
+  "resources": [],
+  "version": null,
+  "debug": null,
+  "rich": [
+   {
+    "product": 11,
+    "build": 8168,
+    "count": 1
+   },
+   {
+    "product": 14,
+    "build": 7299,
+    "count": 16
+   },
+   {
+    "product": 10,
+    "build": 8168,
+    "count": 66
+   },
+   {
+    "product": 19,
+    "build": 8034,
+    "count": 5
+   },
+   {
+    "product": 1,
+    "build": 0,
+    "count": 52
+   },
+   {
+    "product": 11,
+    "build": 8447,
+    "count": 11
+   },
+   {
+    "product": 4,
+    "build": 8447,
+    "count": 1
+   }
+  ],
+  "rtti_classes": [],
+  "packing": []
+ },
+ {
+  "path": "Game/Editor/DEM.dll",
+  "size": 2164736,
+  "sha256": "1ecf5eea272465812b8db46f268fda8c7007da2f6882ca98b047e1bc1d57ad5e",
+  "format": "PE",
+  "category": "official editing tools, community-patched (AiO 2.170)",
+  "machine": "x86 (i386)",
+  "dll": true,
+  "timestamp": "1970-01-01 00:00:00 UTC",
+  "linker": "3.04",
+  "subsystem": "Windows GUI",
+  "image_base": "0x10000000",
+  "entry_rva": "0x158bf0",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 1408064,
+    "rptr": 1024,
+    "rsize": 1408512,
+    "flags": 1610612768,
+    "entropy": 6.079
+   },
+   {
+    "name": ".data",
+    "va": 1413120,
+    "vsize": 102468,
+    "rptr": 1409536,
+    "rsize": 102912,
+    "flags": 3221225536,
+    "entropy": 4.453
+   },
+   {
+    "name": ".rdata",
+    "va": 1519616,
+    "vsize": 335308,
+    "rptr": 1512448,
+    "rsize": 335360,
+    "flags": 1073741888,
+    "entropy": 5.699
+   },
+   {
+    "name": ".bss",
+    "va": 1855488,
+    "vsize": 287108,
+    "rptr": 0,
+    "rsize": 0,
+    "flags": 3221225600,
+    "entropy": 0.0
+   },
+   {
+    "name": ".CRT",
+    "va": 2146304,
+    "vsize": 4,
+    "rptr": 1847808,
+    "rsize": 512,
+    "flags": 3221225536,
+    "entropy": -0.0
+   },
+   {
+    "name": ".idata",
+    "va": 2150400,
+    "vsize": 11251,
+    "rptr": 1848320,
+    "rsize": 11264,
+    "flags": 3221225536,
+    "entropy": 5.247
+   },
+   {
+    "name": ".edata",
+    "va": 2162688,
+    "vsize": 76,
+    "rptr": 1859584,
+    "rsize": 512,
+    "flags": 1073741888,
+    "entropy": 0.604
+   },
+   {
+    "name": ".rsrc",
+    "va": 2166784,
+    "vsize": 200560,
+    "rptr": 1860096,
+    "rsize": 200704,
+    "flags": 3221225536,
+    "entropy": 6.202
+   },
+   {
+    "name": ".reloc",
+    "va": 2367488,
+    "vsize": 103796,
+    "rptr": 2060800,
+    "rsize": 103936,
+    "flags": 1107296320,
+    "entropy": 6.412
+   }
+  ],
+  "imports": [
+   {
+    "dll": "kernel32.dll",
+    "functions": [
+     "GetLastError",
+     "SetLastError",
+     "GetTickCount",
+     "ExitProcess",
+     "GetStartupInfoA",
+     "GetStdHandle",
+     "GetCommandLineA",
+     "GetCurrentProcessId",
+     "GetCurrentThreadId",
+     "GetModuleFileNameA",
+     "GetModuleHandleA",
+     "WriteFile",
+     "ReadFile",
+     "CloseHandle",
+     "SetFilePointer",
+     "GetFileSize",
+     "SetEndOfFile",
+     "FreeLibrary",
+     "GetSystemInfo",
+     "LoadLibraryA",
+     "GetProcAddress",
+     "DeleteFileW",
+     "CreateFileW",
+     "GetFileAttributesW",
+     "SetCurrentDirectoryW",
+     "GetCurrentDirectoryW",
+     "GetFullPathNameW",
+     "GetConsoleMode",
+     "GetConsoleOutputCP",
+     "GetOEMCP",
+     "GetProcessHeap",
+     "HeapAlloc",
+     "HeapFree",
+     "TlsAlloc",
+     "TlsFree",
+     "TlsGetValue",
+     "TlsSetValue",
+     "CreateThread",
+     "ExitThread",
+     "LocalAlloc",
+     "LocalFree",
+     "Sleep",
+     "SuspendThread",
+     "ResumeThread",
+     "TerminateThread",
+     "WaitForSingleObject",
+     "SetThreadPriority",
+     "GetThreadPriority",
+     "CreateEventA",
+     "ResetEvent",
+     "SetEvent",
+     "InitializeCriticalSection",
+     "DeleteCriticalSection",
+     "EnterCriticalSection",
+     "LeaveCriticalSection",
+     "TryEnterCriticalSection",
+     "MultiByteToWideChar",
+     "WideCharToMultiByte",
+     "GetACP",
+     "GetConsoleCP",
+     "SetUnhandledExceptionFilter",
+     "EnumResourceTypesA",
+     "EnumResourceNamesA",
+     "EnumResourceLanguagesA",
+     "FindResourceA",
+     "FindResourceExA",
+     "LoadResource",
+     "SizeofResource",
+     "LockResource",
+     "FreeResource",
+     "GetEnvironmentStringsA",
+     "FreeEnvironmentStringsA",
+     "FormatMessageA",
+     "GlobalAddAtomA",
+     "GetWindowsDirectoryA",
+     "GetVersionExA",
+     "CompareStringA",
+     "GetLocaleInfoA",
+     "GetDateFormatA",
+     "EnumCalendarInfoA",
+     "GetEnvironmentStringsW",
+     "FreeEnvironmentStringsW",
+     "FormatMessageW",
+     "GetModuleFileNameW",
+     "GetCommandLineW",
+     "CompareStringW",
+     "GetLocaleInfoW",
+     "GlobalAlloc",
+     "GlobalReAlloc",
+     "GlobalSize",
+     "GlobalLock",
+     "GlobalUnlock",
+     "VirtualFree",
+     "GetExitCodeProcess",
+     "GlobalDeleteAtom",
+     "MulDiv",
+     "GetLocalTime",
+     "PeekNamedPipe",
+     "GetThreadLocale",
+     "SetThreadLocale",
+     "GetUserDefaultLCID"
+    ]
+   },
+   {
+    "dll": "oleaut32.dll",
+    "functions": [
+     "SysAllocStringLen",
+     "SysFreeString",
+     "SysReAllocStringLen",
+     "SafeArrayCreate",
+     "SafeArrayRedim",
+     "SafeArrayGetUBound",
+     "SafeArrayGetLBound",
+     "SafeArrayAccessData",
+     "SafeArrayUnaccessData",
+     "SafeArrayGetElement",
+     "SafeArrayPutElement",
+     "SafeArrayPtrOfIndex",
+     "VariantChangeTypeEx",
+     "VariantClear",
+     "VariantCopy",
+     "VariantInit"
+    ]
+   },
+   {
+    "dll": "user32.dll",
+    "functions": [
+     "MessageBoxA",
+     "CharUpperBuffW",
+     "CharLowerBuffW",
+     "SendMessageA",
+     "PostMessageA",
+     "DefWindowProcA",
+     "CallWindowProcA",
+     "RegisterClassA",
+     "UnregisterClassA",
+     "GetClassInfoA",
+     "CreateWindowExA",
+     "RegisterClipboardFormatA",
+     "GetClipboardFormatNameA",
+     "CharToOemA",
+     "CharUpperA",
+     "CharUpperBuffA",
+     "CharLowerA",
+     "CharLowerBuffA",
+     "GetMenuItemInfoA",
+     "SetPropA",
+     "GetPropA",
+     "RemovePropA",
+     "EnumPropsA",
+     "GetWindowLongA",
+     "SetWindowLongA",
+     "GetClassLongA",
+     "SetClassLongA",
+     "GetClassNameA",
+     "LoadBitmapA",
+     "LoadCursorA",
+     "LoadIconA",
+     "LoadImageA",
+     "SystemParametersInfoA",
+     "DispatchMessageW",
+     "PeekMessageW",
+     "SendMessageW",
+     "DefWindowProcW",
+     "CallWindowProcW",
+     "RegisterClassW",
+     "UnregisterClassW",
+     "GetClassInfoW",
+     "CreateWindowExW",
+     "InsertMenuItemW",
+     "GetMenuItemInfoW",
+     "SetMenuItemInfoW",
+     "DrawTextW",
+     "DrawStateW",
+     "SetWindowTextW",
+     "GetWindowTextW",
+     "GetWindowTextLengthW",
+     "MessageBoxW",
+     "GetWindowLongW",
+     "SetWindowLongW",
+     "TranslateMessage",
+     "PostQuitMessage",
+     "GetDoubleClickTime",
+     "IsWindow",
+     "IsMenu",
+     "DestroyWindow",
+     "ShowWindow",
+     "ShowWindowAsync",
+     "ShowOwnedPopups",
+     "SetWindowPos",
+     "GetWindowPlacement",
+     "SetWindowPlacement",
+     "BeginDeferWindowPos",
+     "DeferWindowPos",
+     "EndDeferWindowPos",
+     "IsWindowVisible",
+     "IsIconic",
+     "BringWindowToTop",
+     "IsZoomed",
+     "OpenClipboard",
+     "CloseClipboard",
+     "SetClipboardData",
+     "GetClipboardData",
+     "CountClipboardFormats",
+     "EnumClipboardFormats",
+     "EmptyClipboard",
+     "IsClipboardFormatAvailable",
+     "SetFocus",
+     "GetActiveWindow",
+     "GetFocus",
+     "GetKeyState",
+     "GetCapture",
+     "SetCapture",
+     "ReleaseCapture",
+     "MsgWaitForMultipleObjects",
+     "SetTimer",
+     "KillTimer",
+     "EnableWindow",
+     "IsWindowEnabled",
+     "GetSystemMetrics",
+     "GetMenu",
+     "SetMenu",
+     "DrawMenuBar",
+     "GetSystemMenu",
+     "CreateMenu",
+     "CreatePopupMenu",
+     "DestroyMenu",
+     "EnableMenuItem",
+     "GetSubMenu",
+     "GetMenuItemCount",
+     "RemoveMenu",
+     "DeleteMenu",
+     "UpdateWindow",
+     "SetActiveWindow",
+     "GetForegroundWindow",
+     "SetForegroundWindow",
+     "WindowFromDC",
+     "GetDC",
+     "GetDCEx",
+     "GetWindowDC",
+     "ReleaseDC",
+     "BeginPaint",
+     "EndPaint",
+     "GetUpdateRect",
+     "SetWindowRgn",
+     "InvalidateRect",
+     "InvalidateRgn",
+     "RedrawWindow",
+     "ScrollWindowEx",
+     "ShowScrollBar",
+     "EnableScrollBar",
+     "GetClientRect",
+     "GetWindowRect",
+     "AdjustWindowRectEx",
+     "MessageBeep",
+     "SetCursorPos",
+     "SetCursor",
+     "GetCursorPos",
+     "CreateCaret",
+     "DestroyCaret",
+     "HideCaret",
+     "ShowCaret",
+     "SetCaretPos",
+     "GetCaretPos",
+     "ClientToScreen",
+     "ScreenToClient",
+     "MapWindowPoints",
+     "WindowFromPoint",
+     "GetSysColor",
+     "GetSysColorBrush",
+     "SetSysColors",
+     "DrawFocusRect",
+     "FillRect",
+     "FrameRect",
+     "SetRect",
+     "InflateRect",
+     "IntersectRect",
+     "OffsetRect",
+     "GetDesktopWindow",
+     "GetParent",
+     "SetParent",
+     "EnumThreadWindows",
+     "GetTopWindow",
+     "GetWindowThreadProcessId",
+     "GetLastActivePopup",
+     "GetWindow",
+     "CallNextHookEx",
+     "DestroyCursor",
+     "DestroyIcon",
+     "CopyImage",
+     "CreateIconIndirect",
+     "GetIconInfo",
+     "SetScrollInfo",
+     "GetScrollInfo",
+     "DrawEdge",
+     "DrawFrameControl",
+     "TrackPopupMenuEx",
+     "ChildWindowFromPointEx",
+     "FlashWindowEx"
+    ]
+   },
+   {
+    "dll": "ole32.dll",
+    "functions": [
+     "OleInitialize",
+     "OleUninitialize",
+     "CoCreateInstance",
+     "CoTaskMemAlloc",
+     "CoTaskMemFree"
+    ]
+   },
+   {
+    "dll": "gdi32.dll",
+    "functions": [
+     "CreateFontIndirectA",
+     "EnumFontFamiliesA",
+     "GetCharABCWidthsA",
+     "GetTextExtentPointA",
+     "GetTextMetricsA",
+     "GetObjectA",
+     "ExtTextOutA",
+     "CreateFontIndirectW",
+     "EnumFontFamiliesExW",
+     "GetCharABCWidthsW",
+     "GetTextExtentPoint32W",
+     "GetTextExtentExPointW",
+     "GetObjectW",
+     "TextOutW",
+     "ExtTextOutW",
+     "GetRandomRgn",
+     "Arc",
+     "BitBlt",
+     "Chord",
+     "CombineRgn",
+     "CreateBitmap",
+     "CreateBrushIndirect",
+     "CreateCompatibleBitmap",
+     "CreateCompatibleDC",
+     "CreateDIBitmap",
+     "CreateEllipticRgn",
+     "CreatePen",
+     "CreatePenIndirect",
+     "CreatePatternBrush",
+     "CreateRectRgn",
+     "CreateRoundRectRgn",
+     "CreateSolidBrush",
+     "DeleteDC",
+     "DeleteObject",
+     "Ellipse",
+     "EqualRgn",
+     "ExcludeClipRect",
+     "ExtCreateRegion",
+     "ExtFloodFill",
+     "FillRgn",
+     "GetROP2",
+     "GetBkColor",
+     "GetBitmapBits",
+     "GetClipBox",
+     "GetClipRgn",
+     "GetCurrentObject",
+     "GetDeviceCaps",
+     "GetDIBits",
+     "GetMapMode",
+     "GetObjectType",
+     "GetPixel",
+     "GetRegionData",
+     "GetRgnBox",
+     "GetStockObject",
+     "GetTextAlign",
+     "GetTextColor",
+     "GetViewportExtEx",
+     "GetViewportOrgEx",
+     "GetWindowExtEx",
+     "GetWindowOrgEx",
+     "IntersectClipRect",
+     "LineTo",
+     "MaskBlt",
+     "OffsetRgn",
+     "PatBlt",
+     "Pie",
+     "PaintRgn",
+     "PtInRegion",
+     "RectInRegion",
+     "RectVisible",
+     "Rectangle",
+     "RestoreDC",
+     "RealizePalette",
+     "RoundRect",
+     "SaveDC",
+     "SelectClipRgn",
+     "ExtSelectClipRgn",
+     "SelectObject",
+     "SelectPalette",
+     "SetBkColor",
+     "SetBkMode",
+     "SetMapMode",
+     "SetPixel",
+     "SetPolyFillMode",
+     "StretchBlt",
+     "SetRectRgn",
+     "SetROP2",
+     "SetStretchBltMode",
+     "SetTextCharacterExtra",
+     "SetTextColor",
+     "SetTextAlign",
+     "CreateDIBSection",
+     "SetArcDirection",
+     "ExtCreatePen",
+     "MoveToEx",
+     "CreatePolygonRgn",
+     "DPtoLP",
+     "LPtoDP",
+     "Polygon",
+     "Polyline",
+     "PolyBezier",
+     "SetViewportExtEx",
+     "SetViewportOrgEx",
+     "SetWindowExtEx",
+     "SetWindowOrgEx",
+     "OffsetViewportOrgEx",
+     "SetBrushOrgEx",
+     "GetDCOrgEx"
+    ]
+   },
+   {
+    "dll": "version.dll",
+    "functions": [
+     "GetFileVersionInfoSizeA",
+     "GetFileVersionInfoA",
+     "VerQueryValueA"
+    ]
+   },
+   {
+    "dll": "shell32.dll",
+    "functions": [
+     "DragQueryFileA",
+     "DragQueryFileW",
+     "DragFinish",
+     "DragAcceptFiles",
+     "SHGetPathFromIDListW",
+     "SHBrowseForFolderW"
+    ]
+   },
+   {
+    "dll": "comctl32.dll",
+    "functions": [
+     "InitCommonControls",
+     "ImageList_Create",
+     "ImageList_Destroy",
+     "ImageList_GetImageCount",
+     "ImageList_SetImageCount",
+     "ImageList_Add",
+     "ImageList_Replace",
+     "ImageList_AddMasked",
+     "ImageList_DrawEx",
+     "ImageList_DrawIndirect",
+     "ImageList_Remove",
+     "ImageList_Copy",
+     "ImageList_BeginDrag",
+     "ImageList_EndDrag",
+     "ImageList_DragEnter",
+     "ImageList_DragLeave",
+     "ImageList_DragMove",
+     "ImageList_DragShowNolock",
+     "_TrackMouseEvent"
+    ]
+   },
+   {
+    "dll": "comdlg32.dll",
+    "functions": [
+     "CommDlgExtendedError",
+     "GetOpenFileNameW"
+    ]
+   }
+  ],
+  "exports": {
+   "dll_name": "DEM_IMPORTER.dll",
+   "functions": [
+    {
+     "ordinal": 1,
+     "rva": "0x2b00",
+     "name": "DIM"
+    }
+   ]
+  },
+  "resources": [
+   "CURSOR x26",
+   "ICON x6",
+   "DIALOG x1",
+   "RCDATA x42",
+   "GROUP_CURSOR x12",
+   "GROUP_ICON x1",
+   "MANIFEST x1"
+  ],
+  "version": null,
+  "debug": null,
+  "rich": null,
+  "rtti_classes": [],
+  "packing": []
+ },
+ {
+  "path": "Game/Editor/Engine.exe",
+  "size": 606208,
+  "sha256": "11a1cf38eefd8886a9a12ed3a3ca56008e7fa1201b98131dca2c4290f04cff27",
+  "format": "PE",
+  "category": "official editing tools, community-patched (AiO 2.170)",
+  "machine": "x86 (i386)",
+  "dll": false,
+  "timestamp": "1999-10-08 02:03:51 UTC",
+  "linker": "6.00",
+  "subsystem": "Windows GUI",
+  "image_base": "0x400000",
+  "entry_rva": "0x76a60",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 530837,
+    "rptr": 4096,
+    "rsize": 532480,
+    "flags": 1610612768,
+    "entropy": 6.556
+   },
+   {
+    "name": ".rdata",
+    "va": 536576,
+    "vsize": 25160,
+    "rptr": 536576,
+    "rsize": 28672,
+    "flags": 1073741888,
+    "entropy": 5.382
+   },
+   {
+    "name": ".data",
+    "va": 565248,
+    "vsize": 54552,
+    "rptr": 565248,
+    "rsize": 20480,
+    "flags": 3221225536,
+    "entropy": 4.878
+   },
+   {
+    "name": ".rsrc",
+    "va": 622592,
+    "vsize": 12983,
+    "rptr": 585728,
+    "rsize": 16384,
+    "flags": 1073741888,
+    "entropy": 3.535
+   },
+   {
+    "name": ".NewIT",
+    "va": 638976,
+    "vsize": 368,
+    "rptr": 602112,
+    "rsize": 4096,
+    "flags": 3221225536,
+    "entropy": 0.475
+   }
+  ],
+  "imports": [
+   {
+    "dll": "DSOUND.dll",
+    "functions": [
+     "#1",
+     "#2"
+    ]
+   },
+   {
+    "dll": "DINPUT.dll",
+    "functions": [
+     "DirectInputCreateA"
+    ]
+   },
+   {
+    "dll": "DDRAW.dll",
+    "functions": [
+     "DirectDrawCreate",
+     "DirectDrawEnumerateA"
+    ]
+   },
+   {
+    "dll": "COMCTL32.dll",
+    "functions": [
+     "ImageList_LoadImageA",
+     "#17",
+     "ImageList_Destroy"
+    ]
+   },
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "SetCurrentDirectoryA",
+     "CloseHandle",
+     "CreateFileA",
+     "GetLastError",
+     "SetFileAttributesA",
+     "FindFirstFileA",
+     "GetVolumeInformationA",
+     "GetDiskFreeSpaceA",
+     "GetDriveTypeA",
+     "OutputDebugStringA",
+     "LockResource",
+     "LoadResource",
+     "FindResourceA",
+     "FreeLibrary",
+     "FindClose",
+     "QueryPerformanceCounter",
+     "QueryPerformanceFrequency",
+     "GetCommandLineA",
+     "SetThreadPriority",
+     "GetThreadPriority",
+     "GetCurrentThread",
+     "SizeofResource",
+     "GetFullPathNameA",
+     "GetCurrentDirectoryA",
+     "FindNextFileA",
+     "ResumeThread",
+     "InitializeCriticalSection",
+     "DeleteCriticalSection",
+     "WaitForMultipleObjects",
+     "SetEvent",
+     "UnmapViewOfFile",
+     "MapViewOfFile",
+     "OpenFileMappingA",
+     "CreateFileMappingA",
+     "SetFilePointer",
+     "ReadFile",
+     "WriteFile",
+     "TerminateThread",
+     "CreateEventA",
+     "EnterCriticalSection",
+     "GetFileSize",
+     "GetTickCount",
+     "GetTempPathA",
+     "GlobalFree",
+     "GlobalHandle",
+     "GlobalUnlock",
+     "GlobalReAlloc",
+     "GlobalLock",
+     "GlobalAlloc",
+     "WaitForSingleObject",
+     "Sleep",
+     "LeaveCriticalSection",
+     "GetProcAddress",
+     "LoadLibraryA",
+     "FlushFileBuffers",
+     "SetLastError",
+     "TlsGetValue",
+     "GetStdHandle",
+     "SetHandleCount",
+     "TlsAlloc",
+     "TerminateProcess",
+     "ExitThread",
+     "GetCurrentProcess",
+     "GetCurrentThreadId",
+     "CreateThread",
+     "TlsSetValue",
+     "GetVersion",
+     "GetStartupInfoA",
+     "ExitProcess",
+     "HeapFree",
+     "HeapReAlloc",
+     "GetModuleHandleA",
+     "WideCharToMultiByte",
+     "InterlockedIncrement",
+     "HeapAlloc",
+     "GetFileType",
+     "PeekNamedPipe",
+     "InterlockedDecrement",
+     "FileTimeToLocalFileTime",
+     "FileTimeToSystemTime",
+     "GetFileInformationByHandle",
+     "DeleteFileA",
+     "RtlUnwind",
+     "HeapSize",
+     "CreateDirectoryA",
+     "SetStdHandle",
+     "SetEndOfFile",
+     "MultiByteToWideChar",
+     "LCMapStringA",
+     "LCMapStringW",
+     "RaiseException",
+     "HeapDestroy",
+     "HeapCreate",
+     "VirtualFree",
+     "VirtualAlloc",
+     "IsBadWritePtr",
+     "UnhandledExceptionFilter",
+     "GetModuleFileNameA",
+     "FreeEnvironmentStringsA",
+     "FreeEnvironmentStringsW",
+     "GetEnvironmentStrings",
+     "GetEnvironmentStringsW",
+     "GetCPInfo",
+     "GetACP",
+     "GetOEMCP",
+     "SetUnhandledExceptionFilter",
+     "IsBadReadPtr",
+     "IsBadCodePtr",
+     "GetStringTypeA",
+     "GetStringTypeW",
+     "SetEnvironmentVariableA",
+     "CompareStringW",
+     "CompareStringA",
+     "GetTimeZoneInformation"
+    ]
+   },
+   {
+    "dll": "USER32.dll",
+    "functions": [
+     "ShowCursor",
+     "RedrawWindow",
+     "CreateDialogIndirectParamA",
+     "ShowWindow",
+     "CharUpperA",
+     "PostMessageA",
+     "GetSystemMetrics",
+     "TranslateMessage",
+     "DispatchMessageA",
+     "MessageBoxA",
+     "SetClassLongA",
+     "FindWindowA",
+     "RegisterClassExA",
+     "GetCapture",
+     "ReleaseCapture",
+     "SetCapture",
+     "SetCursorPos",
+     "CreateWindowExA",
+     "GetMenu",
+     "LoadMenuA",
+     "SetMenu",
+     "SetForegroundWindow",
+     "CheckMenuRadioItem",
+     "ModifyMenuA",
+     "EnableMenuItem",
+     "CheckMenuItem",
+     "MessageBeep",
+     "InflateRect",
+     "GetDC",
+     "ReleaseDC",
+     "GetClientRect",
+     "AdjustWindowRectEx",
+     "SetCursor",
+     "IsRectEmpty",
+     "SetRect",
+     "DefDlgProcA",
+     "SystemParametersInfoA",
+     "SetWindowLongA",
+     "MapWindowPoints",
+     "UnregisterClassA",
+     "IsDlgButtonChecked",
+     "SetDlgItemTextA",
+     "SendMessageA",
+     "CheckDlgButton",
+     "GetDlgItem",
+     "EnableWindow",
+     "wsprintfA",
+     "GetAsyncKeyState",
+     "GetDesktopWindow",
+     "SetWindowTextA",
+     "GetWindowRect",
+     "SetWindowPos",
+     "EndPaint",
+     "IsIconic",
+     "BeginPaint",
+     "GetKeyState",
+     "PostQuitMessage",
+     "DestroyWindow",
+     "ClipCursor",
+     "DefWindowProcA",
+     "GetActiveWindow",
+     "LoadCursorA",
+     "LoadStringA",
+     "LoadIconA",
+     "UpdateWindow",
+     "RegisterClassA",
+     "PeekMessageA",
+     "SetFocus",
+     "GetWindowLongA",
+     "DestroyMenu"
+    ]
+   },
+   {
+    "dll": "GDI32.dll",
+    "functions": [
+     "DeleteObject",
+     "GetDeviceCaps",
+     "CreatePalette",
+     "GetStockObject"
+    ]
+   },
+   {
+    "dll": "comdlg32.dll",
+    "functions": [
+     "GetSaveFileNameA",
+     "GetOpenFileNameA"
+    ]
+   },
+   {
+    "dll": "ADVAPI32.dll",
+    "functions": [
+     "RegCreateKeyExA",
+     "RegOpenKeyExA",
+     "RegOpenKeyA",
+     "RegFlushKey",
+     "RegCloseKey",
+     "RegQueryValueExA",
+     "RegSetValueExA"
+    ]
+   },
+   {
+    "dll": "ole32.dll",
+    "functions": [
+     "CoUninitialize",
+     "CoInitialize",
+     "CoCreateInstance"
+    ]
+   },
+   {
+    "dll": "MPR.dll",
+    "functions": [
+     "WNetGetConnectionA"
+    ]
+   },
+   {
+    "dll": "WS2_32.dll",
+    "functions": [
+     "#101",
+     "#4",
+     "#20",
+     "#17",
+     "#8",
+     "#52",
+     "#19",
+     "#16",
+     "#9",
+     "#3",
+     "#2",
+     "#1",
+     "#6",
+     "#5",
+     "WSAEnumNetworkEvents",
+     "#112",
+     "#23",
+     "WSAEventSelect",
+     "#115",
+     "#116",
+     "#15",
+     "#12",
+     "#21",
+     "#13",
+     "#11",
+     "#10",
+     "#111"
+    ]
+   },
+   {
+    "dll": "WINMM.dll",
+    "functions": [
+     "mciSendCommandA"
+    ]
+   },
+   {
+    "dll": "USER32.dll",
+    "functions": [
+     "GetMessageA",
+     "SendNotifyMessageA"
+    ]
+   }
+  ],
+  "exports": null,
+  "resources": [
+   "CURSOR x3",
+   "BITMAP x1",
+   "ICON x6",
+   "MENU x1",
+   "STRING x1",
+   "GROUP_CURSOR x2",
+   "GROUP_ICON x3",
+   "VERSION x1",
+   "MANIFEST x1"
+  ],
+  "version": {
+   "FileVersion(fixed)": "1.0.0.1",
+   "ProductVersion(fixed)": "1.0.0.1",
+   "CompanyName": "Surreal Software, Inc.",
+   "FileDescription": "Engine",
+   "FileVersion": "1, 0, 0, 1",
+   "InternalName": "Engine",
+   "LegalCopyright": "Copyright \u00a9 1998",
+   "OriginalFilename": "Engine.exe",
+   "ProductName": "Surreal Software Riot Engine",
+   "ProductVersion": "1, 0, 0, 1"
+  },
+  "debug": null,
+  "rich": [
+   {
+    "product": 12,
+    "build": 7291,
+    "count": 1
+   },
+   {
+    "product": 14,
+    "build": 7299,
+    "count": 36
+   },
+   {
+    "product": 11,
+    "build": 8168,
+    "count": 28
+   },
+   {
+    "product": 1,
+    "build": 0,
+    "count": 239
+   },
+   {
+    "product": 19,
+    "build": 8034,
+    "count": 27
+   },
+   {
+    "product": 0,
+    "build": 0,
+    "count": 21
+   },
+   {
+    "product": 10,
+    "build": 8168,
+    "count": 144
+   },
+   {
+    "product": 11,
+    "build": 8447,
+    "count": 122
+   },
+   {
+    "product": 6,
+    "build": 1735,
+    "count": 1
+   }
+  ],
+  "rtti_classes": [
+   ".?AVfilebuf@@",
+   ".?AVifstream@@",
+   ".?AVios@@",
+   ".?AVistream@@",
+   ".?AVofstream@@",
+   ".?AVostream@@",
+   ".?AVstreambuf@@",
+   ".?AVtype_info@@"
+  ],
+  "packing": []
+ },
+ {
+  "path": "Game/Editor/Level Editor.exe",
+  "size": 1015808,
+  "sha256": "f044e6efdebcfeb6178eaad03dd78bc6de9164ffa73f81998a5d5f1b5e2af866",
+  "format": "PE",
+  "category": "official editing tools, community-patched (AiO 2.170)",
+  "machine": "x86 (i386)",
+  "dll": false,
+  "timestamp": "1999-12-03 03:03:41 UTC",
+  "linker": "6.00",
+  "subsystem": "Windows GUI",
+  "image_base": "0x400000",
+  "entry_rva": "0x9a7eb",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 675840,
+    "rptr": 4096,
+    "rsize": 675840,
+    "flags": 1610612768,
+    "entropy": 6.537
+   },
+   {
+    "name": ".rdata",
+    "va": 679936,
+    "vsize": 28672,
+    "rptr": 679936,
+    "rsize": 28672,
+    "flags": 3221225536,
+    "entropy": 5.268
+   },
+   {
+    "name": ".data",
+    "va": 708608,
+    "vsize": 49152,
+    "rptr": 708608,
+    "rsize": 24576,
+    "flags": 3221225536,
+    "entropy": 4.745
+   },
+   {
+    "name": ".rsrc",
+    "va": 757760,
+    "vsize": 274432,
+    "rptr": 733184,
+    "rsize": 274432,
+    "flags": 1073741888,
+    "entropy": 5.44
+   },
+   {
+    "name": ".Silvana",
+    "va": 1032192,
+    "vsize": 4096,
+    "rptr": 1007616,
+    "rsize": 4096,
+    "flags": 3221225536,
+    "entropy": 0.471
+   },
+   {
+    "name": ".Mech",
+    "va": 1036288,
+    "vsize": 4096,
+    "rptr": 1011712,
+    "rsize": 4096,
+    "flags": 1610612768,
+    "entropy": 2.944
+   }
+  ],
+  "imports": [
+   {
+    "dll": "DDRAW.dll",
+    "functions": [
+     "DirectDrawCreate"
+    ]
+   },
+   {
+    "dll": "WINMM.dll",
+    "functions": [
+     "mmioRead",
+     "mmioAscend",
+     "waveOutPrepareHeader",
+     "waveOutSetVolume",
+     "timeGetTime",
+     "mmioOpenA",
+     "mmioDescend",
+     "waveOutWrite",
+     "mmioClose",
+     "waveOutReset",
+     "waveOutClose",
+     "waveOutOpen"
+    ]
+   },
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "GlobalReAlloc",
+     "DeleteFileA",
+     "MoveFileA",
+     "GlobalAlloc",
+     "GlobalLock",
+     "GlobalUnlock",
+     "GlobalHandle",
+     "SetCurrentDirectoryA",
+     "GetFileAttributesA",
+     "VirtualFree",
+     "VirtualAlloc",
+     "SetUnhandledExceptionFilter",
+     "IsBadReadPtr",
+     "IsBadCodePtr",
+     "GetStringTypeA",
+     "GetStringTypeW",
+     "IsBadWritePtr",
+     "GetDateFormatA",
+     "ReadFile",
+     "SetFilePointer",
+     "OutputDebugStringA",
+     "OpenFileMappingA",
+     "CreateFileMappingA",
+     "MapViewOfFile",
+     "UnmapViewOfFile",
+     "LoadLibraryA",
+     "GetProcAddress",
+     "FreeLibrary",
+     "FindResourceA",
+     "LoadResource",
+     "LockResource",
+     "SizeofResource",
+     "GetCurrentDirectoryA",
+     "GetTickCount",
+     "GetFullPathNameA",
+     "CreateFileA",
+     "WriteFile",
+     "CloseHandle",
+     "OpenFile",
+     "_llseek",
+     "_lread",
+     "_lclose",
+     "_hread",
+     "CreateProcessA",
+     "GlobalFree",
+     "HeapCreate",
+     "SetEndOfFile",
+     "SetStdHandle",
+     "FlushFileBuffers",
+     "FreeEnvironmentStringsA",
+     "UnhandledExceptionFilter",
+     "LCMapStringW",
+     "LCMapStringA",
+     "MultiByteToWideChar",
+     "RaiseException",
+     "HeapSize",
+     "HeapReAlloc",
+     "GetOEMCP",
+     "GetACP",
+     "GetCPInfo",
+     "GetFileType",
+     "GetStdHandle",
+     "SetHandleCount",
+     "HeapFree",
+     "HeapAlloc",
+     "GetCurrentProcess",
+     "TerminateProcess",
+     "ExitProcess",
+     "GetVersion",
+     "GetCommandLineA",
+     "GetStartupInfoA",
+     "GetModuleHandleA",
+     "WideCharToMultiByte",
+     "GetLastError",
+     "RtlUnwind",
+     "FreeEnvironmentStringsW",
+     "GetEnvironmentStrings",
+     "GetEnvironmentStringsW",
+     "GetModuleFileNameA",
+     "HeapDestroy"
+    ]
+   },
+   {
+    "dll": "USER32.dll",
+    "functions": [
+     "CreateDialogParamA",
+     "GetFocus",
+     "DefWindowProcA",
+     "RegisterClassExA",
+     "DrawEdge",
+     "MoveWindow",
+     "DrawMenuBar",
+     "LoadMenuA",
+     "LockWindowUpdate",
+     "SetMenu",
+     "ClientToScreen",
+     "GetUpdateRgn",
+     "GetCapture",
+     "IsWindowEnabled",
+     "CreateDialogIndirectParamA",
+     "DefDlgProcA",
+     "UnregisterClassA",
+     "SystemParametersInfoA",
+     "WindowFromPoint",
+     "UpdateWindow",
+     "DispatchMessageA",
+     "TranslateMessage",
+     "PeekMessageA",
+     "GetMessagePos",
+     "GetMessageTime",
+     "GetDlgCtrlID",
+     "InvalidateRect",
+     "TranslateAcceleratorA",
+     "IsDialogMessageA",
+     "GetMessageA",
+     "LoadAcceleratorsA",
+     "TrackPopupMenu",
+     "CloseClipboard",
+     "SetClipboardData",
+     "OpenClipboard",
+     "WinHelpA",
+     "PostQuitMessage",
+     "IsIconic",
+     "InsertMenuItemA",
+     "DeleteMenu",
+     "GetSystemMetrics",
+     "UnionRect",
+     "GetDesktopWindow",
+     "IsRectEmpty",
+     "GetParent",
+     "CreateWindowExA",
+     "LoadCursorA",
+     "RegisterClassA",
+     "CheckMenuItem",
+     "PtInRect",
+     "SetWindowPos",
+     "MessageBeep",
+     "GetForegroundWindow",
+     "FillRect",
+     "KillTimer",
+     "SetScrollInfo",
+     "GetScrollRange",
+     "SetScrollPos",
+     "GetDlgItemInt",
+     "SetTimer",
+     "CharLowerA",
+     "CharUpperA",
+     "CheckRadioButton",
+     "GetWindow",
+     "CreatePopupMenu",
+     "IsWindowVisible",
+     "GetCursorPos",
+     "IsMenu",
+     "GetMenuItemCount",
+     "RemoveMenu",
+     "GetMenu",
+     "GetMenuStringA",
+     "GetSubMenu",
+     "AppendMenuA",
+     "TrackPopupMenuEx",
+     "DestroyMenu",
+     "DialogBoxParamA",
+     "GetAsyncKeyState",
+     "RedrawWindow",
+     "EnableMenuItem",
+     "GetClassLongA",
+     "SetCursor",
+     "ScrollWindowEx",
+     "EnableScrollBar",
+     "GetMenuItemInfoA",
+     "ModifyMenuA",
+     "GetClassNameA",
+     "EndDialog",
+     "GetWindowTextA",
+     "SetActiveWindow",
+     "SendMessageA",
+     "SetDlgItemTextA",
+     "SetWindowTextA",
+     "GetDlgItem",
+     "IsWindow",
+     "SendDlgItemMessageA",
+     "GetDlgItemTextA",
+     "SetDlgItemInt",
+     "SetFocus",
+     "GetWindowLongA",
+     "SetWindowLongA",
+     "GetClientRect",
+     "MapWindowPoints",
+     "IsDlgButtonChecked",
+     "EnableWindow",
+     "CheckDlgButton",
+     "LoadStringA",
+     "wsprintfA",
+     "MessageBoxA",
+     "ShowWindow",
+     "SetRect",
+     "LoadBitmapA",
+     "BeginDeferWindowPos",
+     "DeferWindowPos",
+     "EndDeferWindowPos",
+     "ShowCursor",
+     "SetCapture",
+     "GetKeyState",
+     "ReleaseCapture",
+     "GetWindowRect",
+     "GetSysColor",
+     "DestroyWindow",
+     "CopyRect",
+     "SetRectEmpty",
+     "PostMessageA",
+     "IntersectRect",
+     "LoadIconA",
+     "OffsetRect",
+     "DrawIcon",
+     "FrameRect",
+     "InflateRect",
+     "GetScrollInfo",
+     "ScrollWindow",
+     "BeginPaint",
+     "EndPaint",
+     "GetDC",
+     "ReleaseDC",
+     "CallWindowProcA",
+     "SetCursorPos"
+    ]
+   },
+   {
+    "dll": "GDI32.dll",
+    "functions": [
+     "DeleteObject",
+     "TextOutA",
+     "SetTextColor",
+     "GetTextExtentPoint32A",
+     "LineTo",
+     "MoveToEx",
+     "CreatePen",
+     "SelectObject",
+     "SetBkMode",
+     "CreateSolidBrush",
+     "CreateHatchBrush",
+     "CreatePatternBrush",
+     "GetBkColor",
+     "SetBkColor",
+     "SetTextCharacterExtra",
+     "GetCurrentObject",
+     "IntersectClipRect",
+     "SelectClipRgn",
+     "CreateRectRgn",
+     "Rectangle",
+     "SetROP2",
+     "Polyline",
+     "GetRegionData",
+     "CombineRgn",
+     "ExtCreateRegion",
+     "Ellipse",
+     "CreateBrushIndirect",
+     "CreatePenIndirect",
+     "Polygon",
+     "StretchDIBits",
+     "RealizePalette",
+     "SelectPalette",
+     "GetStockObject",
+     "CreatePalette"
+    ]
+   },
+   {
+    "dll": "comdlg32.dll",
+    "functions": [
+     "ChooseColorA",
+     "GetOpenFileNameA",
+     "GetSaveFileNameA"
+    ]
+   },
+   {
+    "dll": "SHELL32.dll",
+    "functions": [
+     "ShellExecuteA",
+     "SHAddToRecentDocs"
+    ]
+   },
+   {
+    "dll": "ADVAPI32.dll",
+    "functions": [
+     "GetUserNameA",
+     "RegCloseKey",
+     "RegQueryValueExA",
+     "RegOpenKeyExA",
+     "RegSetValueExA",
+     "RegCreateKeyExA"
+    ]
+   },
+   {
+    "dll": "COMCTL32.dll",
+    "functions": [
+     "#17",
+     "ImageList_AddMasked",
+     "ImageList_GetImageCount",
+     "ImageList_DragLeave",
+     "ImageList_BeginDrag",
+     "ImageList_Destroy",
+     "ImageList_SetBkColor",
+     "ImageList_LoadImageA",
+     "ImageList_EndDrag",
+     "ImageList_DragEnter",
+     "ImageList_DrawEx",
+     "ImageList_Draw",
+     "ImageList_ReplaceIcon",
+     "ImageList_Create",
+     "#6"
+    ]
+   },
+   {
+    "dll": "MPR.dll",
+    "functions": [
+     "WNetGetConnectionA"
+    ]
+   },
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "GlobalMemoryStatus"
+    ]
+   },
+   {
+    "dll": "USER32.dll",
+    "functions": [
+     "SendNotifyMessageA"
+    ]
+   }
+  ],
+  "exports": null,
+  "resources": [
+   "CURSOR x25",
+   "BITMAP x19",
+   "ICON x35",
+   "MENU x10",
+   "DIALOG x81",
+   "STRING x39",
+   "ACCELERATOR x8",
+   "GROUP_CURSOR x14",
+   "GROUP_ICON x33",
+   "VERSION x1",
+   "MANIFEST x1"
+  ],
+  "version": {
+   "FileVersion(fixed)": "1.0.0.1",
+   "ProductVersion(fixed)": "1.0.0.1",
+   "CompanyName": "Surreal Software",
+   "FileDescription": "Surreal Software Riot Engine Level Editor",
+   "FileVersion": "1.30",
+   "InternalName": "Level Editor",
+   "LegalCopyright": "\u00a9 Copyright 1995-1999, All Rights Reserved",
+   "OriginalFilename": "Level Editor",
+   "ProductName": "Riot Engine Level Editor",
+   "ProductVersion": "1.30"
+  },
+  "debug": null,
+  "rich": [
+   {
+    "product": 12,
+    "build": 7291,
+    "count": 1
+   },
+   {
+    "product": 14,
+    "build": 7299,
+    "count": 32
+   },
+   {
+    "product": 10,
+    "build": 8168,
+    "count": 116
+   },
+   {
+    "product": 11,
+    "build": 8168,
+    "count": 37
+   },
+   {
+    "product": 1,
+    "build": 0,
+    "count": 283
+   },
+   {
+    "product": 19,
+    "build": 8034,
+    "count": 20
+   },
+   {
+    "product": 0,
+    "build": 0,
+    "count": 28
+   },
+   {
+    "product": 11,
+    "build": 8447,
+    "count": 81
+   },
+   {
+    "product": 6,
+    "build": 1735,
+    "count": 1
+   }
+  ],
+  "rtti_classes": [
+   ".?AVfilebuf@@",
+   ".?AVifstream@@",
+   ".?AVios@@",
+   ".?AVistream@@",
+   ".?AVofstream@@",
+   ".?AVostream@@",
+   ".?AVstreambuf@@",
+   ".?AVtype_info@@"
+  ],
+  "packing": []
+ },
+ {
+  "path": "Game/Editor/Modeler.exe",
+  "size": 655360,
+  "sha256": "bc9e6a76e4ed1d4bb4a4907d3cbb1b91b4c6819532be02c1d71436524b7748c0",
+  "format": "PE",
+  "category": "official editing tools, community-patched (AiO 2.170)",
+  "machine": "x86 (i386)",
+  "dll": false,
+  "timestamp": "2003-08-05 19:21:24 UTC",
+  "linker": "6.00",
+  "subsystem": "Windows GUI",
+  "image_base": "0x400000",
+  "entry_rva": "0x4dc10",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 358796,
+    "rptr": 4096,
+    "rsize": 360448,
+    "flags": 1610612768,
+    "entropy": 6.528
+   },
+   {
+    "name": ".rdata",
+    "va": 364544,
+    "vsize": 12454,
+    "rptr": 364544,
+    "rsize": 16384,
+    "flags": 1073741888,
+    "entropy": 4.2
+   },
+   {
+    "name": ".data",
+    "va": 380928,
+    "vsize": 36792,
+    "rptr": 380928,
+    "rsize": 20480,
+    "flags": 3221225536,
+    "entropy": 3.466
+   },
+   {
+    "name": ".data2",
+    "va": 417792,
+    "vsize": 4096,
+    "rptr": 0,
+    "rsize": 0,
+    "flags": 3221225600,
+    "entropy": 0.0
+   },
+   {
+    "name": ".rsrc",
+    "va": 421888,
+    "vsize": 252696,
+    "rptr": 401408,
+    "rsize": 253952,
+    "flags": 1073741888,
+    "entropy": 5.97
+   }
+  ],
+  "imports": [
+   {
+    "dll": "DDRAW.dll",
+    "functions": [
+     "DirectDrawCreate"
+    ]
+   },
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "GlobalAlloc",
+     "GlobalHandle",
+     "GlobalLock",
+     "GlobalReAlloc",
+     "LoadResource",
+     "OutputDebugStringA",
+     "FindResourceA",
+     "Sleep",
+     "_lread",
+     "_hread",
+     "_lclose",
+     "FreeResource",
+     "_llseek",
+     "OpenFile",
+     "RaiseException",
+     "GetCurrentDirectoryA",
+     "SetCurrentDirectoryA",
+     "GlobalUnlock",
+     "GlobalFree",
+     "GetDateFormatA",
+     "LockResource",
+     "SizeofResource",
+     "IsBadCodePtr",
+     "IsBadWritePtr",
+     "VirtualAlloc",
+     "SetEndOfFile",
+     "FlushFileBuffers",
+     "SetStdHandle",
+     "VirtualFree",
+     "HeapCreate",
+     "HeapDestroy",
+     "GetVersionExA",
+     "GetEnvironmentVariableA",
+     "GetEnvironmentStringsW",
+     "GetEnvironmentStrings",
+     "FreeEnvironmentStringsW",
+     "FreeEnvironmentStringsA",
+     "GetModuleFileNameA",
+     "UnhandledExceptionFilter",
+     "GetOEMCP",
+     "GetACP",
+     "GetCPInfo",
+     "LCMapStringW",
+     "LCMapStringA",
+     "MultiByteToWideChar",
+     "SetUnhandledExceptionFilter",
+     "HeapFree",
+     "GetProcAddress",
+     "HeapSize",
+     "HeapAlloc",
+     "HeapReAlloc",
+     "CreateFileA",
+     "GetFileType",
+     "GetStdHandle",
+     "SetHandleCount",
+     "SetFilePointer",
+     "ReadFile",
+     "WriteFile",
+     "CloseHandle",
+     "GetCurrentProcess",
+     "TerminateProcess",
+     "ExitProcess",
+     "GetVersion",
+     "GetCommandLineA",
+     "GetStartupInfoA",
+     "GetModuleHandleA",
+     "WideCharToMultiByte",
+     "GetLastError",
+     "IsBadReadPtr",
+     "RtlUnwind",
+     "GetStringTypeA",
+     "GetStringTypeW",
+     "LoadLibraryA"
+    ]
+   },
+   {
+    "dll": "USER32.dll",
+    "functions": [
+     "InflateRect",
+     "SetScrollInfo",
+     "LoadBitmapA",
+     "ReleaseDC",
+     "BeginPaint",
+     "FillRect",
+     "ScrollWindow",
+     "GetScrollInfo",
+     "EndPaint",
+     "GetParent",
+     "DefWindowProcA",
+     "GetWindowLongA",
+     "AdjustWindowRectEx",
+     "GetWindowRect",
+     "SetRect",
+     "IntersectRect",
+     "ModifyMenuA",
+     "CharLowerA",
+     "CharUpperA",
+     "GetWindowTextA",
+     "GetDlgCtrlID",
+     "DeleteMenu",
+     "SetCursorPos",
+     "SetDlgItemTextA",
+     "InsertMenuItemA",
+     "IsIconic",
+     "PostQuitMessage",
+     "GetDC",
+     "GetDlgItemTextA",
+     "GetAsyncKeyState",
+     "MessageBoxA",
+     "EnableMenuItem",
+     "GetClientRect",
+     "GetDlgItem",
+     "SetWindowPos",
+     "GetMenuItemCount",
+     "IsRectEmpty",
+     "wsprintfA",
+     "GetMenuItemInfoA",
+     "SendMessageA",
+     "ShowCursor",
+     "SetCapture",
+     "GetCursorPos",
+     "MapWindowPoints",
+     "GetMenu",
+     "GetSubMenu",
+     "TrackPopupMenuEx",
+     "CheckMenuItem",
+     "RedrawWindow",
+     "ShowWindow",
+     "DialogBoxParamA",
+     "MessageBeep",
+     "InvalidateRect",
+     "ReleaseCapture",
+     "SetCursor",
+     "LoadAcceleratorsA",
+     "LoadMenuA",
+     "GetMessageA",
+     "GetFocus",
+     "TranslateAcceleratorA",
+     "IsDialogMessageA",
+     "GetClassNameA",
+     "SetFocus",
+     "SetWindowTextA",
+     "GetSystemMetrics",
+     "CheckDlgButton",
+     "PtInRect",
+     "EnableWindow",
+     "GetSysColor",
+     "GetMessageTime",
+     "GetMessagePos",
+     "KillTimer",
+     "SetTimer",
+     "CreateWindowExA",
+     "SetWindowLongA",
+     "RegisterClassExA",
+     "PostMessageA",
+     "OffsetRect",
+     "IsDlgButtonChecked",
+     "CheckRadioButton",
+     "GetDesktopWindow",
+     "MoveWindow",
+     "IsWindowVisible",
+     "PeekMessageA",
+     "TranslateMessage",
+     "DispatchMessageA",
+     "CreateDialogParamA",
+     "DestroyWindow",
+     "UnregisterClassA",
+     "DefDlgProcA",
+     "LoadIconA",
+     "LoadCursorA",
+     "RegisterClassA",
+     "CreateDialogIndirectParamA",
+     "LoadStringA",
+     "GetDlgItemInt",
+     "GetWindow",
+     "SetDlgItemInt",
+     "GetKeyState",
+     "SendDlgItemMessageA",
+     "EndDialog",
+     "UpdateWindow",
+     "WinHelpA"
+    ]
+   },
+   {
+    "dll": "GDI32.dll",
+    "functions": [
+     "CreatePalette",
+     "SelectObject",
+     "CreatePen",
+     "MoveToEx",
+     "Rectangle",
+     "CreatePatternBrush",
+     "GetStockObject",
+     "SetPixel",
+     "GetPixel",
+     "SetROP2",
+     "SetTextColor",
+     "TextOutA",
+     "SetBkColor",
+     "IntersectClipRect",
+     "LineTo",
+     "DeleteObject",
+     "SetBkMode",
+     "SelectPalette",
+     "GetSystemPaletteEntries",
+     "StretchDIBits",
+     "RealizePalette"
+    ]
+   },
+   {
+    "dll": "comdlg32.dll",
+    "functions": [
+     "GetSaveFileNameA",
+     "GetOpenFileNameA",
+     "ChooseColorA"
+    ]
+   },
+   {
+    "dll": "ADVAPI32.dll",
+    "functions": [
+     "GetUserNameA",
+     "RegCloseKey",
+     "RegSetValueExA",
+     "RegCreateKeyExA",
+     "RegQueryValueExA",
+     "RegOpenKeyExA"
+    ]
+   },
+   {
+    "dll": "SHELL32.dll",
+    "functions": [
+     "DragAcceptFiles",
+     "DragFinish",
+     "DragQueryFileA"
+    ]
+   },
+   {
+    "dll": "COMCTL32.dll",
+    "functions": [
+     "ImageList_BeginDrag",
+     "ImageList_DragEnter",
+     "ImageList_EndDrag",
+     "ImageList_Create",
+     "ImageList_DragLeave",
+     "ImageList_SetBkColor",
+     "ImageList_LoadImageA",
+     "ImageList_DrawEx",
+     "ImageList_Destroy",
+     "ImageList_AddMasked",
+     "ImageList_GetImageCount",
+     "#6",
+     "ImageList_Draw",
+     "ImageList_ReplaceIcon"
+    ]
+   },
+   {
+    "dll": "MPR.dll",
+    "functions": [
+     "WNetGetConnectionA"
+    ]
+   }
+  ],
+  "exports": null,
+  "resources": [
+   "CURSOR x13",
+   "BITMAP x8",
+   "ICON x14",
+   "MENU x6",
+   "DIALOG x39",
+   "STRING x17",
+   "ACCELERATOR x6",
+   "GROUP_CURSOR x7",
+   "GROUP_ICON x13",
+   "VERSION x1",
+   "MANIFEST x1"
+  ],
+  "version": {
+   "FileVersion(fixed)": "2.0.0.0",
+   "ProductVersion(fixed)": "2.0.0.0",
+   "CompanyName": "Surreal Software",
+   "FileDescription": "Surreal Software 3D Object Modeler",
+   "FileVersion": "2.56",
+   "InternalName": "MODELER",
+   "LegalCopyright": "Copyright \u00a9 1996-2000, All Rights Reserved",
+   "OriginalFilename": "Modeler",
+   "ProductName": "3D Object Modeler",
+   "ProductVersion": "2.56"
+  },
+  "debug": null,
+  "rich": [
+   {
+    "product": 12,
+    "build": 7291,
+    "count": 1
+   },
+   {
+    "product": 11,
+    "build": 8047,
+    "count": 11
+   },
+   {
+    "product": 10,
+    "build": 8047,
+    "count": 106
+   },
+   {
+    "product": 14,
+    "build": 7299,
+    "count": 29
+   },
+   {
+    "product": 11,
+    "build": 8168,
+    "count": 25
+   },
+   {
+    "product": 0,
+    "build": 0,
+    "count": 19
+   },
+   {
+    "product": 1,
+    "build": 0,
+    "count": 213
+   },
+   {
+    "product": 19,
+    "build": 8034,
+    "count": 17
+   },
+   {
+    "product": 11,
+    "build": 8966,
+    "count": 46
+   },
+   {
+    "product": 6,
+    "build": 1735,
+    "count": 1
+   }
+  ],
+  "rtti_classes": [
+   ".?AVfilebuf@@",
+   ".?AVifstream@@",
+   ".?AVios@@",
+   ".?AVistream@@",
+   ".?AVofstream@@",
+   ".?AVostream@@",
+   ".?AVstreambuf@@",
+   ".?AVtype_info@@"
+  ],
+  "packing": []
+ },
+ {
+  "path": "Game/Editor/d3dim.dll",
+  "size": 6144,
+  "sha256": "e231abb41207d958f7a5538e8eeab59afaa74d08fad2284b3d215e952ab9e2e4",
+  "format": "PE",
+  "category": "official editing tools, community-patched (AiO 2.170)",
+  "machine": "x86 (i386)",
+  "dll": true,
+  "timestamp": "2017-03-28 08:36:28 UTC",
+  "linker": "6.00",
+  "subsystem": "Windows GUI",
+  "image_base": "0x6a300000",
+  "entry_rva": "0x137b",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 1054,
+    "rptr": 1024,
+    "rsize": 1536,
+    "flags": 1610612768,
+    "entropy": 4.743
+   },
+   {
+    "name": ".rdata",
+    "va": 8192,
+    "vsize": 759,
+    "rptr": 2560,
+    "rsize": 1024,
+    "flags": 1073741888,
+    "entropy": 3.896
+   },
+   {
+    "name": ".data",
+    "va": 12288,
+    "vsize": 344,
+    "rptr": 3584,
+    "rsize": 512,
+    "flags": 3221225536,
+    "entropy": 2.97
+   },
+   {
+    "name": ".rsrc",
+    "va": 16384,
+    "vsize": 1136,
+    "rptr": 4096,
+    "rsize": 1536,
+    "flags": 1073741888,
+    "entropy": 2.611
+   },
+   {
+    "name": ".reloc",
+    "va": 20480,
+    "vsize": 206,
+    "rptr": 5632,
+    "rsize": 512,
+    "flags": 1107296320,
+    "entropy": 2.179
+   }
+  ],
+  "imports": [
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "VirtualProtect",
+     "LoadLibraryA",
+     "GetSystemDirectoryA",
+     "DisableThreadLibraryCalls",
+     "GetProcAddress"
+    ]
+   },
+   {
+    "dll": "MSVCRT.dll",
+    "functions": [
+     "memchr",
+     "free",
+     "_initterm",
+     "malloc",
+     "_adjust_fdiv"
+    ]
+   }
+  ],
+  "exports": {
+   "dll_name": "d3dim.dll",
+   "functions": [
+    {
+     "ordinal": 1,
+     "rva": "0x10a0",
+     "name": "D3DFree"
+    },
+    {
+     "ordinal": 2,
+     "rva": "0x1080",
+     "name": "D3DMalloc"
+    },
+    {
+     "ordinal": 3,
+     "rva": "0x1090",
+     "name": "D3DRealloc"
+    },
+    {
+     "ordinal": 4,
+     "rva": "0x10b0",
+     "name": "Direct3DCreateDevice"
+    },
+    {
+     "ordinal": 5,
+     "rva": "0x10c0",
+     "name": "Direct3DCreateTexture"
+    },
+    {
+     "ordinal": 6,
+     "rva": "0x1140",
+     "name": "Direct3DGetSWRastZPixFmts"
+    },
+    {
+     "ordinal": 7,
+     "rva": "0x10d0",
+     "name": "Direct3DCreate"
+    },
+    {
+     "ordinal": 8,
+     "rva": "0x1130",
+     "name": "Direct3D_HALCleanUp"
+    },
+    {
+     "ordinal": 9,
+     "rva": "0x1120",
+     "name": "FlushD3DDevices2"
+    },
+    {
+     "ordinal": 10,
+     "rva": "0x1110",
+     "name": "FlushD3DDevices"
+    },
+    {
+     "ordinal": 11,
+     "rva": "0x10f0",
+     "name": "PaletteAssociateNotify"
+    },
+    {
+     "ordinal": 12,
+     "rva": "0x10e0",
+     "name": "PaletteUpdateNotify"
+    },
+    {
+     "ordinal": 13,
+     "rva": "0x1100",
+     "name": "SurfaceFlipNotify"
+    }
+   ]
+  },
+  "resources": [
+   "VERSION x1"
+  ],
+  "version": {
+   "FileVersion(fixed)": "1.0.0.0",
+   "ProductVersion(fixed)": "1.0.0.0",
+   "CompanyName": "UCyborg",
+   "FileDescription": "Direct3D 6 resolution limit remover",
+   "FileVersion": "1, 0, 0, 0",
+   "InternalName": "d3dim.dll",
+   "LegalCopyright": "Copyright \u00a9 2016 UCyborg",
+   "OriginalFilename": "d3dim.dll",
+   "ProductName": "Direct3D 6 resolution limit remover",
+   "ProductVersion": "1, 0, 0, 0",
+   "Comments": "Removes the artificial resolution limit from Direct3D 6 and below so the width/height can go above 2048 pixels."
+  },
+  "debug": null,
+  "rich": [
+   {
+    "product": 10,
+    "build": 8047,
+    "count": 4
+   },
+   {
+    "product": 4,
+    "build": 8047,
+    "count": 2
+   },
+   {
+    "product": 1,
+    "build": 0,
+    "count": 12
+   },
+   {
+    "product": 93,
+    "build": 2179,
+    "count": 3
+   },
+   {
+    "product": 48,
+    "build": 9044,
+    "count": 1
+   },
+   {
+    "product": 6,
+    "build": 1735,
+    "count": 1
+   },
+   {
+    "product": 4,
+    "build": 8447,
+    "count": 1
+   }
+  ],
+  "rtti_classes": [],
+  "packing": []
+ },
+ {
+  "path": "Game/Editor/dinput.dll",
+  "size": 17920,
+  "sha256": "c22fb1b720d321e6a257a6aaa7112980b9d8c38020a9013a3fba58ffcdb79f12",
+  "format": "PE",
+  "category": "official editing tools, community-patched (AiO 2.170)",
+  "machine": "x86 (i386)",
+  "dll": true,
+  "timestamp": "2019-03-09 22:58:10 UTC",
+  "linker": "6.00",
+  "subsystem": "Windows GUI",
+  "image_base": "0x67000000",
+  "entry_rva": "0x287f",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 6452,
+    "rptr": 1024,
+    "rsize": 6656,
+    "flags": 1610612768,
+    "entropy": 6.076
+   },
+   {
+    "name": ".rdata",
+    "va": 12288,
+    "vsize": 6065,
+    "rptr": 7680,
+    "rsize": 6144,
+    "flags": 1073741888,
+    "entropy": 4.594
+   },
+   {
+    "name": ".data",
+    "va": 20480,
+    "vsize": 1556,
+    "rptr": 13824,
+    "rsize": 512,
+    "flags": 3221225536,
+    "entropy": 4.359
+   },
+   {
+    "name": ".rsrc",
+    "va": 24576,
+    "vsize": 1080,
+    "rptr": 14336,
+    "rsize": 1536,
+    "flags": 1073741888,
+    "entropy": 2.51
+   },
+   {
+    "name": ".reloc",
+    "va": 28672,
+    "vsize": 1828,
+    "rptr": 15872,
+    "rsize": 2048,
+    "flags": 1107296320,
+    "entropy": 4.974
+   }
+  ],
+  "imports": [
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "LoadLibraryA",
+     "GetProcAddress",
+     "VirtualProtect",
+     "GetModuleHandleA",
+     "QueryPerformanceFrequency",
+     "SetErrorMode",
+     "WaitForSingleObject",
+     "CreateProcessA",
+     "GetCommandLineA",
+     "GetPriorityClass",
+     "GetCurrentProcess",
+     "GetStartupInfoA",
+     "GetPrivateProfileStringA",
+     "SetEvent",
+     "GetLastError",
+     "Sleep",
+     "GetVersionExA",
+     "OutputDebugStringA",
+     "UnmapViewOfFile",
+     "GetFileSize",
+     "MapViewOfFile",
+     "CreateFileMappingA",
+     "CloseHandle",
+     "CreateFileA",
+     "GetModuleFileNameA",
+     "GetSystemDirectoryA",
+     "DisableThreadLibraryCalls",
+     "FlushInstructionCache",
+     "QueryPerformanceCounter",
+     "CreateEventA",
+     "SetLastError"
+    ]
+   },
+   {
+    "dll": "USER32.dll",
+    "functions": [
+     "WaitMessage"
+    ]
+   },
+   {
+    "dll": "DDRAW.dll",
+    "functions": [
+     "DirectDrawCreate"
+    ]
+   },
+   {
+    "dll": "imagehlp.dll",
+    "functions": [
+     "CheckSumMappedFile"
+    ]
+   },
+   {
+    "dll": "WINMM.dll",
+    "functions": [
+     "timeGetTime",
+     "timeBeginPeriod",
+     "timeEndPeriod"
+    ]
+   },
+   {
+    "dll": "MSVCRT.dll",
+    "functions": [
+     "_adjust_fdiv",
+     "qsort",
+     "floor",
+     "sprintf",
+     "atof",
+     "strrchr",
+     "??3@YAXPAX@Z",
+     "??2@YAPAXI@Z",
+     "memcpy",
+     "free",
+     "_initterm",
+     "malloc"
+    ]
+   }
+  ],
+  "exports": {
+   "dll_name": "dinput.dll",
+   "functions": [
+    {
+     "ordinal": 1,
+     "rva": "0x1230",
+     "name": "DirectInputCreateA"
+    },
+    {
+     "ordinal": 2,
+     "rva": "0x1270",
+     "name": "DirectInputCreateEx"
+    },
+    {
+     "ordinal": 3,
+     "rva": "0x12b0",
+     "name": "DirectInputCreateW"
+    },
+    {
+     "ordinal": 4,
+     "rva": "0x12f0",
+     "name": "DllCanUnloadNow"
+    },
+    {
+     "ordinal": 5,
+     "rva": "0x1300",
+     "name": "DllGetClassObject"
+    }
+   ]
+  },
+  "resources": [
+   "VERSION x1"
+  ],
+  "version": {
+   "FileVersion(fixed)": "1.0.0.0",
+   "ProductVersion(fixed)": "1.0.0.0",
+   "CompanyName": "UCyborg",
+   "FileDescription": "Drakan Engine Patch Library",
+   "FileVersion": "1, 0, 0, 0",
+   "InternalName": "Arokh",
+   "LegalCopyright": "Copyright \u00a9 2016 - 2018 UCyborg",
+   "OriginalFilename": "dinput.dll",
+   "ProductName": "Drakan AiO Patch",
+   "ProductVersion": "1, 0, 0, 0",
+   "Comments": "Implements compatibility and CPU usage fixes for Drakan: Order of the Flame Level Editor 3D Engine."
+  },
+  "debug": null,
+  "rich": [
+   {
+    "product": 14,
+    "build": 7299,
+    "count": 3
+   },
+   {
+    "product": 10,
+    "build": 8047,
+    "count": 4
+   },
+   {
+    "product": 4,
+    "build": 8047,
+    "count": 2
+   },
+   {
+    "product": 19,
+    "build": 8034,
+    "count": 3
+   },
+   {
+    "product": 29,
+    "build": 9254,
+    "count": 2
+   },
+   {
+    "product": 93,
+    "build": 4035,
+    "count": 9
+   },
+   {
+    "product": 1,
+    "build": 0,
+    "count": 58
+   },
+   {
+    "product": 48,
+    "build": 9044,
+    "count": 1
+   },
+   {
+    "product": 6,
+    "build": 1735,
+    "count": 1
+   },
+   {
+    "product": 4,
+    "build": 8447,
+    "count": 1
+   }
+  ],
+  "rtti_classes": [],
+  "packing": []
+ },
+ {
+  "path": "Game/Editor/plug-ins/Max3.0/Reoexp.dle",
+  "size": 28672,
+  "sha256": "5abde2b3da1c835d723814f801e96083810cabaf169ead8dc8d71b7a63d9da9c",
+  "format": "PE",
+  "category": "official editing tools, community-patched (AiO 2.170)",
+  "machine": "x86 (i386)",
+  "dll": true,
+  "timestamp": "2000-04-12 20:29:43 UTC",
+  "linker": "6.00",
+  "subsystem": "Windows GUI",
+  "image_base": "0x10000000",
+  "entry_rva": "0x28c1",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 6565,
+    "rptr": 4096,
+    "rsize": 8192,
+    "flags": 1610612768,
+    "entropy": 5.55
+   },
+   {
+    "name": ".rdata",
+    "va": 12288,
+    "vsize": 2787,
+    "rptr": 12288,
+    "rsize": 4096,
+    "flags": 1073741888,
+    "entropy": 4.016
+   },
+   {
+    "name": ".data",
+    "va": 16384,
+    "vsize": 1244,
+    "rptr": 16384,
+    "rsize": 4096,
+    "flags": 3221225536,
+    "entropy": 1.388
+   },
+   {
+    "name": ".rsrc",
+    "va": 20480,
+    "vsize": 1408,
+    "rptr": 20480,
+    "rsize": 4096,
+    "flags": 1073741888,
+    "entropy": 1.28
+   },
+   {
+    "name": ".reloc",
+    "va": 24576,
+    "vsize": 962,
+    "rptr": 24576,
+    "rsize": 4096,
+    "flags": 1107296320,
+    "entropy": 2.009
+   }
+  ],
+  "imports": [
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "GetModuleFileNameA"
+    ]
+   },
+   {
+    "dll": "USER32.dll",
+    "functions": [
+     "GetActiveWindow",
+     "MessageBoxA",
+     "SetWindowLongA",
+     "GetWindowLongA",
+     "IsDlgButtonChecked",
+     "EndDialog",
+     "GetParent",
+     "CheckDlgButton",
+     "DialogBoxParamA",
+     "LoadCursorA",
+     "LoadStringA",
+     "SetCursor"
+    ]
+   },
+   {
+    "dll": "COMCTL32.dll",
+    "functions": [
+     "#17"
+    ]
+   },
+   {
+    "dll": "VERSION.dll",
+    "functions": [
+     "VerQueryValueA",
+     "GetFileVersionInfoA",
+     "GetFileVersionInfoSizeA"
+    ]
+   },
+   {
+    "dll": "mesh.dll",
+    "functions": [
+     "?buildRenderNormals@Mesh@@QAEXXZ",
+     "?getFaceMtlIndex@Mesh@@QAEGH@Z"
+    ]
+   },
+   {
+    "dll": "geom.dll",
+    "functions": [
+     "??0Point3@@QAE@XZ",
+     "?Length@Point3@@QBEMXZ",
+     "??TPoint3@@QBE?AV0@ABV0@@Z",
+     "?Normalize@@YA?AVPoint3@@ABV1@@Z",
+     "??D@YA?AVPoint3@@ABVMatrix3@@ABV0@@Z",
+     "?NoTrans@Matrix3@@QAEXXZ",
+     "??GPoint3@@QBE?AV0@ABV0@@Z"
+    ]
+   },
+   {
+    "dll": "maxutil.dll",
+    "functions": [
+     "??0CStr@@QAE@PBD@Z",
+     "??0CStr@@QAE@XZ",
+     "??4CStr@@QAEAAV0@PBD@Z",
+     "?data@CStr@@QAEPADXZ",
+     "??1CStr@@QAE@XZ",
+     "??BCStr@@QAEPADXZ"
+    ]
+   },
+   {
+    "dll": "core.dll",
+    "functions": [
+     "?InitCustomControls@@YAXPAUHINSTANCE__@@@Z",
+     "?GetAppDataChunk@Animatable@@QAEPAVAppDataChunk@@VClass_ID@@KK@Z",
+     "?triObjectClassID@@3VClass_ID@@A",
+     "?GetMasterScale@@YANH@Z",
+     "?CenterWindow@@YAHPAUHWND__@@0@Z",
+     "?SetSaveRequiredFlag@@YAXH@Z",
+     "?AddAppDataChunk@Animatable@@QAEXVClass_ID@@KKKPAX@Z",
+     "?RemoveAppDataChunk@Animatable@@QAEHVClass_ID@@KK@Z"
+    ]
+   },
+   {
+    "dll": "MSVCRT.dll",
+    "functions": [
+     "sprintf",
+     "_purecall",
+     "free",
+     "_mbscmp",
+     "__dllonexit",
+     "_onexit",
+     "fopen",
+     "_EH_prolog",
+     "_strdate",
+     "fprintf",
+     "fwrite",
+     "fclose",
+     "__CxxFrameHandler",
+     "??2@YAPAXI@Z",
+     "malloc",
+     "_adjust_fdiv",
+     "_initterm"
+    ]
+   }
+  ],
+  "exports": {
+   "dll_name": "Reoexp.dle",
+   "functions": [
+    {
+     "ordinal": 1,
+     "rva": "0x105b",
+     "name": "LibDescription"
+    },
+    {
+     "ordinal": 2,
+     "rva": "0x1064",
+     "name": "LibNumberClasses"
+    },
+    {
+     "ordinal": 3,
+     "rva": "0x1068",
+     "name": "LibClassDesc"
+    },
+    {
+     "ordinal": 4,
+     "rva": "0x1077",
+     "name": "LibVersion"
+    }
+   ]
+  },
+  "resources": [
+   "DIALOG x1",
+   "STRING x2",
+   "VERSION x1"
+  ],
+  "version": {
+   "FileVersion(fixed)": "3.0.0.0",
+   "ProductVersion(fixed)": "3.0.0.0",
+   "CompanyName": "Surreal Software",
+   "FileDescription": "reoout",
+   "FileVersion": "3.0",
+   "InternalName": "reoout",
+   "LegalCopyright": "Copyright \u00a9 1996",
+   "OriginalFilename": "reoout.dle",
+   "ProductName": "Surreat Software reoout",
+   "ProductVersion": "3.0"
+  },
+  "debug": null,
+  "rich": [
+   {
+    "product": 14,
+    "build": 7299,
+    "count": 1
+   },
+   {
+    "product": 10,
+    "build": 8447,
+    "count": 4
+   },
+   {
+    "product": 11,
+    "build": 8168,
+    "count": 1
+   },
+   {
+    "product": 4,
+    "build": 8168,
+    "count": 8
+   },
+   {
+    "product": 0,
+    "build": 0,
+    "count": 3
+   },
+   {
+    "product": 1,
+    "build": 0,
+    "count": 56
+   },
+   {
+    "product": 19,
+    "build": 8034,
+    "count": 7
+   },
+   {
+    "product": 11,
+    "build": 8447,
+    "count": 2
+   },
+   {
+    "product": 6,
+    "build": 1735,
+    "count": 1
+   },
+   {
+    "product": 4,
+    "build": 8447,
+    "count": 3
+   }
+  ],
+  "rtti_classes": [],
+  "packing": []
+ },
+ {
+  "path": "Game/Editor/plug-ins/Max3.0/Reoimp.dli",
+  "size": 28672,
+  "sha256": "15b6b26f78bec5cec367e9cf9d6d54d73f8ce07bfea814e647d26e45f63e0013",
+  "format": "PE",
+  "category": "official editing tools, community-patched (AiO 2.170)",
+  "machine": "x86 (i386)",
+  "dll": true,
+  "timestamp": "1999-08-03 23:59:47 UTC",
+  "linker": "6.00",
+  "subsystem": "Windows GUI",
+  "image_base": "0x10000000",
+  "entry_rva": "0x2d51",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 7868,
+    "rptr": 4096,
+    "rsize": 8192,
+    "flags": 1610612768,
+    "entropy": 5.92
+   },
+   {
+    "name": ".rdata",
+    "va": 12288,
+    "vsize": 2643,
+    "rptr": 12288,
+    "rsize": 4096,
+    "flags": 1073741888,
+    "entropy": 3.798
+   },
+   {
+    "name": ".data",
+    "va": 16384,
+    "vsize": 904,
+    "rptr": 16384,
+    "rsize": 4096,
+    "flags": 3221225536,
+    "entropy": 0.969
+   },
+   {
+    "name": ".rsrc",
+    "va": 20480,
+    "vsize": 2104,
+    "rptr": 20480,
+    "rsize": 4096,
+    "flags": 1073741888,
+    "entropy": 1.889
+   },
+   {
+    "name": ".reloc",
+    "va": 24576,
+    "vsize": 1004,
+    "rptr": 24576,
+    "rsize": 4096,
+    "flags": 1107296320,
+    "entropy": 2.053
+   }
+  ],
+  "imports": [
+   {
+    "dll": "USER32.dll",
+    "functions": [
+     "SetCursor",
+     "DialogBoxParamA",
+     "MessageBoxA",
+     "GetActiveWindow",
+     "EndDialog",
+     "IsDlgButtonChecked",
+     "GetParent",
+     "CheckRadioButton",
+     "LoadStringA",
+     "LoadCursorA"
+    ]
+   },
+   {
+    "dll": "COMCTL32.dll",
+    "functions": [
+     "#17"
+    ]
+   },
+   {
+    "dll": "mesh.dll",
+    "functions": [
+     "?setNumVerts@Mesh@@QAEHHHH@Z",
+     "?setNumFaces@Mesh@@QAEHHHH@Z",
+     "?setNumTVFaces@Mesh@@QAEHHHH@Z",
+     "?setNumTVerts@Mesh@@QAEHHH@Z",
+     "?setEdgeVisFlags@Face@@QAEXHHH@Z",
+     "?AutoSmooth@Mesh@@QAEXMHH@Z",
+     "?buildNormals@Mesh@@QAEXXZ"
+    ]
+   },
+   {
+    "dll": "geom.dll",
+    "functions": [
+     "?IdentityMatrix@Matrix3@@QAEXXZ"
+    ]
+   },
+   {
+    "dll": "maxutil.dll",
+    "functions": [
+     "??0CStr@@QAE@ABV0@@Z",
+     "??0CStr@@QAE@PBD@Z",
+     "??BCStr@@QAEPADXZ",
+     "??1CStr@@QAE@XZ",
+     "?SplitPathFile@@YAXAAVCStr@@PAV1@1@Z",
+     "??0CStr@@QAE@XZ"
+    ]
+   },
+   {
+    "dll": "core.dll",
+    "functions": [
+     "?CreateNewTriObject@@YAPAVTriObject@@XZ",
+     "?NewDefaultStdMat@@YAPAVStdMat2@@XZ",
+     "?NewDefaultMultiMtl@@YAPAVMultiMtl@@XZ",
+     "?AddAppDataChunk@Animatable@@QAEXVClass_ID@@KKKPAX@Z",
+     "?triObjectClassID@@3VClass_ID@@A",
+     "?NewDefaultBitmapTex@@YAPAVBitmapTex@@XZ",
+     "?GetMasterScale@@YANH@Z",
+     "?CenterWindow@@YAHPAUHWND__@@0@Z",
+     "?SetName@MtlBase@@QAEXVCStr@@@Z",
+     "?InitCustomControls@@YAXPAUHINSTANCE__@@@Z"
+    ]
+   },
+   {
+    "dll": "MSVCRT.dll",
+    "functions": [
+     "free",
+     "ftell",
+     "fseek",
+     "strchr",
+     "_purecall",
+     "fopen",
+     "__CxxFrameHandler",
+     "malloc",
+     "sscanf",
+     "fgets",
+     "strncmp",
+     "_adjust_fdiv",
+     "_initterm",
+     "_onexit",
+     "__dllonexit",
+     "fread",
+     "fclose",
+     "??2@YAPAXI@Z"
+    ]
+   }
+  ],
+  "exports": {
+   "dll_name": "Reoimp.dli",
+   "functions": [
+    {
+     "ordinal": 1,
+     "rva": "0x11b0",
+     "name": "LibDescription"
+    },
+    {
+     "ordinal": 2,
+     "rva": "0x11c0",
+     "name": "LibNumberClasses"
+    },
+    {
+     "ordinal": 3,
+     "rva": "0x11d0",
+     "name": "LibClassDesc"
+    },
+    {
+     "ordinal": 4,
+     "rva": "0x11e0",
+     "name": "LibVersion"
+    }
+   ]
+  },
+  "resources": [
+   "DIALOG x1",
+   "STRING x3",
+   "VERSION x1"
+  ],
+  "version": {
+   "FileVersion(fixed)": "2.0.0.0",
+   "ProductVersion(fixed)": "2.0.0.0",
+   "CompanyName": "Surreal Software",
+   "FileDescription": "Reoimp",
+   "FileVersion": "2.0",
+   "InternalName": "Reoimp",
+   "LegalCopyright": "Copyright \u00a9 1997 Surreal Software",
+   "OriginalFilename": "Reoimp.dli",
+   "ProductName": "Surreal Reoimp",
+   "ProductVersion": "2.0",
+   "Comments": "B\u0011\u0001CompanyName"
+  },
+  "debug": null,
+  "rich": [
+   {
+    "product": 14,
+    "build": 7299,
+    "count": 1
+   },
+   {
+    "product": 10,
+    "build": 8447,
+    "count": 4
+   },
+   {
+    "product": 11,
+    "build": 8168,
+    "count": 1
+   },
+   {
+    "product": 4,
+    "build": 8168,
+    "count": 8
+   },
+   {
+    "product": 0,
+    "build": 0,
+    "count": 3
+   },
+   {
+    "product": 1,
+    "build": 0,
+    "count": 52
+   },
+   {
+    "product": 19,
+    "build": 8034,
+    "count": 3
+   },
+   {
+    "product": 11,
+    "build": 8447,
+    "count": 1
+   },
+   {
+    "product": 6,
+    "build": 1735,
+    "count": 1
+   },
+   {
+    "product": 4,
+    "build": 8447,
+    "count": 3
+   }
+  ],
+  "rtti_classes": [],
+  "packing": []
+ },
+ {
+  "path": "Game/Programs/MpNscape.exe",
+  "size": 26624,
+  "sha256": "a14d0e84ea3f99440ac44f1c51e81ce0567290b9034de171b803f6d0b2e4e958",
+  "format": "PE",
+  "category": "installed copy, third-party bundled (online service client / installer)",
+  "machine": "x86 (i386)",
+  "dll": false,
+  "timestamp": "1996-08-02 20:58:59 UTC",
+  "linker": "4.20",
+  "subsystem": "Windows GUI",
+  "image_base": "0x400000",
+  "entry_rva": "0x1840",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 16176,
+    "rptr": 1024,
+    "rsize": 16384,
+    "flags": 1610612768,
+    "entropy": 6.413
+   },
+   {
+    "name": ".rdata",
+    "va": 20480,
+    "vsize": 951,
+    "rptr": 17408,
+    "rsize": 1024,
+    "flags": 1073741888,
+    "entropy": 4.913
+   },
+   {
+    "name": ".data",
+    "va": 24576,
+    "vsize": 9716,
+    "rptr": 18432,
+    "rsize": 5120,
+    "flags": 3221225536,
+    "entropy": 1.504
+   },
+   {
+    "name": ".idata",
+    "va": 36864,
+    "vsize": 1380,
+    "rptr": 23552,
+    "rsize": 1536,
+    "flags": 3221225536,
+    "entropy": 4.655
+   },
+   {
+    "name": ".reloc",
+    "va": 40960,
+    "vsize": 1518,
+    "rptr": 25088,
+    "rsize": 1536,
+    "flags": 1107296320,
+    "entropy": 4.916
+   }
+  ],
+  "imports": [
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "GetWindowsDirectoryA",
+     "CloseHandle",
+     "WaitForSingleObject",
+     "CreateProcessA",
+     "GetModuleFileNameA",
+     "GetCPInfo",
+     "GetACP",
+     "GetModuleHandleA",
+     "GetStartupInfoA",
+     "GetCommandLineA",
+     "GetVersion",
+     "HeapReAlloc",
+     "HeapAlloc",
+     "HeapFree",
+     "ExitProcess",
+     "TerminateProcess",
+     "GetCurrentProcess",
+     "WideCharToMultiByte",
+     "RtlUnwind",
+     "UnhandledExceptionFilter",
+     "GetFileAttributesA",
+     "FreeEnvironmentStringsA",
+     "MultiByteToWideChar",
+     "GetEnvironmentStrings",
+     "FreeEnvironmentStringsW",
+     "GetEnvironmentStringsW",
+     "VirtualAlloc",
+     "GetOEMCP",
+     "SetHandleCount",
+     "GetFileType",
+     "GetStdHandle",
+     "HeapDestroy",
+     "HeapCreate",
+     "VirtualFree",
+     "WriteFile",
+     "SetStdHandle",
+     "FlushFileBuffers",
+     "CompareStringA",
+     "CompareStringW",
+     "SetEnvironmentVariableA",
+     "GetProcAddress",
+     "LoadLibraryA",
+     "GetLastError",
+     "SetFilePointer"
+    ]
+   },
+   {
+    "dll": "USER32.dll",
+    "functions": [
+     "MessageBoxA"
+    ]
+   },
+   {
+    "dll": "ADVAPI32.dll",
+    "functions": [
+     "RegOpenKeyExA",
+     "RegQueryValueExA",
+     "RegCloseKey"
+    ]
+   }
+  ],
+  "exports": null,
+  "resources": [],
+  "version": null,
+  "debug": null,
+  "rich": null,
+  "rtti_classes": [],
+  "packing": []
+ },
+ {
+  "path": "Game/Programs/mplaunch.exe",
+  "size": 99328,
+  "sha256": "29dcf9b048056bf1300dabe10d56030be4a2b64921733ce3b9924d96a254e84e",
+  "format": "PE",
+  "category": "installed copy, third-party bundled (online service client / installer)",
+  "machine": "x86 (i386)",
+  "dll": false,
+  "timestamp": "1998-10-22 08:42:47 UTC",
+  "linker": "4.20",
+  "subsystem": "Windows GUI",
+  "image_base": "0x400000",
+  "entry_rva": "0x7950",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 63798,
+    "rptr": 1024,
+    "rsize": 64000,
+    "flags": 1610612768,
+    "entropy": 6.408
+   },
+   {
+    "name": ".rdata",
+    "va": 69632,
+    "vsize": 3016,
+    "rptr": 65024,
+    "rsize": 3072,
+    "flags": 1073741888,
+    "entropy": 4.886
+   },
+   {
+    "name": ".data",
+    "va": 73728,
+    "vsize": 20128,
+    "rptr": 68096,
+    "rsize": 14336,
+    "flags": 3221225536,
+    "entropy": 3.355
+   },
+   {
+    "name": ".idata",
+    "va": 94208,
+    "vsize": 3654,
+    "rptr": 82432,
+    "rsize": 4096,
+    "flags": 3221225536,
+    "entropy": 5.002
+   },
+   {
+    "name": ".rsrc",
+    "va": 98304,
+    "vsize": 6720,
+    "rptr": 86528,
+    "rsize": 7168,
+    "flags": 1073741888,
+    "entropy": 3.785
+   },
+   {
+    "name": ".reloc",
+    "va": 106496,
+    "vsize": 5546,
+    "rptr": 93696,
+    "rsize": 5632,
+    "flags": 1107296320,
+    "entropy": 6.123
+   }
+  ],
+  "imports": [
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "LoadLibraryA",
+     "CreateMutexA",
+     "GetLastError",
+     "SetEnvironmentVariableA",
+     "GetFileAttributesA",
+     "GetModuleFileNameA",
+     "GetSystemTimeAsFileTime",
+     "SetLastError",
+     "Sleep",
+     "GetProcAddress",
+     "WaitForSingleObject",
+     "SetEvent",
+     "ResetEvent",
+     "CreateEventA",
+     "WaitForMultipleObjects",
+     "CloseHandle",
+     "GetEnvironmentVariableA",
+     "ReleaseMutex",
+     "SearchPathA",
+     "GetStartupInfoA",
+     "GetCommandLineA",
+     "GetModuleHandleA",
+     "HeapSize",
+     "GetLocaleInfoW",
+     "GetLocaleInfoA",
+     "ReadFile",
+     "SetEndOfFile",
+     "SetStdHandle",
+     "CreateFileA",
+     "LCMapStringW",
+     "LCMapStringA",
+     "IsBadCodePtr",
+     "IsBadWritePtr",
+     "IsBadReadPtr",
+     "SetUnhandledExceptionFilter",
+     "SetFilePointer",
+     "GetStringTypeW",
+     "GetStringTypeA",
+     "GetStdHandle",
+     "GetFileType",
+     "SetHandleCount",
+     "GetOEMCP",
+     "GetACP",
+     "GetCPInfo",
+     "WideCharToMultiByte",
+     "GetEnvironmentStringsW",
+     "FreeEnvironmentStringsW",
+     "GetEnvironmentStrings",
+     "MultiByteToWideChar",
+     "FreeEnvironmentStringsA",
+     "WriteFile",
+     "GetTickCount",
+     "FlushFileBuffers",
+     "CompareStringW",
+     "CompareStringA",
+     "CreateProcessA",
+     "ExitProcess",
+     "TerminateProcess",
+     "GetCurrentProcess",
+     "ResumeThread",
+     "CreateThread",
+     "TlsSetValue",
+     "ExitThread",
+     "GetCurrentThreadId",
+     "HeapFree",
+     "RtlUnwind",
+     "GetTimeZoneInformation",
+     "GetSystemTime",
+     "GetLocalTime",
+     "VirtualFree",
+     "VirtualAlloc",
+     "GetVersion",
+     "HeapReAlloc",
+     "HeapAlloc",
+     "InitializeCriticalSection",
+     "DeleteCriticalSection",
+     "EnterCriticalSection",
+     "LeaveCriticalSection",
+     "TlsAlloc",
+     "TlsGetValue",
+     "UnhandledExceptionFilter",
+     "HeapDestroy",
+     "HeapCreate"
+    ]
+   },
+   {
+    "dll": "USER32.dll",
+    "functions": [
+     "FillRect",
+     "MessageBoxA",
+     "CopyRect",
+     "ScreenToClient",
+     "FindWindowA",
+     "SendMessageA",
+     "EndDialog",
+     "GetDlgItem",
+     "SetWindowTextA",
+     "DialogBoxParamA",
+     "GetMessageA",
+     "DispatchMessageA",
+     "TranslateMessage",
+     "ShowWindow",
+     "DrawTextA",
+     "OffsetRect",
+     "ReleaseDC",
+     "SetRect",
+     "GetDC",
+     "MoveWindow",
+     "SetForegroundWindow",
+     "InvalidateRect",
+     "LoadIconA",
+     "LoadCursorA",
+     "RegisterClassExA",
+     "CreateDialogParamA",
+     "PostQuitMessage",
+     "GetWindowLongA",
+     "SetWindowLongA",
+     "DefWindowProcA",
+     "GetClientRect",
+     "GetWindowDC",
+     "GetSystemMetrics",
+     "GetWindowRect",
+     "GetWindowTextA",
+     "InflateRect",
+     "ExitWindowsEx"
+    ]
+   },
+   {
+    "dll": "GDI32.dll",
+    "functions": [
+     "SelectObject",
+     "GetStockObject",
+     "SetBkMode",
+     "LineTo",
+     "SetTextColor",
+     "DeleteObject",
+     "SetBkColor",
+     "CreateBrushIndirect",
+     "CreateFontA",
+     "CreatePen",
+     "MoveToEx"
+    ]
+   },
+   {
+    "dll": "ADVAPI32.dll",
+    "functions": [
+     "RegQueryValueExA",
+     "RegCloseKey",
+     "RegSetValueExA",
+     "RegOpenKeyExA",
+     "RegDeleteValueA",
+     "RegEnumValueA"
+    ]
+   },
+   {
+    "dll": "WINMM.dll",
+    "functions": [
+     "timeGetTime"
+    ]
+   }
+  ],
+  "exports": null,
+  "resources": [
+   "ICON x5",
+   "DIALOG x3",
+   "GROUP_ICON x3"
+  ],
+  "version": null,
+  "debug": null,
+  "rich": null,
+  "rtti_classes": [],
+  "packing": []
+ },
+ {
+  "path": "Game/Programs/patchw32.dll",
+  "size": 141824,
+  "sha256": "8b57b9e22b269230a19d81fad3330a666bfe1026e14419dfd99b995fcc99d109",
+  "format": "PE",
+  "category": "installed copy, third-party bundled (online service client / installer)",
+  "machine": "x86 (i386)",
+  "dll": true,
+  "timestamp": "1997-12-05 17:18:10 UTC",
+  "linker": "2.55",
+  "subsystem": "Windows GUI",
+  "image_base": "0x10000000",
+  "entry_rva": "0x133c2",
+  "entry_section": ".text",
+  "sections": [
+   {
+    "name": ".text",
+    "va": 4096,
+    "vsize": 109025,
+    "rptr": 1024,
+    "rsize": 109056,
+    "flags": 1610612768,
+    "entropy": 6.446
+   },
+   {
+    "name": ".bss",
+    "va": 114688,
+    "vsize": 11716,
+    "rptr": 0,
+    "rsize": 0,
+    "flags": 3221225600,
+    "entropy": 0.0
+   },
+   {
+    "name": ".rdata",
+    "va": 126976,
+    "vsize": 225,
+    "rptr": 110080,
+    "rsize": 512,
+    "flags": 1073741888,
+    "entropy": 2.923
+   },
+   {
+    "name": ".data",
+    "va": 131072,
+    "vsize": 17456,
+    "rptr": 110592,
+    "rsize": 17920,
+    "flags": 3221225536,
+    "entropy": 4.118
+   },
+   {
+    "name": ".idata",
+    "va": 151552,
+    "vsize": 2510,
+    "rptr": 128512,
+    "rsize": 2560,
+    "flags": 3221225536,
+    "entropy": 5.232
+   },
+   {
+    "name": ".edata",
+    "va": 155648,
+    "vsize": 289,
+    "rptr": 131072,
+    "rsize": 512,
+    "flags": 1073741888,
+    "entropy": 3.273
+   },
+   {
+    "name": ".rsrc",
+    "va": 159744,
+    "vsize": 728,
+    "rptr": 131584,
+    "rsize": 1024,
+    "flags": 1073741888,
+    "entropy": 2.552
+   },
+   {
+    "name": ".reloc",
+    "va": 163840,
+    "vsize": 8784,
+    "rptr": 132608,
+    "rsize": 9216,
+    "flags": 1107296320,
+    "entropy": 6.526
+   }
+  ],
+  "imports": [
+   {
+    "dll": "USER32.dll",
+    "functions": [
+     "wsprintfA",
+     "OemToCharA",
+     "PeekMessageA",
+     "TranslateMessage",
+     "DispatchMessageA",
+     "wvsprintfA"
+    ]
+   },
+   {
+    "dll": "ADVAPI32.dll",
+    "functions": [
+     "GetFileSecurityW",
+     "SetFileSecurityW"
+    ]
+   },
+   {
+    "dll": "KERNEL32.dll",
+    "functions": [
+     "SetFileApisToOEM",
+     "WideCharToMultiByte",
+     "CreateProcessA",
+     "MultiByteToWideChar",
+     "GetVersion",
+     "SetEnvironmentVariableA",
+     "CreateMutexA",
+     "CloseHandle",
+     "SetFileApisToANSI",
+     "ReleaseMutex",
+     "AreFileApisANSI",
+     "WaitForSingleObject",
+     "GetDiskFreeSpaceA",
+     "CreateFileMappingA",
+     "GetFileSize",
+     "CreateFileA",
+     "CreateFileW",
+     "GetSystemInfo",
+     "MapViewOfFile",
+     "UnmapViewOfFile",
+     "SetEndOfFile",
+     "SetFilePointer",
+     "GetVolumeInformationA",
+     "FindClose",
+     "FindNextFileW",
+     "FindFirstFileW",
+     "FindFirstFileA",
+     "FindNextFileA",
+     "FileTimeToDosDateTime",
+     "FileTimeToLocalFileTime",
+     "LocalFileTimeToFileTime",
+     "DosDateTimeToFileTime",
+     "SetFileAttributesA",
+     "SetFileAttributesW",
+     "SetFileTime",
+     "GetFileAttributesA",
+     "GetFileAttributesW",
+     "GetShortPathNameW",
+     "GetFullPathNameW",
+     "GetShortPathNameA",
+     "GetFullPathNameA",
+     "RaiseException",
+     "DeleteFileW",
+     "GetCPInfo",
+     "GetTimeZoneInformation",
+     "GetCurrentProcessId",
+     "GetModuleFileNameA",
+     "GetModuleHandleA",
+     "GetLocalTime",
+     "GetLastError",
+     "RemoveDirectoryW",
+     "RemoveDirectoryA",
+     "GetCurrentDirectoryA",
+     "SetCurrentDirectoryA",
+     "RtlUnwind",
+     "ExitProcess",
+     "GetEnvironmentStrings",
+     "GetCommandLineA",
+     "FileTimeToSystemTime",
+     "GetDriveTypeW",
+     "GetDriveTypeA",
+     "SetStdHandle",
+     "GetFileType",
+     "ReadFile",
+     "DeleteFileA",
+     "MoveFileW",
+     "MoveFileA",
+     "GetCurrentDirectoryW",
+     "GetLogicalDrives",
+     "SetEnvironmentVariableW",
+     "SetCurrentDirectoryW",
+     "CreateDirectoryW",
+     "CreateDirectoryA",
+     "WriteFile",
+     "VirtualFree",
+     "VirtualAlloc",
+     "GetProcAddress",
+     "FlushFileBuffers",
+     "GetStdHandle",
+     "GetStartupInfoA",
+     "GetACP",
+     "GetOEMCP"
+    ]
+   }
+  ],
+  "exports": {
+   "dll_name": "PATCHW32.dll",
+   "functions": [
+    {
+     "ordinal": 1,
+     "rva": "0x76f0",
+     "name": "RTPatchApply32@12"
+    },
+    {
+     "ordinal": 2,
+     "rva": "0x78c0",
+     "name": "RTPatchSetOpen@8"
+    },
+    {
+     "ordinal": 3,
+     "rva": "0x78f0",
+     "name": "RTPatchSetDirWalk@8"
+    },
+    {
+     "ordinal": 4,
+     "rva": "0x7920",
+     "name": "RTPatchSetCreate@8"
+    },
+    {
+     "ordinal": 5,
+     "rva": "0x7950",
+     "name": "RTPatchSetDelete@8"
+    },
+    {
+     "ordinal": 6,
+     "rva": "0x7980",
+     "name": "RTPatchSetRename@8"
+    },
+    {
+     "ordinal": 7,
+     "rva": "0x79b0",
+     "name": "RTPatchSetAttribSet@8"
+    },
+    {
+     "ordinal": 8,
+     "rva": "0x79e0",
+     "name": "RTPatchSetAttribGet@8"
+    }
+   ]
+  },
+  "resources": [
+   "VERSION x1"
+  ],
+  "version": {
+   "FileVersion(fixed)": "4.10.0.0",
+   "ProductVersion(fixed)": "4.10.0.0",
+   "CompanyName": "Pocket Soft, Inc.",
+   "FileDescription": ".RTPatch Executable",
+   "FileVersion": "4.10",
+   "InternalName": "2\t\u0001ProductName",
+   "LegalCopyright": "(C) Copyright Pocket Soft, Inc., 1997. All Rights Reserved.",
+   "ProductName": ".RTPatch",
+   "ProductVersion": "4.10"
+  },
+  "debug": null,
+  "rich": null,
+  "rtti_classes": [],
+  "packing": []
  }
 ]

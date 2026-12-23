@@ -48,7 +48,7 @@ export const KEY_GROUPS: readonly { title: string; keys: readonly [string, strin
       ['Esc / Space', 'Skip a scene'],
       ['R', 'Continue after death'],
       ['F7 / Shift+F7', 'Cycle Rynn / Arokh skins (also in Options)'],
-      ['1 / 2 / 3', 'Quality: Low / Med / High (also in Options)'],
+      ['0 / 1 / 2 / 3', 'Quality: Potato / Low / Med / High (also in Options)'],
       ['F3', 'Debug info'],
     ],
   },

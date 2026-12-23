@@ -7,7 +7,12 @@ replace). Read `reverse-engineering/PROJECT_STATE.md`, `reverse-engineering/hand
 
 State: retail `dragon.rfl` and `drakan.exe` are analysed (workspaces in `pipeline/tmp/reverse-engineering/retrokit/`);
 the MCP servers `retrokit-rfl` and `retrokit-exe` are in `.mcp.json` (if they are not connected, use
-`pipeline/tmp/re/mcp_probe.py` on the project Python, or ask the owner to approve them). The engine / game interface
+`pipeline/tools/re/mcp_call.py`, or ask the owner to approve them). The engine / game interface
 and the class table are mapped (`functions/modules.md`). Only after the owner's review: work through
-`handoff/NEXT_ACTIONS.md` from the first open item (2a, the ground / step response, as of 23 Dec 2026). Log every step as LOGGING_METHODS.txt says (full guide
+`handoff/NEXT_ACTIONS.md` from the top of its current list (the step response is answered, 23 Dec 2026). Log every step as LOGGING_METHODS.txt says (full guide
 section, then rebuild `REVERSE_ENGINEERING_LOG.txt`). No decompiled code in git; no mass decompilation dumps.
+
+If `pipeline/tmp/` is empty (new machine): rebuild the tools with the last section of `tooling/SETUP_REPORT.md`, then the
+analyses with `retrokit/analysis_status.md`. Do not change `Drakan/` or `Game/`; `Game/` is a damaged copy. To play the
+port: `python pipeline/drakan.py release`, then open `index.html` in the newest `pipeline/dist/drakan_remake_*` folder;
+key 0 = potato graphics.

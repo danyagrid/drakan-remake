@@ -663,6 +663,81 @@ Evidence words (the same in every project document)
   Written to: reverse-engineering/functions/world.md (new), functions/player.md (ground section),
   ghidra/function_catalog.csv (4 more rows, 35 in all), name proposals in the workspace (notes/names_world.csv).
 
+4.18 23 Dec, late afternoon: the research tools rebuilt on a second machine, all executables listed
+  Why: this copy of the project came from the public repository, which holds no git-ignored files. The Retrokit
+  launcher, the analyses and the helper scripts of 4.13-4.17 were gone.
+  What was done: Ghidra 12.2, Temurin JDK 25.0.5.1+2 and Retrokit 0.2.1 downloaded again from their official sources;
+  the three SHA-256 values equal the ones recorded in reverse-engineering/tooling/SETUP_REPORT.md. The launcher is now
+  a tracked file, pipeline/tools/re/rk.py, so it cannot get lost again; pipeline/tools/re/mcp_call.py asks the
+  Retrokit servers from the command line. Rebuild steps: SETUP_REPORT.md, last section.
+  Retail dragon.rfl and drakan.exe were unpacked from the disc image; both hashes equal the inventory. Both were
+  analysed again: 5,036 and 2,365 functions, the same counts as on the first machine. Two earlier starts had been
+  cut off when the app was interrupted; their incomplete folders were removed and the analyses started again.
+  After the runs no Ghidra, Retrokit or Java settings folder existed in the user folders.
+  The 2000 postmortem was read again from the owner's copy (14 pages, SHA-256
+  b32f2dc33bda3a4cec176f5aea6214056660800dc5cdcbca3296f6cb9eacee82): no technical point in
+  reverse-engineering/references/POSTMORTEM_ANALYSIS.md had to change.
+  Inventory: the installed copy in Game/ was added (20 modules; 66 in all, no old entry lost or changed).
+  A finding that looked like something else first: all 31 files of Game/System differ from the disc in nearly every
+  byte. First idea: InstallShield's file scrambling. Tested by undoing the scrambling: 0 of 31 match. The first bytes
+  were zero, and a check over the whole folder then showed 105 files that contain nothing but zero bytes, right size
+  (39 of them Windows thumbnail caches; also the whole Volcano level). So Game/ is a damaged copy, not a different
+  version [measured]. Nothing there was changed; the research and the exporter read the disc image.
+
+4.19 23 Dec, evening: what the original collides with (stage 2, part 5)
+  Question left by 4.17: Rynn climbs model stairs with steps of 0.26-0.53 m on a foot sphere of 0.16 m radius. Where
+  is the step rule? The next place to look was the engine's narrow phase, drakan.exe 0x00402230 (4,938 bytes).
+  Read in full. It walks two trees of bounds, one per object, and knows two tests only: sphere against sphere, and
+  sphere against a box at any angle (0x00401b70). Boxes are never tested against boxes. It has no polygon test, no
+  surface direction and no step height [binary, CONFIRMED]. A contact says which sphere touches which box.
+  Then the source of those trees. The function that reserves them (0x00423ad0) makes 16-byte spheres or 60-byte boxes,
+  chosen by one type value. In the model archives (.mod) the record 0x0207 had never been read by the exporter; it
+  exists for exactly the 3,122 models that have no skeleton, and its smallest size, 66 bytes, is one sphere, one box and
+  a count. First reading: boxes of 48 bytes in a row. It left unexplained data after them in every box model, and for a
+  one-box model that data was the numbers 0 to 17, the model has 18 polygons. Second reading: each box is followed by
+  its own list of polygon numbers. With it all 3,122 records are read to the last byte and every polygon number is
+  valid [measured]: 1,227 sphere trees, 1,718 box trees, 177 with outer bounds only.
+  What it means: the original does not collide with the drawn mesh. A model is either a few spheres, or boxes that know
+  which polygons lie in them. Example: the model "Stairs" of Ruined Village is one sphere of 2.5 m, while "Arch Hall
+  Stair 01", the "Platform Stair" pieces and "Temple Stairs" are box trees that list all their polygons.
+  Tool: python pipeline/tools/re/model_bounds.py --game-dir pipeline/tmp/game [--find stair]
+  Written to: pipeline/FORMAT_NOTES.md section 5, reverse-engineering/functions/world.md.
+
+4.20 23 Dec, night: how Rynn gets onto a model step (stage 2, part 6; answers the open question of 4.12, 4.16, 4.17)
+  Method: her position is written through one pointer (her C++ object +0x58, then +8, +0xc, +0x10). A small
+  disassembly script listed every function in 0x10058000-0x1007d000 of retail dragon.rfl that writes it. 0x10070cd0
+  stood out: it calls the contact routine 0x10064530 (4.17) and writes the position eleven times.
+  A wrong turn: 0x10017990 uses the same three offsets as her contact lists and box edges, so it looked like the
+  response. It is a large switch that builds objects of many classes; equal offsets in different classes. Dropped.
+  What the code does [binary, CONFIRMED unless marked]: while she is on the ground, 0x10070cd0 sets her height once per
+  frame. If she has a "support" (object at Rynn +0x10c), the height comes from a stored triangle of the model under
+  her (0x1000a9b0); if not, from the terrain layer. The support is set in her contact response 0x100657f0, which reads
+  the class field "Foot Sphere" (field 26, value 15) and calls the polygon test 0x100046e0. There a polygon counts when
+  the sphere's centre is within one radius of its plane, but the foot sphere reaches radius + 155 world units
+  (0.30 m) on a walkable polygon. Walkable means a surface normal y above 0.7 (0x100089c0).
+  Meaning: there is no step-up movement and no step animation. A tread within reach of the foot sphere becomes her
+  ground and she is set onto it. Calculated limit: 0.16 m + 0.30 m above the sphere's centre, about 0.62 m above its
+  lowest point (LIKELY); above the ground it is 0.495 m, see 4.21.
+  Not done: comparing this with the running original (its programs are not run in this project).
+  Correction to 4.17: the function catalogue of this copy held 31 rows, not the 35 stated there; the missing terrain and
+  contact functions were added again. It now has 49 rows.
+  Tool fault: a helper script named dis.py hid Python's own module of that name and broke capstone. Renamed.
+  Written to: reverse-engineering/functions/player.md, functions/world.md, ghidra/function_catalog.csv, name proposals
+  notes/names_collision.csv in both workspaces.
+
+4.21 23 Dec, night: the step limit in the port
+  4.20 left a number that could not be used directly: 0.62 m above the sphere's lowest point, not above the ground.
+  Read from Rynn's model (pipeline/tmp/re/rynn_step.py): sphere 15 hangs on the root joint, so it does not rise with
+  her feet, and its centre is 40 units above her lowest point. She is set 23.6 units lower than the ground height, so
+  the centre is 16.5 units above the ground. Limit: 16.5 + 82 + 155 = 253.5 units = 0.495 m [calculated, LIKELY].
+  Measured first, then changed: our engine had 0.52 m but really climbed up to 0.55 m, depending on where she started.
+  First guess at the cause (the push-out of the same frame) was wrong, the test still failed. A frame-by-frame trace
+  showed it: touching a riser lifts her 0.015 m for one frame and the next frame counted the limit from there. Now the
+  limit counts from the ground under her (engine/src/world/CollisionWorld.ts), and the value is 0.495 m
+  (engine/src/modes/onfoot/rynnBody.ts).
+  Correction: the "0.26-0.53 m" steps of 4.12 and 4.19 were our engine's lifts, two treads at once. The stair models
+  themselves rise 0.26-0.35 m (pipeline/tmp/re/rises.py).
+
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------
 Each line: when, the mistake or question that taught it, the rule kept (TESTING_GUIDE.txt numbers where they exist).
@@ -697,6 +772,11 @@ Each line: when, the mistake or question that taught it, the rule kept (TESTING_
 - 23 Dec: "slot = field + 5" had been a guess -> a field's slot is its position in the raw class record; a filtered
   list (classes.json) is never used to count slots.
 
+- 23 Dec: files that differ in every byte looked like scrambling -> look at the bytes before building a theory (they
+  were all zero: a damaged copy).
+- 23 Dec: a record read "almost" to the end -> data left over means the reading is wrong; accept a format only when
+  every record of every file is used to the last byte (.mod 0x0207, 4.19).
+- 23 Dec: launcher and helpers were lost with the ignored folder -> a tool that others need is a tracked file.
 
 6. HOW TO CONTINUE THE SAME WAY (OPEN QUESTIONS AND HOW TO ATTACK THEM)
 ------------------------------------------------------------------------
@@ -712,7 +792,8 @@ Each line: when, the mistake or question that taught it, the rule kept (TESTING_
 - Music zones' "Initial State" (all 0 in Level 1): 0 = enabled, as OpenDrakan documents for detectors (23 Dec).
 - Music zones' fade times (Music 1 / 2 Fade In / Out): which song fades, and when. The class code imports nothing
   and the field names have no xrefs; lead: the slot reads of the Music Detector class (slot = raw field position).
-- Stairs: how the original lifts Rynn over steps higher than her 0.16 m foot sphere (Level 1 steps 0.26-0.53 m).
+- Stairs: ANSWERED in 4.20 and 4.21 (limit 0.495 m above the ground; in the port). Kept for the leads:
+  how the original lifts Rynn over steps higher than her 0.16 m foot sphere (Level 1 steps 0.26-0.53 m).
   Leads: the reads of "Foot Sphere" (slot 26; reads at 0x100397a2, 0x1006b973-0x1006ba73, 0x1007c3a4, each still to
   be tied to its class), and the engine's sphere-against-world code they call.
 - Footstep timing and placement: what starts a step sound (no sound data in the animation records); drakan-rust's

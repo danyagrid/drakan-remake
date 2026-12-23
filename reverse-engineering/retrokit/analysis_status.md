@@ -1,5 +1,15 @@
 # Retrokit analysis status
 
+**Current (23 Dec 2026, second machine):** both retail analyses made again from `pipeline/tmp/re-bin/retail/` with
+`pipeline/tools/re/rk.py`: `drakan.exe` 2,365 functions, `dragon.rfl` 5,036 functions (1,293 named), 689 strings, 29,691
+pointers: the same counts as before. Name proposals so far in this workspace: `notes/names_collision.csv` only (the older
+proposal files were lost with the first machine's `pipeline/tmp/`; the names are in `ghidra/function_catalog.csv`).
+Command, from the project root (each takes several minutes):
+`pipeline/tmp/tools/rkenv/Scripts/python.exe pipeline/tools/re/rk.py analyze pipeline/tmp/re-bin/retail/dragon.rfl -o pipeline/tmp/reverse-engineering/retrokit/dragon_rfl_retail_analysis`
+A workspace is complete when it contains `retrokit.json`; delete an unfinished one and start again.
+
+## First machine
+
 Done (23 Dec 2026), under the git-ignored `pipeline/tmp/reverse-engineering/retrokit/`:
 - `dragon_rfl_retail_analysis`: 5,036 functions (1,293 named), 9.5 MB decompiled C, 689 strings, 29,691 pointers; about 6 min.
 - `drakan_exe_retail_analysis`: 2,365 functions (303 named), 3.3 MB decompiled C, 617 strings; no relocations in the

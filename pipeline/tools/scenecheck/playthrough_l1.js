@@ -89,7 +89,7 @@
     const sceneDone = async (ms = 240000) => {
       await sleep(400);
       if (opts.fastScenes) { while (c.isPlaying()) { c.skip(); await sleep(300); } }
-      return waitFor(() => !c.isPlaying(), ms, 300);
+      return waitFor(() => { if (opts.fastScenes && c.isPlaying()) c.skip(); return !c.isPlaying() && e.sceneDepth === 0; }, ms, 300);
     };
     const prompt = () => IS.getPromptState();
     // done(): the interaction's effect; the press is retried (closer, other sides) until it holds.
@@ -172,7 +172,7 @@
       while (performance.now() - t0 < 300000) {
         if (c.isPlaying() && c.activeTrack && !played.includes(c.activeTrack.id)) played.push(c.activeTrack.id);
         if (opts.fastScenes && c.isPlaying()) c.skip();
-        if (!c.isPlaying() && played.length && performance.now() - t0 > 3000) { await sleep(1500); if (!c.isPlaying()) break; }
+        if (!c.isPlaying() && played.length && performance.now() - t0 > 3000) { await sleep(1500); if (!c.isPlaying() && e.sceneDepth === 0) break; } // sceneDepth: between scenes the next one still loads
         await sleep(250);
       }
       return { ok: played.length >= 3, info: 'played ' + played.join(' > ') + (opts.fastScenes ? ' (skipped through)' : '') };

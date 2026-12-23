@@ -109,3 +109,24 @@ to `pipeline/tmp/tools/python/python315._pth`: `..\..\pylib` and `..\..\download
   `pipeline/tmp/temp` were created. Rechecked after the Ghidra analyses (see below).
 - **`retrokit info`**: `drakan.exe` and `dragon.rfl` are PE i386, VC++ 6.0 by the Rich header; libraries found in the
   engine: DirectX and **zlib 1.0.2**.
+
+## Second machine and tracked launcher (23 Dec 2026, later)
+The first launcher, its guard and the small helper scripts lived only in git-ignored `pipeline/tmp/`, so a fresh copy
+of the repository had none of them. Replaced by tracked scripts:
+- `pipeline/tools/re/rk.py`: starts Retrokit with home, AppData, temp, Java and Ghidra settings inside `pipeline/tmp/`;
+  refuses `install-loader`, and `analyze` without `-o` inside `pipeline/tmp/`.
+- `pipeline/tools/re/mcp_call.py`: asks a Retrokit MCP server from the command line (replaces `mcp_probe.py`).
+- `pipeline/tools/re/model_bounds.py`: decodes the collision bounds in the model archives.
+
+Rebuild from nothing (all into `pipeline/tmp/`; checksums in the tables above):
+1. Ghidra 12.2 -> `tools/ghidra/ghidra_12.2_PUBLIC/`; Temurin JDK 25.0.5.1+2 -> `tools/jdk25/jdk-25.0.5.1+2/`; Retrokit
+   0.2.1 source -> `downloads/retrokit-src/retrokit-0.2.1/`. All three matched the recorded SHA-256 again.
+2. `python -m venv pipeline/tmp/tools/rkenv`, capstone 5.0.9 into it, and a `retrokit-src.pth` file in its
+   `site-packages` with the path of the Retrokit source folder. (System Python 3.14.11 here; the first machine used
+   a portable 3.15.3. Both work.)
+3. `pipeline/tmp/tools/rkenv/Scripts/python.exe pipeline/tools/re/rk.py doctor`. The LE/LX loader and Watcom lines fail:
+   DOS only, not needed.
+4. Retail files: `python pipeline/exporter/cab_extract.py --mdx Drakan/DRAKAN.mdx --work-dir pipeline/tmp/game`. The two
+   analysed binaries were also copied to `pipeline/tmp/re-bin/retail/`; both match `inventory/hashes.sha256`.
+5. Analyses: see `retrokit/analysis_status.md`.
+Machine: a virtual machine with 16 logical CPUs, 17 GB RAM and no graphics card.

@@ -207,7 +207,7 @@ export interface CutsceneData {
   keyframes: CutsceneKeyframe[];
 }
 
-export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra';
+export type QualityPreset = 'potato' | 'low' | 'medium' | 'high' | 'ultra';
 
 export type AssetSourceMode = 'REAL EXPORT' | 'MOCK MODE';
 

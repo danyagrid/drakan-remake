@@ -329,7 +329,7 @@ export class EnemyManager {
   }
 
   setQualityPreset(preset: QualityPreset): void {
-    if (preset === 'low') {
+    if (preset === 'low' || preset === 'potato') {
       this.sleepDistSq = 28 * 28;
       this.cullDistSq = 42 * 42;
     } else if (preset === 'medium') {

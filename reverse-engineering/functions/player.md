@@ -66,16 +66,50 @@ Raw output (decompiled slices) stays in `pipeline/tmp/re/` and is not tracked.
   solid with a static object (+0x78 == 0) at +0xab6, solid with a moving object at +0xaaa. Every solid contact
   gets hit event slot +8 `(record, her, other, 0, 0, 1, 0)`. Touch contacts with class 9 or 10 objects, or with
   two given class handlers, go to 0x100705d0 and then to a pick-up / use list at +0xa9e.
-- No step height appears in this routine (CONFIRMED by reading it): the model step limit is not found yet. The
-  port keeps MAX_STEP_HEIGHT 0.52 m as an estimate (engine/src/modes/onfoot/OnFootMode.ts).
+- No step height appears in this routine (CONFIRMED by reading it); it is in the polygon test, next section. The
+  port's MAX_STEP_HEIGHT is 0.495 m since 23 Dec (engine/src/modes/onfoot/rynnBody.ts), from that test.
+
+## How she gets onto model steps (stage 2, part 6, 23 Dec 2026)
+World units: 2048 per LU, 512 per metre. Order of events, all in retail `dragon.rfl`:
+1. The hit event reaches her handler 0x10068470 -> 0x10065450, which sorts out object classes (ladder, pushable ...)
+   -> 0x100657f0, her response to one contact. CONFIRMED (call chain).
+2. 0x100657f0 reads class field 26 "Foot Sphere" (index 0x1a pushed at 0x10065ef2) and hands it with the contact list
+   to the polygon test 0x100046e0. CONFIRMED.
+3. 0x100046e0 goes through the polygons near the touching spheres. A polygon counts when the sphere's centre is at most
+   one radius away from its plane. For the foot sphere on a walkable polygon the reach is **radius + 155 wu (0.30 m)**
+   (0x10006468-0x100064b4). A second sphere (number 4, set by the caller) gets 100 wu more. CONFIRMED in the
+   disassembly.
+4. Walkable (0x100089c0): surface normal y above 0.7 (about 45 degrees). Between 0.4 and 0.7 a further check with a
+   400 wu limit decides. CONFIRMED for the numbers; the further check is not read in full.
+5. If a walkable polygon is found, 0x10009a80 stores it as her support: object at Rynn +0x10c with a counted reference to
+   the model (+0xc) and the triangle's corners and normal (+0x58, +0x64, +0x70, +0x7c). CONFIRMED.
+6. After the contacts, 0x10070cd0 sets her height once per frame while flag +0x64 bit 0x40 (on the ground) is set:
+   from the support triangle (0x1000a9b0) if there is one, else from the terrain layer (0x1002ab60) less 23.6 wu.
+   CONFIRMED. This also answers where the ground height is written back.
+- So there is no "step up" move: a tread the foot sphere can reach becomes the ground, and she is put on it.
+- Resulting limit (LIKELY, calculated): foot sphere radius 0.16 m (82 wu) + 155 wu = 0.46 m above the sphere's centre, or
+  about 0.62 m above its lowest point. That point lies under the floor: standing, the sphere's centre is only 16.5 wu
+  above the ground (her model's lowest point, less the 23.6 wu of step 6; the sphere is on the root joint, so it does
+  not rise with her feet). So the highest step she gets onto is 16.5 + 82 + 155 = 253.5 wu = **0.495 m above the
+  ground**. Not checked against the running original.
+- The game's stair models rise 0.26-0.35 m per step (the tavern stairs 0.26-0.27 m). The "0.26-0.53 m" of older notes
+  was measured on our engine's lifts, which sometimes took two treads at once.
+- Steep polygons (normal y 0.7 or less) push her out; the push is made horizontal while she is on the ground.
+- She leaves a support when her feet are more than 110 wu (0.21 m) above the ground: state 6 (air). CONFIRMED.
+- A support is dropped, and polygons are treated as walls, in more cases (jumping, sliding, moving platforms); those
+  branches of 0x100657f0 are only partly read.
 
 ## Port test (23 Dec 2026)
 - `npm --prefix engine run test:collision` runs `engine/scripts/collision_course.ts`: original box / ramp test
   geometry through the real CollisionWorld at 60 Hz, 30 Hz and uneven frame times. 61 of 61 pass: steps 0.1 to
   0.5 m climbed; 0.6, 0.8 and 1.2 m blocked; stairs, running and walking; 0.15 m ledge followed with no air time;
   0.5 m and 3 m drops land once; 20 deg slope walked; 70 deg not; low bar and low headroom block; surfaces read.
+- That script was not in the downloaded project, so it was written again on 23 Dec with 38 cases (no surface names, no
+  platforms, no 0.5 m drop): 38 of 38 pass with the 0.495 m limit. It tests the game's fixed 1/60 s step from eight
+  starting distances; other step lengths never occur in the game and are printed as notes only.
+- Known difference: on terrain layers the original accepts higher steps (section above); the port uses 0.495 m for both.
 
 ## Open
-- The model (polygon) collision response that lifts her over model steps (the exe narrow phase 0x00402230 and
-  what her code does with the solid lists), and where 0x1005b310 writes the ground height back to her position.
+- The rest of 0x100046e0 (11,458 bytes, mostly polygon clipping) and 0x100657f0 (jumps, slides, moving platforms).
+- The caller of 0x10058a10 / 0x10054bd0, another walker class that uses the same support object with -95 wu.
 - The structure behind engine object +0x74 / +0x3c (LIKELY the feet offset).

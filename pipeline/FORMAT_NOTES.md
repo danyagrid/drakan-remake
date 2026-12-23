@@ -88,6 +88,13 @@ Puzzles found, by object index [M]:
 ## 5. Models and handedness (`.mod`)
 
 - 0x0203 vertices: `u16 count`, `f32[3]` in LU. 0x0204 polygons: `u16 count`, then `u16 flags, n, texture` + n x (`u16 vertex, f32 u, f32 v`). 0x0206: texture references.
+- **0x0207 collision bounds** of every model without a skeleton (3,122 of 3,122 in the retail game read to the last byte,
+  23 Dec 2026) [M]: `f32[4]` bounding sphere; `f32[12]` outer box (one corner, then three edge vectors); `u16 n`; when
+  n > 0: `u16 type`, n x (`u16 first child, u16 next sibling`, 0 = none, root 0), then n bounds. Type 0 (1,227 models):
+  sphere `f32[4]`. Type 1 (1,718): box `f32[12]` like the outer one, `u16 k`, k x `u16` polygon number of 0x0204.
+  n = 0 (177): outer bounds only. 295 box models list only part of their polygons, some none. The engine tests these trees
+  (`reverse-engineering/functions/world.md`). Not exported: the port collides with the drawn mesh. Models with a
+  skeleton have none and use 0x0208. Check: `python pipeline/tools/re/model_bounds.py --game-dir pipeline/tmp/game`.
 - glTF position = `(4x, 4y, 4z)`, no axis swap and no mirroring. Yaw = `rot_y - 90` degrees about +Y.
 - **Winding:** stored faces are clockwise, so reverse them. Signed volume: Barrel -0.317 m3 as stored, +0.317 exported; Crate -0.496 -> +0.496 [M].
 - **Handedness:** named joints on Rynn, Orc, Scavenger and Spider put the right side at +X while the face points to -Z, which is right-handed and matches glTF [M].

@@ -69,14 +69,30 @@ statement now backed by code (CONFIRMED for the query side; the renderer side is
   +8 0x00403ff0 sends hit event 0x10 (0x34-byte record); +0xc 0x00404430 is +8 with an extra 0.
 - 0x00403b00 (per cell, from +4) walks the cell's object chain; a class-pair byte table at service+0x4d0 decides
   per pair: bit 1 = solid test, bit 2 = flag passed on, bit 4 = also test inactive objects, bit 8 = touch only.
-  Objects with flag 0x400000 are skipped. A solid pair goes to 0x00402230 (narrow phase: both objects' collision
-  data at +0x74, transformed by their matrices; 4,938 bytes, not read in full), which appends contact points
-  (0x18 bytes each) to a contact record (0x24 bytes: flags, two point arrays, the other object at +0x20).
+  Objects with flag 0x400000 are skipped. A solid pair goes to 0x00402230 (narrow phase, next section), which appends
+  contact points (0x18 bytes each) to a contact record (0x24 bytes: flags, two point arrays, other object at +0x20).
   Record flag bit 1 = solid contact, bit 2 = touch. The call returns true when the list is not empty.
 - 57 DLL call sites use these slots. Rynn's is 0x10064530 (see functions/player.md).
+
+## Narrow phase 0x00402230, read in full (drakan.exe, 23 Dec 2026)
+- It walks two bound trees against each other. CONFIRMED: the only tests are sphere against sphere (centre distance
+  at most the sum of the radii) and sphere against oriented box (0x00401b70). Two box objects are never tested against
+  each other. There is no polygon test, no surface normal and no step height in it.
+- The model (object +0x74) holds the tree: short +0x8c = type (0 spheres, 1 boxes), short +0x8e = number of bounds,
+  +0x90 = pairs (first child, next sibling), +0x94 = spheres (16 bytes), +0x98 = boxes (0x3c bytes: corner, three edge
+  vectors, three more words). With no list it uses the outer sphere (+0x28) or outer box (+0x38). Allocated in
+  0x00423ad0. CONFIRMED, and it is `.mod` record 0x0207 field for field (`pipeline/FORMAT_NOTES.md` section 5).
+- Objects with a skeleton always count as sphere trees; their sphere centres follow the animated points. A sphere is
+  skipped while its joint is switched off. CONFIRMED in code.
+- A contact entry (0x18 bytes) = own bound number, other bound number, sphere centre (3 floats), radius; at most 20 per
+  side. So a contact says WHICH sphere touches WHICH box, not where the surface is. CONFIRMED.
+- The segment query's object test 0x004049e0 walks the same trees (0x00405260 box, 0x00405140 sphere) and returns true
+  at the first leaf hit. CONFIRMED for the parts read (the first 250 of 289 lines).
+- In the file each box carries the numbers of the polygons it covers, so polygon-exact collision is possible after a
+  box contact. The game library does so for Rynn (0x100046e0, see
+  `functions/player.md`). CONFIRMED that it tests polygons; that it takes them from these lists is LIKELY.
 
 ## Open
 - 0x10002c60 and 0x10002010; where the layer records are filled from the `.lvl` record 0x0001 (loader not located).
 - The +0x3c table (0x28-byte entries) and why vertices keep a byte index into it.
-- The narrow phase 0x00402230 in full (sphere vs polygon or polygon vs polygon), and the response that pushes an
-  object out of a model or lifts it onto a model step (LIKELY in each object's own code, after slot +4).
+- (answered for Rynn) The response after slot +4, which puts her on a model step: `functions/player.md`.

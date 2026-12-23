@@ -311,7 +311,12 @@ export class CollisionWorld {
         this._downRay.direction.set(0, -1, 0);
         const probeDist = actualLift + 0.12;
         const minValidY = feetPos.y + 0.015;
-        const maxValidY = feetPos.y + actualLift + 0.03;
+        // The limit counts from the ground under her, not from her feet: touching the riser lifts them up to 0.015 m
+        // for a frame, which let her climb more than the limit, depending on where she started.
+        this._downRay.origin.set(feetPos.x, feetPos.y + 0.15, feetPos.z);
+        this.raycastInternal(this._downRay, 0.3, this._downHit);
+        const groundY = this._downHit.hit ? Math.min(feetPos.y, this._downHit.point.y) : feetPos.y;
+        const maxValidY = Math.min(feetPos.y + actualLift + 0.03, groundY + maxStepHeight + 0.003);
 
         for (let p = 0; p < 3; p += 1) {
           const offset = p === 0 ? 0 : p === 1 ? radius * 0.5 : radius * 0.9;

@@ -7,5 +7,7 @@
  ["/(miniupnpc|natpmp)\\.dll$", "community addition (third-party library, AiO 2.170)"],
  ["/(d3dim|dinput)\\.dll$", "community wrapper DLL (AiO 2.170)"],
  ["/DrakanServer\\.exe$", "community addition (AiO 2.170)"],
+ ["^Game/(System|Programs)/", "installed copy, third-party bundled (online service client / installer)"],
+ ["^Game/", "installed copy, community-patched (AiO 2.170)"],
  ["^Drakan/Drakan_AiO_Patch_Final2\\.170/", "community-patched game binary (AiO 2.170, based on 1.445)"]
 ]

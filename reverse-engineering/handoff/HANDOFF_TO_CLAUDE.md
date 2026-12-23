@@ -1,5 +1,11 @@
 # Handoff to Claude
 
+**Current state is at the top of `PROJECT_STATE.md`; next steps at the top of `NEXT_ACTIONS.md`.** Differences to the text
+below: start tools with `pipeline/tools/re/rk.py`, ask the servers with `pipeline/tools/re/mcp_call.py` (interpreter
+`pipeline/tmp/tools/rkenv/Scripts/python.exe`); the `run_retrokit.cmd`, portable Python and `pipeline/tmp/re/` helpers named
+below are gone. The stair question is answered (`functions/player.md`). If `pipeline/tmp/` is missing, follow the
+last section of `tooling/SETUP_REPORT.md`.
+
 Read first: `pipeline/SAFEGUARDS.md`, `CLAUDE.md`, then `reverse-engineering/PROJECT_STATE.md`.
 
 - Mission: recover the original architecture from `pipeline/tmp/game/drakan.exe` and `dragon.rfl` (retail, Aug 1999)

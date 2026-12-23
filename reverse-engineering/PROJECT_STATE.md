@@ -1,4 +1,17 @@
-# Project state (23 Dec 2026, stage 2 in progress)
+# Project state (23 Dec 2026, stage 2, part 6 done)
+
+**Start here.** Newest results first; older sections below stay valid unless this part says otherwise.
+- Parts 3-4 (terrain layers, collision service): `functions/world.md`, `functions/player.md`, guide 4.17.
+- Part 5: the engine collides spheres with spheres and with boxes only (drakan.exe 0x00402230, read in full). The bounds
+  come from `.mod` record 0x0207, now decoded for all 3,122 models (`pipeline/FORMAT_NOTES.md` section 5; guide 4.19).
+- Part 6: **model steps answered.** Rynn's foot sphere reaches its radius + 155 wu (0.30 m) to a walkable polygon, which
+  becomes her support; her height is then taken from that triangle (`functions/player.md`; guide 4.20).
+- Tools were rebuilt on a second machine; the launcher is now `pipeline/tools/re/rk.py` (`tooling/SETUP_REPORT.md`, last
+  section). `run_retrokit.cmd`, `rk_guard.py`, `mcp_probe.py` and other `pipeline/tmp/re/` helpers named in older text no
+  longer exist.
+- Inventory: 66 modules (the installed copy `Game/` added). `Game/` is damaged: 105 files are all zero bytes.
+- The port was changed only for graphics speed (potato preset), not for these findings
+  (`pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md`, last section).
 
 ## Done
 - Postmortem read in full (local PDF in `drakan-refs/`): `references/POSTMORTEM_ANALYSIS.md`.
@@ -58,6 +71,6 @@
 None yet.
 
 ## Unknown
-- Where the ground / step response runs and what step height it allows; message 0x20; what
+- (answered in part 6: the step response) Message 0x20; what
   slot 0's result (0x1017aec0) is; the field type codes above 16 (flags such as 0x1000 = list).
 - Everything else beyond the earlier capstone findings in `pipeline/ORIGINAL_ENGINE_NOTES.md` (to re-check in Ghidra).

@@ -1,5 +1,17 @@
 # Next actions (in order)
 
+**Current list (23 Dec 2026, after stage 2 part 6). Owner, 23 Dec: go ahead without asking.**
+A. (done, 23 Dec night) Port's step limit set to the original's 0.495 m above the ground (guide 4.21).
+B. The two stair-like models with sphere bounds only ("Stairs" in Ruined Village and Alwarren): are they placed, and can
+   the original's Rynn walk on them? Data check, no binary work.
+C. Rest of 0x100657f0: slides, jumps, moving platforms (support object +0x10c).
+D. Second animation pass 0x00417a20 and what starts step sounds.
+E. Message 0x20; layer picker 0x10002c60; layer loader.
+F. Then the priority table below (rows 5, 11, 13-18). Rows 1-4, 8 and 9 are answered; row 12 is answered for Rynn.
+Items 2a and 2b below are done.
+
+## Earlier plan (history)
+
 Steps 1-4 of the first plan are done (23 Dec 2026): tools approved and verified, both retail binaries analysed,
 `.mcp.json` written and tested. Owner review done; stage 2 under way (commit c92014f).
 

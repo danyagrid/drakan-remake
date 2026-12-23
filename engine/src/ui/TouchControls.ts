@@ -128,7 +128,7 @@ export class TouchControls {
     tap('Goals', () => this.sendHotkey('KeyJ'));
     tap('Sound', () => this.sendHotkey('KeyM'));
     tap('Quality', () => {
-      this.quality = (this.quality % 3) + 1;
+      this.quality = (this.quality + 1) % 4;
       this.sendHotkey(`Digit${this.quality}`);
     });
     tap('FPS', () => this.sendHotkey('F3'));

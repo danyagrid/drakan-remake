@@ -399,12 +399,12 @@ export class MainMenu {
   /** Optional getter for current graphics quality (defaults to QualityManager's active preset). */
   getQuality: (() => QualityPreset) | null = null;
 
-  private applyQualityChoice(preset: 'low' | 'medium' | 'high'): void {
+  private applyQualityChoice(preset: 'potato' | 'low' | 'medium' | 'high'): void {
     if (this.onQuality) {
       this.onQuality(preset);
       return;
     }
-    const code = preset === 'low' ? 'Digit1' : preset === 'medium' ? 'Digit2' : 'Digit3';
+    const code = preset === 'potato' ? 'Digit0' : preset === 'low' ? 'Digit1' : preset === 'medium' ? 'Digit2' : 'Digit3';
     this.forwardingQualityKey = true;
     try {
       window.dispatchEvent(new KeyboardEvent('keydown', { code }));
@@ -431,14 +431,15 @@ export class MainMenu {
     const list = this.list('Options');
     list.classList.add('options-panel');
 
-    // Graphics quality selector (Low / Med / High).
-    this.optionsSectionHeader(list, 'Graphics Quality', 'Keys 1 / 2 / 3');
+    // Graphics quality selector (Potato / Low / Med / High).
+    this.optionsSectionHeader(list, 'Graphics Quality', 'Keys 0 / 1 / 2 / 3');
     const qualityGroup = document.createElement('div');
     qualityGroup.className = 'options-quality-group';
     qualityGroup.setAttribute('role', 'group');
     qualityGroup.setAttribute('aria-label', 'Graphics Quality');
     const currentQuality = this.getQuality ? this.getQuality() : getCurrentQualityPreset();
-    const qualityOptions: ReadonlyArray<readonly ['low' | 'medium' | 'high', string, string]> = [
+    const qualityOptions: ReadonlyArray<readonly ['potato' | 'low' | 'medium' | 'high', string, string]> = [
+      ['potato', 'Potato', 'No graphics card'],
       ['low', 'Low', '60 FPS · No shadows'],
       ['medium', 'Med', 'Balanced shadows'],
       ['high', 'High', '2K soft shadows'],

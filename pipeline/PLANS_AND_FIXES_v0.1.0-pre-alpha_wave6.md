@@ -684,7 +684,7 @@ Older history: `git log` and `git show 4cc9fc9:pipeline/PLANS_AND_FIXES.md`.
 ## Wave 4A and 3.5 (Gemini)
 - Loading screen with progress (dragon.rrc has only a generic banner).
 - Fall damage read from `balance.json` (12.4 / 19 m/s), none in water. Rynn's death clip, then the death screen.
-- Stairs: step height 0.52 m, lifted capsule sweep, tread probe.
+- Stairs: step height 0.52 m (0.495 m since 23 Dec, see the last section), lifted capsule sweep, tread probe.
 - Chain Mail and Wartok Plate use the exact `armorValue` % (plate 40 %).
 
 ## Step 2A
@@ -803,3 +803,47 @@ No-cheat walking run (23 Dec, frozen build a211411 + w27, &bgtick): stopped afte
   values against the class data) before calling anything a game fault.
 - The route search runs on the game thread at about 100 nodes/s (30,000-node tries take minutes): needs a faster
   search before the walking run is practical.
+
+## Potato graphics, torch stutter, first full Level 1 script run (23 Dec 2026)
+
+Asked by the owner: better performance and "potato" graphics for testing. Files changed: `engine/src/render/`
+(`QualityManager.ts`, `RendererManager.ts`, new `CheapMaterials.ts`), `engine/src/core/` (`Engine.ts`, `types.ts`),
+`engine/src/gameplay/EnemyAI.ts`, `engine/src/ui/` (`KeyLegend.ts`, `TouchControls.ts`, `MainMenu.ts`, `dragon.css`).
+The owner allowed the changes in Gemini's folders for this task.
+
+Test machine: virtual machine WITHOUT a graphics card (browser renderer "Microsoft Basic Render Driver", all drawing on
+the CPU), 1280 x 720. Numbers from it do not predict a PC with a graphics card.
+- **Fixed: freeze when a torch switches on or off.** Cause (measured): torches switched `light.visible`; three.js builds
+  every lit material's shader again when the number of visible lights changes. Now a fixed pool of point lights follows
+  the nearest burning torches and unused ones have intensity 0. Medium, first frame after a torch goes out:
+  2,143 ms before (small window), 68-84 ms now at 1280 x 720, where a normal frame is 71 ms; 25 shaders before and after.
+- **New preset "potato"**: key 0, Options > Graphics quality, or `?quality=potato` in the address. Half resolution, no
+  shadows, 2 torch lights, no edge smoothing, simple (Lambert) lighting, view distance 60 m, tighter culling. Drawing
+  one frame: 7.1 ms, against 68.3 ms for Medium before the change. In the release: 64 fps (Medium 12 fps), same spot.
+- Chosen automatically when the browser draws without a graphics card and nothing was chosen before. The last choice is
+  remembered (localStorage `drakan_quality`). Order: address, remembered choice, automatic, default.
+- Known limits: edge smoothing changes only after a page reload; the Black Dragon skin's steel jaw effect is not drawn
+  in potato (its material has its own shader code); materials lists on one mesh keep the full lighting.
+- Not tested: a phone, Firefox or Safari, a PC with a graphics card, Low and High on this machine.
+
+**Level 1 script run (`pipeline/tools/scenecheck/playthrough_l1.js`): all 26 checks pass**, stages A to E, from the
+opening scenes to flying Arokh in Wartok Canyons; 63-64 game steps per second, no page errors, potato preset.
+- Script fault fixed: it went on when one opening scene ended although the next was still loading, so it tested while the
+  controls were locked. It now also waits for `engine.sceneDepth === 0`. Two earlier runs that failed at "opening
+  scenes", weapon, barrel and Wartok had this cause; no game fault was found behind them.
+- New option `__playthroughL1({ fastScenes: true })` skips scenes (used in this run, so scenes were not watched).
+- The script PLACES Rynn at each spot: it proves the level's scripts, not that she can walk every way (method 19ff).
+
+**The installed copy in `Game/` is damaged (found while comparing, nothing changed there):** 105 files have the right
+size but contain only zero bytes: all 31 files of `Game/System`, the main files of the Volcano level, several model and
+texture archives, `arokh.ini`, `readme.txt` and others; 39 of the 105 are only Windows thumbnail caches (`.db`). The disc
+image has intact retail versions of the retail files. The port and the research read the disc image,
+so they are not affected. Re-check: compare `Game/` with `pipeline/tmp/game/`.
+
+**Rynn's step limit follows the original (23 Dec, night; guide 4.21):** 0.495 m above the ground (`rynnBody.ts`), was
+0.52 m and in practice up to 0.55 m. The limit now counts from the ground under her (`CollisionWorld.ts`).
+- Headless course: 38 of 38. Level 1 script run: 26 of 26. Release `..._b3` built and started (opening scene, no errors).
+- Real levels, old against new limit, walking only, closed box around the start: Ruined Village (24 m each way) 9,785 to
+  9,751 spots, Alwarren (45 m) 1,674 both, Islands (45 m) 3,166 to 3,148; no place out of reach (nearest spot within
+  1.3 m). The other levels and the rest of these three were not compared.
+- Known difference: on terrain layers the original accepts higher steps; the port uses one limit for both.

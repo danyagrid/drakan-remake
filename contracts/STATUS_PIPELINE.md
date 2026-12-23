@@ -1,15 +1,15 @@
-# STATUS_PIPELINE (Claude, 23 Dec 2026)
+# STATUS_PIPELINE (Claude, 23 Dec 2026, night)
 
-- Binary RE mission stage 2 in progress (no engine or browser code changed). Stage 1 pushed (e11b880, 36d70b7).
-- CONFIRMED: dragon.rfl carries the schema of all 145 classes as the Win32 resource OBJECTS/ROC; all 4,203 retail
-  .odb class records match it exactly; the engine refuses a mismatch.
-- CONFIRMED: handler messages 1 create, 2 destroy, 4 update, 8 second pass, 0x10 hit event (engine 0x00403ff0,
-  record in 0x00483bc4), 0x20 (meaning open). Dragon handles 0x10 in DragonControl::HandleCollision; Rynn does not.
-- CONFIRMED: game code reads class fields by schema index through engine object +0xa4, slot 1.
-- LIKELY: the library's world pointer 0x1017ae98 = engine object 0x00483928 (frame time at +0x1c).
-- LIKELY: the retail game never plays Rynn's stair clips (same as guide 4.12, now recall-checked over the whole
-  library); stair climbing comes from general movement and collision (not yet located).
-- LANDTYPES decoded: names of the terrain vertex "atmosphere" types the exporter already reads.
-- Docs: functions/modules.md section 7, functions/player.md (new), function catalog (31 functions).
-- Logging: full guide section 4.16; RE-only log rebuilt; testing guide 19zz (recall-checked "nothing reads it").
-- Next: ground / step response in Rynn's frame code and the layer column queries; second animation pass.
+- Committed to `main` on 23 Dec 2026 at the owner's request, based on 6923524.
+- Release built three times without errors: export valid (2,304 files), 13 levels, `drakan_remake_v0.1.0-pre-alpha_b3` newest.
+- Level 1 script run: 26 of 26 checks pass (scenes skipped, Rynn placed at each spot). Script fault fixed in
+  `scenecheck/playthrough_l1.js` (it did not wait for scenes still loading).
+- Engine: "potato" graphics (key 0, Options, `?quality=potato`, automatic without a graphics card); no more freeze when a
+  torch changes. Includes files in `engine/src/render/` and `engine/src/ui/`, allowed by the owner for this task.
+- CONFIRMED: `.mod` record 0x0207 = collision bounds (sphere trees, box trees with polygon lists), all 3,122 decoded.
+- CONFIRMED: Rynn's foot sphere reaches radius + 155 wu to walkable polygons; her height comes from that triangle.
+- Rynn's step limit is the original's 0.495 m (was 0.52, really up to 0.55); `npm --prefix engine run test:collision`: 38 of 38.
+- Tools tracked now: `pipeline/tools/re/` rk.py, mcp_call.py, model_bounds.py. Function catalogue: 49 rows.
+- `Game/` is a damaged copy (105 all-zero files); disc image fine. Neither folder was changed.
+- Docs: PLANS_AND_FIXES wave 6 (last section), guide 4.18-4.20, RE log rebuilt, `reverse-engineering/PROJECT_STATE.md`.
+- Next: `reverse-engineering/handoff/NEXT_ACTIONS.md`, current list.

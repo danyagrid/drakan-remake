@@ -1,3 +1,4 @@
+import { CAPSULE_HEIGHT, CAPSULE_RADIUS, MAX_STEP_HEIGHT } from './rynnBody';
 import * as THREE from 'three';
 import { applySkin } from '../../render/Skins';
 import { findLadder, LADDER_HANG_DISTANCE, type LadderContact, type LadderDef } from '../../gameplay/Ladders';
@@ -22,19 +23,11 @@ import type { IControlMode } from '../ControlModeManager';
 
 /** m/s: slower than this when a swing starts, it is the standing (planted) one. */
 const PLANTED_SPEED = 0.8;
-const CAPSULE_RADIUS = 0.35;
 /** Metres between two footsteps when running (estimate: one step per run-cycle half). */
 const STEP_LENGTH = 1.6;
-/**
- * Rynn's own height: her bind-pose mesh is 1.653 m from feet to top (original model, read 22 Dec 2026). The original
- * collides with spheres on her body, so nothing taller; 1.75 (an estimate) caught her head on the Ruined Village
- * cellar ceiling over the tavern stairs (1.72 m clearance), which blocked the way to the cellar.
- */
-const CAPSULE_HEIGHT = 1.65;
 const HEAD_HEIGHT = 1.62;
 const SWIM_ENTER_DEPTH = 1.05;
 const SWIM_EXIT_HEIGHT = 0.95;
-const MAX_STEP_HEIGHT = 0.52;
 const PIVOT_HEIGHT = 1.45;
 const DODGE_DURATION = 0.3;
 const COYOTE_TIME = 0.1;

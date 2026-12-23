@@ -1,5 +1,15 @@
 # Retrokit MCP status
 
+**Current state (23 Dec 2026, second machine):** `.mcp.json` rewritten in the project root for the tracked launcher
+`pipeline/tools/re/rk.py` (servers `retrokit-rfl`, `retrokit-exe`; still git-ignored). The proposal further down shows the
+OLD launcher; do not copy it. Command: `pipeline/tmp/tools/rkenv/Scripts/python.exe`, arguments
+`pipeline/tools/re/rk.py mcp <workspace>`, all under `${CLAUDE_PROJECT_DIR:-.}`. Claude Code reads the file at the start of
+a session and asks the owner to approve the servers; loading it there was NOT tested in this session. Tested instead
+over the same protocol: `<that python> pipeline/tools/re/mcp_call.py exe workspace_info` (also `rfl`, `--list`, `--batch`).
+Working on `drakan.exe`: workspace_info, call_graph, xrefs, list_functions, get_function, search_code.
+
+## First setup (kept as history)
+
 State (23 Dec 2026): **`.mcp.json` written by hand in the project root (checkpoint 3 approved by the owner).** No
 `claude` command was run and no Claude Code settings file was changed. The servers are verified by a stdio client
 (`pipeline/tmp/re/mcp_probe.py`, run on the local Python) that speaks the same JSON-RPC as Claude Code: initialize,

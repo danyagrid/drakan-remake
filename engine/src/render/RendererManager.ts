@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import type { LevelLighting, TorchLightSpec } from '../core/types';
+import { CheapMaterials } from './CheapMaterials';
 import type { QualityConfig } from './QualityManager';
 
 interface ManagedTorch {
   id: string;
   enabled: boolean;
-  light: THREE.PointLight;
+  position: THREE.Vector3;
+  color: THREE.Color;
+  distance: number;
   baseIntensity: number;
   flicker: boolean;
   phase: number;
@@ -54,6 +57,12 @@ export class RendererManager {
   private readonly keyLight: THREE.DirectionalLight;
   private readonly fog: THREE.Fog;
   private readonly torchGroup = new THREE.Group();
+  /**
+   * The lights that show the nearest torches. Their number stays fixed while playing: three.js rebuilds every shader
+   * when the number of visible lights changes (measured: a 2.1 s freeze), so an unused light is set to intensity 0.
+   */
+  private readonly torchPool: THREE.PointLight[] = [];
+  private readonly cheapMaterials = new CheapMaterials();
   private readonly torches: ManagedTorch[] = [];
   private readonly torchDistSq: number[] = [];
   private readonly torchOrder: number[] = [];
@@ -94,7 +103,7 @@ export class RendererManager {
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: initialQuality.antialias,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -175,24 +184,40 @@ export class RendererManager {
       const spec = specs[i];
       // Scale physical PointLight intensity for Three.js modern lighting while keeping radius affordable.
       const scaledIntensity = spec.intensity * 3.5;
-      const light = new THREE.PointLight(spec.color, scaledIntensity, spec.distance, 1.2);
-      light.position.set(spec.position[0], spec.position[1], spec.position[2]);
-      light.castShadow = this.currentQuality.torchCastShadow;
-      light.visible = spec.enabled !== false && i < this.currentQuality.maxTorches;
-      this.torchGroup.add(light);
 
       // Deterministic phase derived from index + coordinates to keep flicker organic without Math.random in hot loop.
       const phase = i * 1.93 + spec.position[0] * 0.37 + spec.position[2] * 0.21;
       this.torches.push({
         id: spec.id,
         enabled: spec.enabled !== false,
-        light,
+        position: new THREE.Vector3(spec.position[0], spec.position[1], spec.position[2]),
+        color: new THREE.Color(spec.color),
+        distance: spec.distance,
         baseIntensity: scaledIntensity,
         flicker: spec.flicker,
         phase,
       });
       this.torchDistSq.push(0);
       this.torchOrder.push(i);
+    }
+    this.syncTorchPool();
+  }
+
+  /** As many lights as the preset allows and the level needs; changes only with the level or the preset. */
+  private syncTorchPool(): void {
+    const wanted = Math.min(this.currentQuality.maxTorches, this.torches.length);
+    while (this.torchPool.length > wanted) {
+      const light = this.torchPool.pop() as THREE.PointLight;
+      this.torchGroup.remove(light);
+      light.dispose();
+    }
+    while (this.torchPool.length < wanted) {
+      const light = new THREE.PointLight('#ffffff', 0, 1, 1.2);
+      this.torchPool.push(light);
+      this.torchGroup.add(light);
+    }
+    for (const light of this.torchPool) {
+      light.castShadow = this.currentQuality.torchCastShadow;
     }
   }
 
@@ -201,17 +226,11 @@ export class RendererManager {
     for (const entry of this.torches) {
       if (entry.id === id) {
         entry.enabled = enabled;
-        if (!enabled) entry.light.visible = false;
       }
     }
   }
 
   clearTorches(): void {
-    for (let i = 0; i < this.torches.length; i += 1) {
-      const entry = this.torches[i];
-      this.torchGroup.remove(entry.light);
-      entry.light.dispose();
-    }
     this.torches.length = 0;
     this.torchDistSq.length = 0;
     this.torchOrder.length = 0;
@@ -228,7 +247,7 @@ export class RendererManager {
     const camZ = this.camera.position.z;
 
     for (let i = 0; i < count; i += 1) {
-      const pos = this.torches[i].light.position;
+      const pos = this.torches[i].position;
       const dx = pos.x - camX;
       const dy = pos.y - camY;
       const dz = pos.z - camZ;
@@ -248,23 +267,32 @@ export class RendererManager {
       this.torchOrder[j + 1] = key;
     }
 
-    const maxTorches = this.currentQuality.maxTorches;
+    let used = 0;
     const torchCullDist = this.currentQuality.culling.torchCullDistance;
     const torchCullDistSq = torchCullDist * torchCullDist;
 
-    for (let i = 0; i < count; i += 1) {
+    for (let i = 0; i < count && used < this.torchPool.length; i += 1) {
       const idx = this.torchOrder[i];
+      if (this.torchDistSq[idx] > torchCullDistSq) {
+        break;
+      }
       const entry = this.torches[idx];
-      const visible = entry.enabled && i < maxTorches && this.torchDistSq[idx] <= torchCullDistSq;
-      entry.light.visible = visible;
-      if (!visible || !entry.flicker) {
+      if (!entry.enabled) {
         continue;
       }
+      const light = this.torchPool[used];
+      used += 1;
+      light.position.copy(entry.position);
+      light.color.copy(entry.color);
+      light.distance = entry.distance;
       const p = entry.phase;
-      const wave =
-        Math.sin(elapsedSec * 7.3 + p) * 0.08 +
-        Math.sin(elapsedSec * 13.7 + p * 1.7) * 0.05;
-      entry.light.intensity = entry.baseIntensity * (1.0 + wave);
+      const wave = entry.flicker
+        ? Math.sin(elapsedSec * 7.3 + p) * 0.08 + Math.sin(elapsedSec * 13.7 + p * 1.7) * 0.05
+        : 0;
+      light.intensity = entry.baseIntensity * (1.0 + wave);
+    }
+    for (let i = used; i < this.torchPool.length; i += 1) {
+      this.torchPool[i].intensity = 0;
     }
   }
 
@@ -400,11 +428,7 @@ export class RendererManager {
       this.keyLight.intensity = config.moonIntensity * 2.1;
     }
 
-    for (let i = 0; i < this.torches.length; i += 1) {
-      const entry = this.torches[i];
-      entry.light.castShadow = config.torchCastShadow;
-      entry.light.visible = entry.enabled && i < config.maxTorches;
-    }
+    this.syncTorchPool();
 
     this.camera.far = config.cameraFar;
     this.camera.updateProjectionMatrix();
@@ -480,7 +504,11 @@ export class RendererManager {
         this.cullFrameCounter -= 1;
       }
     }
-    this.renderer.render(this.scene, this.camera);
+    if (this.currentQuality.cheapMaterials) {
+      this.cheapMaterials.render(this.renderer, this.scene, this.camera);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   getStats(out: RenderStats): void {
@@ -497,6 +525,7 @@ export class RendererManager {
     this.customCullRoots.clear();
     this.worldRootRef = null;
     this.clearTorches();
+    this.syncTorchPool();
     if (this.keyLight.shadow.map) {
       this.keyLight.shadow.map.dispose();
       this.keyLight.shadow.map = null;

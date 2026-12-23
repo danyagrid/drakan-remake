@@ -1,5 +1,5 @@
 // Can Rynn WALK there? A flood fill over the level with the engine's own capsule (CollisionWorld.resolveCapsule, the
-// same call OnFootMode makes every frame: radius 0.35 m, height 1.65 m, step 0.52 m, gravity), from a start point.
+// same call OnFootMode makes every frame: radius 0.35 m, height 1.65 m, step 0.495 m, gravity), from a start point.
 // Written after the owner found the cellar and the way past the church unreachable (22 Dec 2026), which the
 // playthrough never noticed because it places Rynn next to each target instead of walking there.
 // Universal: no names, ids or positions built in (the caller gives start and targets). Reads the game state; moves
@@ -17,6 +17,7 @@
   window.__reachWalk = async (opts) => {
     const e = window.__engine, CW = e.collisionWorld, V = e._playerPos.constructor;
     const H = opts.height ?? 1.65; // OnFootMode CAPSULE_HEIGHT
+    const MAX_STEP = opts.maxStep ?? 0.495; // rynnBody MAX_STEP_HEIGHT
     const step = opts.step ?? 0.7, maxNodes = opts.maxNodes ?? 80000, speed = 4, dt = 1 / 60;
     const box = opts.box ?? [[-1e9, -1e9, -1e9], [1e9, 1e9, 1e9]];
     const res = { grounded: false, hitWall: false, hitCeiling: false, groundNormal: new V() };
@@ -52,7 +53,7 @@
       for (let i = 0; i < 240; i++) {
         v.y -= G * dt; p.addScaledVector(v, dt);
         if (-v.y > maxFall) return false; // would land hurt (or worse): not a route
-        CW.resolveCapsule(p, v, 0.35, H, 0.52, i > 0 && res.grounded, res);
+        CW.resolveCapsule(p, v, 0.35, H, MAX_STEP, i > 0 && res.grounded, res);
         const sy = swimY(p);
         if (sy !== null && p.y <= sy) {
           // Shallow water: where the bottom is higher than her floating height she wades on it instead.
@@ -100,7 +101,7 @@
         for (let i = 0; i < frames; i++) {
           v.x = dx * speed; v.z = dz * speed; v.y -= G * dt;
           q.addScaledVector(v, dt);
-          CW.resolveCapsule(q, v, 0.35, H, 0.52, grounded, res);
+          CW.resolveCapsule(q, v, 0.35, H, MAX_STEP, grounded, res);
           grounded = res.grounded;
         }
         if (!settle(q)) ok = false;
@@ -136,7 +137,7 @@
             v.x = dx * RUN; v.z = dz * RUN; v.y -= G * dt;
             const vyBefore = v.y;
             q.addScaledVector(v, dt);
-            CW.resolveCapsule(q, v, 0.35, H, 0.52, false, res);
+            CW.resolveCapsule(q, v, 0.35, H, MAX_STEP, false, res);
             if (res.grounded && vyBefore < 0 && i > 3) { landed = true; fast = -vyBefore > maxFall; break; }
             if (q.y < p.y - 30) break;
           }

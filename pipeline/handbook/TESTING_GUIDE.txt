@@ -803,9 +803,22 @@ PART 10. KNOWN TRAPS (each cost a run once)
 
 19aaa. Movement and collision changes run the headless collision course first (23 Dec 2026), universal.
      - `npm --prefix engine run test:collision` (engine/scripts/collision_course.ts) drives the real CollisionWorld
-       over original test geometry: steps below and above the limit, stairs (run and walk), platforms, small and big
-       drops, slopes either side of the walkable limit, low bars, low headroom over a step, surface names.
-     - Every case runs at 60 Hz, 30 Hz and uneven 7-50 ms frames: a fix that passes at one frame rate only is not
-       a fix. A case fails if its geometry ends before the check (first run: a 2 m step box let her run off it and
+       over simple test geometry: steps below and above the limit, stairs (run and walk), a small and a big drop,
+       slopes either side of the walkable limit, low bars, low headroom over a step. (Rewritten 23 Dec: the first
+       version was not in the project; its platform and surface-name cases are still missing.)
+     - The game moves her in fixed 1/60 s steps at any picture rate, so 60 Hz decides, from eight starting distances: a
+       limit that holds from one start only is not a limit. 30 Hz, 144 Hz and uneven steps are notes. A case fails if its geometry ends before the check (first run: a 2 m step box let her run off it and
        read as a failed climb), so give each case room to finish.
      - New movement bug = new case in the course first, then the fix, then a few in-engine samples.
+
+19bbb. Close the game when nothing is being tested (owner, 23 Dec 2026), universal.
+     - A running game page and the dev server use the computer all the time (on this PC the processor also draws the
+       picture). Close the page and stop the server as soon as a test ends; open them again for the next one.
+     - Prefer the headless course (19aaa) where it can answer the question; use `&quality=potato` in the browser; stop
+       the game loop (`__engine.loop.stop()`) when a script only needs the level's collision, as reachwalk.js does.
+     - Stop only pages and servers you started yourself.
+
+19ccc. A changed movement limit is compared on real levels, before and after (23 Dec 2026), universal.
+     - scenecheck/reachwalk.js takes `maxStep`: flood the same closed box with the old and the new value (`jumps: false`)
+       and list the places only the old one reached. Use a box, not a cell limit: a cut-off search ends at a different
+       edge each time and cannot be compared.

@@ -17,7 +17,7 @@ import type { FlameBreath } from '../modes/flight/FlightMode';
 import { FlightMode } from '../modes/flight/FlightMode';
 import { OnFootMode } from '../modes/onfoot/OnFootMode';
 import { AnimationSystem } from '../render/AnimationSystem';
-import { QualityManager } from '../render/QualityManager';
+import { initialQualityPreset, QualityManager, rememberQualityPreset } from '../render/QualityManager';
 import { RendererManager, type RenderStats } from '../render/RendererManager';
 import { HudManager } from '../ui/HudManager';
 import { LoadingScreen } from '../ui/LoadingScreen';
@@ -237,7 +237,7 @@ export class Engine {
     this.canvas = elements.canvas;
     this.input = new InputManager(this.canvas);
     this.assetProvider = new LayeredAssetProvider(options.assetBase);
-    this.qualityManager = new QualityManager(this.eventBus, options.touch ? 'low' : 'medium');
+    this.qualityManager = new QualityManager(this.eventBus, initialQualityPreset(options.touch ? 'low' : 'medium'));
     this.rendererManager = new RendererManager(this.canvas, this.qualityManager.getConfig());
     this.animationSystem = new AnimationSystem();
     this.audioManager = new AudioManager(this.assetProvider, this.eventBus);
@@ -935,6 +935,7 @@ export class Engine {
   }
 
   setQuality(preset: QualityPreset): void {
+    rememberQualityPreset(preset);
     const config = this.qualityManager.setPreset(preset);
     this.rendererManager.applyQuality(config);
     this.enemyManager.setQualityPreset(preset);
@@ -1736,6 +1737,9 @@ export class Engine {
       case 'F1':
         e.preventDefault();
         this.keyLegend.toggle();
+        break;
+      case 'Digit0':
+        this.setQuality('potato');
         break;
       case 'Digit1':
         this.setQuality('low');
