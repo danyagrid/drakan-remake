@@ -23,9 +23,6 @@ Read first: `pipeline/SAFEGUARDS.md`, `CLAUDE.md`, then `reverse-engineering/PRO
   `pipeline/tmp/re/field_read_scan.py` (who reads field N), `human_control_values.py`, `mcp_schema.py`.
   Note: pass the launcher to `mcp_probe.py` with backslashes (`pipeline\tmp\tools\run_retrokit.cmd`); the
   `strings` tool filters with `pattern` (regex), not `query`.
-- Stage 2, part 3 (23 Dec): terrain query 0x100021d0 / 0x10002680 and layer memory layout (`functions/world.md`);
-  Rynn's ground state 0x1005b310 reads ground at her origin height, 110 wu fall rule (`functions/player.md`).
-  Retrokit MCP tools now load directly in new sessions (`mcp__retrokit-rfl__*`, `mcp__retrokit-exe__*`).
 - Known tool limit: Retrokit's `read_bytes` refuses `.rdata`/`.data` addresses; read data from the file
   (`pipeline/tmp/re/rfl_read.py`). `drakan.exe` has no relocations, so its pointer index is empty.
 - Logging: `pipeline/handbook/LOGGING_METHODS.txt` (full guide + generated RE-only log).
