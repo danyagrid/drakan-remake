@@ -1,0 +1,19 @@
+%% Preliminary module graph from PE import tables (static imports only) and the known runtime load
+flowchart LR
+  dragon_rfl["dragon.rfl"] --> KERNEL32_DLL["KERNEL32.DLL"]
+  dragon_rfl["dragon.rfl"] --> USER32_DLL["USER32.DLL"]
+  dragon_rfl["dragon.rfl"] --> ADVAPI32_DLL["ADVAPI32.DLL"]
+  drakan_exe["drakan.exe"] --> DSOUND_DLL["DSOUND.DLL"]
+  drakan_exe["drakan.exe"] --> DINPUT_DLL["DINPUT.DLL"]
+  drakan_exe["drakan.exe"] --> DDRAW_DLL["DDRAW.DLL"]
+  drakan_exe["drakan.exe"] --> COMCTL32_DLL["COMCTL32.DLL"]
+  drakan_exe["drakan.exe"] --> KERNEL32_DLL["KERNEL32.DLL"]
+  drakan_exe["drakan.exe"] --> USER32_DLL["USER32.DLL"]
+  drakan_exe["drakan.exe"] --> GDI32_DLL["GDI32.DLL"]
+  drakan_exe["drakan.exe"] --> COMDLG32_DLL["COMDLG32.DLL"]
+  drakan_exe["drakan.exe"] --> ADVAPI32_DLL["ADVAPI32.DLL"]
+  drakan_exe["drakan.exe"] --> OLE32_DLL["OLE32.DLL"]
+  drakan_exe["drakan.exe"] --> MPR_DLL["MPR.DLL"]
+  drakan_exe["drakan.exe"] --> WS2_32_DLL["WS2_32.DLL"]
+  drakan_exe["drakan.exe"] --> WINMM_DLL["WINMM.DLL"]
+  drakan_exe -. "LoadLibrary + GetProcAddress(GetRFLInterface) (to confirm in code)" .-> dragon_rfl
