@@ -5,7 +5,7 @@ State (23 Dec 2026): **`.mcp.json` written by hand in the project root (checkpoi
 (`pipeline/tmp/re/mcp_probe.py`, run on the local Python) that speaks the same JSON-RPC as Claude Code: initialize,
 tools/list (17 tools), and real calls: workspace_info, list_functions, xrefs, call_graph, disassemble, get_function,
 search_code, strings, propose_names, with both workspaces and with the relative paths of `.mcp.json`.
-Open: the app must approve the two project servers (owner's click); they become available to Claude in a new session.
+Owner approved the two project servers (23 Dec 2026); they become available to Claude in a new session.
 `.mcp.json` is not committed (it points at git-ignored tools); the owner decides.
 
 ## Proposal for checkpoint 3 (no `claude mcp` command needed)

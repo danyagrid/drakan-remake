@@ -1,4 +1,4 @@
-# Project state (23 Dec 2026, end of stage 1)
+# Project state (23 Dec 2026, stage 2 in progress)
 
 ## Done
 - Postmortem read in full (local PDF in `drakan-refs/`): `references/POSTMORTEM_ANALYSIS.md`.
@@ -13,6 +13,13 @@
   `ghidra/function_catalog.csv` (14 functions), name proposals in the workspaces.
 - Every step logged for a reader without context: `pipeline/handbook/REVERSE_ENGINEERING_GUIDE_CHRONOLOGICAL.txt`
   sections 4.13-4.14 and the RE-only `pipeline/handbook/REVERSE_ENGINEERING_LOG.txt` (`LOGGING_METHODS.txt`).
+
+- Stage 2: the game library's own class schema (resource OBJECTS/ROC, 145 classes; all 4,203 retail class
+  records match it exactly) in `structures/classes.md`; handler messages 1 create / 2 destroy / 4 update / 8 second
+  pass and the engine's frame order (`functions/modules.md` section 6); guide section 4.15.
+- Stage 2, part 2: message 0x10 = hit event (engine 0x00403ff0), the field accessor (object +0xa4, slot 1, by
+  schema index), the world pointer, LANDTYPES decoded (`functions/modules.md` section 7); first player findings
+  and the stair result (`functions/player.md`); catalog now 31 functions; guide section 4.16.
 
 ## Analysed binaries
 - `pipeline/tmp/game/dragon.rfl` SHA-256 `9b6496b65e962cf3...`: 5,036 functions (1,293 named).
@@ -30,15 +37,27 @@
 - The class table at 0x10174788 (143 records) is keyed by the RFL class id stored in every `.odb` class record;
   all 77 ids used by the retail data are in it. IsObjectLight = ids 132 (Static Vertex Light), 133 (Dynamic Light).
 
+- The class schema lives in dragon.rfl as the Win32 resource OBJECTS/ROC; the engine refuses class records whose
+  id or field count do not match it. Messages: 1 create, 2 destroy, 4 update, 8 second pass (engine 0x0040aa80).
+- Message 0x10 = hit event with a 0x34-byte record in engine global 0x00483bc4; Dragon Control handles it in
+  `DragonControl::HandleCollision()` (name from the library's own string); Rynn's handler does not take 0x10.
+- Class fields are read by schema index through object +0xa4, slot 1 (22 of 22 indices in Rynn's frame code fit).
+- Frame time = engine global 0x00483944 (from QueryPerformanceCounter / timeGetTime).
+
 ## Hypotheses (LIKELY, to test)
-- Each class record's code address is a message handler (object, message number); the engine drives objects by
-  numbered messages. The third value of a record is an object size.
-- The engine hands its own interface to the game through vtable slot 2 (0x10013600); 0x1017ae98 is that object.
+- The third class-table value is an object size (fits Rynn; too small for Detector / Map Trigger to be sure).
+- The engine's +0x250 list holds animation players, advanced between messages 4 and 8.
+- The library's world pointer 0x1017ae98 is the engine object 0x00483928, set in slot 2 (0x10013600) from an
+  engine-supplied function (three offsets match engine globals).
+- The retail code never reads Rynn's six "Stairs" animation fields (three recall-checked searches found no
+  read); stair climbing must come from general movement and collision. Foot sphere: moved away while crouching
+  or rolling (0x1006b970 / 0x1006b9e0 / 0x1006ba70).
 - DirectPlay is created through COM; Winsock is used for the master server already in retail.
 
 ## Contradictions
 None yet.
 
 ## Unknown
-- Message numbers and meanings; field registration; what slot 0's result (0x1017aec0) is.
+- Where the ground / step response runs and what step height it allows; message 0x20; what
+  slot 0's result (0x1017aec0) is; the field type codes above 16 (flags such as 0x1000 = list).
 - Everything else beyond the earlier capstone findings in `pipeline/ORIGINAL_ENGINE_NOTES.md` (to re-check in Ghidra).

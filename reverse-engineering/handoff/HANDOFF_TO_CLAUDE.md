@@ -15,6 +15,14 @@ Read first: `pipeline/SAFEGUARDS.md`, `CLAUDE.md`, then `reverse-engineering/PRO
 - Stage 1 done (23 Dec 2026): both retail binaries analysed; engine loads the game DLL at 0x00437ab0/0x00411c00 and
   talks to it only through the C++ object GetRFLInterface returns; the class table 0x10174788 maps every RFL class
   id of the data to a handler. Details: `functions/modules.md`, `ghidra/function_catalog.csv`.
+- Stage 2 (23 Dec 2026): class schema = dragon.rfl resource OBJECTS/ROC (decoder `pipeline/tmp/re/roc_decode.py`),
+  `structures/classes.md`; messages 1/2/4/8; engine frame order; +0x250 list LIKELY animation players.
+- Stage 2, part 2: message 0x10 = hit event (0x00403ff0, record in 0x00483bc4); field accessor = object +0xa4
+  slot 1 (schema index, -1); world pointer 0x1017ae98 = engine object 0x00483928 (LIKELY); LANDTYPES decoded;
+  Rynn never reads her "Stairs" animation fields (LIKELY, `functions/player.md`). Useful helpers (tmp only):
+  `pipeline/tmp/re/field_read_scan.py` (who reads field N), `human_control_values.py`, `mcp_schema.py`.
+  Note: pass the launcher to `mcp_probe.py` with backslashes (`pipeline\tmp\tools\run_retrokit.cmd`); the
+  `strings` tool filters with `pattern` (regex), not `query`.
 - Known tool limit: Retrokit's `read_bytes` refuses `.rdata`/`.data` addresses; read data from the file
   (`pipeline/tmp/re/rfl_read.py`). `drakan.exe` has no relocations, so its pointer index is empty.
 - Logging: `pipeline/handbook/LOGGING_METHODS.txt` (full guide + generated RE-only log).

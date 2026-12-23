@@ -782,3 +782,21 @@ PART 10. KNOWN TRAPS (each cost a run once)
        its code through the table.
      - Tools run only behind the project-local launcher and guard (Safeguards section 6); every step is logged as
        LOGGING_METHODS.txt says.
+
+19yy. Check a class field against the game library's own schema first (23 Dec 2026), universal.
+     - dragon.rfl carries the schema of every class as the Win32 resource OBJECTS/ROC (decoder:
+       pipeline/tmp/re/roc_decode.py): field names, type codes and default values for all 145 classes. All 4,203
+       retail class records match it exactly. A field's meaning, type or default is read there before guessing;
+       a value still marked "verified": false should be compared with the resource's default.
+     - Messages to class handlers: 1 create, 2 destroy, 4 update, 8 second pass (reverse-engineering/structures/
+       classes.md). A behaviour question becomes: which class, which message, then that handler's case.
+19zz. "Nothing reads it" only from a recall-checked search; search the logs first (23 Dec 2026), universal.
+     - Before a binary search, search the handbook guide and REVERSE_ENGINEERING_LOG.txt for the topic: the
+       stair-clip question had been answered in guide 4.12 and was searched again in 4.16.
+     - Who reads class field N: game code calls engine object +0xa4, slot 1, with (N, -1), N = the field's position
+       in the ROC schema. Use the disassembly sweep pipeline/tmp/re/field_read_scan.py N... (push N, then a call
+       through [register+4]); a byte-pattern or decompiled-text search alone misses reads (60 of 108 for field 7).
+     - First run the same search on a field that is surely read (Ready = 7, a ladder clip) and count the hits; only
+       then may zero hits for the field in question be written down, and only as LIKELY (a computed index or a
+       table of field numbers would escape the search). Compare hit addresses with the class's code range: the
+       same N is a different field in another class.

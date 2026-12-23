@@ -5,10 +5,21 @@ Steps 1-4 of the first plan are done (23 Dec 2026): tools approved and verified,
 
 0. Owner: approve the two project MCP servers in the app (they appear in a new session); decide on committing
    `.mcp.json` (it points at git-ignored tools).
-1. Message numbers: list the `case` values of a few class handlers (Rynn 0x10068470, a counter, a door) and the
+Done 23 Dec (stage 2): message numbers (1/2/4/8), field registration (resource OBJECTS/ROC), see
+   `structures/classes.md`. Remaining, in order:
+1. (done) Message numbers: list the `case` values of a few class handlers (Rynn 0x10068470, a counter, a door) and the
    engine sites that send messages (calls through the object vtable at +0x7c ... +0xa4 in `drakan.exe`).
 2. Vtable slot 2 (0x10013600) and the global 0x1017ae98: the engine object handed to the game.
-3. Field registration: where a class's 0x0102 field descriptors are produced (string search for field names
+Done 23 Dec (stage 2, part 2): 2 (world pointer, LIKELY), 2c (LANDTYPES), and the stair-field part of 2b (no
+   read of the Stairs fields; see `functions/player.md`). Next, in order:
+2a. Ground / step response: Rynn's frame code 0x10069500 callees that touch position (engine object +8..+0x10),
+   the layer column queries 0x10002680 / 0x10002010 / 0x100021d0 (table row 8), and the engine's sphere tests;
+   find the step height and whether the foot sphere takes part.
+2b. (in part done) Movement and collision: inside Rynn's message 4 (0x10068470 -> 0x10069500 and its callees), find the
+   ground / step / sphere code; this is the way to the stair-climbing question (foot sphere 0.16 m vs 0.26-0.53 m
+   steps). Then the second animation pass 0x00417a20 and how clips drive step sounds.
+2c. Decode LANDTYPES (76 entries) and compare with the terrain flags the exporter reads.
+3. (done) Field registration: where a class's 0x0102 field descriptors are produced (string search for field names
    such as "Fall Death Speed" in `dragon.rfl`, then callers).
 4. Then the priority targets below, through the class table instead of single addresses:
 5. Priority research (retail `dragon.rfl` unless noted; addresses are VAs at base 0x10000000):

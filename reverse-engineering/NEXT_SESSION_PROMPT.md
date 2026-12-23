@@ -9,5 +9,5 @@ State: retail `dragon.rfl` and `drakan.exe` are analysed (workspaces in `pipelin
 the MCP servers `retrokit-rfl` and `retrokit-exe` are in `.mcp.json` (if they are not connected, use
 `pipeline/tmp/re/mcp_probe.py` on the project Python, or ask the owner to approve them). The engine / game interface
 and the class table are mapped (`functions/modules.md`). Only after the owner's review: work through
-`handoff/NEXT_ACTIONS.md` from item 1 (message numbers). Log every step as LOGGING_METHODS.txt says (full guide
+`handoff/NEXT_ACTIONS.md` from the first open item (2a, the ground / step response, as of 23 Dec 2026). Log every step as LOGGING_METHODS.txt says (full guide
 section, then rebuild `REVERSE_ENGINEERING_LOG.txt`). No decompiled code in git; no mass decompilation dumps.

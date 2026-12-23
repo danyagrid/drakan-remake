@@ -543,6 +543,93 @@ Evidence words (the same in every project document)
   Git's bundled curl, not Windows' own; a first batch of "info" runs broke on paths with spaces (rerun correctly
   from PowerShell, outputs replaced).
 
+4.15 23 Dec, about 05:35-06:15: the game library's own class schema, its messages and the frame loop (stage 2)
+  After the owner's review of stage 1 (commit e11b880, pushed with the Safeguards update 36d70b7), the research went
+  on with the three open questions: what the numbered messages are, what the third class-table value is, and where
+  the classes' fields are defined.
+  Messages [binary]. Rynn's class handler (dragon.rfl 0x10068470, class 9) is a switch on four message numbers:
+  1, 2, 4 and 8. Message 1 builds a C++ object (it calls member constructors and stores the class's own vtable
+  pointer 0x1016bad8 into memory the engine reserved for the object), message 2 tears it down (frees its buffers).
+  In drakan.exe, searching the decompiled code for handler calls with a constant message found the senders: every
+  object stores its handler at object+0xa8; 0x004298a0 sends 1, 0x004292d0 sends 2, and the frame function
+  0x0040aa80 sends 4 and 8. That frame function runs, in order: a pass over an engine list at +0x250, message 4 to
+  two object lists, another pass over the +0x250 list, message 8 to two more lists, message 4 to one special
+  object. Any object whose flag word (object+4) gets bit 31 is deleted at once. So 4 is "update" and 8 a second
+  pass after whatever the +0x250 list does - LIKELY movement and collision, the next thing to read, because Rynn's
+  stair climbing depends on it.
+  The schema [binary, measured]. The engine function that reads a level's class records (0x00429b00) loads a
+  Win32 resource named "OBJECTS" of type "ROC" from the game library, and fails a level with "parameters do not
+  match the RFL!" if a record's field count differs from it. The resource was read with pefile (our own read-only
+  script pipeline/tmp/re/roc_decode.py; layout worked out by following its offsets to readable names): 145 classes,
+  each with id, category, name and groups of fields; each field has a name, a type code and a default value.
+  Categories come from a second resource, TYPES (Material, Player, System, Debug, Flying Enemy, Ground Enemy,
+  Ground Object, Projectile, Hand Weapon, Item, Powerup, Special Effect, Damage Effect, Light Source, Shield); a
+  third, LANDTYPES (76 entries), is not decoded yet. Check: all 4,203 class records in the retail .odb databases
+  carry exactly the field count, names and type codes, in order, that the resource gives for their class id - not
+  one difference. Rynn's class is "Human Control" (221 fields in 35 groups), Arokh's "Dragon Control" (104).
+  What it means. The level data and the game code share one schema that lives inside the game library; the editor
+  copies it into every class record. This is the postmortem's "modules with parameters" in its real form, and the
+  resource's default values are game-file truth for any value the remake still carries as an estimate.
+  The third table value fits Rynn's object size (3,408 bytes; members reach offset 0xd2c), but it is 24 for
+  Detector and 8 for Map Trigger, so "object size" stays unproven. Eleven classes have no handler at all: they are
+  data read by other code (Level Properties, materials, Bounding Sphere, Null Marker, Water Effect Properties ...).
+  Correction, same hour: the +0x250 list is not movement. Its first pass (0x00416d60) steps a frame index forwards
+  or backwards and walks keyframe arrays and 0x68-byte channel records: LIKELY the engine's animation players. So
+  each frame runs: objects update (message 4), animations advance, objects react to the new pose (message 8).
+  Movement and collision must sit inside the handlers or the engine calls they make; that is still open.
+  Slip: the first dump script saved every ROC resource to one file name, so TYPES overwrote OBJECTS and the first
+  decoding attempt read the wrong bytes; fixed by saving each resource under its own name.
+  Written to: reverse-engineering/structures/classes.md (all 145 classes), functions/modules.md section 6,
+  ghidra/function_catalog.csv (6 more engine functions), name proposals in the drakan.exe workspace.
+
+4.16 23 Dec, about 06:30-07:30: hit messages, how game code reads class fields, and Rynn's stairs (stage 2, part 2)
+  The owner pasted the mission prompt again ("finish pending work"). Nothing was half done (stage 2's first chunk
+  was finished and waiting for the commit question), so the work went on with the next open item: where Rynn's
+  movement and collision run, toward the stair question of 4.12.
+  Hit messages [binary]. The library's own error text "DragonControl::HandleCollision(): NULL pobjHit" names a
+  method at 0x10055c70. Its only caller is the Dragon Control handler 0x1004ff90, which, besides 1, 2, 4 and 8,
+  takes message 0x10 (calls HandleCollision with a record taken from the world object +0x29c) and 0x20. A search
+  of drakan.exe for handler calls with any constant message found 1, 2, 4, 0x10 and 0x20. The 0x10 sender
+  0x00403ff0 puts a pointer to a 0x34-byte hit record into engine global 0x00483bc4 (saving the previous one, so
+  hits can nest), writes "the other object" into it, and notifies the object that was hit and, if asked, the
+  hitter. In multiplayer it also packs the hit into a network message. Rynn's handler has no case 0x10.
+  The world pointer [binary]. The library's global 0x1017ae98 is set in interface slot 2 (0x10013600) from a
+  function the engine supplies. Three of its offsets match engine globals at base 0x00483928: +0x1c is the frame
+  time 0x00483944 (computed each frame from QueryPerformanceCounter or timeGetTime; Rynn's timers subtract it),
+  +0x1ac is 0x00483ad4 (both binaries read its +0x46 the same way), +0x29c is the hit record 0x00483bc4.
+  So the pointer is LIKELY the engine object 0x00483928.
+  Field accessor [binary]. In Rynn's per-frame function 0x10069500 (called from message 4; 7,671 bytes) most game
+  values come from one call: engine object +0xa4, slot 1, with (number, -1). Mapping the 22 literal numbers onto
+  the ROC schema of 4.15 gives exactly the values the code around them needs: Ready, Walk, Run, the strafe and
+  transition clips next to Run Speed, Walk Speed, Walk Back Speed, Roll Speed, Roll Damping. So the number is the
+  field's schema position and the call returns a pointer to its value - CONFIRMED. This makes "who reads field N"
+  answerable for any class.
+  Who reads the stair clips [binary]. Three searches over the whole library, each first tested on field 7 (Ready):
+  a code search for literal numbers, a byte search for the push pattern, and a disassembly sweep (our own capstone
+  script pipeline/tmp/re/field_read_scan.py: "push N" followed within six instructions by a call through
+  [register+4]). The byte search missed reads the sweep found (field 7: 60 vs 108 hits), so only the sweep counts.
+  Fields 99-104 (Stairs Up / Down and four stair idles) are read only in Dragon Control code (its own, different
+  fields 99-104) and two other classes; Rynn's ladder fields are found inside 0x100787a0. Result: the same as 4.12,
+  now over the whole library and with a recall check - the retail game never plays Rynn's stair clips.
+  Rynn's template [data]. The only Human Control template in the retail databases is "Rynn" (common/system/
+  system.odb, record 2640): Run Speed 1.1 lu/s (schema default 0.7), Walk Speed 0.4, Foot Sphere 15, Stairs Up =
+  animation 512, Stairs Down = 651 (filled in, but unused per the above).
+  Foot sphere [binary]. Field 26 is read by three small functions: 0x1006b970 saves the model-space height of that
+  sphere, 0x1006b9e0 moves it down to at least -100 units, 0x1006ba70 restores it. Their callers read the crouch,
+  waddle and roll clips: the foot sphere is moved out of the way while crouching or rolling. It is not a stair
+  mechanism. Where she is lifted over a step is still open (next: the callees of 0x10069500 that change her
+  position, the layer column queries 0x10002680 / 0x10002010 / 0x100021d0, the engine's sphere tests).
+  LANDTYPES [binary]. The third ROC resource is a list of 76 (name, colour) pairs: "Normal", "Water, Still", the
+  water currents in eight directions, water and warping phases, shallow water levels, ceiling water, underwater
+  and colour entries - the names of the per-vertex "atmosphere" byte the exporter already reads from terrain layers.
+  Slips: (1) the first decompile call failed because the launcher path was given with forward slashes (cmd needs
+  backslashes); (2) the strings tool ignores an unknown "query" argument and returns every string - the real
+  argument is "pattern" (read from the tool's own schema, pipeline/tmp/re/mcp_schema.py); (3) a recursive grep over
+  pipeline/ ran into pipeline/tmp/ and timed out, stopped and repeated on the source folders only; (4) the stair
+  search repeated 4.12 because the guide was not searched for "stair" first - it confirmed, but cost time.
+  Written to: reverse-engineering/functions/modules.md section 7, functions/player.md (new),
+  ghidra/function_catalog.csv (10 more rows, 31 in all), structures/classes.md (LANDTYPES), testing guide 19zz.
+
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------
 Each line: when, the mistake or question that taught it, the rule kept (TESTING_GUIDE.txt numbers where they exist).
