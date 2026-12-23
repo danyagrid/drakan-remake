@@ -1,0 +1,58 @@
+LOGGING METHODS - how every reverse-engineering step is written down
+=====================================================================
+Owner's rule (23 December 2026): every reverse-engineering step is logged in ONE big, complete, chronological
+file that a reader with no context can follow. These methods say how. They add to TESTING_GUIDE.txt and to
+pipeline/SAFEGUARDS.md and never replace them. Only add rules; ask the owner before removing or shortening one.
+
+L1. One main log, extended, never restarted
+  - The main log is pipeline/handbook/REVERSE_ENGINEERING_GUIDE_CHRONOLOGICAL.txt. New work becomes a new numbered
+    section in its narrative part (before "8. THE COMPLETE RECORD"); older sections are never rewritten except to
+    correct an error, and a correction says what was wrong.
+  - The record part (appendices A-G) is regenerated from written sources only: pipeline/tmp/assemble_re_guide.py
+    (git log, ORIGINAL_ENGINE_NOTES.md, FORMAT_NOTES.md, RECON.md, .claude/memory/PROBLEMS.md, session logs).
+  - The reverse-engineering-only log is pipeline/handbook/REVERSE_ENGINEERING_LOG.txt (owner's rule, 23 Dec 2026):
+    the same text and order, with everything not about reading the original game left out (for example unrelated
+    commits). It is generated, never edited by hand: after extending the full guide, run
+      pipeline/tmp/tools/python/python.exe -I pipeline/tools/re/build_re_log.py
+        --guide pipeline/handbook/REVERSE_ENGINEERING_GUIDE_CHRONOLOGICAL.txt
+        --out pipeline/handbook/REVERSE_ENGINEERING_LOG.txt --report pipeline/tmp/re/re_log_dropped.txt
+    and read the report of left-out items: anything about the original that was left out means the filter in
+    build_re_log.py needs a word added (add, never narrow without asking).
+  - Topic notes stay where they are (reverse-engineering/, ORIGINAL_ENGINE_NOTES.md, FORMAT_NOTES.md); the main log
+    tells the story and points to them.
+
+L2. Written for a reader without context
+  - Each section answers: why this step, what was done (tool, input, command in words), what came out, what it
+    means, and what is still open. Name every file, address and tool the first time it appears in a section.
+  - No private shorthand from the session ("the probe", "the earlier fix"): say which probe and which fix.
+  - Times and dates are given; commit hashes are given when the work was committed.
+
+L3. Evidence is labelled
+  - Use the evidence words of the main log: [measured], [binary], [video], [docs], [inferred], estimate. For the
+    binary research also the mission's labels CONFIRMED, LIKELY, UNKNOWN, CONFLICTING.
+  - An address always comes with its binary (retail drakan.exe / dragon.rfl, or which patched build): retail,
+    AiO and editor builds have different addresses. Hashes are in reverse-engineering/inventory/hashes.sha256.
+  - A proposed name is marked as proposed; it is never presented as an original symbol.
+
+L4. Negative results and mistakes are logged too
+  - A search that found nothing says what was searched and where (a proof of absence needs every original file:
+    testing guide 19aa).
+  - A wrong reading, a tool fault or a test fault gets its own line: what was believed, what disproved it.
+    Mistakes also go into .claude/memory/PROBLEMS.md (appendix E of the main log).
+
+L5. When to write
+  - In chunks, so logging does not slow the work: after a group of findings, before any commit, and at the end of
+    a task. Never later than the end of the task: a step that is not logged is not finished.
+  - Keep a short scratch list of steps in pipeline/tmp/ while working, and turn it into prose at each chunk.
+
+L6. What never goes into a log
+  - No disassembly, decompiled code, hex dumps or copied third-party code (OpenDrakan is GPL-3.0: facts only).
+    Describe behaviour in our own words, with addresses.
+  - No personal data: no names of people on this project, e-mail addresses, user names or user-folder paths.
+    Paths are project-relative. Build-machine paths found in binaries keep only the file name.
+  - No game files or their contents beyond short identifiers (class names, field names, numbers).
+
+L7. Tools and setup are logged like findings
+  - Every tool: where it came from (official source), version, checksum, where it lives in the project, how it is
+    started (launcher) and what was verified about it (for example that nothing was written outside the project).
+  - Every approval by the owner that a step relied on is logged with its date.

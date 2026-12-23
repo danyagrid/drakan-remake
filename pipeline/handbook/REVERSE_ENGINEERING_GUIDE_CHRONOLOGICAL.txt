@@ -68,6 +68,8 @@ Evidence words (the same in every project document)
   22 Dec  reachwalk.js (can Rynn WALK there, with the engine's own capsule), levelaudit.py (every placed object:
           used or left out, and why), scripttrace.py (every link of the logic graph, both ends)
   23 Dec  probes for sounds (volume, dropoff), zones (model boxes) and currents, written into scene.py itself
+  23 Dec  pipeline/tools/re/pe_inventory.py (binary inventory); Ghidra 12.2 + Retrokit 0.2.1 with its MCP server,
+          portable Java 25 and Python 3.15.3, all in pipeline/tmp/tools/ behind run_retrokit.cmd (section 4.13)
 
 
 1. DAY 1 - SATURDAY 20 DECEMBER 2026: FROM A DISC IMAGE TO A PLAYABLE BUNDLE
@@ -455,6 +457,99 @@ Evidence words (the same in every project document)
   per frame (our invented 0.52 m capsule step-up) and drops 0.3 m for one frame at the top. The original stands her
   on "Foot Sphere" 15 (radius 0.16 m, 0.914 m below her origin); how it lifts her over steps higher than that is not
   yet found. Open.
+
+4.13 23 Dec, 04:00 onwards: the binary research mission (reverse-engineering/, de52f71 and later)
+  Why. Until now every reading of the original program was done with a small home-made disassembler script
+  (capstone, see 3.2 and 3.8): we looked at a handful of addresses at a time. Several Level 1 questions stayed open
+  because they need the program's logic, not a single value: how Rynn climbs steps higher than her foot sphere,
+  when step sounds start, in which order a breakable floor falls, how music zones fade. The owner started a
+  research mission: rebuild the original architecture from the binaries with real tools (Ghidra, the NSA's free
+  disassembler and decompiler, driven headless by Retrokit), with the browser port left untouched. Every result
+  lives in the new folder reverse-engineering/; raw tool output stays in git-ignored pipeline/tmp/.
+
+  Step 1, the developers' own account. The owner supplied a PDF print of the Game Developer postmortem by Stuart
+  Denman, lead programmer (18 April 2000), in drakan-refs/. All 14 pages were read and summarised in our own words
+  in reverse-engineering/references/POSTMORTEM_ANALYSIS.md. What matters for the research: engine and game were
+  separate projects; the editor only displays properties the game code defines; there is no script language,
+  designers connect "modules" (triggers, timers, counters, doors, creatures, weapons) with typed parameters;
+  collision uses per-model trees of bounding spheres or boxes, with a polygon-accurate response for Rynn only; a
+  cache keeps recently used sounds and animations, and characters with the same skeleton share animations;
+  visibility is computed from terrain layers only. These are claims to test, not proof.
+
+  Step 2, tools inside the project only. Ghidra 12.2, a portable Java, a portable Python 3.15.3, the capstone
+  library and Retrokit 0.2.1 were downloaded from their official release pages, PyPI or python.org into their own
+  folders under pipeline/tmp/downloads/ and checked against the published SHA-256 sums (Retrokit publishes none;
+  its archive hash was recorded). Nothing downloaded ran before the owner approved it. Retrokit (a young project:
+  one maintainer, created October 2026) was read before use: pure Python, one dependency, no install hooks, no
+  network use; it writes a cache into the home folder and uses the system temp folder, and by default puts its
+  output next to the program it analyses. So a launcher (pipeline/tmp/tools/run_retrokit.cmd) points home,
+  AppData, temp, Java's home and Ghidra's settings, cache and temp folders into pipeline/tmp/ for its own process
+  only, and a guard (rk_guard.py) refuses any output path outside pipeline/tmp/. Ghidra's own option names for
+  those folders were taken from its support/launch.properties, not guessed.
+  Surprises: Ghidra 12.2 needs Java 25 (its application.properties), not 21 as planned, so Temurin 25 was added
+  with the owner's leave. The portable Python has no pip, so the official pip wheel was run by the local Python to
+  install capstone with --only-binary (wheels only, no build scripts). The owner then made it a rule that every
+  dependency is local; Safeguards section 6 records all of this.
+  Check: before the first run the usual user-folder locations of these tools were listed (existence only); after
+  the runs none of them existed and the existing pip cache was untouched: nothing was written outside the project.
+
+  Step 3, what binaries exist. A header-based scan (not by file name) found 46 executable modules: the retail
+  engine drakan.exe and game library dragon.rfl from the disc image, the disc's bundled online-service client,
+  the community "AiO 2.170" patch (rebuilt game binaries, editor, demo, helper DLLs) and the official 1.445 patch
+  installer, whose program files are packed inside InstallShield cabinets (left packed). Each got a SHA-256 and its
+  header facts (pipeline/tools/re/pe_inventory.py -> reverse-engineering/inventory/). Retrokit's "info" on all 46:
+  every Surreal binary was built with Visual C++ 6, every community addition with Visual C++ 7.1 (2003 or later),
+  a clean way to tell them apart; the engine contains zlib 1.0.2. The retail builds are dated 2 and 3 August 1999;
+  the AiO dragon.rfl is loaded at another base address, so its addresses never match retail ones.
+
+  Step 4, what the import tables already say. dragon.rfl imports nothing but basic Windows functions (no DirectX,
+  no network) and exports four functions, among them GetRFLInterface: everything the game code needs from the
+  engine must arrive through what is exchanged there. That matches the postmortem's engine / game split. Only the
+  C++ runtime's own classes carry type information (RTTI), so the game's classes must be rebuilt from their
+  vtables. DirectPlay is not imported (probably created through COM); Winsock is already in the retail engine.
+
+  Step 5, the first Ghidra analysis. Retrokit analysed retail dragon.rfl in about six minutes: 5,036 functions
+  (1,293 with names from signatures and exports), every one decompiled, plus indexes of calls, strings and 29,691
+  pointers (workspace pipeline/tmp/reverse-engineering/retrokit/dragon_rfl_retail_analysis/). Its MCP server
+  answered real queries over stdio, the same way Claude Code talks to it: workspace info, a function search, cross
+  references, a call graph, disassembly and decompiled code.
+  First findings [binary]: GetRFLInterface is six bytes that return the address of a fixed data table at
+  0x1017aeb8 (the next thing to read). RiotDllIdentifier returns the constant 0x80000101. IsObjectLight(class id)
+  answers yes only for class ids 132 and 133. Looking those ids up in the 4,203 class records of the original .odb
+  databases [measured]: 132 are the "Static (Vertex) Light" classes and 133 the "Dynamic Light" classes. So the RFL
+  class number stored in every class record is exactly the number the game code works with: the link between the
+  level data and the native code that the whole module system rests on.
+
+4.14 23 Dec, about 04:45-05:30: how the engine takes in the game code, and the class table (reverse-engineering/functions/modules.md)
+  The engine side [binary, drakan.exe]. Retrokit analysed the retail engine: 2,365 functions, DirectX and zlib
+  1.0.2 recognised. Its strings include "GetRFLInterface", "Dragon.rfl" and a file filter "Riot Function Libraries
+  (*.rfl)". Searching the decompiled code for those names found two functions. 0x00411c00 loads a library with
+  LoadLibraryA and accepts it only if its export RiotDllIdentifier returns 0x101 or 0x80000101 (dragon.rfl returns
+  the second); otherwise it frees it and fails with error -11. 0x00437ab0 then asks for GetRFLInterface, calls it,
+  keeps the returned object in the engine global 0x00483bf4 and calls that object's first virtual method. From then
+  on the engine reaches the game only through that object: 46 call sites use its vtable at offsets +0x00 to +0xa4,
+  about 42 methods. This is the postmortem's "engine classes are the interface" seen from the other side.
+  The game side [binary, dragon.rfl]. The object at 0x1017aeb8 gets its vtable pointer (0x1016b794) from a
+  static initialiser at 0x10015520. Slot 1 of that vtable (0x10015590) returns the address 0x10174788. Read from
+  the file, that address holds 143 records of three numbers each, ending with a zero record. The first number is a
+  class id; the second, in 132 records, a code address; the third a size or count. Comparing the class ids with
+  the 4,203 class records of the retail .odb databases [measured]: all 77 ids used there are in the table, and the
+  first records are the game's single objects (28 Dragon, 9 Rynn, 27 Camera, 51 the scene player "Stomp Player",
+  141 GUI). The code addresses take (object, message number): one example (0x100d65d0) acts only on message 1;
+  Rynn's is a 2 KB function calling 44 others. So: the level data names a class by its RFL class id, the game DLL's
+  table maps that id to native code, and the engine drives each object by sending it numbered messages. This is the
+  "modules" system of the postmortem, found in the binaries. Which message means what is the next question.
+  Tool notes. Retrokit's read_bytes refused data addresses ("not in a loaded block"), so table contents were read
+  from the file by our own read-only script (pipeline/tmp/re/rfl_read.py), with the section table from the
+  inventory. The two analyses ran with every user-folder location redirected; afterwards Ghidra's cache and
+  Retrokit's own cache were found in pipeline/tmp/home/ and nothing new outside the project. The identified
+  functions were recorded as name proposals in the workspaces (V verified, G guess) and in
+  reverse-engineering/ghidra/function_catalog.csv. The MCP connection file .mcp.json was written by hand (no
+  claude command), and the servers were tested by a small stdio client that talks to them the way Claude Code does.
+  Own slips, logged as LOGGING_METHODS L4 asks: one edit script ran on the system Python right after the owner's
+  "all dependencies local" rule (all later scripts used the project's Python); downloads before that rule used
+  Git's bundled curl, not Windows' own; a first batch of "info" runs broke on paths with spaces (rerun correctly
+  from PowerShell, outputs replaced).
 
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------

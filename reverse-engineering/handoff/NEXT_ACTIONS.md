@@ -1,11 +1,16 @@
 # Next actions (in order)
 
-1. Owner approval of checkpoints 1 and 2 (see `tooling/SETUP_REPORT.md`): capstone into `pipeline/tmp/pylib`
-   (unzip of the verified wheel recommended), two lines in `python315._pth`, first runs `--help` and `doctor`.
-2. Verify the redirection after the first run; record it in `tooling/SETUP_REPORT.md`.
-3. `info` on all relevant PE modules; `analyze` retail `dragon.rfl` and `drakan.exe` into
-   `pipeline/tmp/reverse-engineering/retrokit/`.
-4. Checkpoint 3: `.mcp.json` by hand (`tooling/MCP_STATUS.md`); test function, callers and xref queries.
+Steps 1-4 of the first plan are done (23 Dec 2026): tools approved and verified, both retail binaries analysed,
+`.mcp.json` written and tested. Waiting for owner review before stage 2.
+
+0. Owner: approve the two project MCP servers in the app (they appear in a new session); decide on committing
+   `.mcp.json` (it points at git-ignored tools).
+1. Message numbers: list the `case` values of a few class handlers (Rynn 0x10068470, a counter, a door) and the
+   engine sites that send messages (calls through the object vtable at +0x7c ... +0xa4 in `drakan.exe`).
+2. Vtable slot 2 (0x10013600) and the global 0x1017ae98: the engine object handed to the game.
+3. Field registration: where a class's 0x0102 field descriptors are produced (string search for field names
+   such as "Fall Death Speed" in `dragon.rfl`, then callers).
+4. Then the priority targets below, through the class table instead of single addresses:
 5. Priority research (retail `dragon.rfl` unless noted; addresses are VAs at base 0x10000000):
 
 | # | Target | Address | Why | Expected discovery | Confidence it matters |

@@ -1,12 +1,13 @@
 # Next session prompt
 
-Continue the Drakan reverse-engineering mission. Follow `pipeline/SAFEGUARDS.md` and `CLAUDE.md`; existing project
-methods stay in force (add, never replace). Read `reverse-engineering/PROJECT_STATE.md` and
-`reverse-engineering/handoff/HANDOFF_TO_CLAUDE.md`.
+Continue the Drakan reverse-engineering mission. Follow `pipeline/SAFEGUARDS.md` (section 6: tools only through the
+project-local launcher, all dependencies local) and `CLAUDE.md`; existing project methods stay in force (add, never
+replace). Read `reverse-engineering/PROJECT_STATE.md`, `reverse-engineering/handoff/HANDOFF_TO_CLAUDE.md` and
+`pipeline/handbook/LOGGING_METHODS.txt`.
 
-If the owner has approved checkpoints 1 and 2: install capstone into `pipeline/tmp/pylib` as approved, add the two
-lines to `pipeline/tmp/tools/python/python315._pth`, run `pipeline\tmp\tools\run_retrokit.cmd --help` and `doctor`,
-verify that settings, cache and temp files appear only under `pipeline/tmp/`, then `info` and `analyze` the retail
-`dragon.rfl` and `drakan.exe` into `pipeline/tmp/reverse-engineering/retrokit/`. If checkpoint 3 is approved, write
-`.mcp.json` as in `tooling/MCP_STATUS.md` and test real queries. Then work through `handoff/NEXT_ACTIONS.md`, starting
-with GetRFLInterface and the class factory. Stop for owner review after the first-pass analysis.
+State: retail `dragon.rfl` and `drakan.exe` are analysed (workspaces in `pipeline/tmp/reverse-engineering/retrokit/`);
+the MCP servers `retrokit-rfl` and `retrokit-exe` are in `.mcp.json` (if they are not connected, use
+`pipeline/tmp/re/mcp_probe.py` on the project Python, or ask the owner to approve them). The engine / game interface
+and the class table are mapped (`functions/modules.md`). Only after the owner's review: work through
+`handoff/NEXT_ACTIONS.md` from item 1 (message numbers). Log every step as LOGGING_METHODS.txt says (full guide
+section, then rebuild `REVERSE_ENGINEERING_LOG.txt`). No decompiled code in git; no mass decompilation dumps.

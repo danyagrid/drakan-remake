@@ -1,7 +1,12 @@
 # Retrokit MCP status
 
-State: **not configured.** No `claude` command has been run and no `.mcp.json` exists. It waits for the first
-workspace (after checkpoints 1 and 2) and for approval checkpoint 3.
+State (23 Dec 2026): **`.mcp.json` written by hand in the project root (checkpoint 3 approved by the owner).** No
+`claude` command was run and no Claude Code settings file was changed. The servers are verified by a stdio client
+(`pipeline/tmp/re/mcp_probe.py`, run on the local Python) that speaks the same JSON-RPC as Claude Code: initialize,
+tools/list (17 tools), and real calls: workspace_info, list_functions, xrefs, call_graph, disassemble, get_function,
+search_code, strings, propose_names, with both workspaces and with the relative paths of `.mcp.json`.
+Open: the app must approve the two project servers (owner's click); they become available to Claude in a new session.
+`.mcp.json` is not committed (it points at git-ignored tools); the owner decides.
 
 ## Proposal for checkpoint 3 (no `claude mcp` command needed)
 Write `.mcp.json` by hand in the project root (project scope, the same file `claude mcp add --scope project` writes):

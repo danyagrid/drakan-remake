@@ -4,7 +4,7 @@ Read first: `pipeline/SAFEGUARDS.md`, `CLAUDE.md`, then `reverse-engineering/PRO
 
 - Mission: recover the original architecture from `pipeline/tmp/game/drakan.exe` and `dragon.rfl` (retail, Aug 1999)
   with Ghidra + Retrokit. Do not audit or rewrite the browser port in this stage.
-- Tools are in `pipeline/tmp/tools/` (Ghidra 12.2, JDK 21, portable Python) and
+- Tools are in `pipeline/tmp/tools/` (Ghidra 12.2, JDK 25, portable Python 3.15.3 with capstone, Retrokit 0.2.1) and
   `pipeline/tmp/downloads/retrokit-src/retrokit-0.2.1/`. Always start them through `pipeline/tmp/tools/run_retrokit.cmd`,
   and only after the owner has approved checkpoints 1 and 2 (`tooling/SETUP_REPORT.md`). Never run `claude mcp`
   commands without approval (checkpoint 3, `tooling/MCP_STATUS.md`).
@@ -12,4 +12,10 @@ Read first: `pipeline/SAFEGUARDS.md`, `CLAUDE.md`, then `reverse-engineering/PRO
 - Earlier findings: `pipeline/ORIGINAL_ENGINE_NOTES.md` (capstone-era, re-check in Ghidra before calling them CONFIRMED).
 - Open Level 1 questions that need this research: stair climbing (foot sphere 0.16 m vs 0.26-0.53 m steps), step-sound
   timing, breakable floor piece order, music zone fades, enemy behaviour in the walk run.
+- Stage 1 done (23 Dec 2026): both retail binaries analysed; engine loads the game DLL at 0x00437ab0/0x00411c00 and
+  talks to it only through the C++ object GetRFLInterface returns; the class table 0x10174788 maps every RFL class
+  id of the data to a handler. Details: `functions/modules.md`, `ghidra/function_catalog.csv`.
+- Known tool limit: Retrokit's `read_bytes` refuses `.rdata`/`.data` addresses; read data from the file
+  (`pipeline/tmp/re/rfl_read.py`). `drakan.exe` has no relocations, so its pointer index is empty.
+- Logging: `pipeline/handbook/LOGGING_METHODS.txt` (full guide + generated RE-only log).
 - Next actions: `handoff/NEXT_ACTIONS.md`.

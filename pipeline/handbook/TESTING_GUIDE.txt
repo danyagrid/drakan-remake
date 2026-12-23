@@ -772,3 +772,13 @@ PART 10. KNOWN TRAPS (each cost a run once)
      - Before blaming the level for a stalled leg, check the hidden set at planning time against the set on arrival;
        plan with toggler-switched interiors present (they are shown whenever the player is inside), and leave hidden
        only what an event reveals later (moving stairs, secret walls).
+
+19xx. Read the original program with full analysis tools, not single addresses (23 Dec 2026), universal.
+     - For a question about the original's logic (how, in which order, when), decompile the whole binary once
+       (Ghidra headless via Retrokit, pipeline/tmp/tools/run_retrokit.cmd) and query the workspace (functions,
+       callers, cross references) before reading any single function. Single-address probes miss the caller.
+     - Start from what links data to code: in Drakan the RFL class id in every class record is the key of the game
+       DLL's class table (dragon.rfl 0x10174788, 143 records). Find a behaviour's class id in the data first, then
+       its code through the table.
+     - Tools run only behind the project-local launcher and guard (Safeguards section 6); every step is logged as
+       LOGGING_METHODS.txt says.

@@ -44,3 +44,17 @@ InstallShield 5 cabinets (`Drakan/drakan_patch445_eng/data1.cab`) and was not ex
 - Where and how `drakan.exe` loads `dragon.rfl` and calls `GetRFLInterface`; the interface table layout.
 - How DirectPlay is created (COM CLSID) and where Winsock replaces it.
 - Whether `IsObjectLight` is called by the engine or the editor.
+
+## Libraries and compilers (`retrokit info` on all 46 modules, 23 Dec 2026)
+Raw output: `pipeline/tmp/reverse-engineering/info/`. Evidence: signatures, strings, Rich header (CONFIRMED as
+detections; library use inside a subsystem still to be traced).
+- Every Surreal binary (retail engine and game, editor `Engine.exe`, `Level Editor.exe`, `Modeler.exe`,
+  `Control.rfl`, the Max 3.0 plug-ins, the demo) is **VC++ 6.0** by the Rich header.
+- Every community addition (AiO `d3dim.dll`, `dinput.dll` wrappers, `DrakanServer.exe`, `miniupnpc.dll`,
+  `natpmp.dll`) is **VC++ 7.1 (VS .NET 2003)**: a clean marker separating community files from original ones.
+- The engine (`drakan.exe`, editor `Engine.exe`, `Level Editor.exe`) links **zlib 1.0.2** statically and uses DirectX.
+  The game DLL `dragon.rfl` contains no recognised library.
+- Editor `DEM.dll` (no Rich header, linker 3.04, time stamp 0): zlib and **IJG libjpeg 6a**; not MSVC 6 (compiler
+  unknown).
+- The official 1.445 patch `SETUP.EXE` uses the PKWARE Data Compression Library (an InstallShield installer).
+- The disc's online-service files (`system/`, `programs/`) bundle zlib 1.1.2 and are third-party (no Surreal code).

@@ -1,6 +1,7 @@
 # Tooling setup report
 
-State: **downloaded and verified, not yet run.** Approval checkpoints 1 and 2 are open (see the end).
+State (23 Dec 2026): **checkpoints 1-3 approved by the owner** ("download and use local python"; local Java allowed;
+"all dependencies should be local"). Tools run through the launcher; redirection verified (below).
 
 ## Environment (detected inside the project only)
 - Windows 11 Pro 64-bit, x86-64, 20 logical CPUs, 31.8 GB RAM, about 130 GB free on the project drive.
@@ -73,3 +74,38 @@ to `pipeline/tmp/tools/python/python315._pth`: `..\..\pylib` and `..\..\download
 ## Results so far
 - Successful: downloads, checksum verification, unpacking, inspection, launcher written, binary inventory (own code).
 - Not yet run: every downloaded tool (checkpoints 1 and 2), `retrokit doctor`, workspaces, MCP (checkpoint 3).
+
+## After the analyses (23 Dec 2026)
+- `dragon.rfl` and `drakan.exe` analysed (counts in `retrokit/analysis_status.md`).
+- Redirection rechecked afterwards, same existence checks: none of the user-folder locations exist, the user pip cache
+  is unchanged, no ghidra / retrokit / hsperfdata / capstone entries in the system temp folder, no workspace next to
+  the game files. Ghidra's cache (`fscache2`, `packed-db-cache`) and Retrokit's cache are in `pipeline/tmp/home/`.
+- `.mcp.json` written by hand; both servers tested (see `MCP_STATUS.md`).
+
+## After approval (23 Dec 2026)
+- **Java**: Ghidra 12.2 requires Java 25 (`Ghidra/application.properties`: `application.java.min=25`), not 21 as the
+  mission assumed. Downloaded Temurin **25.0.5.1+2** Windows x64 zip from github.com/adoptium/temurin25-binaries,
+  SHA-256 `849d380ab0a64d9098e7d3a2de28beb73841c3b255c8284f019ccd8748c5eb5b` (matches the published .sha256.txt),
+  unpacked to `pipeline/tmp/tools/jdk25/jdk-25.0.5.1+2/`; the launcher uses it. JDK 21 stays unused in `pipeline/tmp/tools/jdk/`.
+- **pip for the local Python**: the portable Python has no pip, so the official wheel `pip-26.3.1-py3-none-any.whl`
+  (PyPI, SHA-256 `5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb`) was run directly by the local
+  Python: `install --target pipeline/tmp/pylib --no-cache-dir --only-binary=:all: capstone==5.0.9`, with TMP, TEMP,
+  home, AppData and the pip cache pointed into `pipeline/tmp/`. `pipeline/tmp/pylib` already held capstone 5.0.9 from
+  earlier project work; pip kept it. All 64 files match its RECORD hashes. (capstone reports "5.0.7": its C library's
+  own version constants; the package is 5.0.9.)
+- **Path file**: `python315._pth` gained `..\..\pylib` and `..\..\downloads\retrokit-src\retrokit-0.2.1`
+  (original kept as `pipeline/tmp/re/python315._pth.orig`).
+- **Downloads used curl from Git for Windows** (`/ucrt64/bin/curl`). From now on: Windows' own `System32\curl.exe`
+  (Safeguards section 6).
+- **`retrokit --help`**: lists doctor, install-loader, info, analyze, reexport, names, show, tables, entries, modules,
+  classes, libs, sigs, mcp, convert, strings, match, rnc, flic, le (matches the docs).
+- **`retrokit doctor`**: ok Python 3.15.3, capstone, Ghidra 12.2 (project copy), Java 25, JDK tools, 17 Ghidra scripts.
+  FAIL LE/LX loader and Watcom cspecs (DOS only, not needed for these PE files; `install-loader` stays blocked).
+  warn ffmpeg and Pillow (not needed).
+- **Redirection check** after pip, `--help`, both `doctor` runs and `info`: of the tool locations in user folders
+  (`AppData\Roaming\ghidra`, `AppData\Local\ghidra`, `.ghidra`, `.retrokit`, `AppData\Roaming\Python`, `.java`,
+  `.capstone`) none exists, as before; the existing user pip cache is untouched (last written the day before); no
+  ghidra / retrokit / hsperfdata entries in the system temp folder. The sandbox folders `pipeline/tmp/home/...` and
+  `pipeline/tmp/temp` were created. Rechecked after the Ghidra analyses (see below).
+- **`retrokit info`**: `drakan.exe` and `dragon.rfl` are PE i386, VC++ 6.0 by the Rich header; libraries found in the
+  engine: DirectX and **zlib 1.0.2**.

@@ -1,7 +1,15 @@
 # Retrokit analysis status
 
-No workspace yet (tools not run before approval). Planned workspaces, all under the git-ignored
-`pipeline/tmp/reverse-engineering/retrokit/`:
+Done (23 Dec 2026), under the git-ignored `pipeline/tmp/reverse-engineering/retrokit/`:
+- `dragon_rfl_retail_analysis`: 5,036 functions (1,293 named), 9.5 MB decompiled C, 689 strings, 29,691 pointers; about 6 min.
+- `drakan_exe_retail_analysis`: 2,365 functions (303 named), 3.3 MB decompiled C, 617 strings; no relocations in the
+  exe, so no pointer index (cross references come from code only); DirectX and zlib 1.0.2 recognised.
+- `retrokit info` on all 46 inventoried modules: `pipeline/tmp/reverse-engineering/info/`.
+- Name proposals: `notes/names_rfl_interface.csv`, `notes/names_rfl_loading.csv` (not yet applied with reexport).
+- Known tool limit: `read_bytes` refuses data addresses in `.rdata`/`.data` ("not in a loaded block"); read them
+  from the file instead (`pipeline/tmp/re/rfl_read.py`).
+
+Planned / later:
 
 | Workspace | Binary | Why |
 |---|---|---|
