@@ -1,0 +1,225 @@
+PROCESS LOG: ANIMATION STUTTERS, LEVERS, COMBAT, STEPS, HEALTH SPHERE, POCKET ANIMATION, DRAWING KIT
+====================================================================================================
+Date: 23 Dec 2026. Base: commit 7c2cc65 on main. Author: Claude (AI), for the project owner.
+Reader: a person or an AI with no other context. Read top to bottom; the steps are in the order they were done.
+
+HOW TO READ THIS
+  [data]      read in the original game's files        [measured]  measured by a script in the running game
+  [seen]      looked at on screen                       [choice]    a decision for the remake, not in the original
+  [unknown]   not found out; nothing was assumed
+  Paths are relative to the project folder. Images are in images/ next to this file. They stay on the owner's PC
+  (they show original game art), so on GitHub only their names and descriptions exist.
+  No original code was copied. The original was only looked at: its data files, and how its clips are used.
+  STATE OF THE CODE: when this text was uploaded, the code changes described here were finished and tested, but not
+  yet uploaded. They need the owner's approval.
+
+THE PROJECT IN FOUR LINES
+  "Drakan: Order of the Flame" (1999) is rebuilt for browsers and phones.
+  pipeline/ (Python) reads the original disc image and writes an export: models (.glb), sounds, levels, scenes (.json).
+  engine/ (TypeScript, three.js) plays that export. A release is a folder with index.html, data packs and an Android app.
+  The player's own disc image is needed; no game files are in the repository.
+
+WHAT THE OWNER ASKED FOR
+  1. Remove animation stutters. A lever could be used from outside its room.
+  2. The sword swing looks bad. Enemies blink when hit. Some step sounds seem AI-made and are unwanted.
+     Health sphere to the top left. Movement on WASD. Block animation as in the original.
+     The inventory opens without Rynn turning round (owner's design; the original turns her to the player).
+  3. This log, with images, after every task. The text goes to GitHub, the images do not.
+  4. A format for hand-drawn touch buttons and inventory pictures, with original textures for inspiration.
+  5. Instead of turning, Rynn reaches into her pocket, with her right hand. Changing weapons stays original.
+
+
+STEP 1. LEVERS AND DOORS THROUGH WALLS
+--------------------------------------
+Problem     The prompt "Pull lever" appeared outside the room.
+Method      pipeline/tools/scenecheck/reach.js puts Rynn on rings of spots round every lever, asks the game for its
+            prompt, and works out how far she would have to walk to stand in front of the lever. A usable spot with a
+            long way round is a spot on the wrong side.
+Cause       The game only tested distance and one line of sight that could pass over or beside a wall.
+Fix         engine/src/gameplay/InteractableSystem.ts: the way from her hip to the lever must be free too, with a limit
+            on height difference (canReachLever, canReachDoor).
+Result      [measured] Wrong-side spots over the levels: 140 -> 16. Ruined Village, final run: 0 for all three levers (550
+            usable spots), and 1,348 spots round 32 objects without one use through a wall or one missing prompt.
+Open        In a few places the original data itself puts a lever on an outer wall. Those stayed as they are.
+            Outhouse door: 24 of 30 spots in front of it give no prompt; the reason was not looked into. [unknown]
+Image       01_lever_inside.jpg (prompt inside the room, as it should be)
+
+
+STEP 2. STUTTERS WHILE PLAYING
+------------------------------
+Method      posejumps.js (new, same folder) plays runs, turns, jumps, rolls, swings, hits and blocks with real key input. In
+            every frame it measures how far each bone turned. A bone that turns far more than in the frames around it is
+            a jump. It also lists poses shown for less than 0.1 s (flickers).
+Causes      a) A new clip started from its own first pose, not from the pose on screen.
+            b) Run, walk and turn switched back and forth at the limit between them.
+            c) Enemies stopped and went on again when their target distance was close to the limit.
+            d) Steps and small ledges moved the body up in one frame.
+Fixes       engine/src/render/AnimationSystem.ts: the difference between old and new pose fades out over a short time.
+            engine/src/modes/onfoot/OnFootMode.ts: separate limits for starting and ending a state.
+            engine/src/core/StepSmoother.ts (new): glides the picture over steps; the collision is unchanged.
+Result      [measured] Pose jumps in 13 movements: 24 -> 5 at first, 7 in the last run (28 degrees or less, apart
+            from two in the roll). Short flickers 34 -> 6, last run 8.
+            Enemies standing still for single frames while walking: 382 of 648 -> 3 of 648, and 404 of 687 -> 3 of 684;
+            last run 5 of 192 and 2 of 651.
+Left alone  The roll has an 80 degree flick of the left forearm. [data] It is in the recording: 136 degrees between two
+            recorded frames (0.029 s). Recordings are not changed.
+
+
+STEP 3. STUTTERS IN THE SCENES
+------------------------------
+Method      stutter.js plays a scene in fixed steps and lists jumps. A second script then logged for each jump: how long
+            since the camera cut, which clip started, what the clips were doing.
+Finding     Every jump has one of three causes:
+              at a camera cut      nobody sees the frame before; the original means it
+              inside a recording   the recorded movement itself is that fast
+              at a seam            a clip repeats or changes in the middle of a shot, and the ends do not fit together
+Fix         engine/src/cutscene/SeamSmoother.ts (new), used by ScenePlayer.ts: glides only over the third kind, 0.15 s,
+            up to 0.35 s for a bone that turns right round.
+Dead end    The first version acted on size alone (12 degrees, three times faster than before). It also slowed fast
+            recorded moves and missed small seams. Now it asks whether a clip began, ended or repeated in this frame.
+Example     Alwarren, scene 1_6_2: Rynn's waiting clip jumped 29 degrees every 3.5 s, ten times. Gone.
+Result      [measured] 27 scenes in 6 levels plus 4 in Ruined Village sorted by cause: no seam was missed. Three Alwarren
+            scenes were checked with stutter.js only. Small remainders of 2 to 15 degrees exist.
+Not tested  Scenes of the Grotto and most of Alwarren after the last change; five Succubus Lair scenes; the intro and the
+            Rift Crystal; 328_positioning_the_hider and 26_bellhammer1 did not start on their own in the test.
+
+
+STEP 4. THE SWORD SWING
+-----------------------
+Method      A script draws every attack clip as a row of pictures with a red bar as the blade.
+Images      02_swings_one_hand_and_block.jpg, 03_swings_two_hand.jpg
+Findings    [data] Rynn's class names: OneHand RM1, RM2, RM3 (all the clip 1HandedRM), OneHand RH, OneHand RL; and the same
+            set for two-handed weapons.
+            The remake played RM, RH, RL as its combination. RL is recorded KNEELING: she fell to her knee at every
+            third swing. That was the ugly part.
+            Axes and great swords used the one-handed clips.
+            A pale blue disc was drawn round every swing. It has no source in the original: made up, so removed.
+Fix         engine/src/gameplay/CombatSystem.ts: one-handed RM, RH, RM; two-handed RM, RH, RM of their own set (weapon class
+            field "Weapon Type" = 1). RH ends in the pose in which RM starts, so they join. While running, the
+            original's upper-body swings play over the legs.
+            pipeline/exporter/characters.py: exports the two-handed clips as th_rm, th_rh, th_rl, th_ub.
+Result      [measured] Short sword: RM, RH, RM; hips stay at 0.94 m (no kneeling). Battle axe: its own three.
+Choice      RM, RH, RM is the remake's order. The original's own chain has three places, all filled with RM. [choice]
+Unknown     What the class field "Weapon Speed" changes in the original. [unknown] Left as it was.
+
+
+STEP 5. THE BLOCK
+-----------------
+Finding     [data] The original's clip block02 lasts 0.64 s: blade up in 0.3 s, a short hold, down again with half a step. The
+            export held only the LAST frame, where the blade is already down. So blocking looked like standing.
+Fix         The whole clip is exported as "parry". The engine plays it to the raised point, waits there while the button is
+            held, and plays the rest on release (AnimationSystem.ts, PARRY_CLIP, PARRY_HOLD).
+Choice      Waiting with the blade up belongs to the remake (hold to block). Damage rules are unchanged. [choice]
+Result      [measured] Hand height 0.91 m -> 1.22 m, steady while held, back to 0.91 m. A short press plays the whole clip.
+Images      04_block_with_battle_axe.jpg, and b7_release_block.jpg from the finished release
+
+
+STEP 6. BLINKING ENEMIES
+------------------------
+Cause       engine/src/gameplay/EnemyAI.ts made a hit enemy glow white for 0.16 s. No source in the original.
+Fix         Removed. The original's flinch clip still plays.
+Result      [measured] 0 frames with a changed look during hits.
+
+
+STEP 7. STEP SOUNDS
+-------------------
+Suspicion   Some step sounds were made by an AI.
+Method      Every exported sound was compared byte by byte with the original sound databases on the disc.
+Finding     [data] All 35 step sounds are identical to the original's FX database. None is AI-made.
+            What WAS made up: a step sounded every 1.6 m, whatever the feet did, and each sound was played up to 3 % higher or
+            lower at random. So original recordings sounded wrong.
+Fix         OnFootMode.ts: a step sounds when a foot comes down (up at 0.22 m, down at 0.14 m above its rest height).
+            AudioManager.ts: no random pitch.
+Dead end    The first height limits were too tight: strafing made no steps. The values above fix it.
+Result      [measured] 7 steps in 3 s of running, 6 in 3 s of strafing. Walking and slow backing are silent, as before.
+Limit       1,264 sounds were compared. Some voice lines lie in files this check could not read; for those nothing is proven
+            either way. [unknown]
+
+
+STEP 8. HEALTH SPHERE AND KEYS
+------------------------------
+Change      The sphere is now in the top left corner; the version line and the objectives start under it. The weapon and
+            potion box stays at the bottom left (HudManager.ts, style.css, retro.css, touch.css).
+Checked     [measured] 1600x900, 800x600, 600x700: nothing overlaps. Phone, 812x375 [seen].
+            The list of objectives was seen on the phone layout only.
+Keys        Movement was already WASD (and the arrows). The original's own keys were E, S, D, F. No key was changed: which other
+            keys should change is the owner's decision.
+Images      05_sphere_wide.jpg, 06_sphere_phone.jpg
+
+
+STEP 9. THE POCKET ANIMATION (new, not in the original)
+-------------------------------------------------------
+Owner       When the inventory opens she does not turn to the player; she reaches into her pocket, right hand.
+Search      [data] All 130 clip fields of Rynn's class were listed. None reaches for a pocket or bag, so it had to be made.
+Method      engine/src/render/pocketClip.ts makes the clip when Rynn is loaded (about 2 ms):
+              - base: her original idle clip, 30 frames per second as the recordings, 1.3 s long
+              - five places for the right wrist: lifted beside the hip, in, two small moves inside, out
+              - shoulder and elbow are worked out from the wrist (two bones of known length)
+              - chest, neck and head turn and look down to the pocket first; the hand follows
+              - first and last frame are exactly her idle pose; the legs are not touched
+Bug found   First picture: the head turned further every frame until she looked backwards (07). three.js writes a bone only
+            when its recorded value changes; her head hardly moves in the idle clip, so the added turn was never reset.
+            Fix: put the idle pose back before each frame.
+Second try  Hand stopped at the surface of the leg, the hair stood out stiffly (08). Wrist moved 3 to 4 cm inwards; the
+            hair keeps its own direction.
+Result      09: looks down, reaches in, comes back. [measured in the game] Largest turn 11.6 degrees per frame of the clip; the
+            hand goes from 0.18 m to 0.11 m beside her middle and ends where it began.
+State       The clip is ready under the name "pocket", but nothing plays it yet: there is no inventory to open. The owner
+            draws the pictures and decides the design first.
+Open        With a weapon in her right hand the blade would go through her leg. To be decided by the owner.
+Images      07_pocket_first_try_bug.jpg, 08_pocket_second_try.jpg, 09_pocket_final.jpg
+
+
+STEP 10. THE DRAWING KIT
+------------------------
+Task        Sizes and names for pictures the owner draws, with originals beside them.
+Finding     [data] 71 items have a name and an inventory picture. Class fields: "Bit Map Number" N = texture 0x1021 + N in
+            dragon.rrc; "Icon Index" 1..16 = cell in that 4 x 4 sheet (32 pixels each), left to right, top to bottom;
+            "Icon Slot Size" 1, 2, 3 = cells high, 22 = two by two. 55 different pictures.
+Dead end    First guess: 0x1022 + N. One picture (Dragon Armor) came out empty, which gave the mistake away. Proof for the right
+            number: Mithril Hammer, Lightning Axe, armor and keys all show the right thing.
+Finding     [data] Texture 0x1022 has 0 bytes, on the disc and in the installed copy. So Great Sword, Battle Hammer, Scimitar,
+            Mace, Long Sword and Battle Axe have no picture. Why is unknown. [unknown] The kit shows their 3D models.
+Kit         art_kit/ (on the owner's PC only, because it holds original textures): FORMAT.txt, overview, 55 item originals, 16
+            frame and button originals, 80 empty pictures with the right names and sizes.
+High-res    The owner asked for more pixels. First kit: 128 per cell. Now: 512 per cell (the original has 32). Shapes follow the
+            item: 1:1, 1:2, 1:3, and 2 x 2 cells for armor. Before replacing the empty pictures a script checked that all 80
+            were still untouched.
+            The originals were enlarged 16 times: smooth colours (bicubic), and an outline kept sharp by steepening the
+            transparency at the edge. This adds no detail; it only removes the visible squares.
+            State: the pictures are ready. The game shows no item pictures yet, because there is no inventory.
+Images      10_items_overview.png, 11_original_and_high_res.png (always left the original, right the enlarged one)
+
+
+STEP 11. FINAL CHECKS
+---------------------
+  Type check (tsc) and build                       no errors
+  test:music                                       all passed
+  test:collision                                   38 of 38
+  Level 1 script (New Game to the last task)       26 of 26 before the pocket clipand again after it
+      Shortcut: Rynn is placed next to each target instead of walking there; scenes are skipped.
+  Release b7 opened as a file in a real browser    music in menu, scene and game; sphere place; block; no page errors
+  Not tested                                       a real phone; other browsers; a person playing it through
+
+ONE KNOWN FAULT, NOT FIXED
+  If the Level 1 test starts while the level's own opening is still loading, it gets stuck. A player cannot do that.
+
+
+HOW TO REPEAT THE CHECKS
+  Dev server       python pipeline/drakan.py serve --cheats
+  Test scripts     pipeline/tools/scenecheck/ (README.md explains loading them in the page)
+  Tests            npm --prefix engine run test:music    npm --prefix engine run test:collision
+  Release          python pipeline/drakan.py release --no-export
+  Release test     node pipeline/tools/scenecheck/release_sound.mjs --site <release> --browser <browser> --profile <new folder>
+
+LESSONS FOR THE NEXT PERSON OR AI
+  1. Look for the original clip or field first. Three of the ugly things here (blue disc, white flash, step timing) were
+     made up earlier by an AI.
+  2. Draw a clip as a row of pictures before using it. The kneeling attack was visible at once.
+  3. A good recording played at the wrong moment sounds fake. Check the timing before blaming the file.
+  4. Find the cause of a jump before smoothing it. Size alone does not tell a seam from a fast move.
+  5. Check exported pictures for empty ones: it found a wrong number and a hole in the original data.
+
+NEXT
+  Owner: draw the pictures; decide the inventory's look, its key, what happens to a drawn weapon, other keys.
+  Then: build the inventory, play "pocket" when it opens, put the pictures in.
