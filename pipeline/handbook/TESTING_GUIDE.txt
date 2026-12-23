@@ -237,6 +237,25 @@ PART 1. RULES (all owner decisions, 21-22 Dec 2026)
 19kk. Sizes come from the class model (23 Dec 2026), universal: an object's volume (detector, zone, current,
        invisible wall) is its class model's box times the object's scale, read from the export, never a radius
        or extent chosen in code. Look up the model first ("Trigger Detector" is a unit cube, +/-0.5 LU).
+19ll. Basic mechanics are audited in full against the original before they count (23 Dec 2026), universal,
+       owner's words: "basic game mechanics/movement of Rynn weren't implemented. Why didn't you look at the
+       original game?". A core mechanic (walking, running, turning, acceleration, jumping, falling, swimming,
+       rolls, dodges, climbing, combat timing, camera) is "implemented" only when (1) EVERY field of the player
+       class that names it is listed (classes.json: speeds, accelerations, clips, timers, ranges) and each one is
+       used, or written down as unused with the reason, (2) each clip the class names for it plays when the
+       original would play it, at its own length, with its root motion, (3) every constant the engine still uses
+       for it is either read from the data / binary or marked as an estimate in one list, and (4) it is compared
+       side by side with the original (video, through the owner) for timing and feel. Single values taken from the
+       data (one speed, gravity) do not make the mechanic implemented. Do this audit BEFORE level-specific work
+       that depends on the mechanic, and list the audit's state in the status file.
+19mm. Long test runs go in parallel with the work, on a frozen build (23 Dec 2026), universal, owner's words: "you
+       can test level run and implement new features / smash bugs in parallel". A long run (a level walkthrough, a
+       playthrough, a no-cheat run, a soak test) is started on its own server that serves a FROZEN copy of the
+       engine build (made with the dev hooks on) plus the bundle, both inside pipeline/tmp/, on its own port. The
+       live dev server reloads every open page on each engine edit, which kills a run in progress; the frozen
+       server does not. Meanwhile fixes and features go on in the live tree. When the run reports a failure,
+       check it again on the live tree (it may already be fixed) before fixing it. Name the frozen build after
+       the commit or time it was made, so each result says which code it tested.
 20. Cheats only when a step needs them (&god, &cheats); the default run is without.
 21. Walkthroughs: a normal walkthrough may run at a faster game speed to save time (real input, real walking).
     At the end, play it as a real player who knows where to go, at normal speed, with no cheats.

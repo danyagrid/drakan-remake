@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 
 /** jump: taking off; fall: in the air; climb: on a ladder (speed sign = up or down). */
-export type LocomotionAnimState = 'idle' | 'walk' | 'run' | 'swim' | 'jump' | 'fall' | 'climb';
+export type LocomotionAnimState =
+  | 'idle' | 'walk' | 'run' | 'swim' | 'jump' | 'fall' | 'climb'
+  // Original controls: strafing (running / walking) and moving backward, Rynn's own clips.
+  | 'gstrafe_l' | 'gstrafe_r' | 'wstrafe_l' | 'wstrafe_r' | 'backpedal'
+  // Turning on the spot with the mouse: Rynn's "Turn Left" / "Turn Right" clips.
+  | 'turn_l' | 'turn_r';
+const DIRECT_LOCOMOTION = new Set(['gstrafe_l', 'gstrafe_r', 'wstrafe_l', 'wstrafe_r', 'backpedal', 'turn_l', 'turn_r']);
 export type ActionAnimState =
   | 'attack_1'
   | 'attack_2'
@@ -116,7 +122,9 @@ function mapClipsToActions(
     const name = clip.name.toLowerCase();
     const action = mixer.clipAction(clip);
 
-    if (name === 'jump' || name === 'land') {
+    if (DIRECT_LOCOMOTION.has(name)) {
+      mapped[name as AnimState] = action; // looping locomotion clips named for their state
+    } else if (name === 'jump' || name === 'land') {
       // The original take-off and landing of Rynn: played once, holding the last frame until the next state.
       action.setLoop(THREE.LoopOnce, 1);
       action.clampWhenFinished = true;
@@ -689,6 +697,10 @@ export class AnimationSystem {
       nextAction = entry.clipActions.attack_1;
     } else if (!nextAction && desiredState === 'run') {
       nextAction = entry.clipActions.walk;
+    } else if (!nextAction && DIRECT_LOCOMOTION.has(desiredState)) {
+      nextAction = desiredState === 'turn_l' || desiredState === 'turn_r'
+        ? entry.clipActions.idle
+        : entry.clipActions.run ?? entry.clipActions.walk; // older bundles without the clip
     } else if (!nextAction && (desiredState === 'jump' || desiredState === 'fall')) {
       nextAction = entry.clipActions.fall ?? entry.clipActions.idle;
     } else if (!nextAction && desiredState === 'swim') {

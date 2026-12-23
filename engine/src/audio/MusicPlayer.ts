@@ -26,6 +26,12 @@ export interface MusicSampleRegion {
   decay?: number;
   sustain?: number;
   release?: number;
+  /** DLS region pan (-1 left .. 1 right), optional. */
+  pan?: number;
+  /** DLS LFO -> pitch: vibrato depth (cents), rate (Hz), start delay (s), optional. */
+  vibratoCents?: number;
+  vibratoHz?: number;
+  vibratoDelay?: number;
 }
 
 export interface MusicChannelData {
@@ -33,6 +39,8 @@ export interface MusicChannelData {
   volume: number;
   pan: number;
   transpose: number;
+  /** Pitch-bend range in semitones (RPN 0), optional, default 2. */
+  bendRange?: number;
   regions: MusicSampleRegion[];
 }
 
@@ -46,6 +54,8 @@ export interface MusicSongData {
   changeFormat?: string[];
   channels: Record<string, MusicChannelData>;
   changes: Array<[number, number, string, number]>;
+  /** Every controller / pitch-bend curve: [time, duration, channel, what, from, to, shape], optional (newer export). */
+  curves?: Array<[number, number, number, string, number, number, number]>;
   notes: Array<[number, number, number, number, number]>;
 }
 
@@ -76,9 +86,21 @@ interface ActiveVoice {
   source: AudioBufferSourceNode;
   gain: GainNode;
   panner: StereoPannerNode | null;
+  vibrato: OscillatorNode | null;
+  vibratoGain: GainNode | null;
+  channel: number;
   endTime: number;
   active: boolean;
 }
+
+/** Per-channel mixer: DirectMusic applies volume, expression and pan to notes that are already sounding. */
+interface ChannelNodes {
+  gain: GainNode;
+  panner: StereoPannerNode | null;
+}
+
+/** [time, channel, what, value] in song seconds: volume / expression 0..1, pan -1..1, bend in cents. */
+type MusicEvent = readonly [number, number, string, number];
 
 interface DeckState {
   gainNode: GainNode | null;
@@ -99,18 +121,64 @@ interface DeckState {
   channelVol: Map<number, number>;
   channelPan: Map<number, number>;
   channelData: Map<number, MusicChannelData>;
+  channelExpr: Map<number, number>;
+  channelBend: Map<number, number>;
+  channelNodes: Map<number, ChannelNodes>;
+  events: ReadonlyArray<MusicEvent>;
   voices: ActiveVoice[];
   voiceCount: number;
 }
 
 const LOOKAHEAD_SEC = 0.25;
-const MAX_ACTIVE_VOICES = 48;
+/** The Microsoft software synthesizer's default port: 32 voices (a further note takes a voice). */
+const MAX_ACTIVE_VOICES = 32;
+/** Default synthesizer reverb: -10 dB mix, 1000 ms decay (to -60 dB). */
+const ROOM_MIX = Math.pow(10, -10 / 20);
+const ROOM_DECAY_SEC = 1.0;
 const DEFAULT_FADE_IN_SEC = 1.2;
 const DEFAULT_FADE_OUT_SEC = 1.0;
 const MIN_EXP_GAIN = 0.0001;
 const MIN_NOTE_HOLD = 0.02;
-const MAX_RELEASE_SEC = 2.0;
+// DLS envelopes run to 96 dB below peak in their decay / release time; the exporter caps times at 40 s.
+const MAX_RELEASE_SEC = 40.0;
+const DB_RANGE = 96;
+/** An exponential with time constant tau falls 8.686 dB per tau: 96 dB in time T means tau = T * DB_TAU. */
+const DB_TAU = (20 * Math.LOG10E) / DB_RANGE;
 const MAX_STEP_DT = 0.1;
+
+/**
+ * Impulse response of the music's room: decorrelated stereo noise falling 60 dB over ROOM_DECAY_SEC, passed through a
+ * strong one-pole low-pass (the documented "high frequencies gone almost at once"), scaled so the wet signal carries
+ * ROOM_MIX of an impulse's energy.
+ */
+function makeRoomImpulse(ctx: BaseAudioContext): AudioBuffer {
+  const rate = ctx.sampleRate;
+  const len = Math.max(1, Math.floor(rate * ROOM_DECAY_SEC));
+  const buf = ctx.createBuffer(2, len, rate);
+  let seed = 0x2545f491;
+  const rnd = (): number => {
+    seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+    return ((seed >>> 0) / 4294967296) * 2 - 1;
+  };
+  const cut = Math.exp((-2 * Math.PI * 1500) / rate); // one-pole low-pass around 1.5 kHz
+  let energy = 0;
+  for (let c = 0; c < 2; c += 1) {
+    const d = buf.getChannelData(c);
+    let lp = 0;
+    for (let i = 0; i < len; i += 1) {
+      lp = lp * cut + rnd() * (1 - cut);
+      const v = lp * Math.pow(10, (-3 * i) / len);
+      d[i] = v;
+      energy += v * v;
+    }
+  }
+  const scale = ROOM_MIX / Math.sqrt(energy / 2);
+  for (let c = 0; c < 2; c += 1) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < len; i += 1) d[i] *= scale;
+  }
+  return buf;
+}
 
 function clamp01(value: number): number {
   if (!Number.isFinite(value)) {
@@ -173,9 +241,42 @@ function createDeck(): DeckState {
     channelVol: new Map(),
     channelPan: new Map(),
     channelData: new Map(),
+    channelExpr: new Map(),
+    channelBend: new Map(),
+    channelNodes: new Map(),
+    events: [],
     voices: [],
     voiceCount: 0,
   };
+}
+
+/** Events of a song: its full curve list when exported (every curve of the original is instant, shape 1), else the
+ * older volume / pan change list. */
+function songEvents(song: MusicSongData): MusicEvent[] {
+  if (Array.isArray(song.curves) && song.curves.length) {
+    return song.curves.map((c) => [c[0], c[2], c[3], c[5]] as const);
+  }
+  return song.changes.map((c) => [c[0], c[1], c[2], c[3]] as const);
+}
+
+function releaseVoiceNodes(v: ActiveVoice): void {
+  try {
+    v.source.disconnect();
+    v.gain.disconnect();
+    v.panner?.disconnect();
+    v.vibrato?.stop();
+    v.vibrato?.disconnect();
+    v.vibratoGain?.disconnect();
+  } catch {
+    // Ignore already disconnected nodes.
+  }
+}
+
+function channelGainValue(deck: DeckState, ch: number): number {
+  const vol = deck.channelVol.get(ch) ?? clamp01(deck.channelData.get(ch)?.volume ?? 1);
+  const expr = deck.channelExpr.get(ch) ?? 1;
+  // DLS default connections: CC7 and CC11 attenuate with a concave (squared amplitude) curve.
+  return vol * vol * expr * expr;
 }
 
 function stopDeckVoices(deck: DeckState): void {
@@ -190,13 +291,7 @@ function stopDeckVoices(deck: DeckState): void {
     } catch {
       // Voice may have already ended.
     }
-    try {
-      v.source.disconnect();
-      v.gain.disconnect();
-      v.panner?.disconnect();
-    } catch {
-      // Ignore disconnect errors during cleanup.
-    }
+    releaseVoiceNodes(v);
   }
   deck.voices.length = 0;
   deck.voiceCount = 0;
@@ -206,6 +301,8 @@ function resetDeckChannels(deck: DeckState, song: MusicSongData, upToTime: numbe
   deck.channelVol.clear();
   deck.channelPan.clear();
   deck.channelData.clear();
+  deck.channelExpr.clear();
+  deck.channelBend.clear();
 
   const keys = Object.keys(song.channels);
   for (let i = 0; i < keys.length; i += 1) {
@@ -220,17 +317,33 @@ function resetDeckChannels(deck: DeckState, song: MusicSongData, upToTime: numbe
     deck.channelPan.set(chNum, Math.max(-1, Math.min(1, ch.pan)));
   }
 
-  for (let i = 0; i < song.changes.length; i += 1) {
-    const change = song.changes[i];
-    if (change[0] >= upToTime) {
+  for (let i = 0; i < deck.events.length; i += 1) {
+    const ev = deck.events[i];
+    if (ev[0] >= upToTime) {
       break;
     }
-    const chNum = change[1];
-    if (change[2] === 'volume') {
-      deck.channelVol.set(chNum, clamp01(change[3]));
-    } else if (change[2] === 'pan') {
-      deck.channelPan.set(chNum, Math.max(-1, Math.min(1, change[3])));
+    setChannelState(deck, ev[1], ev[2], ev[3]);
+  }
+  const t = deck.gainNode ? deck.gainNode.context.currentTime : 0;
+  deck.channelNodes.forEach((nodes, ch) => {
+    nodes.gain.gain.cancelScheduledValues(t);
+    nodes.gain.gain.setValueAtTime(channelGainValue(deck, ch), t);
+    if (nodes.panner) {
+      nodes.panner.pan.cancelScheduledValues(t);
+      nodes.panner.pan.setValueAtTime(deck.channelPan.get(ch) ?? 0, t);
     }
+  });
+}
+
+function setChannelState(deck: DeckState, ch: number, what: string, value: number): void {
+  if (what === 'volume') {
+    deck.channelVol.set(ch, clamp01(value));
+  } else if (what === 'expression') {
+    deck.channelExpr.set(ch, clamp01(value));
+  } else if (what === 'pan') {
+    deck.channelPan.set(ch, Math.max(-1, Math.min(1, value)));
+  } else if (what === 'bend') {
+    deck.channelBend.set(ch, Number.isFinite(value) ? value : 0);
   }
 }
 
@@ -243,6 +356,18 @@ function clearDeck(deck: DeckState): void {
   deck.channelVol.clear();
   deck.channelPan.clear();
   deck.channelData.clear();
+  deck.channelExpr.clear();
+  deck.channelBend.clear();
+  deck.channelNodes.forEach((n) => {
+    try {
+      n.gain.disconnect();
+      n.panner?.disconnect();
+    } catch {
+      // Ignore.
+    }
+  });
+  deck.channelNodes.clear();
+  deck.events = [];
   deck.playhead = 0;
   deck.loopStart = 0;
   deck.loopEnd = 0;
@@ -331,10 +456,30 @@ export function createMusicPlayer(
         masterGain = ctx.createGain();
         masterGain.gain.value = muted ? 0 : volume;
         masterGain.connect(ctx.destination);
+        // The room of the original's music: Drakan opens DirectMusic's default software-synthesizer port, whose
+        // reverb is on by default (Waves SimpleVerb). Its documented defaults: 1000 ms decay, high frequencies damped
+        // almost at once, -10 dB mix. Our own room from those numbers (see makeRoomImpulse).
+        const bus = ctx.createGain();
+        const dry = ctx.createGain();
+        dry.gain.value = Math.sqrt(1 - ROOM_MIX * ROOM_MIX);
+        bus.connect(dry);
+        dry.connect(masterGain);
+        try {
+          const room = ctx.createConvolver();
+          room.normalize = false;
+          room.buffer = makeRoomImpulse(ctx);
+          const wet = ctx.createGain();
+          wet.gain.value = 1;
+          bus.connect(room);
+          room.connect(wet);
+          wet.connect(masterGain);
+        } catch {
+          dry.gain.value = 1; // no convolver: dry only
+        }
         for (let i = 0; i < 2; i += 1) {
           const g = ctx.createGain();
           g.gain.value = 0;
-          g.connect(masterGain);
+          g.connect(bus);
           decks[i].gainNode = g;
         }
       } catch {
@@ -518,6 +663,7 @@ export function createMusicPlayer(
         : Math.max(song.duration || 0, incoming.loopStart + 1);
     incoming.noteCursor = 0;
     incoming.changeCursor = 0;
+    incoming.events = songEvents(song);
     resetDeckChannels(incoming, song, 0);
 
     if (outgoing.playing) {
@@ -544,13 +690,7 @@ export function createMusicPlayer(
       if (!v.active || now >= v.endTime) {
         if (v.active) {
           v.active = false;
-          try {
-            v.source.disconnect();
-            v.gain.disconnect();
-            v.panner?.disconnect();
-          } catch {
-            // Ignore already disconnected nodes.
-          }
+          releaseVoiceNodes(v);
         }
         continue;
       }
@@ -560,14 +700,71 @@ export function createMusicPlayer(
     deck.voiceCount = write;
   };
 
+  const channelNodesFor = (ctx: AudioContext, deck: DeckState, ch: number): ChannelNodes | null => {
+    const have = deck.channelNodes.get(ch);
+    if (have) return have;
+    if (!deck.gainNode) return null;
+    const gain = ctx.createGain();
+    gain.gain.value = channelGainValue(deck, ch);
+    let panner: StereoPannerNode | null = null;
+    if (typeof ctx.createStereoPanner === 'function') {
+      panner = ctx.createStereoPanner();
+      panner.pan.value = deck.channelPan.get(ch) ?? 0;
+      gain.connect(panner);
+      panner.connect(deck.gainNode);
+    } else {
+      gain.connect(deck.gainNode);
+    }
+    const nodes = { gain, panner };
+    deck.channelNodes.set(ch, nodes);
+    return nodes;
+  };
+
+  /** A controller step reaches the channel at its time, also for notes already sounding (as in DirectMusic). */
+  const applyEvent = (ctx: AudioContext, deck: DeckState, ev: MusicEvent, when: number): void => {
+    const ch = ev[1];
+    setChannelState(deck, ch, ev[2], ev[3]);
+    const at = Math.max(ctx.currentTime, when);
+    if (ev[2] === 'bend') {
+      const cents = deck.channelBend.get(ch) ?? 0;
+      for (let i = 0; i < deck.voices.length; i += 1) {
+        const v = deck.voices[i];
+        if (v.active && v.channel === ch) v.source.detune.setValueAtTime(cents, at);
+      }
+      return;
+    }
+    const nodes = deck.channelNodes.get(ch);
+    if (!nodes) return;
+    if (ev[2] === 'pan') nodes.panner?.pan.setValueAtTime(deck.channelPan.get(ch) ?? 0, at);
+    else nodes.gain.gain.setValueAtTime(channelGainValue(deck, ch), at);
+  };
+
   const scheduleDeckNote = (
     ctx: AudioContext,
     deck: DeckState,
     note: readonly [number, number, number, number, number],
     when: number,
   ): void => {
-    if (!deck.gainNode || deck.voiceCount >= MAX_ACTIVE_VOICES) {
+    if (!deck.gainNode) {
       return;
+    }
+    if (deck.voiceCount >= MAX_ACTIVE_VOICES) {
+      // Voice stealing (the synthesizer takes the voice closest to its end) instead of dropping the new note.
+      let oldest = -1;
+      for (let i = 0; i < deck.voices.length; i += 1) {
+        if (deck.voices[i].active && (oldest < 0 || deck.voices[i].endTime < deck.voices[oldest].endTime)) oldest = i;
+      }
+      if (oldest < 0) return;
+      const v = deck.voices[oldest];
+      v.active = false;
+      try {
+        v.source.stop();
+      } catch {
+        // Already ended.
+      }
+      releaseVoiceNodes(v);
+      deck.voices.splice(oldest, 1);
+      deck.voiceCount = deck.voices.length;
     }
     const chNum = note[2];
     const ch = deck.channelData.get(chNum);
@@ -593,16 +790,15 @@ export function createMusicPlayer(
       return;
     }
 
+    // Channel volume / expression live on the channel's gain node (they change while notes sound), so a note that
+    // starts on a silent channel still sounds once a later volume step opens it.
     const velNorm = clamp01(note[4] / 127);
-    const chVol = deck.channelVol.get(chNum) ?? clamp01(ch.volume);
-    const peak =
-      velNorm *
-      velNorm *
-      chVol *
-      chVol *
-      Math.pow(10, -Math.abs(region.gainDb || 0) / 20) *
-      0.45;
+    const peak = velNorm * velNorm * Math.pow(10, -Math.abs(region.gainDb || 0) / 20) * 0.45;
     if (peak <= 0.0002) {
+      return;
+    }
+    const chanNodes = channelNodesFor(ctx, deck, chNum);
+    if (!chanNodes) {
       return;
     }
 
@@ -610,9 +806,12 @@ export function createMusicPlayer(
     const hold = Math.max(MIN_NOTE_HOLD, note[1]);
     const atk = Math.max(0.002, region.attack ?? 0.002);
     const dec = Math.max(0.01, region.decay ?? 0.01);
-    const sus = Math.max(MIN_EXP_GAIN, Math.min(1, region.sustain ?? 1));
+    // DLS sustain is given in 0.1 % of the envelope's 96 dB range (read as dB-linear, like the decay: inferred).
+    const susLevel = region.sustain ?? 1;
+    const sus = susLevel >= 1 ? 1 : Math.max(MIN_EXP_GAIN, Math.pow(10, (-(1 - susLevel) * DB_RANGE) / 20));
     const rel = Math.max(0.02, Math.min(MAX_RELEASE_SEC, region.release ?? 0.1));
     const stopAt = startAt + hold + rel + 0.02;
+    const bendCents = deck.channelBend.get(chNum) ?? 0;
 
     const source = ctx.createBufferSource();
     source.buffer = buffer;
@@ -631,29 +830,44 @@ export function createMusicPlayer(
       }
     }
 
+    if (bendCents) source.detune.setValueAtTime(bendCents, startAt);
+
+    // DLS envelope: linear attack, then decay and release fall linearly in dB (exponential in amplitude).
     const gain = ctx.createGain();
     const gParam = gain.gain;
     gParam.setValueAtTime(MIN_EXP_GAIN, startAt);
     gParam.linearRampToValueAtTime(peak, startAt + atk);
-    gParam.linearRampToValueAtTime(Math.max(MIN_EXP_GAIN, peak * sus), startAt + atk + dec);
-    gParam.setValueAtTime(Math.max(MIN_EXP_GAIN, peak * sus), startAt + hold);
-    gParam.linearRampToValueAtTime(0, startAt + hold + rel);
+    if (sus < 1) gParam.setTargetAtTime(Math.max(MIN_EXP_GAIN, peak * sus), startAt + atk, dec * DB_TAU);
+    gParam.setTargetAtTime(0, Math.max(startAt + atk, startAt + hold), rel * DB_TAU);
 
+    let vibrato: OscillatorNode | null = null;
+    let vibratoGain: GainNode | null = null;
+    if (region.vibratoCents && region.vibratoHz) {
+      vibrato = ctx.createOscillator();
+      vibrato.frequency.value = region.vibratoHz;
+      vibratoGain = ctx.createGain();
+      vibratoGain.gain.value = region.vibratoCents;
+      vibrato.connect(vibratoGain);
+      vibratoGain.connect(source.detune);
+      vibrato.start(startAt + (region.vibratoDelay ?? 0));
+      vibrato.stop(stopAt);
+    }
+
+    // Region pan (DLS articulation) per voice; the channel's own pan is on the channel node.
     let panner: StereoPannerNode | null = null;
-    if (typeof ctx.createStereoPanner === 'function') {
+    source.connect(gain);
+    if (region.pan && typeof ctx.createStereoPanner === 'function') {
       panner = ctx.createStereoPanner();
-      panner.pan.value = deck.channelPan.get(chNum) ?? Math.max(-1, Math.min(1, ch.pan));
-      source.connect(gain);
+      panner.pan.value = Math.max(-1, Math.min(1, region.pan));
       gain.connect(panner);
-      panner.connect(deck.gainNode);
+      panner.connect(chanNodes.gain);
     } else {
-      source.connect(gain);
-      gain.connect(deck.gainNode);
+      gain.connect(chanNodes.gain);
     }
 
     source.start(startAt);
     source.stop(stopAt);
-    deck.voices.push({ source, gain, panner, endTime: stopAt + 0.05, active: true });
+    deck.voices.push({ source, gain, panner, vibrato, vibratoGain, channel: chNum, endTime: stopAt + 0.05, active: true });
     deck.voiceCount += 1;
   };
 
@@ -685,25 +899,25 @@ export function createMusicPlayer(
     const song = deck.song;
     const prevHead = deck.playhead;
     const windowEnd = prevHead + LOOKAHEAD_SEC;
-    const changes = song.changes;
+    const changes = deck.events;
     const notes = song.notes;
 
-    while (deck.changeCursor < changes.length && changes[deck.changeCursor][0] <= windowEnd) {
-      const chg = changes[deck.changeCursor++];
-      if (chg[2] === 'volume') {
-        deck.channelVol.set(chg[1], clamp01(chg[3]));
-      } else if (chg[2] === 'pan') {
-        deck.channelPan.set(chg[1], Math.max(-1, Math.min(1, chg[3])));
+    // Events and notes in time order, so a note starts with the bend in force at its own time.
+    for (;;) {
+      const evT = deck.changeCursor < changes.length ? changes[deck.changeCursor][0] : Infinity;
+      const noT = deck.noteCursor < notes.length ? notes[deck.noteCursor][0] : Infinity;
+      if (Math.min(evT, noT) > windowEnd) break;
+      if (evT <= noT) {
+        const ev = changes[deck.changeCursor++];
+        applyEvent(ctx, deck, ev, now + Math.max(0, ev[0] - prevHead));
+      } else {
+        const note = notes[deck.noteCursor++];
+        const delta = note[0] - prevHead;
+        if (delta < -0.05) {
+          continue;
+        }
+        scheduleDeckNote(ctx, deck, note, now + Math.max(0, delta));
       }
-    }
-
-    while (deck.noteCursor < notes.length && notes[deck.noteCursor][0] <= windowEnd) {
-      const note = notes[deck.noteCursor++];
-      const delta = note[0] - prevHead;
-      if (delta < -0.05) {
-        continue;
-      }
-      scheduleDeckNote(ctx, deck, note, now + Math.max(0, delta));
     }
 
     deck.playhead += stepDt;

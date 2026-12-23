@@ -138,3 +138,21 @@ PART 3. HOW TO USE THESE SOURCES SAFELY
 3. Confirm it in the original files with our exporter or a probe before code depends on it; then mark it [ours].
 4. If a hint and our data disagree, our data wins; note the disagreement in FORMAT_NOTES.md or
    ORIGINAL_ENGINE_NOTES.md.
+
+
+DRAKAN-REFS (added by the owner, 23 Dec 2026; inside the project folder)
+------------------------------------------------------------------------
+- drakan-refs/drakan-rust-main: "Drakan: Order of the Flame, recompiled", a static translation of the original
+  Drakan.exe and Dragon.rfl (patch 445, rebased: addresses differ from our retail copy) into Rust on an SDL3 runtime.
+  License: MIT for the recompiler, runtime, mods, build and documentation; the translated game code (src/code/)
+  belongs to the original rights holders. Rules for us: the MIT documentation and runtime are read as references;
+  src/code/ is treated like the original binary (targeted reads, understand the rule, write our own code); nothing
+  of it is copied or committed.
+- Facts taken so far (README and runtime/src/host/dmusic, in our own words): the original's controls (move forward /
+  back, strafe left / right, turn and look with the mouse, crouch, sneak); 3D sounds 6 dB quieter per doubling of
+  distance, EAX room environments named by the levels; physics tied to the frame rate (the port holds 60 fps);
+  music through DirectMusic's default software-synthesizer port: reverb on (SimpleVerb defaults 1000 ms, -10 dB),
+  32 voices, 22,050 Hz, DLS level 1 curves and envelopes (FORMAT_NOTES.md section 10).
+- drakan-refs/Postmortem_ Surreal Software's Drakan_ Order of the Flame.pdf: a published article; facts only, no
+  quotes beyond a few words.
+

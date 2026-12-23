@@ -735,3 +735,28 @@ Older history: `git log` and `git show 4cc9fc9:pipeline/PLANS_AND_FIXES.md`.
 - Fixed (4fbdba7): 1.2a Heuge Y4 climbed a hill its keys pass through (17.8 m) and then floated 16 m over flat ground; key-walking actors now follow the ground at most 4 m off their keys (MAX_KEY_TRAVEL_LIFT, inferred).
 - A16 frame-rate parity: `__sceneTrace(..., { fps: 30, compare, tol: 10 })` on all 5 Level 1 scenes: equal within 10 cm; only fast off-screen transits differ with the run's start phase (Heuge P4 130 m/s), identical when started in phase.
 - Note: the Crimson Knight's -0.89 m in 1.2a at 3 s is the bridge wall beside his foot (air-scan artefact; on the deck in ours and the original).
+
+## Wave 6, music, Rynn's controls and player-like testing (23 Dec 2026)
+
+Done:
+- Music played as the original data says (FORMAT_NOTES.md section 10): volume steps reach sounding notes, pitch bends
+  (bend range from RPN 0), region pan, vibrato, sustain pedal, DLS envelopes in dB, 32 voices with stealing, and the
+  default synthesizer reverb (1000 ms, -10 dB) of the port Drakan opens (facts from drakan-refs' MIT runtime docs).
+- Rynn's original controls on keyboard and mouse (Drakan.cfg commands; her class speeds and accelerations; strafe,
+  backward and turn clips). Touch keeps its stick.
+- Walk mode of the Level 1 playthrough (real keys, mouse turning, logged failed legs); serve_frozen.py for parallel
+  runs (testing guide 19mm); route search limited to a box and stopped at the target.
+- Chronological RE guide: narrative 4.5-4.7 and the generated complete record (appendices A-G).
+
+Open (from the audit, testing guide 19ll):
+- Rynn: run-backwards speed (only "Walk Back Speed" exists; the Run Backwards clip plays at walk-back speed), swim
+  speeds 2.0 / -1.0 (unit unknown; 3.4 m/s estimate kept), rolls left / right / back, cartwheels, flips (only the
+  forward roll is used), crouch (command "Crouch/Down" exists), ladders, stairs clips, slides, landing small / run,
+  run-to-ready stops, bump into wall, 180 turn, swim transitions, combat strafes with a weapon, free-look on the
+  right mouse button (our right button blocks), turn-clip threshold. Find the code that applies her accelerations
+  (the slot offset is unproven for fields 12-22).
+- Sound fall-off: drakan-rust documents 6 dB per doubling of distance for 3D sounds (DirectSound 3D); our linear
+  range from Dropoff is an estimate. EAX room environments named by the levels are not read yet.
+- The walking run: the stalled leg near the fire at (424.4, 37.3, 367.4) (route now logged); the full run's results.
+- Keys: the original's default keys are E / D / S / F with Space as Use Item; the remake keeps WASD + E (a layout
+  choice, actions as in the original); the bottom key hint bar and the F7 looks tip are additions to review.

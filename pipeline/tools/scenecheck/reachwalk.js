@@ -77,8 +77,20 @@
     const queue = [start.clone()];
     let n = 0, yieldAt = performance.now();
     let head = 0;
+    // Stop as soon as every target has a visited cell next to it (opts.untilReached, default on): the search is
+    // breadth-first, so that route is already the shortest found; flooding the rest of the box only costs time.
+    const tlist = Object.values(opts.targets ?? {});
+    const hit = tlist.map(() => false);
+    const untilReached = opts.untilReached ?? true;
     while (head < queue.length && seen.size < maxNodes) {
       const p = queue[head++];
+      if (untilReached && tlist.length) {
+        for (let i = 0; i < tlist.length; i++) {
+          const t = tlist[i];
+          if (!hit[i] && Math.hypot(p.x - t[0], p.z - t[2]) + Math.abs(p.y - t[1]) * 0.5 < 1.5) hit[i] = true;
+        }
+        if (hit.every(Boolean)) break;
+      }
       let edge = false;
       const blockedDirs = []; // blocked by a rim or wall: jump that way too (onto a rim, a dais, a step too high to walk)
       for (const [dx, dz] of DIRS) {
@@ -167,21 +179,49 @@
 // Walk Rynn to a point with real input (W held, facing steered toward it every frame), as a player would.
 //   await __walkTo([x, y, z], timeoutMs) -> { end: [x, y, z], dist, stuck }
 // "stuck": no progress for 1.5 s. Follow a __reachWalk route with it to prove the route by hand.
+// Turn with the mouse as a player does (owner, 23 Dec 2026: "can you also move camera and rynn with it?"): real
+// mousemove events with movementX, as with the mouse captured after a click into the game (the test marks the pointer
+// captured; it cannot click for itself). The input turns the camera and the camera turns Rynn (original controls).
+// The camera follows the mouse in the render step only, so this needs a visible page; a hidden page (&bgtick) gets the
+// facing set directly, and the result says so (turnedBy: 'set').
+const MOUSE_SENS = 0.0028; // OnFootMode MOUSE_SENSITIVITY
+window.__mouseTurnStep = (yaw, maxPx = 45) => {
+  const e = window.__engine, of = e.onFootMode;
+  if (document.hidden) { of.facingYaw = yaw; of.cameraYaw = yaw; return 'set'; }
+  e.input.pointerLocked = true;
+  let d = yaw - of.cameraYaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+  const px = Math.max(-maxPx, Math.min(maxPx, Math.round(-d / MOUSE_SENS)));
+  if (px) window.dispatchEvent(new MouseEvent('mousemove', { movementX: px, movementY: 0 }));
+  return 'mouse';
+};
+window.__mouseTurnTo = async (yaw, ms = 1500) => {
+  const of = window.__engine.onFootMode, t0 = performance.now();
+  let how = 'mouse';
+  while (performance.now() - t0 < ms) {
+    const d = Math.atan2(Math.sin(yaw - of.cameraYaw), Math.cos(yaw - of.cameraYaw));
+    if (Math.abs(d) < 0.03) break;
+    how = window.__mouseTurnStep(yaw);
+    if (how === 'set') break;
+    await new Promise((r) => requestAnimationFrame(() => r()));
+  }
+  return how;
+};
 window.__walkTo = async (t, timeout = 6000) => {
   const e = window.__engine, of = e.onFootMode;
   const flat = () => Math.hypot(of.feetPos.x - t[0], of.feetPos.z - t[2]);
-  let best = flat(), bestAt = performance.now(), stuck = false;
+  let best = flat(), bestAt = performance.now(), stuck = false, turnedBy = 'mouse';
   const t0 = performance.now();
   e.input.pressVirtualKey('KeyW');
   let space = false;
   try {
     while (flat() > 0.5 && performance.now() - t0 < timeout) {
       const yaw = Math.atan2(-(t[0] - of.feetPos.x), -(t[2] - of.feetPos.z));
-      of.facingYaw = yaw; of.cameraYaw = yaw;
+      turnedBy = window.__mouseTurnStep(yaw);
       // In water a player holds Space to stay at the surface (and climb out where the bank is low enough).
       if (of.swimming && !space) { e.input.pressVirtualKey('Space'); space = true; }
       else if (!of.swimming && space) { e.input.releaseVirtualKey('Space'); space = false; }
-      await new Promise((r) => requestAnimationFrame(() => r()));
+      // A background tab (a parallel run, &bgtick) gets no animation frames: wait one game step by timer there.
+      await new Promise((r) => (document.hidden ? setTimeout(r, 16) : requestAnimationFrame(() => r())));
       const d = flat();
       if (d < best - 0.05) { best = d; bestAt = performance.now(); }
       else if (performance.now() - bestAt > 1500) { stuck = true; break; }
@@ -191,5 +231,5 @@ window.__walkTo = async (t, timeout = 6000) => {
     if (space) e.input.releaseVirtualKey('Space');
   }
   await new Promise((r) => setTimeout(r, 150));
-  return { end: of.feetPos.toArray().map((x) => +x.toFixed(2)), dist: +flat().toFixed(2), stuck };
+  return { end: of.feetPos.toArray().map((x) => +x.toFixed(2)), dist: +flat().toFixed(2), stuck, turnedBy };
 };

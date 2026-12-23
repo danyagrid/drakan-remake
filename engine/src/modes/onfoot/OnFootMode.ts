@@ -44,6 +44,8 @@ const CLIMB_SPEED = 1.7;
 const DOWN = new THREE.Vector3(0, -1, 0);
 /** Off the ground this long without jumping (a ledge, not a step down a stair) before she shows the in-air pose. */
 const AIR_POSE_DELAY = 0.25;
+/** Turning faster than this while standing plays the turn clips (rad/s; estimate, the original's threshold is not traced). */
+const TURN_CLIP_RATE = 0.6;
 const MOUSE_SENSITIVITY = 0.0028;
 const ZOOM_MIN = 2.4;
 const ZOOM_MAX = 6.5;
@@ -165,6 +167,12 @@ export class OnFootMode implements IControlMode {
   private readonly _camLookMat = new THREE.Matrix4();
   private readonly _worldUp = new THREE.Vector3(0, 1, 0);
   private readonly _moveInput = new THREE.Vector3();
+  /** Keys in Rynn's own frame (original controls): +1 forward / -1 backward, +1 right / -1 left. */
+  private wantForward = 0;
+  private wantRight = 0;
+  /** Which way she moves relative to where she faces, for the clip: forward, backward or a side. */
+  private moveSide: 'fwd' | 'back' | 'left' | 'right' = 'fwd';
+  private turnRate = 0;
   private readonly _camForward = new THREE.Vector3();
   private readonly _camRight = new THREE.Vector3();
   private readonly _rayHit: RaycastHit = {
@@ -616,6 +624,9 @@ export class OnFootMode implements IControlMode {
   }
 
   fixedUpdate(dt: number): void {
+    // Turn rate of the last step (rad/s), smoothed over a few steps: picks the turn-on-the-spot clips.
+    const turned = shortestAngleDiff(this.prevFacingYaw, this.facingYaw) / Math.max(1e-3, dt);
+    this.turnRate += (turned - this.turnRate) * Math.min(1, 12 * dt);
     this.prevFeetPos.copy(this.feetPos);
     this.prevFacingYaw = this.facingYaw;
 
@@ -630,6 +641,8 @@ export class OnFootMode implements IControlMode {
         (this.input.isKeyDown('KeyA') || this.input.isKeyDown('ArrowLeft') ? 1 : 0) +
         this.input.getTouchMoveX();
 
+    this.wantForward = Math.max(-1, Math.min(1, wantForward));
+    this.wantRight = Math.max(-1, Math.min(1, wantRight));
     this._camForward.set(-Math.sin(this.cameraYaw), 0, -Math.cos(this.cameraYaw));
     this._camRight.set(Math.cos(this.cameraYaw), 0, -Math.sin(this.cameraYaw));
     this._moveInput.set(0, 0, 0);
@@ -739,7 +752,18 @@ export class OnFootMode implements IControlMode {
         const isRunning = horizSpeed > this.balance.walkSpeed.value * 1.15;
         this.footsteps(dt, isRunning, horizSpeed);
         const speedNorm = this.balance.runSpeed.value > 0 ? horizSpeed / this.balance.runSpeed.value : 0.5;
-        this.animationSystem.setLocomotion('player', isRunning ? 'run' : 'walk', speedNorm);
+        const walkHeld = this.input.isKeyDown('ShiftLeft') || this.input.isKeyDown('ShiftRight');
+        if (this.originalControls() && this.moveSide !== 'fwd') {
+          // Rynn's own clips: Run Backwards; Ground Strafe L / R, or Walk Strafe L / R while walking (Shift).
+          const state = this.moveSide === 'back' ? 'backpedal'
+            : this.moveSide === 'left' ? (walkHeld ? 'wstrafe_l' : 'gstrafe_l') : (walkHeld ? 'wstrafe_r' : 'gstrafe_r');
+          this.animationSystem.setLocomotion('player', state, 1);
+        } else {
+          this.animationSystem.setLocomotion('player', isRunning ? 'run' : 'walk', speedNorm);
+        }
+      } else if (this.grounded && this.originalControls() && Math.abs(this.turnRate) > TURN_CLIP_RATE) {
+        // Standing and turning with the mouse: her turn-on-the-spot clips (yaw grows to her left).
+        this.animationSystem.setLocomotion('player', this.turnRate > 0 ? 'turn_l' : 'turn_r', 1);
       } else {
         this.animationSystem.setLocomotion('player', 'idle', 0);
       }
@@ -792,6 +816,40 @@ export class OnFootMode implements IControlMode {
     }
     this.lastStep = pick;
     this.audioManager.playFile(pick, 0.45, 0.96 + Math.random() * 0.08);
+  }
+
+  /** Keyboard and mouse play with the original's controls (Drakan.cfg: Move Forward / Move Backward / Strafe Left /
+   * Strafe Right, the mouse turns her); touch keeps the stick, which steers her the way it points. */
+  private originalControls(): boolean {
+    return !this.input.isTouchMode();
+  }
+
+  /**
+   * The original's on-foot movement, from Rynn's class: she faces where the mouse turns her; W / S move her forward
+   * (Run / Walk Speed) or backward ("Walk Back Speed"), A / D strafe ("Side Strafe Speed"). The forward speed changes
+   * at "Throttle Accel" when it grows and "Throttle Decel" when it falls, the sideways speed at "Side Accel" (all
+   * lu/s or lu/s^2 in the class, x 4 m). Read from the field names and units; the code that applies them in the
+   * class library is not traced yet (estimate: linear change at those rates).
+   */
+  private stepOriginalControls(dt: number, targetSpeed: number, attacking: boolean): void {
+    const b = this.balance;
+    if (!attacking) this.facingYaw = this.cameraYaw;
+    const yaw = this.facingYaw;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    let vf = this.velocity.x * fx + this.velocity.z * fz;
+    let vs = this.velocity.x * rx + this.velocity.z * rz;
+    const back = b.walkBackSpeed?.value ?? 1.08;
+    const side = b.strafeSpeed?.value ?? 2.0;
+    const tf = targetSpeed <= 0 ? 0 : this.wantForward > 0 ? targetSpeed * this.wantForward : this.wantForward < 0 ? back * this.wantForward : 0;
+    const ts = targetSpeed <= 0 ? 0 : side * this.wantRight;
+    const approach = (v: number, t: number, rate: number): number => (v < t ? Math.min(t, v + rate * dt) : Math.max(t, v - rate * dt));
+    const growing = Math.abs(tf) > Math.abs(vf) && tf * vf >= 0;
+    vf = approach(vf, tf, growing ? (b.throttleAccel?.value ?? 20) : (b.throttleDecel?.value ?? 40));
+    vs = approach(vs, ts, b.sideAccel?.value ?? 64);
+    this.velocity.x = fx * vf + rx * vs;
+    this.velocity.z = fz * vf + rz * vs;
+    this.wantedSpeed = Math.hypot(tf, ts);
+    this.moveSide = Math.abs(vs) > Math.abs(vf) ? (vs > 0 ? 'right' : 'left') : vf < -0.05 ? 'back' : 'fwd';
   }
 
   private stepOnGround(dt: number, hasMoveInput: boolean): void {
@@ -863,14 +921,20 @@ export class OnFootMode implements IControlMode {
             ? runSpeed
             : walkSpeed;
       this.wantedSpeed = hasMoveInput ? targetSpeed : 0;
-      const targetVx = hasMoveInput ? this._moveInput.x * targetSpeed : 0;
-      const targetVz = hasMoveInput ? this._moveInput.z * targetSpeed : 0;
-      const accel = this.grounded ? 18.0 : 7.0;
-      const blend = Math.min(1, accel * dt);
-      this.velocity.x += (targetVx - this.velocity.x) * blend;
-      this.velocity.z += (targetVz - this.velocity.z) * blend;
+      if (this.originalControls() && this.grounded) {
+        this.stepOriginalControls(dt, targetSpeed, attacking);
+      } else {
+        const targetVx = hasMoveInput ? this._moveInput.x * targetSpeed : 0;
+        const targetVz = hasMoveInput ? this._moveInput.z * targetSpeed : 0;
+        const accel = this.grounded ? 18.0 : 7.0;
+        const blend = Math.min(1, accel * dt);
+        this.velocity.x += (targetVx - this.velocity.x) * blend;
+        this.velocity.z += (targetVz - this.velocity.z) * blend;
+      }
 
-      if (attacking) {
+      if (this.originalControls()) {
+        // facing handled with the movement: the mouse turns her
+      } else if (attacking) {
         // keeps facing the way she swings
       } else if (this.blocking) {
         this.facingYaw += shortestAngleDiff(this.facingYaw, this.cameraYaw) * Math.min(1, 14.0 * dt);

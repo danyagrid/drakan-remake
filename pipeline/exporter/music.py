@@ -101,6 +101,14 @@ def read_art(b, where):
             name = {0x206: "attack", 0x207: "decay", 0x209: "release", 0x20A: "sustain"}.get(dst)
             if name and src == 0 and ctl == 0:
                 out[name] = round(min(1.0, scale / 65536 / 1000) if name == "sustain" else min(40.0, seconds(scale)), 4)
+            elif dst == 0x0004 and src == 0 and ctl == 0:  # DLS CONN_DST_PAN, 0.1 % units, -50 %..+50 %
+                out["pan"] = round(max(-1.0, min(1.0, scale / 65536 / 500)), 3)
+            elif dst == 0x0003 and src == 0x0001 and ctl == 0:  # LFO -> pitch (vibrato depth, cents)
+                out["vibratoCents"] = round(scale / 65536, 2)
+            elif dst == 0x0104 and src == 0:  # LFO frequency, absolute pitch units
+                out["vibratoHz"] = round(440 * 2 ** ((scale / 65536 - 6900) / 1200), 3)
+            elif dst == 0x0105 and src == 0:  # LFO start delay, time cents
+                out["vibratoDelay"] = round(min(40.0, seconds(scale)), 4)
     return out
 
 
@@ -109,7 +117,7 @@ def read_segment(b):
     repeats, length, _, lo, hi = struct.unpack_from("<5I", b, find(b, (b"segh",), 12)[0][0])
     s, e = find(b, (b"UNFO", b"UNAM"), 12)[0]
     doc = {"name": b[s:e].decode("utf-16-le").strip("\0"), "length": length, "loop": [lo, hi or length], "repeats": repeats,
-           "tempos": [], "bands": {}, "notes": [], "curves": []}
+           "tempos": [], "bands": {}, "notes": [], "curves": [], "allCurves": []}
     for s, e in find(b, (b"trkl", b"DMTK"), 12):
         for tag, kind, cs, ce in chunks(b, s, e):
             if tag == b"tetr":
@@ -124,12 +132,18 @@ def read_segment(b):
                             t, dur, ch, off, status, x, y = struct.unpack_from("<iiIhBBB", b, p)
                             if status & 0xF0 == 0x90 and y:
                                 doc["notes"].append((t + off, dur, ch, x, y))
+                            elif status & 0xF0 == 0xE0:  # pitch-bend event: an instant bend curve
+                                v = x | y << 7
+                                doc["allCurves"].append((t + off, 0, ch, 3, 0, v, v, 1))
                     elif sub == b"curl":
                         size, = struct.unpack_from("<I", b, ss)
                         for p in range(ss + 4, se - size + 1, size):
                             t, dur, _, ch, off, a, z, _, kind, _, cc, _ = struct.unpack_from("<iiiIhhhhBBBB", b, p)
                             if kind == 4 and cc in (7, 10):  # controller curves: volume and pan
                                 doc["curves"].append((t + off, dur, ch, "volume" if cc == 7 else "pan", a, z))
+                            if kind in (3, 4):  # 3 pitch bend, 4 controller (DMUS_IO_CURVE_ITEM, shape byte after type)
+                                shape = b[p + 25]
+                                doc["allCurves"].append((t + off, dur, ch, kind, cc, a, z, shape))
             elif kind == b"DMBT":
                 for bs, be in find(b, (b"lbdl", b"lbnd"), cs, ce):
                     for ins, ie in find(b, (b"DMBD", b"lbil", b"lbin"), bs, be):
@@ -141,6 +155,7 @@ def read_segment(b):
                                                      "drums": bool(patch >> 31)})
     doc["notes"].sort()
     doc["curves"].sort()
+    doc["allCurves"].sort()
     doc["tempos"] = sorted(doc["tempos"]) or [(0, 120.0)]
     return doc
 
@@ -201,16 +216,61 @@ def export(game, write, write_json):
                     files[reg["wave"]] = seen[blob]
                 loop = [round(reg["loop"][0] / rate, 6), round(sum(reg["loop"]) / rate, 6)] if reg["loop"] else None
                 regions.append({"keys": reg["keys"], "file": files[reg["wave"]], "rootKey": reg["root"], "fineTuneCents": reg["fine"],
-                                "gainDb": reg["gain"], "loop": loop, **{k: reg[k] for k in ("attack", "decay", "sustain", "release") if k in reg}})
+                                "gainDb": reg["gain"], "loop": loop, **{k: reg[k] for k in ("attack", "decay", "sustain", "release", "pan", "vibratoCents",
+                                                                              "vibratoHz", "vibratoDelay") if k in reg}})
             channels[str(ch)] = {"instrument": found["name"], "volume": round(band["volume"] / 127, 3), "pan": round((band["pan"] - 64) / 64, 3),
                                  "transpose": band["transpose"], "regions": regions}
-        notes = [[round(at(t), 4), round(at(t + d) - at(t), 4), ch, key, vel] for t, d, ch, key, vel in body["notes"] if str(ch) in channels]
+        # Bend range per channel (RPN 0: CC101 = 0, CC100 = 0, then CC6 semitones + CC38 cents; General MIDI default 2)
+        for ch in channels:
+            rpn, semis, cents = {}, 2, 0
+            for t, _, c, kind, cc, _, z, _ in seg["allCurves"]:
+                if str(c) != ch or kind != 4:
+                    continue
+                if cc in (100, 101):
+                    rpn[cc] = z
+                elif rpn.get(101) == 0 and rpn.get(100) == 0 and cc in (6, 38):
+                    semis, cents = (z, cents) if cc == 6 else (semis, z)
+            channels[ch]["bendRange"] = semis + cents / 100
+        # Sustain pedal (CC64 >= 64 down): a note released while it is down sounds until the pedal goes up.
+        pedal = {}
+        for t, _, c, kind, cc, _, z, _ in seg["allCurves"]:
+            if kind == 4 and cc == 64:
+                pedal.setdefault(c, []).append((t, z >= 64))
+        def held(t, d, ch):
+            marks = pedal.get(ch)
+            if not marks:
+                return d
+            down = False
+            for mt, state in marks:
+                if mt > t + d:
+                    return (mt - t) if down else d
+                down = state
+            return d if not down else seg["length"] - t
+        notes = [[round(at(t), 4), round(at(t + held(t, d, ch)) - at(t), 4), ch, key, vel] for t, d, ch, key, vel in body["notes"] if str(ch) in channels]
+        # Every volume / expression / pan / pitch-bend curve as the original stores it: start, length, from, to,
+        # shape (DirectMusic: 0 linear, 1 instant, 2 exponential, 3 logarithmic, 4 sine).
+        curves = []
+        for t, d, c, kind, cc, a, z, shape in seg["allCurves"]:
+            if str(c) not in channels:
+                continue
+            if kind == 3:
+                rng = channels[str(c)]["bendRange"] * 100
+                what, fa, fz = "bend", (a - 8192) / 8192 * rng, (z - 8192) / 8192 * rng
+            elif cc in (7, 11):
+                what, fa, fz = "volume" if cc == 7 else "expression", a / 127, z / 127
+            elif cc == 10:
+                what, fa, fz = "pan", (a - 64) / 64, (z - 64) / 64
+            else:
+                continue
+            t0 = max(0, at(t))
+            curves.append([round(t0, 4), round(max(0, at(t + d) - t0), 4), c, what, round(fa, 3), round(fz, 3), shape])
         changes = [[round(max(0, at(t)), 4), ch, what, round(z / 127 if what == "volume" else (z - 64) / 64, 3)]
                    for t, _, ch, what, _, z in seg["curves"] if str(ch) in channels]
         rel = "music/%s.json" % name
         write_json(rel, {"id": i, "name": seg["name"], "duration": round(at(seg["length"]), 3),
                          "loop": [round(at(seg["loop"][0]), 3), round(at(seg["loop"][1]), 3)],
                          "noteFormat": ["time", "duration", "channel", "key", "velocity"], "changeFormat": ["time", "channel", "what", "value"],
+                         "curveFormat": ["time", "duration", "channel", "what", "from", "to", "shape"], "curves": curves,
                          "channels": channels, "changes": changes, "notes": notes}, True)
         index.append({"id": i, "name": seg["name"], "file": rel, "duration": round(at(seg["length"]), 3), "notes": len(notes),
                       "channels": len(channels), "droppedNotes": len(body["notes"]) - len(notes)})

@@ -30,7 +30,54 @@
     const click = async (b = 0) => { I.pressVirtualMouse(b); await sleep(80); I.releaseVirtualMouse(b); await sleep(60); };
     const yawTo = (from, to) => Math.atan2(-(to[0] - from[0]), -(to[2] - from[2]));
     // Movement shortcut: stand `dist` m from a point on the side Rynn comes from, facing it.
+    // opts.walk (no-cheat real-player run): Rynn WALKS there with real keys along a route found by __reachWalk
+    // (load zz_reachwalk.js first). A leg she cannot walk is logged in window.__ptWalk with ok false, and only then
+    // is she placed, so the run goes on and the report names every leg that is not walkable.
+    const walkLegs = window.__ptWalk = window.__ptWalk || [];
+    const walkTo = async (p, dist) => {
+      const f0 = feet();
+      if (Math.hypot(f0.x - p[0], f0.z - p[2]) <= dist + 0.6 && Math.abs(f0.y - p[1]) < 1.5) return true;
+      if (Math.hypot(f0.x - p[0], f0.z - p[2]) < 10 && Math.abs(f0.y - p[1]) < 1.5) { // close (a fight): walk straight
+        const w = await window.__walkTo(p, 5000);
+        if (w.dist <= dist + 0.8) return true;
+      }
+      // The search runs on the game's own thread: keep it to the area around start and target (a wider second try
+      // if that finds nothing), or the game stalls for minutes and Rynn stands still meanwhile.
+      const search = async (pad, maxNodes) => {
+        const lo = [Math.min(f0.x, p[0]) - pad, Math.min(f0.y, p[1]) - 25, Math.min(f0.z, p[2]) - pad];
+        const hi = [Math.max(f0.x, p[0]) + pad, Math.max(f0.y, p[1]) + 25, Math.max(f0.z, p[2]) + pad];
+        return window.__reachWalk({ start: f0.toArray(), targets: { t: p }, step: 1.0, maxNodes, thin: 3, jumps: true,
+          maxFall: 6.5, box: [lo, hi] });
+      };
+      let r = await search(25, 12000);
+      if (!(r.reached.t && r.reached.t.reached)) r = await search(70, 30000);
+      const rt = r.reached.t;
+      const leg = { stage, from: f0.toArray().map((x) => +x.toFixed(1)), to: p.map((x) => +x.toFixed(1)),
+        found: !!(rt && rt.reached), searchDist: rt ? +rt.dist.toFixed(2) : null, walked: false, info: '' };
+      walkLegs.push(leg);
+      if (!rt || !rt.route) { leg.info = 'no route'; return false; }
+      for (const wp of rt.route.concat([rt.nearest])) {
+        let w = await window.__walkTo(wp, 12000);
+        if (w.stuck && w.dist > 0.8) { // a player jumps over a rim or gap the route jumps: W held, tap Space
+          I.pressVirtualKey('KeyW'); await tap('Space'); await sleep(500); I.releaseVirtualKey('KeyW');
+          w = await window.__walkTo(wp, 8000);
+        }
+        if (w.stuck && w.dist > 1.2) {
+          leg.info = `stuck at ${w.end} (${w.dist} m from waypoint ${wp.map((x) => +(+x).toFixed(1))})`;
+          leg.route = rt.route; leg.jumps = rt.jumps; leg.swims = rt.swims;
+          return false;
+        }
+        if (CS.isDead()) { leg.info = 'died on the way'; return false; }
+      }
+      const f1 = feet();
+      leg.walked = Math.hypot(f1.x - p[0], f1.z - p[2]) <= dist + 1.5;
+      if (!leg.walked) leg.info = `ended ${Math.hypot(f1.x - p[0], f1.z - p[2]).toFixed(1)} m away`;
+      return leg.walked;
+    };
     const goNear = async (p, dist = 1.4) => {
+      if (opts.walk && await walkTo(p, dist)) {
+        const f = feet(); await window.__mouseTurnTo(yawTo([f.x, f.y, f.z], p)); await sleep(300); return;
+      }
       const f = feet();
       let dx = f.x - p[0], dz = f.z - p[2];
       const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
@@ -54,7 +101,9 @@
       for (const [dist, turn] of [[1.4, 0], [0.9, 0], [1.2, Math.PI / 2], [1.2, -Math.PI / 2], [1.2, Math.PI]]) {
         if (turn) {
           const f = feet(), q = x.def.position, a = Math.atan2(f.z - q[2], f.x - q[0]) + turn;
-          of.placeAtSpawn({ position: [q[0] + Math.cos(a) * 2, q[1] + 0.3, q[2] + Math.sin(a) * 2], rotationY: 0 });
+          const side = [q[0] + Math.cos(a) * 2, q[1] + 0.3, q[2] + Math.sin(a) * 2];
+          if (opts.walk) await window.__walkTo(side, 4000); // a player walks round to the other side
+          else of.placeAtSpawn({ position: side, rotationY: 0 });
           await sleep(200);
         }
         await goNear(x.def.position, dist);
@@ -75,7 +124,8 @@
         const p = en.root.position;
         const f = feet();
         if (Math.hypot(f.x - p.x, f.z - p.z) > 2.2) await goNear([p.x, p.y, p.z], 1.6);
-        of.facingYaw = of.cameraYaw = yawTo([f.x, 0, f.z], [p.x, 0, p.z]);
+        if (opts.walk) await window.__mouseTurnTo(yawTo([f.x, 0, f.z], [p.x, 0, p.z]), 600);
+        else of.facingYaw = of.cameraYaw = yawTo([f.x, 0, f.z], [p.x, 0, p.z]);
         await click(0); swings++;
         if (hp() < 35 && potions < 4) { await tap('KeyQ'); potions++; }
         await sleep(220);
@@ -88,6 +138,14 @@
       return ents().filter((x) => x.def.type === type && (!type.startsWith('enemy') || (enemy(x.def.id) && enemy(x.def.id).hp > 0)))
         .sort((a, b) => Math.hypot(a.def.position[0] - f.x, a.def.position[2] - f.z) - Math.hypot(b.def.position[0] - f.x, b.def.position[2] - f.z))
         .slice(0, n);
+    };
+    // A player fights an enemy he can reach: in walk mode, the nearest one on Rynn's own level (within 3 m of height;
+    // the cellar Wartoks under the tavern floor were picked through the floor once, 117 swings at nothing).
+    const fightTarget = (type) => {
+      const f = feet();
+      const list = nearestOf(type, 12);
+      const pick = opts.walk ? list.find((x) => Math.abs(x.def.position[1] - f.y) < 3) : list[0];
+      return (pick || list[0])?.def.id;
     };
     const step = async (name, fn) => {
       if (opts.from && stage < opts.from) return true; // rerun from a later stage on a game already that far
@@ -146,8 +204,8 @@
       const ok = (IS.getState().broken || []).includes(b.def.id);
       return { ok, info: b.def.id + (ok ? ' broken' : ' not broken') };
     });
-    await step('melee: a Wartok', async () => fight(nearestOf('enemy_wartok')[0]?.def.id));
-    await step('melee: a Scavenger', async () => fight(nearestOf('enemy_scavenger')[0]?.def.id));
+    await step('melee: a Wartok', async () => fight(fightTarget('enemy_wartok')));
+    await step('melee: a Scavenger', async () => fight(fightTarget('enemy_scavenger')));
     // A potion inside an unbroken barrel (the original keeps some there) is not taken until the barrel is broken.
     const rec = (id) => IS.pickups.find((x) => x.id === id);
     const enclosed = (x) => { const r = rec(x.def.id); return !!r && IS.insideIntactProp(r.root); };

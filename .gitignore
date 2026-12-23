@@ -32,3 +32,6 @@ build/
 
 # Claude's working memory (owner preferences; private, never committed)
 .claude/memory/
+
+# Reference material added by the owner (third-party and original-game code): never in git
+drakan-refs/

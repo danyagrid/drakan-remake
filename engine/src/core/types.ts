@@ -40,6 +40,12 @@ export interface PlayerBalance {
   /** Length of the roll: the original roll clip's own length (s). */
   dodgeDuration?: VerifiedNumber;
   dodgeCooldown: VerifiedNumber;
+  /** Original controls (Rynn's class): backward and sideways speeds (m/s), forward / sideways accelerations (m/s^2). */
+  walkBackSpeed?: VerifiedNumber;
+  strafeSpeed?: VerifiedNumber;
+  throttleAccel?: VerifiedNumber;
+  throttleDecel?: VerifiedNumber;
+  sideAccel?: VerifiedNumber;
   jumpVelocity: VerifiedNumber;
   gravity: VerifiedNumber;
   blockDamageReduction?: VerifiedNumber;

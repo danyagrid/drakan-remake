@@ -180,6 +180,40 @@ Class type 0x1C, class `Dragon`, 50 joints. Rynn sits on joint 49 (`Saddle Chann
 
 DirectMusic segments with DLS instruments, 11 songs [M]. Segment n plays with DLS collection n + 255, 768 ticks per quarter. Song 4 is the menu, 7 the credits. All notes find their instrument. Our renderer (`music.py --preview`) has no reverb or filters, so it sounds drier than the original.
 
+Music audit, 23 Dec 2026 (owner: "the music DOESN'T match"; probes `pipeline/tmp/musicprobe/probe1.py`, `probe2.py`,
+counts over all 11 songs and their 11 instrument collections) [M]:
+- Tracks per segment: tempo (`tetr`), sequence (`seqt`), time signature (`tims`), band (`DMBT`); songs 2-11 also a chord
+  track (`cord`), which only matters for style playback; all notes are in the sequence track. Tempos 21-31 BPM
+  (song 1: 106, song 6: 120) at 768 ticks per quarter give lengths of about 4 minutes.
+- Sequence events (DMUS_IO_SEQ_ITEM, `<iiIhBBB`): note-ons (0x90) and, in song 4, 14 pitch-bend events (0xE0, value =
+  byte1 | byte2 << 7).
+- Curves (DMUS_IO_CURVE_ITEM, 28 bytes: start, duration, reset duration, channel, offset, start, end, reset value, type,
+  shape, controller, flags): type 3 = pitch bend (15-37 per song), type 4 = controller: CC7 volume (137-2876 per song),
+  CC10 pan, CC64 sustain pedal (song 6), RPN 0 bend range (CC101/100/6/38 in songs 5, 8, 11: all 2 semitones), type 5
+  (songs 1, 6, aftertouch, not used). EVERY curve has shape 1 (instant): volume changes are steps.
+- Bands: one band per song at time 0 or -1. In songs 2-11 every instrument has the volume flag (0x20) set with volume
+  0: channels start silent and the CC7 steps open them.
+- DLS articulations: attack / decay / sustain / release (dests 0x206 / 0x207 / 0x20A / 0x209), per-region pan (dest
+  0x0004, 0.1 % units, -50..+50 %) in every collection, LFO -> pitch vibrato with LFO rate (0x104) and delay (0x105) in
+  collection 257, velocity -> attack and key -> pitch-EG decay (not used). Region velocity ranges are all 0..0 (DLS
+  level 1: unused); regions split by key only.
+- What our player had wrong: a volume step reached only notes that started after it (DirectMusic applies it to notes
+  already sounding); pitch bends, region pan, vibrato and the sustain pedal were dropped; decay and release fell
+  linearly in amplitude (DLS: linearly in dB, 96 dB over the stated time) and releases were cut at 2 s; when 48 voices
+  were busy, new notes were dropped. Fixed: the export keeps every curve (`curves`, `curveFormat`), each channel's
+  `bendRange`, region `pan` / `vibratoCents` / `vibratoHz` / `vibratoDelay`, and holds notes under the sustain pedal;
+  the player mixes per channel (volume x expression and pan change sounding notes), bends `detune`, uses dB-shaped
+  envelopes and steals the voice nearest its end.
+- Still open: the original's synthesizer reverb (DirectMusic ports may add reverb; whether Drakan's does is not
+  confirmed), the sustain level's scale (read as 0.1 % of the 96 dB range: inferred), the voice limit of the
+  original synthesizer (unknown; 48 kept).
+- Settled the same day from drakan-refs/drakan-rust-main (MIT runtime documentation of a recompilation of the original
+  program; facts only) [docs]: Drakan opens DirectX 6.1's Microsoft Software Synthesizer port with default
+  parameters, so the default reverb is ON (Waves SimpleVerb; documented defaults 1000 ms decay, highs damped almost at
+  once, -10 dB mix); the default port has 32 voices at 22,050 Hz; DLS level 1 rules: concave 40 log(127/x) for
+  velocity, CC7 and CC11, envelopes linear in amplitude rising and in dB falling, 96 dB to silence, sustain floor
+  -(1 - sustain) x 96 dB. Our player now uses 32 voices and its own room from those reverb numbers (not their code).
+
 ## 11. Cutscene sequences
 
 - The stored quaternion is the inverse of the glTF orientation; checked on 96 keys of placed objects, 83 % within 3 degrees [M]. The camera looks along -Z.

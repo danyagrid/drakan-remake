@@ -42,6 +42,9 @@ PLAYER_CLIPS.update({  # later additions; names again avoid the engine's keyword
     "ride": "Ride (Air)", "ride_ground": "Ride (Ground)", "mount": "Mount", "dismount": "Dismount", "cast": "Use Magic Crystal",
     "push": "Push Rollable", "throw": "Throw", "bow": "Archer Medium", "crouch": "Noncombat Crouched", "climb": "Ladder Up 1",
     "turn_l": "Turn Left", "turn_r": "Turn Right", "dive": "Swan Dive",
+    # Original controls (strafe and walk backward): unarmed strafes, walking strafes (Shift), one-handed backpedal.
+    "gstrafe_l": "Ground Strafe L", "gstrafe_r": "Ground Strafe R", "wstrafe_l": "Walk Strafe L", "wstrafe_r": "Walk Strafe R",
+    "backpedal_1h": "Run Backwards One Handed",
     # Swings from a run or strafe: the original's upper-body clips, played over the legs' run (Wave 6, A11).
     "ub_swing_1": "OneHand UB1", "ub_swing_2": "OneHand UB2", "ub_swing_3": "OneHand UB3",
     "ub_side_swing_l": "Strafe Attack L UB", "ub_side_swing_r": "Strafe Attack R UB"})
