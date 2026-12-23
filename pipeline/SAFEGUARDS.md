@@ -1,4 +1,4 @@
-# Safeguards 🥞
+# Safeguards
 
 Binding for every human and every AI working in this project: Claude (pipeline), Gemini (engine), and anyone who
 joins later. They come before every task, every request, and every other document. If a task cannot be done
@@ -62,3 +62,30 @@ within them, stop and ask the project owner.
   modified, and their contents or disassembly never go into git.
 - Anything outside these limits (another source, a system-wide install, a larger download than the task needs)
   needs the owner's explicit consent first, each time.
+
+## 6. Running downloaded tools (owner's rules, 23 December 2026)
+- If a task seems to need breaking any of these safeguards: ask the owner, then stop. Never go ahead first.
+- Every downloaded tool (Ghidra, Java, Python, Retrokit and the like) runs only through a project-local launcher that,
+  for its own process only, points the home, profile, settings, cache and temp locations into `pipeline/tmp/`
+  (for example `pipeline/tmp/tools/run_retrokit.cmd`). Never change global or user shell settings, PATH or the registry.
+- Use the project-local runtimes (the portable Python and JDK in `pipeline/tmp/tools/`), not system-wide ones,
+  unless the owner approves otherwise (owner's choice: "download and use local python").
+- Python packages: wheels only (`--only-binary=:all:`), into `pipeline/tmp/pylib`. A package that exists only as
+  source is not installed: ask the owner. Never install from a Git URL.
+- The first run of each downloaded tool waits for the owner's approval of exactly what will run.
+- Redirection is verified, not assumed: record which tool locations in user folders exist before the first run
+  (existence only, nothing inside is read), compare after it, and stop and ask if anything new appeared outside
+  the project.
+- Analysis output (Ghidra projects, workspaces, decompiled code) goes only into `pipeline/tmp/`, never next to
+  original game files. Tools that write next to their input by default get an explicit output path, and a guard
+  that refuses anything else.
+- No `claude` or `claude mcp` commands, and no edits to Claude Code's own settings or approval files, without the
+  owner's approval of the exact command or change.
+- An operating-system approval or permission prompt means the task has left the allowed scope: stop and ask the
+  owner. Never bypass a security or permission control.
+- Disassembly and decompiled code never go into git or documentation; notes cite addresses and describe behaviour
+  in their own words.
+- All dependencies are local (owner's rule, 23 December 2026): tools, runtimes and libraries come from
+  `pipeline/tmp/tools/` and `pipeline/tmp/pylib`; scripts for the research run on the project-local Python. Only
+  Windows' own system programs (`cmd`, `%SystemRoot%\System32\curl.exe`) and the
+  project's version control (`git`) are used from outside the project.
