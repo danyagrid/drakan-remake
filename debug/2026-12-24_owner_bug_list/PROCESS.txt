@@ -1,0 +1,71 @@
+THE OWNER'S BUG LIST, 24 DEC 2026
+=================================
+The whole way in order, for a person or an AI without context. Addresses are dragon.rfl unless named otherwise.
+Test level: Ruined Village, exports v17 and v18. Images: images/ (this PC only). Checks: pipeline/tools/scenecheck/.
+
+1. FIGHTS
+   Crawlers "run away" and hit from afar. Cause: their reach was one number and every hit pushed them. The original wounds with chosen joints ("Dmg
+   Inflicting Chans"). Now a crawler hurts only when a claw touches her, and gives way as far as its flinch clip moves. Measured in a real fight: at most
+   0.4 m after a hit; standing still she takes 7 per touch.
+   Blows through walls: a line is drawn between the two bodies. Five walls, 0 hits; control in the open: 2 hits in 7 s.
+   Blood and deaths: rules read from 0x10087f20 and its neighbours (see ORIGINAL_ENGINE_NOTES.md). A script's "Gib" now bursts the body too.
+   Barrels, crates, jugs break into pieces and never change their size (the wobble was our invention).
+   Breaking bow: the shot's arm clip went on without a bow and the next weapon was sheathed first. Now the hand is empty at once, then she draws.
+   Difficulty: the original stores one and never reads it (0x1017aa84). Ours scales wounds and blows; Normal changes nothing.
+
+2. MOVES
+   Flip stutter: at the clip's end, 1 to 1.6 m above the ground, her speed fell from 4.5 to 1.4 m/s and she took a falling pose. She now keeps speed and
+   pose until she lands; slowest 3.7 to 4.5 m/s.
+   Cartwheel: works with the keys (A or D + Space). Not reproduced otherwise. Near steep props she lands on them.
+   Swimming: Space held raised her to 0.57 m above treading, so half her body was out of the water. Now she stays at treading height unless
+   a bank to climb is right ahead (feet 1.04 m under the surface).
+   Trees: 23 of 27 could be climbed up to 7 m. Trees now only stand in the way; felled ones still carry her.
+   Sound on houses: the slide sound started and stopped at every roof edge. It now needs 0.25 s of real sliding.
+   Drop after a scene: scenes ended 0.4 to 1 m above the ground. She is now set on the ground (4 scenes checked: 0.00 m).
+   River: 3 of 53 slow currents killed her, 6 more carried her over a fall alive. A carried drop of 4 m or more now kills.
+
+3. AROKH SHOT DOWN: he falls, lies there, she flinches and bleeds, then dies. Continue: both are well and he flies to her. Checked step by step.
+
+4. DOORS: about 60 sliding gates in 7 levels were swung like hinged doors. They slide at the original speed now, by scripts only, and show no E prompt.
+
+5. SCENES: figures jumped where a key lay just before a camera cut. Keys near a cut move onto it, other small jumps are glided.
+   Ruined Village, 7 scenes: about 70 jumps down to 17, mostly 5 to 17 cm. Dead end: the first version took steady flight for endless jumps.
+
+6. ATMOSPHERE: "WHAT'S THE DIFFERENCE?"
+   Ours: one made-up fog for all night levels (blue-grey, 30 to 180 m), a made-up sky light and moon, film tone mapping at 2.4 times brightness.
+   Outdoors about five times brighter than the original.
+   Original: every level names its fog, every terrain layer its light. Ruined Village: black from 77 to 96 m, light at a third of full.
+   Now both come from the files, with the original's gamma of 1.2. The lamps make the light, the rest is night.
+   Found on the way: ceilings were black (their own layer's light was not used); floors of halls with a negative light height were black;
+   our cast shadows were black holes (now 40% deep).
+   Estimates left: from which side the light comes; the light changes with the layer she stands on instead of per surface.
+
+7. MUSIC AFTER LOADING: while loading, zones were tested with her place in the old level. Now zones wait until she is placed, and the
+   saved song goes on.
+
+8. PHONE: crouch, special attack, bow, arrows, items, blade power, pocket, map, second breath. "Sound" opened the map, "Quality" drew a weapon: fixed.
+
+9. A TEST THAT LIED: pages stood still when the browser pane was hidden (timers slowed down, level never loaded). Show the pane first.
+
+10. REGRESSIONS FOUND BY THE PLAYTHROUGHS, ALL FIXED
+   a) Back from the book, Ruined Village had forgotten open doors and taken items. The book level had two ways out at once (end of its scene, and its
+      own script, connected on 23 Dec): the village loaded twice, the second time without the kept state. Seen only when the timing fell so.
+   b) Three cranks could not be used (Wartok Canyons 1, Mines 2): our lever rule allowed 1.20 m of height, cranks turn round their middle at 1.21 to
+      1.32 m. Now measured from the lowest point. levers.js: every lever of every level can be used.
+   c) Mines, lever 3 did nothing. It sends Off first. Original (0x10038ef0, 0x10039b60): On asks for one whole move forward, Off for one back, from
+      wherever the thing stands; no end stop; opposite waiting moves cancel out; a move is finished first. Ours stopped at the start. The old test
+      had passed by catching a single frame.
+
+RESULTS
+   Playthroughs: Level 1 26/26, Level 2 21/21, Level 3 15/15 (Rynn is placed next to each target; she does not walk the way).
+   Moves 31/31, special attacks 10/10, water 7/7, slides 5/5, owner's list 10/10, collisions 38/38, music all passed.
+   Scenes in Wartok, Alwarren, Grotto, Intro: clean but for: Tuiri scene at 6.6 s, 0.5 m hop as Rynn gets off; last frames of three
+   scenes, where the original itself sets things to their places. 26_bellhammer1, 451 and 452 did not start in the test: not measured.
+   Light looked at in all levels but the intro and the book.
+
+NOT TESTED, OR NOT DONE
+   By ear: gem hum, gliding volume, new sounds. On a real phone: the new buttons; riding buttons and leap not at all.
+   Limbs flying off and bursting bodies: built, not seen on screen. Easy and Hard: only the factors, no whole fight.
+   Rivers: a few currents carry her into a dead corner alive (668, 1270 to 1274).
+   Levels after the Mines: exits checked earlier, no playthrough script; the mover rule in c) changes them too.
+   Flips on touch have no button.

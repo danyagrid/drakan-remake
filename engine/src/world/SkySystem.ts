@@ -91,7 +91,7 @@ export class SkySystem {
           const mesh = o as THREE.Mesh;
           if (!mesh.isMesh) return;
           const old = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
-          const m = new THREE.MeshBasicMaterial({ map: old.map, side: THREE.DoubleSide, fog: false, toneMapped: false, depthTest: false, depthWrite: false,
+          const m = new THREE.MeshBasicMaterial({ map: old.map, side: THREE.DoubleSide, fog: false, depthTest: false, depthWrite: false,
             // Not "transparent": those are drawn after the world, and a sky belongs behind it. The blending is set by hand instead.
             blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor,
             blendDst: old.blending === THREE.AdditiveBlending ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor });

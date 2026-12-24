@@ -44,8 +44,17 @@ const DEFAULT_LIGHTING: LevelLighting = {
   fogFar: 95,
 };
 
-/** The exported night level is too dark to read on a phone screen. */
-const BRIGHTNESS = 2.4;
+// The original's picture: texture times light, cut off at full, then the screen gamma ("Gamma" in its settings, 1.2).
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+  'vec3 CustomToneMapping( vec3 color ) { return color; }',
+  'vec3 CustomToneMapping( vec3 color ) { return pow( saturate( color ), vec3( 1.0 / toneMappingExposure ) ); }',
+);
+/** three.js divides by pi for a matt surface; with this a light of full white shows the texture as it is. */
+const FULL = Math.PI;
+/** The lamps' strength was set for the brighter picture there was before; this keeps their pools of light. */
+const LAMPS = 1.6;
+/** A light at 45 degrees gives a flat ceiling this share. */
+const CEILING = 0.7;
 
 export class RendererManager {
   public readonly renderer: THREE.WebGLRenderer;
@@ -107,8 +116,8 @@ export class RendererManager {
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = initialQuality.exposure * BRIGHTNESS;
+    this.renderer.toneMapping = THREE.CustomToneMapping;
+    this.renderer.toneMappingExposure = this.gamma;
 
     this.scene = new THREE.Scene();
     this.fog = new THREE.Fog(DEFAULT_LIGHTING.fogColor, DEFAULT_LIGHTING.fogNear, DEFAULT_LIGHTING.fogFar);
@@ -135,6 +144,8 @@ export class RendererManager {
     this.keyLight.shadow.camera.right = d;
     this.keyLight.shadow.camera.top = d;
     this.keyLight.shadow.camera.bottom = -d;
+    // Cast shadows are ours: with the original's low ambient light full ones would be black holes.
+    this.keyLight.shadow.intensity = 0.4;
     this.keyLight.shadow.bias = -0.0005;
     this.keyLight.shadow.normalBias = 0.03;
     this.scene.add(this.keyLight);
@@ -153,7 +164,15 @@ export class RendererManager {
     this.ambientColorTmp.set(lighting.ambientColor);
     this.baseFogColor.set(lighting.fogColor);
 
-    if (lighting.timeOfDay === 'night') {
+    if (lighting.fogVerified) {
+      // The level's own values; the light comes from the layer she stands on (setPlaceLight).
+      this.baseBgColor.copy(this.baseFogColor);
+      this.hemiLight.intensity = 0;
+      this.ambientLight.color.copy(this.ambientColorTmp).multiplyScalar(0.25);
+      this.ambientLight.intensity = FULL;
+      this.keyLight.color.set('#424a62');
+      this.keyLight.intensity = FULL;
+    } else if (lighting.timeOfDay === 'night') {
       this.baseBgColor.copy(this.baseFogColor).multiplyScalar(0.88);
       this.ambientLight.color.copy(this.ambientColorTmp);
       this.ambientLight.intensity = 1.15;
@@ -177,13 +196,33 @@ export class RendererManager {
     this.invalidateCullIndex();
   }
 
+  /** The light of the place she is in (PlaceLight): ambient, and the one light with a direction. */
+  setPlaceLight(ambient: THREE.Color, light: THREE.Color, ceiling: THREE.Color, towards: THREE.Vector3): void {
+    if (!this.currentLighting.fogVerified) return;
+    this.ambientLight.color.copy(ambient);
+    this.keyLight.color.copy(light);
+    this.hemiLight.color.setRGB(0, 0, 0);
+    this.hemiLight.groundColor.copy(ceiling);
+    this.hemiLight.intensity = FULL * CEILING;
+    this.keyOffset.copy(towards).setLength(37);
+    if (!this.currentQuality.shadowsEnabled) this.keyLight.position.copy(this.keyLight.target.position).add(this.keyOffset);
+  }
+
+  private gamma = 1.2;
+
+  /** The original's "Gamma" setting: 1 as the files are, 1.2 its default. */
+  setGamma(gamma: number): void {
+    this.gamma = gamma;
+    this.renderer.toneMappingExposure = gamma;
+  }
+
   registerTorches(specs: readonly TorchLightSpec[]): void {
     this.clearTorches();
 
     for (let i = 0; i < specs.length; i += 1) {
       const spec = specs[i];
       // Scale physical PointLight intensity for Three.js modern lighting while keeping radius affordable.
-      const scaledIntensity = spec.intensity * 3.5;
+      const scaledIntensity = spec.intensity * 3.5 * LAMPS;
 
       // Deterministic phase derived from index + coordinates to keep flicker organic without Math.random in hot loop.
       const phase = i * 1.93 + spec.position[0] * 0.37 + spec.position[2] * 0.21;
@@ -397,7 +436,6 @@ export class RendererManager {
     const clampedDpr = Math.min(config.maxDpr, Math.max(config.minDpr, rawDpr * config.dprScale));
     this.currentDpr = clampedDpr;
     this.renderer.setPixelRatio(clampedDpr);
-    this.renderer.toneMappingExposure = config.exposure * BRIGHTNESS;
 
     const shadowToggleChanged = this.lastShadowEnabled !== config.shadowsEnabled;
     const shadowSizeChanged = this.lastShadowMapSize !== config.shadowMapSize;
@@ -422,7 +460,9 @@ export class RendererManager {
     this.lastShadowEnabled = config.shadowsEnabled;
     this.lastShadowMapSize = config.shadowMapSize;
 
-    if (this.currentLighting.timeOfDay === 'night') {
+    if (this.currentLighting.fogVerified) {
+      this.keyLight.intensity = FULL;
+    } else if (this.currentLighting.timeOfDay === 'night') {
       this.keyLight.intensity = config.moonIntensity;
     } else {
       this.keyLight.intensity = config.moonIntensity * 2.1;
@@ -627,8 +667,10 @@ export class RendererManager {
     }
 
     this.fog.color.copy(this.fogTint ?? this.baseFogColor);
-    this.fog.near = this.currentLighting.fogNear * this.currentQuality.fogNearScale;
-    this.fog.far = this.currentLighting.fogFar * this.currentQuality.fogFarScale;
+    const own = this.currentLighting.fogVerified === true;
+    // The level's own fog as it is; only the two smallest presets see less far.
+    this.fog.near = this.currentLighting.fogNear * (own ? Math.min(1, this.currentQuality.fogFarScale) : this.currentQuality.fogNearScale);
+    this.fog.far = this.currentLighting.fogFar * (own ? Math.min(1, this.currentQuality.fogFarScale) : this.currentQuality.fogFarScale);
     // Nothing is visible behind the fog, so do not draw it either.
     this.camera.far = Math.min(this.currentQuality.cameraFar, this.fog.far + 2);
     this.camera.updateProjectionMatrix();

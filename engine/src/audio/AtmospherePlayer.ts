@@ -113,7 +113,9 @@ export interface AtmospherePlayerHandle {
   readonly loaded: boolean;
   /** The game-wide Water Properties (under-water camera filter and loop), or null. */
   readonly water: AtmosphereWaterSpec | null;
-  loadLevel(levelId: string): Promise<boolean>;
+  /** The level's layers with their light (world/PlaceLight.ts). */
+  readonly layers: readonly unknown[];
+  loadLevel(levelId: string, resumeSong?: number | null): Promise<boolean>;
   unloadLevel(): void;
   update(
     dt: number,
@@ -245,6 +247,8 @@ export function createAtmospherePlayer(
   const ambientSlots = new Map<number, AmbientSlotRuntime>();
   const currentRuntimes: CurrentRuntime[] = [];
   let homeCurrent: CurrentRuntime | null = null;
+  /** A loaded game brought its song: the zone she stands in does not start another one. */
+  let resumed = false;
   const bufferCache = new Map<string, AudioBuffer | null>();
   const bufferInflight = new Map<string, Promise<AudioBuffer | null>>();
 
@@ -566,7 +570,7 @@ export function createAtmospherePlayer(
     }
   };
 
-  const loadLevel = async (levelId: string): Promise<boolean> => {
+  const loadLevel = async (levelId: string, resumeSong: number | null = null): Promise<boolean> => {
     unloadLevel();
     if (disposed || !levelId) {
       return false;
@@ -622,7 +626,9 @@ export function createAtmospherePlayer(
       buildCurrentRuntimes(doc.currents);
     }
 
-    const startSong = Number(doc.initialMusic ?? 0);
+    // A loaded game goes on with the song that played when it was saved, not with the level's first one.
+    resumed = resumeSong !== null;
+    const startSong = resumeSong ?? Number(doc.initialMusic ?? 0);
     if (startSong > 0) {
       hasActiveZone = true;
       _activeZone.node = -1;
@@ -808,6 +814,11 @@ export function createAtmospherePlayer(
       const inside = i * 2 + side;
       if (inside === insideZone) return;
       insideZone = inside;
+      if (resumed) {
+        // Loaded inside this zone: the song saved with the game plays already.
+        resumed = false;
+        return;
+      }
       // Acts on every entry or change of side, not only when its song differs from the last zone's: a scene may have
       // changed or stopped the music since (Ruined Village: scene 1.3 fades it out, the first zone brings song 8 back).
       // The player itself ignores a song that is already playing.
@@ -828,6 +839,7 @@ export function createAtmospherePlayer(
       return;
     }
     insideZone = -1;
+    resumed = false;
   };
   const sampleCurrentAt = (
     position: Readonly<THREE.Vector3>,
@@ -915,6 +927,9 @@ export function createAtmospherePlayer(
     },
     get loaded(): boolean {
       return loaded;
+    },
+    get layers(): readonly unknown[] {
+      return data?.layers ?? [];
     },
     get water(): AtmosphereWaterSpec | null {
       return data?.water ?? null;

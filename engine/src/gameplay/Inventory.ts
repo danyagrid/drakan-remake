@@ -240,6 +240,47 @@ export class Inventory {
     this.emitChanged();
   }
 
+  /** The weapon in this place of what she carries (0 = the first); false when there is none. */
+  equipPlace(place: number): boolean {
+    const id = this.ownedWeapons[place];
+    if (!id) return false;
+    if (id !== this.equippedWeaponId) {
+      this.equippedWeaponId = id;
+      this.emitChanged();
+    }
+    return true;
+  }
+
+  hasBow(): boolean {
+    return this.ownedWeapons.some((id) => this.isBow(id));
+  }
+
+  private bladeBefore: string | null = null;
+
+  /** The phone's bow button: the bow out, and back to the weapon she had before. */
+  toggleBow(): boolean {
+    const held = this.equippedWeaponId;
+    const bow = this.ownedWeapons.find((id) => this.isBow(id));
+    if (!bow) return false;
+    if (held && this.isBow(held)) {
+      this.equippedWeaponId = this.bladeBefore && this.ownedWeapons.includes(this.bladeBefore) ? this.bladeBefore : null;
+    } else {
+      this.bladeBefore = held;
+      this.equippedWeaponId = bow;
+    }
+    this.emitChanged();
+    return true;
+  }
+
+  /** Goes through the weapons from this place on (the fourth key: those behind the first three). */
+  cycleFrom(place: number): boolean {
+    const rest = this.ownedWeapons.slice(place);
+    if (!rest.length) return false;
+    this.equippedWeaponId = rest[(rest.indexOf(this.equippedWeaponId ?? '') + 1) % rest.length];
+    this.emitChanged();
+    return true;
+  }
+
   /** Next owned weapon, then empty hands (no weapon), then the first weapon again. Null when she owns none. */
   /** Next (step 1) or previous (-1) weapon, empty hands last. */
   cycleWeapon(step = 1): ResolvedWeaponStats | null {
@@ -278,8 +319,9 @@ export class Inventory {
       if (best === null || this.resolveWeapon(other).damage > this.resolveWeapon(best).damage) best = other;
     }
     this.equippedWeaponId = best;
-    this.emitChanged();
+    // First gone from her hand, then the next one is drawn: nobody sheathes a broken weapon.
     this.eventBus.emit('weapon:broken', { weaponId: id, label: formatItemName(id) });
+    this.emitChanged();
     return id;
   }
 

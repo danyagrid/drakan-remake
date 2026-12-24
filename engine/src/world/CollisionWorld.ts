@@ -20,6 +20,8 @@ interface CollisionChunk {
   bvh: MeshBVH;
   /** Surface of each original triangle (index into surfaceNames), from glTF material extras.surface. */
   surfaceOf: Uint8Array | null;
+  /** Nobody can stand on it or slide down it, it only stands in the way (trees). */
+  noFooting: boolean;
 }
 
 const MAX_SOLVE_ITERATIONS = 3;
@@ -88,6 +90,9 @@ export class CollisionWorld {
   private _activeBox: THREE.Box3 = this._tempBox;
   private _activeSeg: THREE.Line3 = this._tempSegment;
   private _activeAccumFeet: THREE.Vector3 = this._candidateFeet;
+  private _activeChunk: CollisionChunk | null = null;
+  /** The rays that look for ground pass through what nobody can stand on. */
+  private _groundRays = false;
   private _iterGroundHit = false;
   private _iterWallHit = false;
   private _iterCeilingHit = false;
@@ -115,6 +120,19 @@ export class CollisionWorld {
             tri.getNormal(this._pushDir);
             if (this._pushDir.lengthSq() < EPSILON) {
               this._pushDir.set(0, 1, 0);
+            }
+          }
+
+          if (this._activeChunk?.noFooting && this._pushDir.y > 0) {
+            // A leaning trunk or a branch pushes her aside, never up.
+            const flat = Math.hypot(this._pushDir.x, this._pushDir.z);
+            if (flat > 0.2) this._pushDir.set(this._pushDir.x / flat, 0, this._pushDir.z / flat);
+            else {
+              const box = this._activeChunk.geometry.boundingBox;
+              const ax = box ? this._activeSeg.start.x - (box.min.x + box.max.x) / 2 : 1;
+              const az = box ? this._activeSeg.start.z - (box.min.z + box.max.z) / 2 : 0;
+              const len = Math.hypot(ax, az);
+              this._pushDir.set(len > 1e-3 ? ax / len : 1, 0, len > 1e-3 ? az / len : 0);
             }
           }
 
@@ -146,7 +164,7 @@ export class CollisionWorld {
     };
   }
 
-  addChunk(chunkId: string, root: THREE.Object3D): void {
+  addChunk(chunkId: string, root: THREE.Object3D, noFooting = false): void {
     this.removeChunk(chunkId);
     root.updateMatrixWorld(true);
 
@@ -224,7 +242,8 @@ export class CollisionWorld {
     const merged = new THREE.BufferGeometry();
     merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const bvh = new MeshBVH(merged);
-    const chunk: CollisionChunk = { geometry: merged, bvh, surfaceOf: anySurface ? surfaceOf : null };
+    const chunk: CollisionChunk = { geometry: merged, bvh, surfaceOf: anySurface ? surfaceOf : null, noFooting };
+    if (noFooting) merged.computeBoundingBox();
     this.chunks.set(chunkId, chunk);
     this.chunkList.push(chunk);
   }
@@ -251,6 +270,20 @@ export class CollisionWorld {
   }
 
   resolveCapsule(
+    feetPos: THREE.Vector3,
+    velocity: THREE.Vector3,
+    radius: number,
+    height: number,
+    maxStepHeight: number,
+    wasGrounded: boolean,
+    outResult: CapsuleResolution,
+  ): void {
+    this._groundRays = true;
+    this.resolveCapsuleNow(feetPos, velocity, radius, height, maxStepHeight, wasGrounded, outResult);
+    this._groundRays = false;
+  }
+
+  private resolveCapsuleNow(
     feetPos: THREE.Vector3,
     velocity: THREE.Vector3,
     radius: number,
@@ -455,6 +488,7 @@ export class CollisionWorld {
       this._iterCeilingHit = false;
 
       for (let c = 0; c < this.chunkList.length; c += 1) {
+        this._activeChunk = this.chunkList[c];
         this.chunkList[c].bvh.shapecast(this._depenerateCallbacks);
       }
 
@@ -507,6 +541,7 @@ export class CollisionWorld {
 
     let closest = maxDistance;
     for (let i = 0; i < this.chunkList.length; i += 1) {
+      if (this._groundRays && this.chunkList[i].noFooting) continue;
       const hit = this.chunkList[i].bvh.raycastFirst(ray, THREE.DoubleSide, 0, closest);
       if (hit && hit.distance < closest) {
         closest = hit.distance;

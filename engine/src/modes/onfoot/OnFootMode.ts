@@ -69,6 +69,22 @@ const HAND_BLEND_S = 0.2;
 const SHEATHE_SOUND_S = 0.2;
 const SHEATHE_GONE_S = 0.4;
 const DRAW_THERE_S = 0.26;
+/** The original has no sound for drawing a blade; the owner asked for one (24 Dec 2026). */
+const DRAW_SOUND = 'audio/sword_draw.wav';
+const DRAW_SOUND_S = 0.14;
+/** What lies lower than this is picked up kneeling (m, an estimate); her hand is there about halfway through the clip. */
+const REACH_LOW_M = 0.6;
+const REACH_THERE = 0.5;
+const LANDING_POSE_S = 0.6;
+/** Damage field of Rynn's class for each special attack. */
+const SPECIAL_FIELDS = { thrust: 'Thrust', left: 'Left', right: 'Right', spin: 'Spin', half: 'Swing 180', leap: 'Jump' } as const;
+const SLIDE_HEARD_SPEED = 1.5; // m/s
+const SETTLE_M = 3;
+const SLIDE_HEARD_S = 0.25;
+/** A river that carries her over a drop this high kills her (owner, 24 Dec 2026; the original only has two death zones). */
+const WATERFALL_M = 4;
+const SWEPT_SPEED = 1.5; // m/s the water must pull with
+const SWEPT_MEMORY_S = 0.5;
 
 interface HandOp {
   kind: 'sheathe' | 'pocket' | 'draw';
@@ -400,6 +416,10 @@ export class OnFootMode implements IControlMode {
     return this.avatarBody && this.avatarClips ? { body: this.avatarBody, clips: this.avatarClips } : null;
   }
 
+  getBody(): THREE.Object3D {
+    return this.avatarGroup;
+  }
+
   faceTowards(dx: number, dz: number): void {
     this.facingYaw = Math.atan2(-dx, -dz);
   }
@@ -462,6 +482,17 @@ export class OnFootMode implements IControlMode {
     }
   }
 
+  /** Her weapon broke: it is out of her hand at once, and a shot ends there (her arms stayed drawn on a bow that was gone). */
+  breakWeapon(weaponId: string): void {
+    if (this.heldWeaponId !== weaponId) return;
+    const bow = this.isBow(weaponId);
+    this.handOp = null;
+    this.handOps.length = 0;
+    this.holdArrow(null);
+    this.holdWeapon(null);
+    if (bow) this.animationSystem.stopUpperBody('player', 0.2);
+  }
+
   private loadWeapon(weaponId: string): Promise<THREE.Object3D | null> | null {
     return this.weaponLoader ? this.weaponLoader(weaponId) : null;
   }
@@ -504,6 +535,7 @@ export class OnFootMode implements IControlMode {
   private updateHand(dt: number): void {
     const op = this.handOp;
     if (!op) {
+      if (this.attackTimer > 0 && !this.dead) return; // after the swing
       const next = this.handOps.shift();
       if (!next) return;
       const clip = next.kind === 'pocket' ? POCKET_CLIP : next.kind === 'sheathe' ? 'sheathe' : 'unsheathe';
@@ -528,9 +560,15 @@ export class OnFootMode implements IControlMode {
         op.did = true;
         this.holdWeapon(null);
       }
-    } else if (op.kind === 'draw' && !op.did && op.t >= DRAW_THERE_S) {
-      op.did = true;
-      this.holdWeapon(op.weapon ?? null);
+    } else if (op.kind === 'draw') {
+      if (!op.sounded && op.t >= DRAW_SOUND_S) {
+        op.sounded = true;
+        if (op.weapon && !this.isBow(op.weapon)) this.audioManager.playFile(DRAW_SOUND, 0.6);
+      }
+      if (!op.did && op.t >= DRAW_THERE_S) {
+        op.did = true;
+        this.holdWeapon(op.weapon ?? null);
+      }
     }
     if (op.t < op.seconds) return;
     this.handOp = null;
@@ -609,9 +647,21 @@ export class OnFootMode implements IControlMode {
     return out.copy(this._current);
   }
 
+  /** Placed a little above the ground (the end of a scene, a level's start) she stands on it at once: no drop. */
+  private settleOnGround(): void {
+    this._ladderProbe.copy(this.feetPos).y += 0.6;
+    this.collisionWorld.raycast(this._ladderProbe, DOWN, 0.6 + SETTLE_M, this._ladderHit);
+    if (!this._ladderHit.hit || this._ladderHit.normal.y < 0.5) return;
+    const y = this._ladderHit.point.y;
+    if (this.worldManager.isPointUnderwater(this.feetPos.x, y + 1, this.feetPos.z)) return;
+    this.feetPos.y = y + 0.02;
+  }
+
   placeAtSpawn(spawn: SpawnTransform): void {
     this.feetPos.set(spawn.position[0], spawn.position[1], spawn.position[2]);
+    this.settleOnGround();
     this.prevFeetPos.copy(this.feetPos);
+    this.sweptFrom = null;
     this.velocity.set(0, 0, 0);
     this.climb = null;
     this.airTime = 0;
@@ -630,7 +680,7 @@ export class OnFootMode implements IControlMode {
       this.targetCamDist = this.currentCamDist = Math.hypot(camBack, camUp ?? 0);
       this.zoomMin = Math.min(ZOOM_MIN, this.targetCamDist);
     }
-    this.grounded = false;
+    this.grounded = this._ladderHit.hit && Math.abs(this._ladderHit.point.y - this.feetPos.y) < 0.05;
     this.swimming = false;
     this.submerged = false;
     this.inWater = false;
@@ -647,6 +697,7 @@ export class OnFootMode implements IControlMode {
     this.blocking = false;
     this.dead = false;
     this.locomotionState = 'ground';
+    this.bodyGone = false;
     this.avatarGroup.position.copy(this.feetPos);
     this.avatarGroup.rotation.y = this.facingYaw;
     this.avatarGroup.visible = true;
@@ -737,6 +788,9 @@ export class OnFootMode implements IControlMode {
       return this.canRollStrike() ? { clip: strike, field: null, upper: false } : null;
     }
     if (this.crouched) return { clip: bothHands ? 'th_rl' : 'attack_3', field: null, upper: false };
+    const wish = this.specialWish;
+    this.specialWish = null;
+    if (wish && performance.now() - this.specialAt < 500 && this.moveData(`sa_${wish}`)) return { clip: `sa_${wish}`, field: SPECIAL_FIELDS[wish], upper: wish === 'thrust' && this.wantForward !== 0 };
     const taps = this.originalControls() && this.balance.moves ? this.taps : null;
     if (!this.grounded && !this.slideState && this.airTime > 0.05) {
       if (taps?.recent(0.7) === 'leap' && this.moveData('sa_leap')) return { clip: 'sa_leap', field: 'Jump', upper: false };
@@ -747,8 +801,23 @@ export class OnFootMode implements IControlMode {
     if (this.wantForward !== 0 || this.wantRight !== 0) {
       return last === 'thrust' && this.moveData('sa_thrust') ? { clip: 'sa_thrust', field: 'Thrust', upper: true } : null;
     }
-    const field = { thrust: 'Thrust', left: 'Left', right: 'Right', spin: 'Spin', half: 'Swing 180' }[last];
-    return this.moveData(`sa_${last}`) ? { clip: `sa_${last}`, field, upper: false } : null;
+    return this.moveData(`sa_${last}`) ? { clip: `sa_${last}`, field: SPECIAL_FIELDS[last], upper: false } : null;
+  }
+
+  private specialWish: keyof typeof SPECIAL_FIELDS | null = null;
+  private specialAt = 0;
+
+  /**
+   * The phone's button for the special attacks, which are quick key taps on the PC: the stick says which one (forward the
+   * thrust, left and right the turning cuts, back the half turn, untouched the spin, in the air the leap). The next swing is it.
+   */
+  wishSpecial(): void {
+    this.specialAt = performance.now();
+    const f = this.wantForward;
+    const r = this.wantRight;
+    this.specialWish = !this.grounded && !this.slideState ? 'leap'
+      : Math.abs(f) < 0.2 && Math.abs(r) < 0.2 ? 'spin'
+      : Math.abs(r) > Math.abs(f) ? (r < 0 ? 'left' : 'right') : f > 0 ? 'thrust' : 'half';
   }
 
   canRollStrike(): boolean {
@@ -770,19 +839,32 @@ export class OnFootMode implements IControlMode {
     };
   }
 
+  private slidFor = 0;
+  /** Height from which a current swept her over an edge, null when none did. */
+  private sweptFrom: number | null = null;
+  private sweptAgo = 1;
+  /** Set by the engine: she went over a waterfall. */
+  onWaterfall: (() => void) | null = null;
+
+  /** Seconds her last pose of a flip may still last while she falls to the ground. */
+  private landingFrom = 0;
+
   /** One step along the move's own way: sets her speed and heading. */
   private stepCarry(dt: number): void {
     const c = this.travel;
     if (!c) return;
-    const end = c.move.seconds;
+    // A flip's way ends a little before its clip: she falls on from there at the speed she has (she stopped in the air).
+    const way = c.air ? c.move.path?.at(-1)?.[0] : undefined;
+    const end = way ? Math.min(way, c.move.seconds) : c.move.seconds;
     const t = Math.min(end, c.t + dt);
+    const step = c.air ? Math.max(1e-4, t - c.t) : dt;
     wayAt(c.move, c.t, this._way0);
     wayAt(c.move, t, this._way1);
-    const x = (this._way1.x - this._way0.x) / dt, z = (this._way1.z - this._way0.z) / dt;
+    const x = (this._way1.x - this._way0.x) / step, z = (this._way1.z - this._way0.z) / step;
     const cos = Math.cos(c.yaw), sin = Math.sin(c.yaw);
     this.velocity.x = x * cos + z * sin - sin * c.ahead;
     this.velocity.z = -x * sin + z * cos - cos * c.ahead;
-    if (c.air || c.fix) this.velocity.y = (this._way1.y - this._way0.y) / dt;
+    if (c.air || c.fix) this.velocity.y = (this._way1.y - this._way0.y) / step;
     if (c.fix) this.velocity.addScaledVector(c.fix, (t - c.t) / end / dt);
     if (c.move.path) {
       const turn = (c.camera ? c.move.turn : 0) * ((t - c.t) / end);
@@ -797,7 +879,10 @@ export class OnFootMode implements IControlMode {
         this.prevFacingYaw = this.facingYaw; // the clip turned her: no turn-on-the-spot step after it
         this.turnRate = 0;
       }
-      if (c.air) this.airTime = Math.max(this.airTime, AIR_POSE_DELAY + 0.01); // still up: she falls on from here
+      if (c.air) {
+        this.airTime = Math.max(this.airTime, AIR_POSE_DELAY + 0.01); // still up: she falls on from here
+        this.landingFrom = LANDING_POSE_S;
+      }
       c.done?.();
     }
   }
@@ -819,7 +904,9 @@ export class OnFootMode implements IControlMode {
     const clip = sneak ? 'flip_forward' : this.wantRight < 0 ? 'cartwheel_l' : this.wantRight > 0 ? 'cartwheel_r' : this.wantForward < 0 ? 'flip_back' : '';
     const move = clip ? this.moveData(clip) : null;
     if (!move?.path) return false;
-    this.animationSystem.playMove('player', clip, move.seconds);
+    // The clip's last pose, upright with her feet reaching down, stays until she touches the ground.
+    this.animationSystem.playMove('player', clip, move.seconds, false, clip === 'flip_forward' ? undefined : LANDING_POSE_S);
+    this.landingFrom = 0;
     // A cartwheel out of a run keeps going forward at 2048 wu/s (4 m/s).
     this.startCarry(clip, move, { air: true, camera: clip === 'flip_forward', ahead: this.wantRight !== 0 && !sneak && this.wantForward > 0 ? 4 : 0 });
     this.crouched = false;
@@ -829,7 +916,7 @@ export class OnFootMode implements IControlMode {
 
   /** Down (C) held on the ground: she crouches, rolls the way she is steered, or waddles while sneaking (Shift). */
   private stepCrouch(dt: number, sneak: boolean): void {
-    const down = this.input.isKeyDown('KeyC') && this.originalControls() && !this.dead && !this.blocking && (this.grounded || this.dodgeTimer > 0);
+    const down = this.input.isKeyDown('KeyC') && !this.dead && !this.blocking && (this.grounded || this.dodgeTimer > 0);
     if (!this.crouched) {
       if (down && this.grounded && this.dodgeTimer <= 0 && !this.travel && this.attackTimer <= 0 && !this.slideState && this.moveData('to_crouch') &&
           this.animationSystem.getClipDuration('player', 'crouch') !== null) {
@@ -921,8 +1008,37 @@ export class OnFootMode implements IControlMode {
     this.attackTimer = Math.max(this.attackTimer, seconds);
   }
 
+  private bodyGone = false;
+
+  /** Nothing is left of her body (torn apart): unseen until she lives again. */
+  hideBody(): void {
+    this.bodyGone = true;
+    this.avatarGroup.visible = false;
+  }
+
+  /**
+   * She takes something that lies `height` metres above her feet: her own pickup clip, kneeling for what lies low. Returns
+   * after how many seconds her hand is there, 0 when she takes it at once (moving, in the water, no such clip).
+   */
+  reachFor(height: number): number {
+    if (this.dead || !this.grounded || this.inWater || this.dodgeTimer > 0 || this.travel || this.attackTimer > 0 || this.climb) return 0;
+    const clip = height < REACH_LOW_M ? 'reach_low' : 'reach_mid';
+    const seconds = this.animationSystem.getClipDuration('player', clip) ?? 0;
+    if (seconds <= 0) return 0;
+    this.blocking = false;
+    this.velocity.x = this.velocity.z = 0;
+    this.attackPlanted = true;
+    this.attackTimer = seconds;
+    this.animationSystem.playAction('player', 'hit', seconds, clip);
+    return seconds * REACH_THERE;
+  }
+
   setDead(dead: boolean): void {
     this.dead = dead;
+    if (!dead && this.bodyGone) {
+      this.bodyGone = false;
+      this.avatarGroup.visible = true;
+    }
     if (dead) {
       this.blocking = false;
       this.travel = null;
@@ -1126,11 +1242,16 @@ export class OnFootMode implements IControlMode {
     this.inWater = this._waterResult.inWater;
     this.submerged = this._waterResult.submerged;
 
-    const slides = this.slideState && !this.swimming && !this.climb && !this.dead;
+    // A real slide only: touching the edge of a roof or a rock for a few steps started and cut the sound again and again.
+    const slips = this.slideState && !this.swimming && !this.climb && !this.dead && this.velocity.length() > SLIDE_HEARD_SPEED;
+    this.slidFor = slips ? this.slidFor + dt : Math.max(0, Math.min(SLIDE_HEARD_S, this.slidFor) - dt);
+    const slides = slips ? this.slidFor >= SLIDE_HEARD_S || this.stopSlideSound !== null : this.stopSlideSound !== null && this.slidFor > 0;
     if (slides !== (this.stopSlideSound !== null)) {
       this.stopSlideSound?.();
       this.stopSlideSound = slides && this.slideSound ? this.audioManager.playLoop(this.slideSound, 0.7) : null;
     }
+
+    this.stepWaterfall(dt);
 
     // Feed locomotion state into AnimationSystem.
     if (!this.dead) {
@@ -1498,6 +1619,10 @@ export class OnFootMode implements IControlMode {
       }
     }
     this.slideState = sliding;
+    if (this.landingFrom > 0) {
+      this.landingFrom = this.grounded || sliding || this.dead ? 0 : this.landingFrom - dt;
+      if (this.landingFrom <= 0) this.animationSystem.endMove('player');
+    }
     if (this.grounded) {
       if (!wasGrounded) {
         const landedInWater =
@@ -1755,6 +1880,31 @@ export class OnFootMode implements IControlMode {
     this.animationSystem.setLocomotion('player', pose, swimNorm);
   }
 
+  /** Ground she could step onto within reach ahead: at most half a metre over the water. */
+  private bankAhead(surfaceY: number): boolean {
+    this._ladderProbe.set(this.feetPos.x - Math.sin(this.facingYaw) * 0.8, surfaceY + 1.2, this.feetPos.z - Math.cos(this.facingYaw) * 0.8);
+    this.collisionWorld.raycast(this._ladderProbe, DOWN, 2, this._ladderHit);
+    return this._ladderHit.hit && this._ladderHit.point.y > surfaceY - 0.8 && this._ladderHit.point.y < surfaceY + 0.55;
+  }
+
+  private stepWaterfall(dt: number): void {
+    if (this.dead || this.noClip) {
+      this.sweptFrom = null;
+      return;
+    }
+    if (this.swimming) {
+      if (this.sweptFrom !== null && this.sweptFrom - this.feetPos.y >= WATERFALL_M) this.onWaterfall?.();
+      this.sweptAgo = this._current.length() > SWEPT_SPEED ? 0 : this.sweptAgo + dt;
+      this.sweptFrom = this.sweptAgo < SWEPT_MEMORY_S && this._current.y > -0.5 ? this.feetPos.y : this.sweptFrom !== null && this._current.y <= -0.5 ? this.sweptFrom : null;
+      return;
+    }
+    if (this.sweptFrom === null) return;
+    if (this.grounded && !this.slideState) {
+      if (this.sweptFrom - this.feetPos.y >= WATERFALL_M) this.onWaterfall?.();
+      this.sweptFrom = null;
+    }
+  }
+
   private backstroking(): boolean {
     return this.originalControls() && !this.submerged && this.wantForward < 0 && this.wantRight === 0 && this.moveData('backstroke') !== null;
   }
@@ -1819,7 +1969,8 @@ export class OnFootMode implements IControlMode {
     this.feetPos.addScaledVector(this._current, dt);
 
     if (!this.grounded && (this.velocity.y > 0 || this._current.y > 0)) {
-      const capY = ascend ? this._waterResult.surfaceY - 0.55 : this._waterResult.surfaceY - 1.02;
+      // Only her head and shoulders come up, unless there is a bank right ahead to climb onto (she glided over the water).
+      const capY = ascend && this.bankAhead(this._waterResult.surfaceY) ? this._waterResult.surfaceY - 0.55 : this._waterResult.surfaceY - 1.02;
       if (this.feetPos.y > capY) {
         this.feetPos.y = capY;
         this.velocity.y = 0;

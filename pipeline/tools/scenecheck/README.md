@@ -49,3 +49,13 @@ Hazards and moves (24 Dec 2026). Each steps only the systems it needs and restor
 - `moves.js`, `moves_more.js` (`__mv()`, `__sa()` ...): Rynn's moves on a private clock. `moves_arokh.js` (`__ar()`): Arokh's.
 - `playthrough_l2_l3.js` (`__playthroughL2()`, `__playthroughL3()`), `navaros.js` (`__navaros()`): the way through, by the real scripts.
 - `journey.js` (`__journey([[from, detector, to], ...])`): from level to level through the real exits.
+
+Regressions of the owner's bug list (24 Dec 2026). Run these after every change to Rynn, fights, light or collisions:
+- `owner_bugs.js` (needs `moves.js`; `await __ownerBugs()` in Ruined Village): trees, swimming height, flips, drop after a scene, breaking bow,
+  weapon keys with sound, fog and light, difficulty.
+- `fight.js` (`await __fight('spider', { call: ['spider_01'], weapon: 'long_sword' })`): a real fight; hits, how far a creature gives way, deaths.
+- `walls.js` (`await __walls(5)`): a creature on the other side of a wall must not hurt her. Always run a control in the open too.
+- `river.js`: also counts waterfalls (`onFootMode.onWaterfall`).
+- `scenejumps.js` (`await __sceneJumps(level, ids, { fps: 30, min: 0.05 })`): figures that jump although the camera does not cut.
+- `look.js` (`await __look('medium')`): four views of a level side by side with their mean brightness (0 to 255); look at the picture too.
+- `levers.js` (`__levers()`): every lever, crank and button can be used from somewhere beside it.

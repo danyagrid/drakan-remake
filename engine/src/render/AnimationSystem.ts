@@ -127,6 +127,7 @@ const ONE_SHOT_BLEND = 0.1;
 const LOCOMOTION_BLEND = 0.2;
 /** Rynn's whole block clip (block02, 0.64 s) and the part of it at which the blade is up in front of her. */
 const PARRY_CLIP = 'parry';
+const BARE_GUARD_CLIP = 'crouch_defend';
 const PARRY_HOLD = 0.5;
 /** Standing still for less than this between two moves (combo swings, an enemy between steps) does not show. */
 const IDLE_DELAY = 0.06;
@@ -216,6 +217,15 @@ function mapClipsToActions(
   }
 
   return mapped;
+}
+
+/** Place (x, z) along a clip's way at time t. */
+export function travelAt(way: ReadonlyArray<readonly [number, number, number]>, t: number): [number, number] {
+  let i = 1;
+  while (i < way.length - 1 && way[i][0] < t) i += 1;
+  const a = way[i - 1], b = way[i];
+  const u = Math.max(0, Math.min(1, (t - a[0]) / Math.max(1e-6, b[0] - a[0])));
+  return [a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
 }
 
 export class AnimationSystem {
@@ -345,12 +355,22 @@ export class AnimationSystem {
     entry.speedNorm = normalizedSpeed;
   }
 
-  setGuarding(id: string, guarding: boolean): void {
+  /** `bare`: she guards with empty hands (the crouched block's clip, without the weapon). */
+  setGuarding(id: string, guarding: boolean, bare = false): void {
     const entry = this.actors.get(id);
     if (!entry || entry.dead) {
       return;
     }
     if (guarding && !entry.guarding && entry.activeClipState === 'block') entry.guardAgain = true;
+    if (guarding && entry.parry && entry.mixer) {
+      const source = (bare && this.resolveSourceClip(entry, BARE_GUARD_CLIP)) || this.resolveSourceClip(entry, PARRY_CLIP);
+      if (source && entry.clipActions.block?.getClip() !== source) {
+        const action = entry.mixer.clipAction(source);
+        action.setLoop(THREE.LoopOnce, 1);
+        action.clampWhenFinished = true;
+        entry.clipActions.block = action;
+      }
+    }
     entry.guarding = guarding;
   }
 
@@ -364,6 +384,48 @@ export class AnimationSystem {
       return mapped.getClip().duration;
     }
     return this.resolveSourceClip(entry, state)?.duration ?? null;
+  }
+
+  /** The way a clip carries the body (exporter: "travel", [[s, x, z (m)], ...] in the model's axes, ahead = -z). */
+  clipTravel(id: string, state: AnimState | string): ReadonlyArray<readonly [number, number, number]> | null {
+    const entry = this.actors.get(id);
+    if (!entry) return null;
+    const clip = entry.clipActions[state as AnimState]?.getClip() ?? this.resolveSourceClip(entry, state);
+    const way = (clip?.userData as { travel?: ReadonlyArray<readonly [number, number, number]> } | undefined)?.travel;
+    return Array.isArray(way) && way.length > 1 ? way : null;
+  }
+
+  /** How far ahead of the body's start these joints ("j_07_...") get in the course of a clip, its own way included (m). */
+  clipReach(id: string, state: AnimState | string, channels: readonly number[]): number {
+    const entry = this.actors.get(id);
+    const clip = entry ? entry.clipActions[state as AnimState]?.getClip() ?? this.resolveSourceClip(entry, state) : null;
+    if (!entry || !clip) return 0;
+    const joints: THREE.Object3D[] = [];
+    entry.root.traverse((o) => {
+      const m = /^j_(\d+)_/.exec(o.name);
+      if (m && channels.includes(Number(m[1]))) joints.push(o);
+    });
+    const bones: THREE.Object3D[] = [];
+    entry.root.traverse((o) => { if ((o as THREE.Bone).isBone) bones.push(o); });
+    const shown = new Float32Array(bones.length * 7);
+    readPose(bones, shown);
+    const way = this.clipTravel(id, state);
+    const mixer = new THREE.AnimationMixer(entry.root);
+    mixer.clipAction(clip).play();
+    let reach = 0;
+    const p = new THREE.Vector3();
+    for (let i = 0; i <= 14; i += 1) {
+      const t = (clip.duration * i) / 14.001;
+      mixer.setTime(t);
+      entry.root.updateMatrixWorld(true);
+      const ahead = way ? -travelAt(way, t)[1] : 0;
+      for (const j of joints) reach = Math.max(reach, ahead - entry.root.worldToLocal(j.getWorldPosition(p)).z);
+    }
+    mixer.stopAllAction();
+    mixer.uncacheRoot(entry.root);
+    writePose(bones, shown);
+    entry.root.updateMatrixWorld(true);
+    return reach;
   }
 
   /** `clip`: the clip to show, when it is not the one mapped to the action (a two-handed weapon's swing). */

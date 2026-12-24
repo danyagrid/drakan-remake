@@ -481,6 +481,33 @@
   box-shadow: 0 0 14px rgba(244, 201, 93, 0.34), inset 0 0 14px rgba(244, 201, 93, 0.16);
 }
 
+.options-quality-group.options-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.options-volumes {
+  display: grid;
+  gap: 8px;
+}
+
+.options-volumes label {
+  display: grid;
+  grid-template-columns: 90px 1fr 40px;
+  align-items: center;
+  gap: 12px;
+  color: #f4e7bd;
+  font: 600 14px var(--font-ui);
+}
+
+.options-volumes input {
+  width: 100%;
+  accent-color: #d8b25a;
+}
+
+.options-volumes output {
+  text-align: right;
+}
+
 .options-skin-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

@@ -62,7 +62,7 @@ export class SpriteBatch {
   private readonly axis: THREE.InstancedBufferAttribute;
   private count = 0;
 
-  constructor(texture: THREE.Texture, readonly frames: number, additive: boolean, private readonly capacity: number) {
+  constructor(readonly texture: THREE.Texture, readonly frames: number, additive: boolean, private readonly capacity: number) {
     const quad = new THREE.PlaneGeometry(1, 1);
     this.geometry.index = quad.index;
     this.geometry.setAttribute('position', quad.getAttribute('position'));

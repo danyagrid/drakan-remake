@@ -66,7 +66,7 @@
       },
       open: (id) => IS.getState().openDoors.includes(id),
       has: (cls) => e.inventory.getState().keys.some((k) => k.id === cls) || e.inventory.carries?.(cls),
-      moved: (id) => { const m = L.movers.get(id); return m && (m.progress > 0 || m.running || m.dir !== 0); },
+      moved: (id) => { const m = L.movers.get(id); return m && (m.progress !== 0 || m.running || m.dir !== 0); },
       shape: (id) => e.effects.shapes.get(id),
     };
     T.watch = setInterval(() => {

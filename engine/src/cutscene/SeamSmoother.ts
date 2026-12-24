@@ -10,6 +10,19 @@ const FACTOR = 1.5;
 /** Pose switches this soon after a camera cut belong to the cut (the data has them up to some frames late). */
 const CUT_SECONDS = 0.1;
 
+/**
+ * The body as a whole: a step this much faster (m/s) and longer (m) than the movement before is a jump, glided over up to
+ * BODY_MOST metres (further is a real change of place). Found in the owner's retest of 24 Dec 2026: the bodies hopped 0.1
+ * to 1.3 m where a clip with its own travel gave way to the next, a key ended it, or the floor under a runner stepped.
+ */
+const BODY_FASTER = 5;
+const BODY_LEAST = 0.05;
+const BODY_MOST = 1.8;
+const BODY_SECONDS = 0.22;
+const BODY_SECONDS_PER_M = 0.25;
+
+const _p = new THREE.Vector3();
+const _step = new THREE.Vector3();
 const _a = new THREE.Quaternion();
 const _b = new THREE.Quaternion();
 const _identity = new THREE.Quaternion();
@@ -18,7 +31,7 @@ const _identity = new THREE.Quaternion();
  * Glides over pose jumps of a scene actor in the middle of a shot: a repeated clip whose end does not meet its start
  * (1.2a's Crimson Knight: 122 degrees, 31 times) or a hard clip switch without a camera cut. The owner's rule is that
  * repeats are seamless. Fast moves inside a recording are never touched. At a camera cut the pose switches at once, as the original means it. Joint rotations only:
- * places, heights and root motion stay exactly as ScenePlayer works them out from the clips' own pose, which restore()
+ * places and heights are glided too (glideBody), otherwise they stay as ScenePlayer works them out from the clips' own pose, which restore()
  * puts back before the next frame.
  */
 export class SeamSmoother {
@@ -33,7 +46,18 @@ export class SeamSmoother {
   private seconds = SECONDS;
   private clips = new Map<string, number>(); // running clips and their times in the frame before
 
-  constructor(root: THREE.Object3D) {
+  private readonly bodyLast = new THREE.Vector3();
+  private readonly bodySpeed = new THREE.Vector3();
+  private readonly bodyOffset = new THREE.Vector3(); // still to glide
+  private readonly bodyShown = new THREE.Vector3(); // what is on the root now
+  private bodyKnown = false;
+  /** False while another actor carries this one: its place is the carrier's. */
+  moves = true;
+  private bodyLeft = 0;
+  private bodyJumped = false;
+  private bodyFor = 1;
+
+  constructor(private readonly root: THREE.Object3D) {
     root.traverse((o) => {
       if ((o as THREE.Bone).isBone) this.bones.push(o);
     });
@@ -45,6 +69,8 @@ export class SeamSmoother {
 
   /** The clips' own pose back on the bones. */
   restore(): void {
+    this.root.position.sub(this.bodyShown);
+    this.bodyShown.set(0, 0, 0);
     if (!this.changed) return;
     this.changed = false;
     this.bones.forEach((b, i) => b.quaternion.fromArray(this.raw, i * 4));
@@ -60,14 +86,68 @@ export class SeamSmoother {
       if (before === undefined || action.time < before) changed = true;
       now.set(name, action.time);
     }
-    changed ||= now.size !== this.clips.size;
+    // While one clip blends into another the way round between them can flip (more than half a turn apart): 1.1's
+    // Huege Y2 spun 90 degrees in one frame.
+    changed ||= now.size !== this.clips.size || (now.size > 1 && [...actions.values()].filter((a) => a.enabled && a.getEffectiveWeight() > 0.01 && a.getEffectiveWeight() < 0.99).length > 1);
     this.clips = now;
     return changed;
+  }
+
+  /** The body's place: the first joint, which carries a clip's own travel, with the root's place and heading. */
+  private glideBody(dt: number, seen: boolean, sinceCut: number): void {
+    const joint = this.bones[0];
+    if (!joint) return;
+    this.root.updateMatrix();
+    _p.copy(joint.position);
+    for (let o = joint.parent; o && o !== this.root; o = o.parent) _p.applyMatrix4(o.matrix);
+    _p.applyMatrix4(this.root.matrix);
+    if (!seen || dt <= 0 || sinceCut < CUT_SECONDS || !this.bodyKnown) {
+      this.bodyLeft = 0;
+      this.bodyJumped = false;
+      this.bodySpeed.set(0, 0, 0);
+      if (this.bodyKnown && dt > 0) this.bodySpeed.copy(_p).sub(this.bodyLast).divideScalar(dt);
+      if (this.bodySpeed.length() > 12) this.bodySpeed.set(0, 0, 0); // that was the cut's own jump
+      this.bodyLast.copy(_p);
+      this.bodyKnown = seen;
+      return;
+    }
+    _step.copy(_p).sub(this.bodyLast);
+    this.bodyLast.copy(_p);
+    const over = _step.clone().addScaledVector(this.bodySpeed, -dt);
+    const far = over.length();
+    const again = this.bodyJumped;
+    this.bodyJumped = far > BODY_LEAST && far > BODY_FASTER * dt && far > this.bodySpeed.length() * dt;
+    if (this.bodyJumped && again) {
+      this.bodySpeed.copy(_step).divideScalar(dt); // as far again in the next frame: it moves, that was no jump
+      this.bodyJumped = false;
+    } else if (this.bodyJumped) {
+      const share = this.bodyShare();
+      if (far < BODY_MOST) {
+        this.bodyOffset.multiplyScalar(share).sub(over).clampLength(0, BODY_MOST);
+        this.bodyFor = BODY_SECONDS + BODY_SECONDS_PER_M * this.bodyOffset.length();
+        this.bodyLeft = this.bodyFor + dt;
+      } else {
+        this.bodyLeft = 0;
+      }
+    } else {
+      this.bodySpeed.lerp(_step.divideScalar(dt), Math.min(1, dt * 20));
+    }
+    this.bodyLeft = Math.max(0, this.bodyLeft - dt);
+    if (this.bodyLeft > 0) {
+      this.bodyShown.copy(this.bodyOffset).multiplyScalar(this.bodyShare());
+      this.root.position.add(this.bodyShown);
+    }
+  }
+
+  private bodyShare(): number {
+    const u = Math.min(1, this.bodyLeft / this.bodyFor);
+    return u * u * (3 - 2 * u);
   }
 
   /** After the frame's pose is set. `seen`: the actor is drawn; `sinceCut`: s since the camera (or the actor) jumped. */
   apply(dt: number, seen: boolean, sinceCut: number, actions: ReadonlyMap<string, THREE.AnimationAction>): void {
     const seam = this.clipsChanged(actions);
+    if (this.moves) this.glideBody(dt, seen, sinceCut);
     if (!seen || dt <= 0) {
       this.known = false;
       this.left = 0;

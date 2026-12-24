@@ -76,7 +76,8 @@ starts it and does not turn a running timer back.
 
 **Level transition 0x37**: reacts to On only.
 
-**Mechanism (mover) 0x23** [0x10039b60]: sends On to its links at the end of *every* move, there and back. "Generate Events"
+**Mechanism (mover) 0x23** [0x10038ef0, 0x10039b60]: without "loop", On asks for one whole move forward and Off for one back, from wherever it
+stands: no end stops, waiting moves are counted, opposite ones cancel out. Mines lever 293 sends Off first and moves the spikes that way. It sends On to its links at the end of *every* move, there and back. "Generate Events"
 1 sends as it starts to slow down, 2 at both moments; no placed mechanism with links uses 1 or 2 [data].
 
 **Switch 0x0D**: sends when its own motion ends; a crank (type 2) sends at each step. On makes it usable, Off resets it silently.

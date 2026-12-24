@@ -123,6 +123,8 @@ export interface LevelLighting {
   fogColor: string;
   fogNear: number;
   fogFar: number;
+  /** Fog from the level's own properties; the light then comes from its layers. */
+  fogVerified?: boolean;
 }
 
 export interface LevelIntro {

@@ -20,11 +20,13 @@ const INTERACT_RADIUS = 2.65;
 const REACH_CHEST = 1.2; // ray starts above her feet
 const REACH_KNEE = 0.5;
 const REACH_HIP = 0.7; // a lever also needs this line: a railing or low wall between them blocks it
-const LEVER_MAX_RISE = 1.2; // m between her feet and the lever's foot: not from the top of a wall or the floor above
+const LEVER_MAX_RISE = 1.2; // m between her feet and the lever's lowest point: not from the top of a wall or the floor above
 const REACH_SLACK = 0.4; // free distance at the object's end of the ray
 const REACH_AIM_UP = 0.4; // aim above the object's origin, clear of the floor it stands on
 const BOX_REACH_TOLERANCE = 0.05; // m: a hit this close to the item's box is its own surface or the floor under it
-const DOOR_ANIM_DURATION = 1.1;
+const DOOR_SWING_ACCEL = 0.6; // rad/s^2: how fast a hinged door gathers way (dragon.rfl 0x100467e0)
+const DOOR_SWING_START = 0.35; // rad/s: the push of a hand on it (ours: the original's doors are pushed by her body)
+const GATE_COLLISION_STEP = 0.12; // m a gate moves before its solid box follows
 const LEVER_ANIM_DURATION = 0.35;
 const DEBRIS_POOL_SIZE = 24;
 const DEBRIS_GRAVITY = 16.0;
@@ -71,11 +73,25 @@ interface LeverRecord {
   pending: boolean;
 }
 
+type DoorSounds = Partial<Record<'openStart' | 'openLoop' | 'openStop' | 'closeStart' | 'closeLoop' | 'closeStop' | 'bang', string>>;
+
 interface DoorRecord {
   id: string;
   root: THREE.Group;
   closedPos: THREE.Vector3;
   openPos: THREE.Vector3;
+  /** Hinged doors: rad/s right now, and how often it has bounced off its stop. */
+  spin: number;
+  bounced: number;
+  bounce: number;
+  /** Sliding gates: m/s ("Open Speed", "Close Speed"); null on hinged doors. */
+  openSpeed: number | null;
+  closeSpeed: number | null;
+  lockAfterClosing: boolean;
+  sounds: DoorSounds;
+  stopLoop: (() => void) | null;
+  /** Where the solid box of a sliding gate stands now (0 closed .. 1 open). */
+  solidAt: number;
   /** Hinged doors swing around their origin (the hinge) by this angle; null: the door slides to openPos (iron gates). */
   swingAngle: number | null;
   closedRotY: number;
@@ -102,10 +118,12 @@ interface DestructibleRecord extends DestructibleTarget {
   bodyPivot: THREE.Group;
   hp: number;
   maxHp: number;
-  hitShakeTimer: number;
   drops: DestructibleDropSpec[];
   /** Only a script breaks it (the original's Initial Health 0). */
   scriptOnly: boolean;
+  /** Effect classes it releases as it breaks: its pieces, and the blast of an exploding barrel. */
+  burst: string | null;
+  blast: string | null;
   collisionChunkId: string;
   /** World box of the intact prop: a pickup inside it (a potion in a barrel) waits until it is broken. */
   box: THREE.Box3;
@@ -322,6 +340,15 @@ export class InteractableSystem {
             root: spawned.root,
             closedPos,
             openPos,
+            spin: 0,
+            bounced: 0,
+            bounce: typeof def.params.bounce === 'number' ? def.params.bounce : 0,
+            openSpeed: typeof def.params.openSpeed === 'number' ? Math.max(0.05, def.params.openSpeed) : null,
+            closeSpeed: typeof def.params.closeSpeed === 'number' ? Math.max(0.05, def.params.closeSpeed) : null,
+            lockAfterClosing: def.params.lockAfterClosing === true,
+            sounds: (def.params.sounds as DoorSounds | undefined) ?? {},
+            stopLoop: null,
+            solidAt: 0,
             // The original's "Opened Rotation Angle" with its "Open Direction" sign (exporter: params.openAngle).
             swingAngle: typeof def.params.openAngle === 'number' ? def.params.openAngle : null,
             closedRotY: spawned.root.rotation.y,
@@ -373,7 +400,8 @@ export class InteractableSystem {
             ...destructibleSize(spawned.root, def.params.scripted === true),
             scriptOnly: def.params.scripted === true && !(typeof def.params.hp === 'number' && def.params.hp > 0),
             alive: true,
-            hitShakeTimer: 0,
+            burst: typeof def.params.burst === 'string' ? def.params.burst : null,
+            blast: typeof def.params.blast === 'string' ? def.params.blast : null,
             drops,
             collisionChunkId,
             box: new THREE.Box3().setFromObject(spawned.root),
@@ -432,6 +460,84 @@ export class InteractableSystem {
     lever.root.updateMatrixWorld(true);
   }
 
+  /** A sliding gate: at its own constant speed, its solid box going with it (0x10047470). */
+  private stepGate(door: DoorRecord, target: number, dt: number, playerPos: THREE.Vector3 | null): void {
+    const way = Math.max(0.01, door.openPos.distanceTo(door.closedPos));
+    if (door.animProgress !== target) {
+      const step = ((door.open ? door.openSpeed : door.closeSpeed ?? door.openSpeed) as number) * dt / way;
+      door.animProgress = door.open ? Math.min(1, door.animProgress + step) : Math.max(0, door.animProgress - step);
+      this.poseDoor(door, door.animProgress);
+      if (door.animProgress === target) {
+        door.stopLoop?.();
+        door.stopLoop = null;
+        this.doorSound(door, door.open ? 'openStop' : 'closeStop');
+        if (!door.open && door.lockAfterClosing) door.locked = true;
+      }
+    }
+    const moved = Math.abs(door.animProgress - door.solidAt);
+    if (moved * way < GATE_COLLISION_STEP && !(moved > 0 && door.animProgress === target)) return;
+    // Never closed into her body: the box waits until she has stepped out of its way.
+    const x = door.closedPos.x + (door.openPos.x - door.closedPos.x) * door.animProgress;
+    const y = door.closedPos.y + (door.openPos.y - door.closedPos.y) * door.animProgress;
+    const z = door.closedPos.z + (door.openPos.z - door.closedPos.z) * door.animProgress;
+    this._gateBox.setFromObject(door.blocker).translate(this._gateMove.set(x - door.closedPos.x, y - door.closedPos.y, z - door.closedPos.z));
+    if (!door.open && playerPos) {
+      const b = this._gateBox;
+      if (playerPos.x > b.min.x - 0.35 && playerPos.x < b.max.x + 0.35 && playerPos.z > b.min.z - 0.35 && playerPos.z < b.max.z + 0.35 &&
+          playerPos.y < b.max.y && playerPos.y + 1.65 > b.min.y) return;
+    }
+    door.solidAt = door.animProgress;
+    this.placeGate(door);
+  }
+
+  private placeGate(door: DoorRecord): void {
+    this._gateMove.copy(door.openPos).sub(door.closedPos).multiplyScalar(door.solidAt);
+    this.collisionWorld.addChunk(door.collisionChunkId, movedCopy(door.blocker, this._gateMove));
+    door.collisionActive = true;
+  }
+
+  private readonly _gateBox = new THREE.Box3();
+  private readonly _gateMove = new THREE.Vector3();
+
+  /** A hinged door gathers way evenly, strikes its stop and bounces off it up to three times (0x100467e0). */
+  private stepSwing(door: DoorRecord, target: number, dt: number): void {
+    const whole = Math.max(0.05, Math.abs(door.swingAngle ?? 1));
+    const dir = target === 1 ? 1 : -1;
+    door.spin += dir * DOOR_SWING_ACCEL * dt;
+    door.animProgress += (door.spin * dt) / whole;
+    if (dir > 0 ? door.animProgress >= 1 : door.animProgress <= 0) {
+      door.animProgress = target;
+      const speed = Math.abs(door.spin) * door.bounce;
+      if (dir > 0 && door.bounced < 3 && speed > 0.05) {
+        if (door.bounced === 0) this.doorSound(door, 'bang');
+        door.bounced += 1;
+        door.spin = -dir * speed;
+      } else {
+        if (dir > 0 && door.bounced === 0) this.doorSound(door, 'bang');
+        door.spin = 0;
+        this.doorSound(door, door.open ? 'openStop' : 'closeStop');
+        if (!door.open && door.lockAfterClosing) door.locked = true;
+      }
+    }
+    this.poseDoor(door, door.animProgress);
+  }
+
+  /** One of the door's own sounds, fading with the distance to Rynn; false when it has none. */
+  private doorSound(door: DoorRecord, which: keyof DoorSounds): boolean {
+    const file = door.sounds[which];
+    if (!file) return false;
+    const far = this.lastPlayerPos ? this.lastPlayerPos.distanceTo(door.closedPos) : 0;
+    const volume = far <= 6 ? 0.85 : far >= 48 ? 0 : 0.85 * (6 / far);
+    if (volume <= 0.02) return true;
+    if (which === 'openLoop' || which === 'closeLoop') {
+      door.stopLoop?.();
+      door.stopLoop = this.audioManager.playLoop(file, volume);
+    } else {
+      this.audioManager.playFile(file, volume);
+    }
+    return true;
+  }
+
   private readonly _leverAxis = new THREE.Vector3();
   private readonly _leverTurn = new THREE.Quaternion();
 
@@ -455,7 +561,7 @@ export class InteractableSystem {
     this.evaluateTriggers(playerPos, dt);
     this.selectBestInteractable(playerPos, playerForward);
 
-    if (this._promptState.visible && input.wasKeyPressed('KeyE')) {
+    if (this._promptState.visible && !this.reaching && input.wasKeyPressed('KeyE')) {
       this.executeInteraction(this._bestKind, this._bestIndex);
       this.selectBestInteractable(playerPos, playerForward);
     }
@@ -486,7 +592,6 @@ export class InteractableSystem {
     }
 
     target.hp -= damage;
-    target.hitShakeTimer = 0.16;
 
     if (target.hp > 0) {
       return true;
@@ -495,7 +600,12 @@ export class InteractableSystem {
     target.alive = false;
     this.collisionWorld.removeChunk(target.collisionChunkId);
     this.worldManager.removeDynamicObject(target.root);
-    this.spawnDebrisBurst(target.position.x, target.position.y + 0.45, target.position.z, target.position.y);
+    target.box.getCenter(this._burstAt);
+    target.root.getWorldQuaternion(this._burstTurn);
+    // It flies apart into its own pieces (its class's "Explosion Generator"); plain splinters only in old exports.
+    const burst = target.burst !== null && this.burstHook !== null && this.burstHook(target.burst, this._burstAt, this._burstTurn);
+    if (!burst) this.spawnDebrisBurst(target.position.x, target.position.y + 0.45, target.position.z, target.position.y);
+    if (target.blast) this.burstHook?.(target.blast, this._burstAt, this._burstTurn);
     this.audioManager.play('barrel_break', 0.9);
 
     this.eventBus.emit('destructible:broken', {
@@ -505,6 +615,15 @@ export class InteractableSystem {
 
     this.spawnDrops(target);
     return true;
+  }
+
+  private readonly _burstAt = new THREE.Vector3();
+  private readonly _burstTurn = new THREE.Quaternion();
+  private burstHook: ((cls: string, at: THREE.Vector3, turn: THREE.Quaternion) => boolean) | null = null;
+
+  /** Releases an effect class at a place; false when the level's data does not have it. */
+  setBurst(hook: (cls: string, at: THREE.Vector3, turn: THREE.Quaternion) => boolean): void {
+    this.burstHook = hook;
   }
 
   /** What the player changed in this level, for a saved game. */
@@ -547,8 +666,12 @@ export class InteractableSystem {
       }
       door.open = has(state.openDoors, door.id);
       door.animProgress = door.open ? 1 : 0;
+      door.spin = 0;
       this.poseDoor(door, door.open ? 1 : 0);
-      if (door.open && door.collisionActive) {
+      if (door.openSpeed !== null) {
+        door.solidAt = door.animProgress;
+        this.placeGate(door);
+      } else if (door.open && door.collisionActive) {
         this.collisionWorld.removeChunk(door.collisionChunkId);
         door.collisionActive = false;
       }
@@ -572,8 +695,10 @@ export class InteractableSystem {
   }
 
   clear(): void {
+    this.reaching = null;
     this.pickups.length = 0;
     this.levers.length = 0;
+    for (const door of this.doors) door.stopLoop?.();
     this.doors.length = 0;
     this.doorsById.clear();
     this.destructibles.length = 0;
@@ -639,6 +764,7 @@ export class InteractableSystem {
       this.lastPlayerPos = (this.lastPlayerPos ?? new THREE.Vector3()).copy(playerPos);
     }
     this.elapsed += dt;
+    this.stepReach(dt);
 
     // Pickups lie still where the level placed them, as in the original (no spin, no bob; owner, 22 Dec 2026).
 
@@ -668,17 +794,11 @@ export class InteractableSystem {
     for (let i = 0; i < this.doors.length; i += 1) {
       const door = this.doors[i];
       const target = door.open ? 1 : 0;
-      if (door.animProgress !== target) {
-        const step = dt / DOOR_ANIM_DURATION;
-        if (door.animProgress < target) {
-          door.animProgress = Math.min(1, door.animProgress + step);
-        } else {
-          door.animProgress = Math.max(0, door.animProgress - step);
-        }
-        const u = door.animProgress;
-        const smooth = u * u * (3 - 2 * u);
-        this.poseDoor(door, smooth);
+      if (door.openSpeed !== null) {
+        this.stepGate(door, target, dt, playerPos);
+        continue;
       }
+      if (door.animProgress !== target || door.spin !== 0) this.stepSwing(door, target, dt);
 
       if (door.openBlocker) {
         const down = door.open && door.animProgress >= 0.95;
@@ -703,20 +823,6 @@ export class InteractableSystem {
           this.collisionWorld.addChunk(door.collisionChunkId, door.blocker);
           door.collisionActive = true;
         }
-      }
-    }
-
-    for (let i = 0; i < this.destructibles.length; i += 1) {
-      const d = this.destructibles[i];
-      if (!d.alive || d.hitShakeTimer <= 0) {
-        continue;
-      }
-      d.hitShakeTimer = Math.max(0, d.hitShakeTimer - dt);
-      if (d.hitShakeTimer > 0) {
-        const wobble = Math.sin(d.hitShakeTimer * 55) * 0.08;
-        d.bodyPivot.rotation.z = wobble;
-      } else {
-        d.bodyPivot.rotation.z = 0;
       }
     }
 
@@ -921,6 +1027,7 @@ export class InteractableSystem {
 
     for (let i = 0; i < this.doors.length; i += 1) {
       const d = this.doors[i];
+      if (d.openSpeed !== null && !d.requiresKey) continue; // gates obey only their switches and scripts, as in the original
       const score = this.scoreCandidate(playerPos, playerForward, d.closedPos, (INTERACT_RADIUS + 0.55) * (INTERACT_RADIUS + 0.55));
       if (score < bestScore && this.canReachDoor(playerPos, d)) {
         bestScore = score;
@@ -1002,7 +1109,11 @@ export class InteractableSystem {
    * Mines, Wartok Canyons). The lever's own base may stand in the way of the hip line, hence REACH_SLACK.
    */
   private canReachLever(playerPos: THREE.Vector3, lever: THREE.Object3D): boolean {
-    if (Math.abs(lever.position.y - playerPos.y) > LEVER_MAX_RISE || !this.canReach(playerPos, lever, false)) return false;
+    // Its lowest point, not its origin: a crank turns round its middle at hand height (Wartok Canyons, 1.21 m).
+    const box = this.itemBox(lever);
+    const foot = box.isEmpty() ? lever.position.y : Math.min(lever.position.y, box.min.y);
+    if (foot - playerPos.y > LEVER_MAX_RISE || playerPos.y - lever.position.y > LEVER_MAX_RISE) return false;
+    if (!this.canReach(playerPos, lever, false)) return false;
     this._reachFrom.set(playerPos.x, playerPos.y + REACH_HIP, playerPos.z);
     this._reachDir.set(lever.position.x - playerPos.x, 0, lever.position.z - playerPos.z);
     const dist = this._reachDir.length() - REACH_SLACK;
@@ -1101,6 +1212,23 @@ export class InteractableSystem {
     return dist - Math.max(-0.2, dot) * 0.65;
   }
 
+  private reaching: { index: number; left: number } | null = null;
+  private reachHook: ((height: number) => number) | null = null;
+
+  /** `hook`: she reaches for a thing this high above her feet; returns when her hand is there (s, 0 = at once). */
+  setReach(hook: (height: number) => number): void {
+    this.reachHook = hook;
+  }
+
+  /** The thing comes along when her hand is there, whatever became of the clip meanwhile: nothing is ever lost. */
+  private stepReach(dt: number): void {
+    if (!this.reaching) return;
+    this.reaching.left -= dt;
+    if (this.reaching.left > 0) return;
+    this.executeInteraction('pickup', this.reaching.index);
+    this.reaching = null;
+  }
+
   private executeInteraction(kind: InteractCandidateKind, index: number): void {
     if (index < 0) {
       return;
@@ -1110,6 +1238,15 @@ export class InteractableSystem {
       const p = this.pickups[index];
       if (!p || p.collected) {
         return;
+      }
+      if (!this.reaching) {
+        const wait = this.reachHook?.(p.root.position.y - (this.lastPlayerPos?.y ?? p.root.position.y)) ?? 0;
+        if (wait > 0) {
+          this.reaching = { index, left: wait };
+          return;
+        }
+      } else if (this.reaching.left > 0) {
+        return; // her hand is on its way to another thing
       }
       p.collected = true;
       this.worldManager.removeDynamicObject(p.root);
@@ -1250,7 +1387,13 @@ export class InteractableSystem {
       return;
     }
     door.open = open;
-    this.audioManager.play('door_open', 0.9);
+    door.bounced = 0;
+    door.spin = (open ? 1 : -1) * DOOR_SWING_START;
+    door.stopLoop?.();
+    door.stopLoop = null;
+    const began = this.doorSound(door, open ? 'openStart' : 'closeStart');
+    const runs = this.doorSound(door, open ? 'openLoop' : 'closeLoop');
+    if (!began && !runs && Object.keys(door.sounds).length === 0) this.audioManager.play('door_open', 0.9);
     if (open && door.swingAngle !== null && this.lastPlayerPos) {
       // Swing away from Rynn, like a door she pushes open, never towards her (or into the wall behind her).
       const n = new THREE.Vector3(Math.sin(door.closedRotY), 0, Math.cos(door.closedRotY));
@@ -1258,7 +1401,7 @@ export class InteractableSystem {
       door.swingAngle = Math.abs(door.swingAngle) * side * door.leafSide;
     }
     if (open) {
-      if (door.collisionActive) {
+      if (door.collisionActive && door.openSpeed === null) {
         this.collisionWorld.removeChunk(door.collisionChunkId);
         door.collisionActive = false;
       }

@@ -864,3 +864,33 @@ PART 10. KNOWN TRAPS (each cost a run once)
 19kkk. Keep what the commands said (owner, 24 Dec 2026), universal.
      - After every task: tools/save_screenshots.py, save_messages.py and save_outputs.py. Pictures and outputs stay on this PC (git-ignored);
        the messages go to git after a look for private data.
+
+19lll. Find the bugs before the owner does (owner, 24 Dec 2026), universal.
+     - After every change run the regression set: scenecheck/owner_bugs.js, fight.js, walls.js, scenejumps.js, look.js, the playthroughs. Every bug the
+       owner reports becomes a check in there on the same day; it must fail on the old build or prove itself with a control.
+     - Then play five minutes as a careless player: jump at trees, walls and roofs, fight unarmed, drift down the river, hold Space in the
+       water, walk away in the middle of an animation, load a game, die in every way. Most of the list of 24 Dec came from that, none from scripts.
+     - Fix what turns up on the way too, or write it down as open. Never leave it only in one's head.
+
+19mmm. A bug has a feeling and a number (24 Dec 2026), universal.
+     - "Stutters", "glides", "not creepy": first measure what the player sees (speed per frame, height over the water, mean brightness), then change it.
+     - "She stutters after a flip" was a speed that fell from 4.5 to 1.4 m/s in one frame; "glides over water" was 0.9 m of her above it.
+
+19nnn. An estimate in the export stays an estimate in the picture (24 Dec 2026), universal.
+     - Fog and light were made up in the first week and never looked up again; the game files had them all the time. Before each wave search the
+       exporter for "estimate" and look each one up in the data again.
+     - Wrong looks in every level at once point to one made-up value, not to many small ones.
+
+19ooo. A test needs its control (24 Dec 2026), universal.
+     - "No blow through the wall" proves nothing unless the same creature hits at the same distance without the wall. "Never hurt her in 14 s" was
+       her own fists interrupting it, not a broken reach.
+
+19ppp. Our own additions are on a list (owner, 24 Dec 2026), universal.
+     - pipeline/CREATIVE_ADDITIONS.md: every wanted difference from the original. A new one goes in there with the change itself.
+
+19qqq. A test that passed once may have passed by luck (24 Dec 2026), universal.
+     - Mines, lever 3: the check asked "is it moving?" and caught one frame of a thing that never moved. Ask for the end state (where it stands afterwards).
+     - When an old check fails, do not call it flaky: three of three failures on 24 Dec were real bugs.
+19rrr. A limit needs a scan over all cases (24 Dec 2026), universal.
+     - "1.20 m is enough for a lever" locked three cranks at 1.21 to 1.32 m. After setting a limit, run it over every object of its kind in every level.
+19sss. Keep the browser pane in view while testing: a hidden page has slow timers, levels never finish loading, and the test seems to hang.

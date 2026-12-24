@@ -82,6 +82,8 @@ export interface SaveGame {
   inventory: InventoryState;
   world: WorldState;
   quests: QuestState;
+  /** The song that played (0: none). Optional: older saves start with the level's first song. */
+  song?: number;
 }
 
 export interface Progress {

@@ -152,6 +152,7 @@ export class CombatSystem {
     this.comboWindowTimer = 0;
     this.drownTickTimer = 0;
     this.swingHitIds.clear();
+    this.bondPain = 0;
     this.onFootMode.consumeFallImpactSpeed();
     this.onFootMode.setBlocking(false);
     this.onFootMode.setDead(false);
@@ -163,6 +164,9 @@ export class CombatSystem {
       this.onFootMode.consumeFallImpactSpeed();
       return;
     }
+
+    this.stepBond(dt);
+    if (this.dead) return;
 
     // Fall impact, the original's rule (dragon.rfl 0x1005d016-0x1005d094): above the start speed she loses
     // round(max HP x t), t = (speed - start) / (death - start); at the death speed that is all of it. A t of 10 or
@@ -229,7 +233,7 @@ export class CombatSystem {
       this.blocking = wantBlock;
       if (wantBlock) this.animationSystem.stopUpperBody('player', 0.1);
       this.onFootMode.setBlocking(this.blocking);
-      this.animationSystem.setGuarding('player', this.blocking);
+      this.animationSystem.setGuarding('player', this.blocking, this.inventory.getSnapshot().equippedWeaponId === null);
     }
 
     // A bow in her hand: the button shoots (ItemPowers), no swing.
@@ -410,12 +414,15 @@ export class CombatSystem {
         }
       }
 
+      if (this.walled(playerPos, 1.0, enemy.position, enemy.hitHeight * 0.6, enemy.hitRadius)) {
+        continue; // a wall between them
+      }
       if (this.enemyManager.isDucking(enemy.id)) {
         continue; // ducked under it (it ducks only for a swing from in front)
       }
 
       this.swingHitIds.add(enemy.id);
-      this.enemyManager.applyDamage(enemy.id, damage, 'player', dx, dz);
+      this.enemyManager.applyDamage(enemy.id, damage, 'player', dx, dz, weapon.id !== UNARMED_WEAPON_STATS.id);
       this.bladeHit?.(enemy.id);
       this.audioManager.play('hit', 0.9);
     }
@@ -453,6 +460,7 @@ export class CombatSystem {
         }
       }
 
+      if (this.walled(playerPos, 1.0, prop.position, prop.height * 0.6, prop.hitRadius)) continue;
       this.swingHitIds.add(prop.id);
       this.interactables.damageDestructible(prop.id, damage);
       this.audioManager.play('hit', 0.72);
@@ -478,12 +486,12 @@ export class CombatSystem {
       const dist = Math.hypot(dx, dz);
       const maxDist = attacker.attackRange + 0.35;
 
-      if (dist <= maxDist && Math.abs(dy) <= 1.8) {
+      if (attacker.byTouch || (dist <= maxDist && Math.abs(dy) <= 1.8 && !this.walled(attacker.position, attacker.hitHeight * 0.7, this._enemyTargetPos, 1.0, 0.35))) {
         const dot = dist > 0.25 ? (dx * fwdX + dz * fwdZ) / dist : 1;
-        if (dot >= cosHalfArc - 0.1) {
+        if (attacker.byTouch || dot >= cosHalfArc - 0.1) {
           if (!this.onFootMode.isInvulnerable()) {
             const armorMult = this.inventory.getArmorDamageMultiplier();
-            const raw = attacker.damage * armorMult;
+            const raw = attacker.damage * armorMult * this.hurtFactor;
             const amount = this.blocking
               ? Math.max(1, Math.round(raw * (1 - this.blockDamageReduction)))
               : Math.max(1, Math.round(raw));
@@ -512,7 +520,7 @@ export class CombatSystem {
       const dy = other.position.y - attacker.position.y;
       const dz = other.position.z - attacker.position.z;
       const dist = Math.hypot(dx, dz);
-      if (dist <= attacker.attackRange + other.hitRadius && Math.abs(dy) <= 1.8) {
+      if (dist <= attacker.attackRange + other.hitRadius && Math.abs(dy) <= 1.8 && !this.walled(attacker.position, attacker.hitHeight * 0.7, other.position, other.hitHeight * 0.6, other.hitRadius)) {
         const dot = dist > 0.25 ? (dx * fwdX + dz * fwdZ) / dist : 1;
         if (dot >= cosHalfArc - 0.12) {
           this.enemyManager.applyDamage(other.id, ffDamage, attacker.id, dx, dz);
@@ -531,7 +539,7 @@ export class CombatSystem {
       const dy = prop.position.y - attacker.position.y;
       const dz = prop.position.z - attacker.position.z;
       const dist = Math.hypot(dx, dz);
-      if (dist <= attacker.attackRange + prop.hitRadius && Math.abs(dy) <= 1.8) {
+      if (dist <= attacker.attackRange + prop.hitRadius && Math.abs(dy) <= 1.8 && !this.walled(attacker.position, attacker.hitHeight * 0.7, prop.position, prop.height * 0.6, prop.hitRadius)) {
         const dot = dist > 0.25 ? (dx * fwdX + dz * fwdZ) / dist : 1;
         if (dot >= cosHalfArc - 0.12) {
           this.interactables.damageDestructible(prop.id, ffDamage);
@@ -540,10 +548,37 @@ export class CombatSystem {
     }
   }
 
+  /** Set by the engine: does a ray from one point to another meet a wall, a closed door or a prop? */
+  wallBetween: ((from: THREE.Vector3, to: THREE.Vector3) => boolean) | null = null;
+  /** Difficulty: how much of every wound Rynn takes (1 = the original). */
+  hurtFactor = 1;
+  /** Set by the engine: Rynn bleeds; true: nothing is left of her. */
+  bleeds: ((healthLeft: number, dirX: number, dirZ: number) => boolean) | null = null;
+
+  private readonly _wallFrom = new THREE.Vector3();
+  private readonly _wallTo = new THREE.Vector3();
+
+  /** A wall stands between a striker and what it strikes at. Two lines, level and high: a low ledge does not shield. */
+  private walled(from: THREE.Vector3, fromUp: number, to: THREE.Vector3, toUp: number, radius: number): boolean {
+    if (!this.wallBetween) return false;
+    const dx = to.x - from.x, dz = to.z - from.z;
+    const dist = Math.hypot(dx, dz);
+    const free = dist - radius;
+    if (free <= 0.05) return false;
+    const share = free / dist;
+    for (const lift of [0, 0.45]) {
+      this._wallFrom.set(from.x, from.y + fromUp + lift, from.z);
+      const y = to.y + toUp;
+      this._wallTo.set(from.x + dx * share, this._wallFrom.y + (y - this._wallFrom.y) * share, from.z + dz * share);
+      if (!this.wallBetween(this._wallFrom, this._wallTo)) return false;
+    }
+    return true;
+  }
+
   /** Damage from things that are not a melee enemy, such as fireballs. */
   hurt(amount: number, sourceId: string): void {
     if (amount > 0 && !this.dead && !this.onFootMode.isInvulnerable()) {
-      const scaled = amount * this.inventory.getArmorDamageMultiplier();
+      const scaled = amount * this.inventory.getArmorDamageMultiplier() * this.hurtFactor;
       this.applyDirectDamage(Math.max(1, Math.round(scaled)), sourceId, false, 0, 0);
     }
   }
@@ -566,6 +601,33 @@ export class CombatSystem {
   /** Dev cheat (dev/Cheats.ts): no damage. */
   invulnerable = false;
 
+  /** Arokh was shot down: the bond kills her with him, whatever protects her. */
+  dieWithArokh(): void {
+    if (this.dead || this.invulnerable) return;
+    this.shielded = false;
+    // She feels his death first: the heavy flinch, bleeding, and then hers.
+    this.heavyHit();
+    this.audioManager.play('player_hurt', 0.95);
+    this.bleeds?.(1, 0, 0);
+    this.bondPain = this.animationSystem.getClipDuration('player', 'reel_big') ?? 0.9;
+  }
+
+  /** Seconds left of what she feels when Arokh dies; at its end she dies. */
+  private bondPain = 0;
+
+  private stepBond(dt: number): void {
+    if (this.bondPain <= 0) return;
+    this.bondPain -= dt;
+    if (this.bondPain > 0) return;
+    this.bleeds?.(1, 0, 0);
+    this.applyDirectDamage(this.hp, 'bond', false, 0, 0);
+  }
+
+  /** A river swept her over a waterfall. */
+  dieInWaterfall(): void {
+    if (!this.dead && !this.invulnerable) this.applyDirectDamage(this.hp, 'fall', false, 0, 0);
+  }
+
   private applyDirectDamage(
     amount: number,
     sourceId: string,
@@ -576,7 +638,10 @@ export class CombatSystem {
     if (this.invulnerable || (this.shielded && sourceId !== 'drowning')) {
       return; // dev cheat: god mode, or the invulnerability potion
     }
-    this.hp = Math.max(0, this.hp - amount);
+    const healthLeft = this.hp - amount;
+    this.hp = Math.max(0, healthLeft);
+    const wound = !blocked && sourceId !== 'fall' && sourceId !== 'drowning' && sourceId !== 'bond';
+    const torn = wound && this.bleeds?.(healthLeft, knockVx, knockVz) === true;
 
     if (blocked) {
       this.audioManager.play('block', 0.85);
@@ -615,6 +680,7 @@ export class CombatSystem {
       this.animationSystem.playAction('player', 'death', deathDur, drown !== null ? 'drown' : undefined);
       if (drown !== null && this.drownSound) this.audioManager.playVoice(this.drownSound, 0.95);
       else this.audioManager.play('death', 0.95);
+      if (torn) this.onFootMode.hideBody();
       this.eventBus.emit('player:died', { sourceId });
     }
   }

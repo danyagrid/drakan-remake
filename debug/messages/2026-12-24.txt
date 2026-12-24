@@ -267,3 +267,143 @@ Assistant messages of 2026-12-24, in order.
 [02:48:31] Pushed. The Back button looks right, but the picture shows a small flaw: the health sphere and hints shine faintly through the credits page. I'm fixing that too.
 
 [02:48:58] The credits page is clean now. I'm closing the game, putting this last change into release b8, and sending the final push.
+
+[02:50:49] The original's level scripts are rebuilt in all levels, and Levels 1 to 3 can be played from start to finish. A few small pieces are still missing, and some things haven't been tried in real play yet. Everything is pushed to `main`; images, game files and releases stayed on your PC.
+
+**To play:** open `pipeline/dist/drakan_remake_v0.1.0-pre-alpha_b8/index.html`. The Android app is in the same folder.
+
+## What works now
+- **Way through the game:** the test runs passed every step: Level 1 26 of 26, Level 2 21 of 21, Level 3 15 of 15. In these runs Rynn is placed next to each target, so they prove the scripts work, not the walking in between. Level 2 ran before the boulder change below. The real exits work all the way to Riftworld, except two ways I didn't run: Islands back to the Grotto, and Grotto to the Mines.
+- **Ending:** the final boss Navaros, the end scene and the credits.
+- **Moves:** Rynn's missing flips, cartwheels, crouch moves and special attacks, plus Arokh's flight moves and breaths.
+- **Dangers:** axes, spikes, darts, lightning and falling rocks do the original damage. The Level 1 river can now carry Rynn over the falls to her death.
+- **Boulders and snowballs:** they bounce and break as in the original. Before, none could break.
+
+## Still missing
+- **Not built:**
+  - Rynn's reaction to extra-heavy hits
+  - a few small visual effects
+  - the prompt at the outhouse door
+  - phone buttons for the new actions
+- **Not tried in real play:**
+  - magic blade and invulnerability potion
+  - Arokh's other breaths while riding
+  - fighting Navaros by hand, and saving during that fight
+  - the map window
+  - how rain, fog and enemy poses look
+  - the Android app on a phone
+- **My estimates:** where the original gave no clear value, I used one and marked it, for example 1 second between two trap hits.
+
+The full story, including dead ends, is in [PROCESS.txt](debug/2026-12-23_original_scripts/PROCESS.txt), and every original rule is in [ORIGINAL_SCRIPTS_REFERENCE.md](pipeline/ORIGINAL_SCRIPTS_REFERENCE.md). The testing guide has the new trap rules. Screenshots, my messages and command outputs are saved in `debug/`. The drawing format and templates are attached above.
+
+## Questions for you
+These are also in [OWNER_TODOS.md](OWNER_TODOS.md):
+1. Which new actions should get a phone button, and where: potions, crystals, bow, crouch, special attacks, Arokh's other breaths?
+2. I had to pick some default keys: M for the map, N for sound, and B, X, F and G for items and powers. V changes the weapon, or Arokh's breath while riding. All can be changed under Options. Do you want to keep them?
+3. As in the original, Rynn now climbs ladders more slowly and Arokh glides only while diving. Should both stay that way?
+
+[15:22:26] I'll go through your list in groups. For each bug I'll find the cause, check it against the original code, then fix and test it.
+
+[15:24:35] The original has `Difficulty`, `Violence`, `Gamma`, `FogDistance` and volume settings, so I can take the real values from it. Next I'm looking at how the game uses them.
+
+[15:24:52] The original's blood rules are clear now. I'll read the effects system, to spawn blood from it, plus the clip lists that the engine receives.
+
+[15:25:01] Nearly all of the original's blood, gib and barrel-piece classes are already exported; the engine just never releases them. Now the available clips and level data.
+
+[15:25:13] The original has Rynn's own pick-up clips, `pickup01` and `kneelpickup01`, so I don't have to invent one. Next, the raw barrel class and the player-side files.
+
+[15:28:18] The export finished, so I'm checking it and moving the test server onto it.
+
+[15:28:31] All of it dates from my stopped run today. Clearing it and exporting again.
+
+[15:32:57] Enemies now need a clear line to hit you, crawlers only hurt you where their claws really touch, and hits draw blood. Next: the unarmed block, potion pickup, sword sound, weapon keys and swimming.
+
+[15:35:30] Now I'm adding the sword sound, the potion pickup, the unarmed block and the music fix for loaded saves, and connecting blood and difficulty to the game. After that I'll run it for real.
+
+[15:37:08] The new code compiles and the game starts with it, with no errors. Now I'm pressing real keys in the running game to see what the cartwheels and flips do.
+
+[15:41:09] The visible body jumps in the opening scenes are down from about 60 to a handful. I'm chasing the last few now, then moving on to swimming, trees and the river.
+
+[15:43:34] The remaining scene jumps are almost all gone. The scene only runs at about 32 frames per second here, with uneven gaps, and that would also look like stutter. I'm measuring where the time goes.
+
+[15:49:14] Making the phone buttons now: crouch, special attack, bow, arrows, crystals, blade power, map, pocket and Arokh's breaths.
+
+[15:51:01] Phone buttons all work. Next is the atmosphere question, so I'm comparing our light and fog with the original's.
+
+[15:52:07] I'm exporting the game's real fog and layer light now, then using them in the renderer. A brightness slider goes in too; the original had a gamma setting for this.
+
+[15:52:58] You've hit your weekly limit · resets 8pm (Europe/Berlin)
+
+[20:12:54] The export with the original fog and light finished. I'm connecting it to the renderer now.
+
+[20:13:54] That is a completely different mood: black night, pools of lamplight. I'm checking that it picks the right layer's light, then a few other places.
+
+[20:18:22] The atmosphere now uses the original's data in every level. Next: testing crawlers, doors, barrels, blood and the unarmed block in play.
+
+[20:19:12] Spiders are dormant until a script wakes them, so the test has to call them in at Rynn's place.
+
+[20:20:38] Crawlers now stand their ground when hit. But this one attacked for 14 s and never hurt her, so I'm looking at that before moving on.
+
+[20:20:54] Crawlers do hurt her when their claws touch; before, her own blows kept interrupting them. Now barrels, doors, walls and the unarmed block.
+
+[20:22:07] No blow came through a wall. I'll run a control in the open to prove this creature does hit at that distance, then check a Mines gate over time.
+
+[20:23:00] The Mines gate now rises straight up with no E prompt. Next, the gaps I'd noted myself, starting with the two that affect fights: the "body torn apart" script message and heavy hits.
+
+[20:23:18] Now I'm turning this bug list into permanent checks, so regressions get caught without anyone reporting them.
+
+[20:24:28] That one failure was the test's fault: it used an unset checkpoint. All suites and the build pass. Now the full playthroughs of levels 1 to 3.
+
+[20:25:21] While level 1 plays through in the background, I'll write the documentation.
+
+[20:28:04] Docs, checks and phone-button templates are written. The first level 1 run seems stuck in a movement test, so I'm finding out why.
+
+[20:29:13] The browser pane is hidden, so its timers are being slowed right down. I'm bringing it to the front; it isn't a game bug.
+
+[20:30:02] It was the hidden pane: the level hadn't finished loading there. Now running the real tests, one at a time and without blocking.
+
+[20:30:36] All 31 moves and all 10 owner checks pass, and level 1 is now playing through. Meanwhile I'm writing up the process for the debug folder, the plans and the status.
+
+[20:32:29] 24 of 26. The death-zone failure looks like my own checks leaving her invulnerable, but "state kept" may be real. I'm fixing that leftover and rerunning on a fresh page.
+
+[20:34:41] The death zone was only leftover state. The other failure is real: coming back from the book level forgets open doors and collected items. That's a regression, so I'm tracing it.
+
+[20:34:47] Next I'm checking what gets stored when she leaves for the book level.
+
+[20:34:54] The stash code looks intact, so the test may simply have looked before loading finished. I'm repeating just the trip to the book and back, and watching when the state returns.
+
+[20:35:54] The level is back, but as new: the stash was emptied and never applied. Finding out who empties it.
+
+[20:36:36] It worked this time, so it's a race. I'm repeating it from a fresh page with the calls traced and scenes skipped quickly.
+
+[20:39:38] Level 1 passes 26 of 26 again, and that was a real bug: progress lost after the book. Next are levels 2 and 3.
+
+[20:41:03] Level 2: 20 of 21. The crank for portcullis 1 shows no prompt, and it used to. Looking into it.
+
+[20:41:52] The crank can't be reached from any side, so it's not just the test. Which of the reach rules says no?
+
+[20:42:45] Every lever in these five levels works now. Three cranks were blocked: one in Wartok Canyons and two in the Mines. Next I'm checking the remaining levels and replaying levels 2 and 3.
+
+[20:43:44] Every lever in every level can be used now. In the Mines, one step fails: lever 3 and the spike traps.
+
+[20:44:19] A real failure: the lever moves but the traps don't. Tracing the message it sends.
+
+[20:45:38] Now re-running all three levels and the traps with the original rule.
+
+[20:47:32] Levels 2 and 3 pass completely: 21 of 21 and 15 of 15. Next: level 1 with the new mover rule, scene jumps in other levels, and the traps.
+
+[20:49:44] All 26 pass. Now scenes and traps in the other levels, plus the looks I hadn't seen yet.
+
+[20:50:10] Nearly clean, but one scene (magic farmer 3) has a 7 m jump at 43.2 s. Checking whether a camera cut should hide it.
+
+[20:51:05] That jump is the original's own, and it sits right at the scene's fade. The other levels' scenes are still being measured.
+
+[20:51:09] Nearly clean. One giant jumps 1.7 m in Alwarren, and three scenes didn't start in the test. Checking those.
+
+[20:51:16] The giant's hop is on the scene's very last frame, where control returns to the game. I had also typed two scene names wrong. Running the remaining scenes with their full names.
+
+[20:52:27] The snowy Grotto is bright by its own data (light blue fog). Now the other unseen ones.
+
+[20:53:07] The looks fit each level. Now the final build, the tests, clean-up of my test files and release b9.
+
+[20:54:00] Release b9 is built (the exit code came only from `ls` looking in a folder that doesn't exist). Next I'm testing the release in a real browser, saving the logs and finishing the docs, all at once.

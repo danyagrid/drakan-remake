@@ -30,6 +30,10 @@ const SFX_CANDIDATES: Record<SfxId, readonly string[]> = {
   locked: ['audio/locked.wav', 'audio/locked.ogg'],
 };
 
+/** Time constant of every change of volume, and how a loop starts and ends (s). */
+const VOLUME_GLIDE_S = 0.12;
+const LOOP_FADE_S = 0.15;
+
 export class AudioManager {
   private readonly assetProvider: IAssetProvider;
   private readonly eventBus: EventBus;
@@ -63,10 +67,20 @@ export class AudioManager {
       return;
     }
     this.muted = muted;
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setValueAtTime(muted ? 0 : 1, this.ctx.currentTime);
-    }
+    this.syncGain();
     this.eventBus.emit('audio:muted', { muted: this.muted });
+  }
+
+  private volume = 1;
+
+  /** 0-1; the change is a short glide, never a jump. */
+  setVolume(volume: number): void {
+    this.volume = Math.max(0, Math.min(1, volume));
+    this.syncGain();
+  }
+
+  private syncGain(): void {
+    if (this.masterGain && this.ctx) this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, VOLUME_GLIDE_S);
   }
 
   toggleMute(): boolean {
@@ -161,7 +175,7 @@ export class AudioManager {
     try {
       const ctx = new AudioCtxCtor();
       const gain = ctx.createGain();
-      gain.gain.value = this.muted ? 0 : 1;
+      gain.gain.value = this.muted ? 0 : this.volume;
       gain.connect(ctx.destination);
       this.ctx = ctx;
       this.masterGain = gain;
@@ -250,21 +264,25 @@ export class AudioManager {
     gain.connect(this.masterGain);
     source.start();
     this.lastSource = source;
+    this.lastGain = gain;
   }
 
   private lastSource: AudioBufferSourceNode | null = null;
+  private lastGain: GainNode | null = null;
 
   /** A looping file (the under-water loop); the returned function stops it. */
-  playLoop(path: string, volume = 0.8): () => void {
-    const stop = this.playVoice(path, volume, true);
+  playLoop(path: string, volume = 0.8, rate = 1): () => void {
+    const stop = this.playVoice(path, volume, true, rate);
     return stop;
   }
 
   /** Like playFile, but the returned function stops the sound (used for voice lines of a skipped scene). */
-  playVoice(path: string, volume = 1, loop = false): () => void {
+  playVoice(path: string, volume = 1, loop = false, rate = 1): () => void {
     let stopped = false;
     let node: AudioBufferSourceNode | null = null;
-    const ctx = this.disposed || this.muted ? null : this.ensureContext();
+    let gain: GainNode | null = null;
+    // A loop also starts while the sound is off: it is there when the sound comes back.
+    const ctx = this.disposed || (this.muted && !loop) ? null : this.ensureContext();
     if (ctx) {
       let loading = this.files.get(path);
       if (!loading) {
@@ -272,16 +290,28 @@ export class AudioManager {
         this.files.set(path, loading);
       }
       void loading.then((buffer) => {
-        if (buffer && !stopped && !this.disposed && !this.muted && this.ctx === ctx) {
-          this.triggerBuffer(ctx, buffer, volume, 0, 1);
+        if (buffer && !stopped && !this.disposed && (loop || !this.muted) && this.ctx === ctx) {
+          this.triggerBuffer(ctx, buffer, volume, 0, rate);
           node = this.lastSource;
-          if (node && loop) node.loop = true;
+          gain = this.lastGain;
+          if (node && loop) {
+            node.loop = true;
+            gain?.gain.setValueAtTime(0, ctx.currentTime);
+            gain?.gain.linearRampToValueAtTime(Math.min(1.5, volume), ctx.currentTime + LOOP_FADE_S);
+          }
         }
       });
     }
     return () => {
       stopped = true;
       try {
+        if (loop && node && gain && this.ctx) {
+          const t = this.ctx.currentTime;
+          gain.gain.cancelScheduledValues(t);
+          gain.gain.setTargetAtTime(0, t, LOOP_FADE_S / 3);
+          node.stop(t + LOOP_FADE_S);
+          return;
+        }
         node?.stop();
       } catch {
         // already ended

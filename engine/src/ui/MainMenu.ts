@@ -1,3 +1,4 @@
+import { changeSettings, DIFFICULTIES, getSettings } from '../core/GameSettings';
 import pkg from '../../package.json';
 import type { IAssetProvider } from '../assets/IAssetProvider';
 import type { AudioManager } from '../audio/AudioManager';
@@ -76,11 +77,7 @@ export class MainMenu {
     if (panel) panel.scrollTop = at;
   }
 
-  private forwardingQualityKey = false;
   private readonly onKeyBound = (e: KeyboardEvent): void => {
-    if (this.forwardingQualityKey) {
-      return;
-    }
     if (this.choose) {
       e.stopPropagation();
       if (this.waitingForKey) {
@@ -164,6 +161,7 @@ export class MainMenu {
   private crystals: MenuCrystals | null = null;
 
   private dropCrystals(): void {
+    this.hum(null);
     this.crystals?.dispose();
     this.crystals = null;
   }
@@ -176,6 +174,15 @@ export class MainMenu {
     } else if (this.saveGame) {
       this.choose?.(null);
     }
+  }
+
+  private stopHum: (() => void) | null = null;
+
+  private hum(semitones: number | null): void {
+    this.stopHum?.();
+    this.stopHum = null;
+    const path = this.data?.sounds.hover_sound_looped;
+    if (semitones !== null && path) this.stopHum = this.audio.playLoop(path, 0.35, 2 ** (semitones / 12));
   }
 
   private sound(name: string, semitones = 0, volume = 0.7): void {
@@ -278,7 +285,9 @@ export class MainMenu {
       btn.addEventListener('pointerenter', () => this.crystals?.setHovered(b.id));
       btn.addEventListener('pointerleave', () => this.crystals?.setHovered(null));
       if (this.works(b.id)) {
-        btn.addEventListener('pointerenter', () => this.sound('hover_sound_looped', b.hoverSemitones, 0.35));
+        // The original's hum of a gem sounds for as long as the pointer is on it, each gem at its own pitch.
+        btn.addEventListener('pointerenter', () => this.hum(b.hoverSemitones));
+        btn.addEventListener('pointerleave', () => this.hum(null));
         btn.addEventListener('click', () => {
           this.sound('main_gui_button_click_sound');
           if (b.id === 'new_game') {
@@ -496,17 +505,7 @@ export class MainMenu {
   getQuality: (() => QualityPreset) | null = null;
 
   private applyQualityChoice(preset: 'potato' | 'low' | 'medium' | 'high'): void {
-    if (this.onQuality) {
-      this.onQuality(preset);
-      return;
-    }
-    const code = preset === 'potato' ? 'Digit0' : preset === 'low' ? 'Digit1' : preset === 'medium' ? 'Digit2' : 'Digit3';
-    this.forwardingQualityKey = true;
-    try {
-      window.dispatchEvent(new KeyboardEvent('keydown', { code }));
-    } finally {
-      this.forwardingQualityKey = false;
-    }
+    this.onQuality?.(preset);
   }
 
   private optionsSectionHeader(list: HTMLElement, title: string, badge: string): void {
@@ -522,13 +521,61 @@ export class MainMenu {
     list.appendChild(row);
   }
 
+  /** Options: difficulty, blood, and the two volumes. */
+  private showGameSettings(list: HTMLElement): void {
+    const set = getSettings();
+    const choices = (title: string, badge: string, options: Array<{ label: string; note: string; on: boolean; pick: () => void }>): void => {
+      this.optionsSectionHeader(list, title, badge);
+      const group = document.createElement('div');
+      group.className = 'options-quality-group options-three';
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', title);
+      for (const o of options) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = o.on ? 'options-quality-btn selected' : 'options-quality-btn';
+        btn.setAttribute('aria-pressed', String(o.on));
+        const text = Object.assign(document.createElement('span'), { className: 'card-text' });
+        text.append(o.on ? `\u25C6 ${o.label}` : o.label, Object.assign(document.createElement('small'), { textContent: o.note }));
+        btn.appendChild(text);
+        btn.addEventListener('click', () => {
+          this.sound('button_click_sound');
+          o.pick();
+          this.keepScroll(() => this.showKeys());
+        });
+        group.appendChild(btn);
+      }
+      list.appendChild(group);
+    };
+    choices('Difficulty', 'Works at once', (['easy', 'normal', 'hard'] as const).map((id) => ({
+      label: DIFFICULTIES[id].label, note: DIFFICULTIES[id].note, on: set.difficulty === id, pick: () => changeSettings({ difficulty: id }) })));
+    choices('Violence', 'As in the original', ([[0, 'None', 'No blood'], [1, 'Blood', 'Blood only'], [2, 'Full', 'Blood and body parts']] as const).map(([v, label, note]) => ({
+      label, note, on: set.violence === v, pick: () => changeSettings({ violence: v }) })));
+    this.optionsSectionHeader(list, 'Volume and Brightness', `${actionKeyName('quieter')} / ${actionKeyName('louder')} in game`);
+    const volumes = document.createElement('div');
+    volumes.className = 'options-volumes';
+    for (const [key, label, min, max] of [['sound', 'Sound', '0', '100'], ['music', 'Music', '0', '100'], ['gamma', 'Brightness', '100', '240']] as const) {
+      const row = document.createElement('label');
+      const value = Object.assign(document.createElement('output'), { textContent: `${Math.round(set[key])}` });
+      const slider = Object.assign(document.createElement('input'), { type: 'range', min, max, step: '1', value: String(set[key]) });
+      slider.addEventListener('input', () => {
+        value.textContent = slider.value;
+        changeSettings({ [key]: Number(slider.value) });
+      });
+      slider.addEventListener('change', () => { if (key === 'sound') this.sound('button_click_sound'); });
+      row.append(Object.assign(document.createElement('span'), { textContent: label }), slider, value);
+      volumes.appendChild(row);
+    }
+    list.appendChild(volumes);
+  }
+
   /** Options: graphics quality, looks for Rynn and Arokh, then the key list (also F1). */
   private showKeys(): void {
     const list = this.list('Options');
     list.classList.add('options-panel');
 
     // Graphics quality selector (Potato / Low / Med / High).
-    this.optionsSectionHeader(list, 'Graphics Quality', 'Keys 0 / 1 / 2 / 3');
+    this.optionsSectionHeader(list, 'Graphics Quality', 'Fits your computer');
     const qualityGroup = document.createElement('div');
     qualityGroup.className = 'options-quality-group';
     qualityGroup.setAttribute('role', 'group');
@@ -560,6 +607,8 @@ export class MainMenu {
       qualityGroup.appendChild(btn);
     }
     list.appendChild(qualityGroup);
+
+    this.showGameSettings(list);
 
     // Rynn and Arokh skin swatch cards.
     const chosen = loadSkinChoice();

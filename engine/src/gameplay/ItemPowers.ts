@@ -384,6 +384,13 @@ export class ItemPowers {
   }
 
   /** Flame Sword, Ice Sword, Lightning Axe: the class's Secondary Attack Object, "# of Secondary Charges" times. */
+  /** Her blade has a power with charges left. */
+  hasBladePower(): boolean {
+    const id = this.inventory.getEquippedWeapon().id;
+    const f = this.fields(id);
+    return !!this.ref(f['Secondary Attack Object']) && this.inventory.getChargesUsed(id) < this.num(f, '# of Secondary Charges');
+  }
+
   useBladePower(): void {
     const id = this.inventory.getEquippedWeapon().id;
     const f = this.fields(id);

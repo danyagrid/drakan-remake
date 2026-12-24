@@ -216,3 +216,22 @@ finding replaces the estimate (or is recorded as an adaptation, with the origina
 - Loose bodies (pushables): step 0x10020120, surface 0x10021640 (velocity change = elasticity x speed into the surface, along the normal), ground 0x10021160.
 - Rotations in the level file: R = Rx Ry Rz (three.js order 'XYZ' after conversion). Every box of a class follows it, visible or not.
 - Rules built on this: `pipeline/ORIGINAL_SCRIPTS_REFERENCE.md`, "Hazards".
+
+## Settings, fog, light, doors, blood (24 Dec 2026)
+
+- **Settings table** 0x1016c2c8 (values in the config object 0x1017aa00) [binary]: Difficulty 0x1017aa84 is stored, no code reads it. Violence
+  0x1017aa88, default 2. Gamma 1.2. FogDistance 24 (12 to 30 lu). SoundVolume 100, MusicVolume 60.
+- **Fog** [data]: class "Level Properties" (0x36) of every level: Fog Color (0xRRGGBB), Fog Start Ratio, Min / Max Fog Depth. Far = FogDistance inside the
+  two limits; near = ratio x far [estimate, the drawing code is not traced]. Ratio 1.5 (Riftworld) = none. Black in Ruined Village, Mines, Volcano,
+  Rift Crystal, Riftworld; 0x323c32 Alwarren and Succubus Lair; 0xa68861 Islands; 0x072f6a Islands Night; 0xa9c4d3 Grotto; 0x8c8c8c Wartok.
+- **Light** [data]: every terrain layer has a light colour, a direction and a height (radians, usually 3/4 pi and 1/4 pi) and an ambient colour. The
+  editor's default 0x909090 + 0x707070 = exactly full, so the colours are not doubled. Ruined Village outdoors: 0x424a62 + 0x15131e, a third of full.
+  Heights below 0 exist (Volcano, Riftworld); their sense and the direction's zero are not traced. Static lamps (class 0x84) add to it.
+- **Doors** (0x100460d0, 0x100467e0, 0x100470a0, 0x10047470, contact 0x10065450 case 0x13) [binary]: hinged ones open by walking into them, 0.6 rad/s2, up to
+  three bounces, "It's Locked". Sliding ones move at a constant speed and only by scripts and switches. Portcullis of the Mines: 0.1 lu/s x 0.8 lu = 8 s.
+- **Blood** (messages at 0x100861d0: 0x10d1 / 0x10d2 burst, 0x10d3 blood; test 0x10087f20; 0x10088390, 0x10088920, 0x100890e0, 0x101148e0) [binary]:
+  "Got Hit Blood Gen." at most 2 per joint and 4 per body. With a blade at violence 2, "Body Part Percentage" decides whether a choppable joint flies off
+  ("Amputation Blood Gen."). At violence 2 and health at or below "Gib Cutoff" the body bursts (Rynn: -40). A flinch needs more than 3 damage.
+  Deaths: "Sleep Death", "Idle Death", else one of "Death" or "Forward Death".
+- **Weapons**: Rynn's class has a "Sheathe Sound", none for drawing. **Red flash** "Rynn Got Hit Flash": alpha 0.1, 0.1 s.
+- Barrels have 5 or 10 health, crates 10 or 20, exploding ones 1. Crawlers wound with the joints in "Dmg Inflicting Chans".

@@ -70,6 +70,9 @@ export function waterSurfaceOf(vol: WaterVolumeDef, x: number, z: number): numbe
   return mask & 2 ? d + (cc - d) * (1 - u) + (bb - d) * (1 - v) : -Infinity;
 }
 
+/** Standing trees: she cannot climb them (owner, 24 Dec 2026). A felled one ("push tree", "Log") is a way across. */
+const TREES = /^(large|med|small) ?tree/i;
+
 export class WorldManager {
   public readonly rootGroup = new THREE.Group();
   public readonly decorativePropsGroup = new THREE.Group();
@@ -490,7 +493,7 @@ export class WorldManager {
       this.loadedRoots.push(root);
 
       if (entity.type === 'prop_static' && entity.params.collidable === true) {
-        this.collisionWorld.addChunk(`prop_${entity.id}`, root);
+        this.collisionWorld.addChunk(`prop_${entity.id}`, root, TREES.test(String((entity as { className?: unknown }).className ?? '')));
       }
 
       this.spawnedEntities.push({

@@ -315,6 +315,7 @@ export class FlightMode implements IControlMode {
     this.root.visible = this.known;
     this.root.position.copy(this.pos);
     this.root.rotation.set(0, this.yaw, 0);
+    this.fallen = false;
     this.hp = Number.isFinite(save.hp) && save.hp > 0 ? save.hp : this.hp;
     this.energy = Number.isFinite(save.energy) ? save.energy : this.energy;
     this.noFly = save.noFly === true;
@@ -518,7 +519,7 @@ export class FlightMode implements IControlMode {
     this.riderAnim = null;
     this.active = false;
     this.state = 'waiting';
-    this.anim?.play('idle', 0.3);
+    if (!this.fallen) this.anim?.play('idle', 0.3); // shot down he stays lying as he fell
     this.hud.setVisible(false);
   }
 
@@ -569,6 +570,10 @@ export class FlightMode implements IControlMode {
   noFly = false;
 
   /** The next (or the one before) of his powers. */
+  breathCount(): number {
+    return this.powers.length;
+  }
+
   private nextPower(step: number): void {
     if (this.powers.length < 2) return;
     this.power = (this.power + step + this.powers.length) % this.powers.length;
@@ -599,8 +604,20 @@ export class FlightMode implements IControlMode {
     this.anim?.play('idle', 0.3);
   }
 
+  /** Shot down: he lies where he fell until the game goes on from an earlier point. */
+  private fallen = false;
+
+  isFallen(): boolean {
+    return this.fallen;
+  }
+
   heal(): void {
     this.hp = this.stat('maxHp', 200);
+    if (this.fallen) {
+      this.fallen = false;
+      this.roll = this.pitch = 0;
+      this.anim?.play('idle', 0.3);
+    }
   }
 
   fixedUpdate(dt: number): void {
@@ -632,6 +649,7 @@ export class FlightMode implements IControlMode {
         // On the ground: his impact clip, then the ride is over.
         this.velocity.set(0, 0, 0);
         if (this.timer >= this.anim.duration('fall_impact')) {
+          this.fallen = true;
           this.hooks.crashed();
           return;
         }
@@ -642,6 +660,7 @@ export class FlightMode implements IControlMode {
         if (this.anim.current === 'fall_start' && this.timer >= this.anim.duration('fall_start')) this.anim.play('fall_loop', 0.1);
         if (this._solve.grounded || this.timer > 6) {
           if (!this._solve.grounded || !this.anim.play('fall_impact', 0.1, true)) {
+            this.fallen = true;
             this.hooks.crashed();
             return;
           }

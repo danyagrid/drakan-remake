@@ -43,7 +43,8 @@ ENEMY_CLIPS = {
     "attack_1": ("Attack Animations", 0), "attack_2": ("Attack Animations", 1), "attack_3": ("Attack Animations", 2),
     "hit": "Hit Rxn Med", "death": "Death", "flee": "Flee", "taunt": "Taunt Animation", "let_go": "Let Go", "land": "Land",
     # What each kind does besides (engine/src/gameplay/EnemyPowers.ts); the names avoid the engine's keywords.
-    "flinch_lo": "Hit Rxn Low", "flinch_hi": "Hit Rxn High", "slump_fwd": "Forward Death", "taunt_2": ("Taunt Animation", 1),
+    "flinch_lo": "Hit Rxn Low", "flinch_hi": "Hit Rxn High", "slump_fwd": "Forward Death",
+    "slump_2": ("Death", 1), "slump_3": ("Death", 2), "slump_asleep": "Sleep Death", "slump_still": "Idle Death", "taunt_2": ("Taunt Animation", 1),
     "riposte": "Defense Attack Animation", "ub_strike": "Upper Body Attacks", "cheer": "Victory Dance", "backstep": "Walk Backwards",
     "cringe": "Cower", "to_cringe": "Into Cower",
     "shoot": "Fire",  # goblins
@@ -64,6 +65,7 @@ PLAYER_CLIPS.update({  # later additions; names again avoid the engine's keyword
     "th_rm": "TwoHand RM1", "th_rh": "TwoHand RH", "th_rl": "TwoHand RL", "th_ub": "TwoHand UB1",
     # The whole block: blade up, a short hold, down again. "block" is only its last frame (blade already down).
     "parry": "Block",
+    "reach_low": "=kneelpickup01", "reach_mid": "=pickup01",  # her own pick-up clips (kneeling, standing)
     "reel_big": "=hitrxn_FSH",  # her heavy flinch (a giant's blow)
     # The rest of Rynn's own moves (23 Dec 2026), for the complete original movement.
     "unsheathe": "Unsheathe", "nc_rest": "Combat Idle OneHand", "r_1h": "Run OneHanded",
@@ -91,7 +93,11 @@ FLYER_CLIPS = {
     "idle": "Hover", "walk": "Glide", "run": "Flight", "fly_back": "Fly Back", "strafe_l": "Strafe Left", "strafe_r": "Strafe Right",
     "hit": "Hit Reaction", "fall": "Fall", "crash": "Crash", "attack_1": "Physical Attack", "attack_2": "Launch Weapon",
     "attack_3": "Ground Attack", "ground_idle": "Idle", "landing": "Landing", "take_off": "Take Off", "death": "Ground Death"}
-KEEP_TRAVEL = {"mount", "dismount", "landing", "take_off", "crash", "dive", "death", "drown", "jump", "let_go", "land"}  # every other clip is exported in place
+# A creature's strikes and flinches carry it: the crawler's "jumpattack" 1.7 m ahead, the tick's leap 5 m, "knockback" 0.8 m
+# back. That way leaves the clip and goes into its glTF extras ("travel": [[s, x, z (m)], ...]); the engine moves the body.
+CREATURE_TRAVEL = ("attack_1", "attack_2", "attack_3", "riposte", "hit", "flinch_lo", "flinch_hi")
+FALLS = ("death", "slump_fwd", "slump_2", "slump_3", "slump_asleep", "slump_still")
+KEEP_TRAVEL = {"mount", "dismount", "landing", "take_off", "crash", "dive", "death", "drown", "jump", "let_go", "land", *FALLS}  # every other clip is exported in place
 FREE_HEIGHT = {"ride", "ride_ground", "mount", "dismount", "climb", "dive", "fly", "fly_to_hover", "hover", "hover_back", "soar",
                "backstroke", "to_backstroke", "from_backstroke", "uw_rest", "uw_to_top", "to_dive", "air_strafe_up",
                "air_strafe_l", "air_strafe_r", "landing", "take_off", "crash", "fall", "fall_start", "fall_loop", "fall_impact", "swim", "tread", "drown", "jump", "in_air", "land", "let_go",
@@ -338,6 +344,15 @@ def in_place(keys):
             for t, p, *rest in keys]
 
 
+def travel_of(keys):
+    """[[s, x, z (m)], ...] about every 1/20 s along the root's ground track, or None when it stays within 0.1 m."""
+    first, out = keys[0][1], []
+    for i, (t, p, *_) in enumerate(keys):
+        if i in (0, len(keys) - 1) or t - out[-1][0] >= 0.049:
+            out.append([round(t, 3), round(p[0] - first[0], 3), round(p[2] - first[2], 3)])
+    return out if max(math.hypot(x, z) for _, x, z in out) > 0.1 else None
+
+
 RAW_LOW_SAMPLES = 9  # fixed times per scene clip for its lowest point (start, end and 7 between)
 
 
@@ -442,6 +457,7 @@ class Character:
         self.joints = read_skeleton(mdb, model.id, self.channels)
         self.weights = vertex_weights(self.joints, len(model.verts))
         self.clips, self.missing, self.raw = {}, [], clips is not None
+        self.creature = names is ENEMY_CLIPS
         if self.raw:
             self.clips = {k: c for k, c in clips.items() if len(c["tracks"]) == len(self.joints) and all(c["tracks"])}
             self.missing = sorted(set(clips) - set(self.clips))
@@ -491,7 +507,7 @@ class Character:
         if name not in self.low:
             return 0.0
         low = [y - self.foot for y in self.low[name]]
-        if name != "death":
+        if name not in FALLS:
             return -min(low)
         times = self.times(self.clips[name])
         return max(0.0, -low[min(range(len(low)), key=lambda i: abs(times[i] - t))])
@@ -504,7 +520,7 @@ class Character:
                                   (lift[a] if parent < 0 else 0) for a in range(3)],
                   "bind": [scale * pivot[a] + lift[a] for a in range(3)]}
                  for i, (name, parent, _, pivot, _) in enumerate(self.joints)]
-        clips = {}
+        clips, travels = {}, {}
         for name, clip in self.clips.items():
             tracks = []
             for i, track in enumerate(clip["tracks"]):
@@ -516,6 +532,10 @@ class Character:
                 if self.joints[i][1] < 0:
                     if not self.raw and name in PATH_CLIPS and self.joints and "dodge" in self.clips:
                         keys = without_path(name, keys)
+                    elif self.creature and name in CREATURE_TRAVEL and travel_of(keys):
+                        travels[name] = travel_of(keys)
+                        first = keys[0][1]
+                        keys = [(t, [first[0], p[1], first[2]], *rest) for t, p, *rest in keys]
                     else:
                         keys = keys if self.raw or name in KEEP_TRAVEL else in_place(keys)
                     if not self.raw and name in STEP_CLIPS and "dodge" in self.clips and keys[-1][0] > 0:
@@ -536,4 +556,5 @@ class Character:
                 frame = [(-r[0], r[1], -r[2]) for r in self.joints[j][2]]
                 extra.append({"name": "channel_%d" % c, "parent": j, "rotation": list(quaternion(frame))})
         lowest = {name: round(low * scale, 4) for name, low in getattr(self, "raw_low", {}).items()}
-        return {"nodes": nodes, "extra": extra, "clips": clips, "clipExtras": {n: {"lowest": v} for n, v in lowest.items()}}
+        return {"nodes": nodes, "extra": extra, "clips": clips,
+                "clipExtras": {**{n: {"lowest": v} for n, v in lowest.items()}, **{n: {"travel": v} for n, v in travels.items()}}}

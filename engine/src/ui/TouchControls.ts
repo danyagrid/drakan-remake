@@ -14,6 +14,20 @@ export interface TouchState {
   swimming: boolean;
   cutscene: boolean;
   dead: boolean;
+  /** Arokh knows more than fire. */
+  breaths: boolean;
+  hasBow: boolean;
+  bowHeld: boolean;
+  arrows: boolean;
+  crystals: boolean;
+  bladePower: boolean;
+}
+
+/** What the buttons call directly instead of pressing a key. */
+export interface TouchActions {
+  nextQuality(): void;
+  bow(): void;
+  special(): void;
 }
 
 /** True when the primary pointer is a finger. `?touch=1` / `?touch=0` overrides the detection. */
@@ -57,13 +71,23 @@ export class TouchControls {
   private lookPointer = -1;
   private lookX = 0;
   private lookY = 0;
-  private quality = 1;
+  private readonly crouchBtn: HTMLButtonElement;
+  private readonly blockBtn: HTMLButtonElement;
+  private readonly specialBtn: HTMLButtonElement;
+  private readonly weaponBtn: HTMLButtonElement;
+  private readonly pocketBtn: HTMLButtonElement;
+  private readonly potionBtn: HTMLButtonElement;
+  private readonly bowBtn: HTMLButtonElement;
+  private readonly arrowsBtn: HTMLButtonElement;
+  private readonly crystalBtn: HTMLButtonElement;
+  private readonly nextBtn: HTMLButtonElement;
+  private readonly powerBtn: HTMLButtonElement;
   private swimming = false;
   private riding = false;
   private readonly releases = new Map<HTMLElement, () => void>();
   private readonly onReleaseAllBound: () => void;
 
-  constructor(root: HTMLElement, input: InputManager) {
+  constructor(root: HTMLElement, input: InputManager, does: TouchActions) {
     this.input = input;
     this.input.setTouchMode(true);
     document.documentElement.classList.add('touch');
@@ -98,7 +122,7 @@ export class TouchControls {
       hold(label, cls, () => input.pressVirtualKey(code), () => input.releaseVirtualKey(code));
 
     this.attackBtn = hold('Attack', 'attack', () => input.pressVirtualMouse(0), () => input.releaseVirtualMouse(0));
-    hold('Block', 'block', () => input.pressVirtualMouse(2), () => input.releaseVirtualMouse(2));
+    this.blockBtn = hold('Block', 'block', () => input.pressVirtualMouse(2), () => input.releaseVirtualMouse(2));
     this.jumpBtn = key('Jump', 'jump', 'Space');
     // Dodge on land, dive (hold) in water.
     let dodgeCode = 'AltLeft';
@@ -111,8 +135,33 @@ export class TouchControls {
       },
       () => input.releaseVirtualKey(dodgeCode),
     );
-    key('Potion', 'potion', 'KeyQ');
+    this.potionBtn = key('Potion', 'potion', 'KeyQ');
+    this.crouchBtn = key('Crouch', 'crouch', 'KeyC');
+    // The stick says which special attack (PC: quick key taps before the click).
+    this.specialBtn = hold(
+      'Special',
+      'special',
+      () => {
+        does.special();
+        input.pressVirtualMouse(0);
+      },
+      () => input.releaseVirtualMouse(0),
+    );
     this.interactBtn = key('Use', 'interact hidden', 'KeyE');
+
+    const items = document.createElement('div');
+    items.className = 'touch-items';
+    const item = (label: string, action: () => void): HTMLButtonElement => {
+      const btn = this.makeButton(label, 'small hidden');
+      btn.addEventListener('click', action);
+      items.appendChild(btn);
+      return btn;
+    };
+    this.bowBtn = item('Bow', () => does.bow());
+    this.arrowsBtn = item('Arrows', () => this.sendHotkey('KeyB'));
+    this.crystalBtn = item('Use item', () => this.sendHotkey('KeyF'));
+    this.nextBtn = item('Next item', () => this.sendHotkey('KeyX'));
+    this.powerBtn = item('Blade power', () => this.sendHotkey('KeyG'));
 
     const menu = document.createElement('div');
     menu.className = 'touch-menu';
@@ -124,13 +173,12 @@ export class TouchControls {
     };
     tap('Menu', () => this.sendHotkey('KeyL'));
     this.callBtn = tap('Arokh', () => this.sendHotkey('KeyT'));
-    tap('Weapon', () => this.sendHotkey('KeyV'));
+    this.weaponBtn = tap('Weapon', () => this.sendHotkey('KeyV'));
+    this.pocketBtn = tap('Pocket', () => this.sendHotkey('KeyI'));
+    tap('Map', () => this.sendHotkey('KeyM'));
     tap('Goals', () => this.sendHotkey('KeyJ'));
-    tap('Sound', () => this.sendHotkey('KeyM'));
-    tap('Quality', () => {
-      this.quality = (this.quality + 1) % 4;
-      this.sendHotkey(`Digit${this.quality}`);
-    });
+    tap('Sound', () => this.sendHotkey('KeyN'));
+    tap('Quality', () => does.nextQuality());
     tap('FPS', () => this.sendHotkey('F3'));
     tap('Full', () => {
       if (document.fullscreenElement) {
@@ -143,7 +191,7 @@ export class TouchControls {
     this.skipBtn = this.makeButton('Skip', 'skip hidden');
     this.skipBtn.addEventListener('click', () => this.sendHotkey('Escape'));
 
-    this.layer.append(actions, menu);
+    this.layer.append(actions, items, menu);
     root.append(this.layer, this.skipBtn);
 
     this.onReleaseAllBound = this.releaseAll.bind(this);
@@ -163,12 +211,30 @@ export class TouchControls {
     this.interactBtn.classList.toggle('hidden', !state.canInteract);
     this.callBtn.classList.toggle('hidden', state.flight !== 'callable');
     const riding = state.flight === 'riding';
+    const show = (btn: HTMLButtonElement, on: boolean): void => {
+      btn.classList.toggle('hidden', !on);
+    };
+    show(this.crouchBtn, !riding && !state.swimming);
+    show(this.specialBtn, !riding && !state.swimming && !state.bowHeld);
+    show(this.potionBtn, !riding);
+    show(this.pocketBtn, !riding);
+    show(this.weaponBtn, !riding || state.breaths);
+    show(this.bowBtn, !riding && state.hasBow);
+    show(this.arrowsBtn, !riding && state.bowHeld && state.arrows);
+    show(this.crystalBtn, !riding && state.crystals);
+    show(this.nextBtn, !riding && state.crystals);
+    show(this.powerBtn, !riding && state.bladePower);
+    const attack = riding ? 'Fire' : state.bowHeld ? 'Shoot' : 'Attack';
+    if (this.attackBtn.textContent !== attack) this.attackBtn.textContent = attack;
+    const bow = state.bowHeld ? 'Blade' : 'Bow';
+    if (this.bowBtn.textContent !== bow) this.bowBtn.textContent = bow;
     if (state.swimming !== this.swimming || riding !== this.riding) {
       this.swimming = state.swimming;
       this.riding = riding;
       this.jumpBtn.textContent = state.swimming || riding ? 'Up' : 'Jump';
       this.dodgeBtn.textContent = riding ? 'Down' : state.swimming ? 'Dive' : 'Dodge';
-      this.attackBtn.textContent = riding ? 'Fire' : 'Attack';
+      this.blockBtn.textContent = riding ? 'Fire 2' : 'Block';
+      this.weaponBtn.textContent = riding ? 'Breath' : 'Weapon';
     }
   }
 

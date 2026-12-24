@@ -272,8 +272,9 @@ export class ScenePlayer {
       this.updateActor(a, t, dt);
       if (!a.root || !a.mixer) continue;
       a.seams ??= new SeamSmoother(a.root);
+      a.seams.moves = !a.heldBy;
       const key = a.data.keys?.[a.keyIndex];
-      a.seams.apply(dt, a.root.visible, key?.curve === 'cut' ? Math.min(sinceCut, t - key.time) : sinceCut, a.actions);
+      a.seams.apply(dt, a.root.visible, key?.curve === 'cut' && jumpOf(a.data.keys!, a.keyIndex) > FAR_KEY && t - key.time < dt ? 0 : sinceCut, a.actions);
     }
   }
 
@@ -901,7 +902,16 @@ function sampleRoot(action: THREE.AnimationAction, bone: THREE.Object3D | null, 
  * 107.650 s: "1_6y" moved her body a frame before the cut at 107.656 s).
  */
 const CUT_SYNC = 0.1; // s
+const CUT_SYNC_FAR = 0.3; // s: the same for a jump of over FAR_JUMP metres (nobody means to show one in the middle of a shot)
+const FAR_JUMP = 0.5;
+const FAR_KEY = 1.8; // m: a key jump up to this in the middle of a shot is glided over (SeamSmoother)
 const CUT_CLIP_NEAR = 0.02; // s: a no-blend clip this close to a moved cut key belongs to the same jump
+const CUT_CLIP_SYNC = 0.12; // s: a no-blend body clip this close to a camera cut starts with the cut (Rynn hopped 1.3 m mounting Arokh)
+function jumpOf(keys: SceneKey[], i: number): number {
+  if (i === 0) return 0;
+  const a = keys[i - 1].position, b = keys[i].position;
+  return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+}
 function syncCutsToCamera(data: SceneData): void {
   const cams = data.actors.filter((a) => a.class === 'camera');
   const cuts = cams.flatMap((c) => (c.keys ?? []).filter((k) => k.curve === 'cut').map((k) => k.time));
@@ -910,7 +920,7 @@ function syncCutsToCamera(data: SceneData): void {
     if (a.class === 'camera' || !a.keys) continue;
     const moved: Array<[number, number]> = []; // [old time, new time]
     for (const c of cuts) {
-      const near = a.keys.map((_, i) => i).filter((i) => a.keys![i].curve === 'cut' && Math.abs(a.keys![i].time - c) <= CUT_SYNC
+      const near = a.keys.map((_, i) => i).filter((i) => a.keys![i].curve === 'cut' && Math.abs(a.keys![i].time - c) <= (jumpOf(a.keys!, i) > FAR_JUMP ? CUT_SYNC_FAR : CUT_SYNC)
         && cuts.every((o) => Math.abs(a.keys![i].time - c) <= Math.abs(a.keys![i].time - o)));
       if (!near.length) continue;
       const first = near[0], last = near[near.length - 1];
@@ -921,10 +931,11 @@ function syncCutsToCamera(data: SceneData): void {
       a.keys[last].time = c;
       if (near.length > 1) a.keys.splice(first, near.length - 1);
     }
-    if (!moved.length || !a.clips) continue;
+    if (!a.clips) continue;
     for (const clip of a.clips) {
-      if ((clip.blend ?? 0) > 0 || (clip.channel ?? 0) !== 0) continue;
-      const hit = moved.find(([old]) => Math.abs(clip.time - old) <= CUT_CLIP_NEAR);
+      if ((clip.blend ?? 0) > 0.01 || (clip.channel ?? 0) !== 0) continue;
+      const cut = cuts.find((c) => Math.abs(clip.time - c) <= CUT_CLIP_SYNC);
+      const hit = moved.find(([old]) => Math.abs(clip.time - old) <= CUT_CLIP_NEAR) ?? (cut !== undefined ? [clip.time, cut] : undefined);
       if (!hit || clip.time === hit[1]) continue;
       // Keep the clip order on its channel: never past the next clip's start or before the previous one's.
       const same = a.clips.filter((o) => (o.channel ?? 0) === 0 && o !== clip);

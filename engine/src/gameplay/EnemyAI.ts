@@ -8,7 +8,7 @@ import type {
   RaycastHit,
   WaterQueryResult,
 } from '../core/types';
-import type { AnimationSystem } from '../render/AnimationSystem';
+import { travelAt, type AnimationSystem } from '../render/AnimationSystem';
 import type { CapsuleResolution, CollisionWorld } from '../world/CollisionWorld';
 import type { SpawnedEntity, WorldManager } from '../world/WorldManager';
 import type { EnemyKind, EnemyPowers, PowerActor } from './EnemyPowers';
@@ -33,6 +33,9 @@ export interface EnemyActor {
   readonly friendlyFire: boolean;
   readonly hitRadius: number;
   readonly hitHeight: number;
+  readonly root: THREE.Object3D;
+  /** Its strike already touched her (a crawler's claws): no further test of reach. */
+  readonly byTouch: boolean;
 }
 
 export type EnemyAttackCallback = (attacker: EnemyActor) => void;
@@ -55,7 +58,18 @@ function readEvents(raw: unknown): Map<number, PathEvent> | null {
   return out.size > 0 ? out : null;
 }
 
+/** Rynn's own half width, and how big a crawler's claw is round its joint (m; the second is an estimate). */
+const RYNN_BODY = 0.35;
+const CLAW_SIZE = 0.25;
+const CRAWLER_CLASS = 0x28;
+
 interface EnemyInternal extends EnemyActor {
+  /** The clip whose way carries it now (attack, flinch). */
+  moveClip: string;
+  /** Crawlers: how far each attack clip gets (m), and the joints it wounds with. */
+  reaches: Record<string, number> | null;
+  claws: number[];
+  clawJoints: THREE.Object3D[] | null;
   velocity: THREE.Vector3;
   /** Its class's own rules (guns, spells, taunts...), or null in bundles without them. */
   kind: EnemyKind | null;
@@ -434,10 +448,10 @@ export class EnemyManager {
     }
     if (msg === MSG_MOVE_TO_WAYPOINT) this.takeMessagePath(id);
     // Original message 9 "Gib" (8 "I'm Dead"): the script kills it outright, as the falling push tree does the
-    // sitting Wartok it lands on. The burst into pieces is not drawn yet; it plays its death.
+    // sitting Wartok it lands on. A Gib leaves nothing whole (Gore.hit, below any "Gib Cutoff"); without blood it just dies.
     if (msg === MSG_GIB || msg === MSG_DESTROY) {
       const e = this.enemiesById.get(id);
-      if (e && e.state !== 'dead') this.applyDamage(id, e.hp / Math.max(0.01, e.armorMultiplier) + 1, 'script', 0, 0);
+      if (e && e.state !== 'dead') this.applyDamage(id, e.hp / Math.max(0.01, e.armorMultiplier) + (msg === MSG_GIB ? 10000 : 1), 'script', 0, 0);
     }
   }
 
@@ -735,6 +749,11 @@ export class EnemyManager {
         fleeBelowHp: typeof def.params.fleeBelowHp === 'number' ? def.params.fleeBelowHp : 0,
         drops: Array.isArray(def.params.drops) ? [...(def.params.drops as unknown[])] : [],
         attackDidStrike: false,
+        moveClip: 'attack_1',
+        reaches: null,
+        claws: Array.isArray(kind?.fields['Dmg Inflicting Chans']) ? (kind?.fields['Dmg Inflicting Chans'] as number[]) : [],
+        clawJoints: null,
+        byTouch: kind?.rfl === CRAWLER_CLASS && Array.isArray(kind.fields['Dmg Inflicting Chans']),
 
         hpBarGroup,
         hpBarFill: fillMesh,
@@ -787,6 +806,7 @@ export class EnemyManager {
     sourceId: string,
     knockDirX: number,
     knockDirZ: number,
+    blade = false,
   ): boolean {
     const enemy = this.enemiesById.get(enemyId);
     if (!enemy || enemy.state === 'dead') {
@@ -794,6 +814,7 @@ export class EnemyManager {
     }
 
     let fromBehind = false;
+    const unaware = enemy.state === 'idle';
     enemy.ignoringPlayer = false; // "Ignore Damage?" is 0 for every waypoint we ship: a hit ends the hold
     if (enemy.duckTimer > 0) {
       enemy.duckTimer = 0; // struck anyway (from behind, or by another): the duck ends
@@ -808,8 +829,11 @@ export class EnemyManager {
       dealt *= this.powers.curlUp(enemy.kind);
       fromBehind = behind;
     }
-    const scaled = Math.max(1, Math.round(dealt * enemy.armorMultiplier));
-    enemy.hp = Math.max(0, enemy.hp - scaled);
+    const mine = sourceId === 'player' ? this.damageFactor : 1;
+    const scaled = Math.max(1, Math.round(dealt * enemy.armorMultiplier * mine));
+    const healthLeft = enemy.hp - scaled;
+    enemy.hp = Math.max(0, healthLeft);
+    const torn = this.bleeds?.(enemy, healthLeft, knockDirX, knockDirZ, blade) === true;
     enemy.root.visible = true;
 
     const ratio = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
@@ -830,12 +854,16 @@ export class EnemyManager {
       this.powers?.end(enemy);
       if (enemy.kind && this.powers) {
         // 0x10118100: struck from behind it falls forwards, if its class has a clip for that; every clip at its own pace.
-        const fall = fromBehind && this.animationSystem.getClipDuration(enemy.id, 'slump_fwd') ? 'slump_fwd' : 'death';
+        // Taken unawares it has a clip of its own ("Idle Death"); else one of its class's "Death" list, at random.
+        const has = (clip: string): boolean => this.animationSystem.getClipDuration(enemy.id, clip) !== null;
+        const falls = ['death', 'slump_2', 'slump_3'].filter(has);
+        const fall = unaware && has('slump_still') ? 'slump_still' : fromBehind && has('slump_fwd') ? 'slump_fwd' : falls[Math.floor(Math.random() * falls.length)] ?? 'death';
         this.animationSystem.playAction(enemy.id, 'death', this.animationSystem.getClipDuration(enemy.id, fall) ?? 0.65, fall);
         this.powers.sound(enemy, 'Death Sounds');
       } else {
         this.animationSystem.playAction(enemy.id, 'death', 0.65);
       }
+      if (torn) enemy.root.visible = false; // nothing is left of it but the pieces
       this.eventBus.emit('enemy:killed', {
         entityId: enemy.id,
         enemyType: enemy.type,
@@ -865,7 +893,9 @@ export class EnemyManager {
     enemy.state = 'stagger';
     if (restart) enemy.stateTimer = 0;
     enemy.attackDidStrike = false;
-    const knockPower = enemy.type === 'enemy_wartok' ? 2.4 : 4.2;
+    enemy.moveClip = flinchClip;
+    // The flinch itself carries it (the crawler's "knockback" 0.8 m); only old exports, without that way, push it.
+    const knockPower = enemy.kind ? 0 : enemy.type === 'enemy_wartok' ? 2.4 : 4.2;
     enemy.velocity.x = kx * knockPower;
     enemy.velocity.z = kz * knockPower;
     if (restart) this.animationSystem.playAction(enemy.id, 'hit', enemy.staggerDuration, flinchClip);
@@ -1030,7 +1060,7 @@ export class EnemyManager {
           enemy.state = 'special';
           enemy.runningStrike = null;
           enemy.stateTimer = 0;
-        } else if ((!enemy.kind || enemy.kind.hasMelee) && !enemy.runningStrike && dist <= enemy.attackRange * 0.92 && Math.abs(playerPos.y - enemy.position.y) < 2.2 && enemy.attackCooldownTimer <= 0) {
+        } else if ((!enemy.kind || enemy.kind.hasMelee) && !enemy.runningStrike && dist <= enemy.attackRange * 0.92 && Math.abs(playerPos.y - enemy.position.y) < 2.2 && enemy.attackCooldownTimer <= 0 && this.reaches(enemy, dist) && this.hasLineOfSight(enemy, playerPos)) {
           enemy.state = 'attack';
           enemy.stateTimer = 0;
           enemy.attackDidStrike = false;
@@ -1038,7 +1068,8 @@ export class EnemyManager {
           enemy.velocity.z = 0;
           // The class lists several "Attack Animations" (Wartok attackLow, attackMed, attack2); it uses one of them
           // per swing (picked at random, estimate), each timed by its own clip. Old bundles: attack_1 only.
-          const pick = this.pickAttackClip(enemy);
+          const pick = this.pickAttackClip(enemy, dist);
+          enemy.moveClip = pick ?? 'attack_1';
           const anim = pick ?? (enemy.type === 'enemy_wartok' ? 'attack_1' : 'lunge');
           this.powers?.attackSound(enemy);
           // Timed by the original attack clip (Wartok "attackLow" 0.93 s): it plays at its own length, the strike
@@ -1068,7 +1099,7 @@ export class EnemyManager {
 
           // Inside its attack radius it has nothing to gain by pushing on: it stands, faces Rynn and waits for its
           // next swing (it ran on the spot against her, or into her, while the cooldown ran).
-          const inReach = dist <= enemy.attackRange * HOLD_FRACTION;
+          const inReach = dist <= (enemy.reaches ? Math.min(enemy.attackRange, Math.max(0.8, Math.min(...Object.values(enemy.reaches)))) : enemy.attackRange) * HOLD_FRACTION;
           if (inReach || this.isDeepWaterAhead(enemy.position, this._moveDir, enemy.capsuleRadius + 0.55)) {
             this.accelerateTo(enemy, 0, 0, dt);
           } else {
@@ -1080,13 +1111,22 @@ export class EnemyManager {
           this.turnToward(enemy, targetYaw, 9.0, dt);
         }
       } else if (enemy.state === 'attack') {
-        enemy.velocity.x *= 0.78;
-        enemy.velocity.z *= 0.78;
+        if (!this.followClip(enemy, enemy.attackDuration, dt, dist)) {
+          enemy.velocity.x *= 0.78;
+          enemy.velocity.z *= 0.78;
+        }
         if (enemy.stateTimer < enemy.attackWindup * 0.65 && playerAlive) {
           const targetYaw = Math.atan2(-this._toPlayer.x, -this._toPlayer.z);
           this.turnToward(enemy, targetYaw, 8.0, dt);
         }
-        if (!enemy.attackDidStrike && enemy.stateTimer >= enemy.attackWindup) {
+        if (enemy.byTouch) {
+          // A crawler hurts with its own claws and fangs ("Dmg Inflicting Chans"): only where they really touch her.
+          const share = enemy.stateTimer / Math.max(0.1, enemy.attackDuration);
+          if (!enemy.attackDidStrike && share > 0.12 && share < 0.92 && this.touches(enemy, playerPos)) {
+            enemy.attackDidStrike = true;
+            onAttack(enemy);
+          }
+        } else if (!enemy.attackDidStrike && enemy.stateTimer >= enemy.attackWindup) {
           enemy.attackDidStrike = true;
           onAttack(enemy);
           this.powers?.blow(enemy, enemy.attackDuration, playerPos);
@@ -1115,9 +1155,11 @@ export class EnemyManager {
           continue; // it passes through walls on its way
         }
       } else if (enemy.state === 'stagger') {
-        const damp = Math.max(0, 1 - dt * 9.0);
-        enemy.velocity.x *= damp;
-        enemy.velocity.z *= damp;
+        if (!this.followClip(enemy, enemy.staggerDuration, dt, Infinity)) {
+          const damp = Math.max(0, 1 - dt * 9.0);
+          enemy.velocity.x *= damp;
+          enemy.velocity.z *= damp;
+        }
         if (enemy.stateTimer >= enemy.staggerDuration) {
           enemy.state = !playerAlive ? 'idle' : this.wantsToFlee(enemy) ? 'flee' : 'chase';
           enemy.stateTimer = 0;
@@ -1287,12 +1329,80 @@ export class EnemyManager {
     enemy.facingYaw += step;
   }
 
+  /** What it does to those it kills or wounds (Engine: blood). True: its body is torn to pieces. */
+  /** The class's own fields, null in bundles without them. */
+  classOf(id: string): Record<string, unknown> | null {
+    return this.enemies.find((e) => e.id === id)?.kind?.fields ?? null;
+  }
+
+  bleeds: ((enemy: EnemyActor, healthLeft: number, dirX: number, dirZ: number, blade: boolean) => boolean) | null = null;
+  /** Difficulty: what Rynn's blows are worth (1 = the original). */
+  damageFactor = 1;
+
+  /** Carries it the way its clip goes, stretched over `seconds`; false when the clip has no way of its own. */
+  private followClip(enemy: EnemyInternal, seconds: number, dt: number, dist: number): boolean {
+    const way = this.animationSystem.clipTravel(enemy.id, enemy.moveClip);
+    if (!way || dt <= 0) return false;
+    const pace = way[way.length - 1][0] / Math.max(0.1, seconds);
+    const now = travelAt(way, enemy.stateTimer * pace);
+    const before = travelAt(way, Math.max(0, enemy.stateTimer - dt) * pace);
+    const x = (now[0] - before[0]) / dt;
+    let z = (now[1] - before[1]) / dt;
+    if (z < 0 && dist < enemy.capsuleRadius + 0.4) z = 0; // it lands on her, not behind her
+    const cos = Math.cos(enemy.facingYaw), sin = Math.sin(enemy.facingYaw);
+    enemy.velocity.x = x * cos + z * sin;
+    enemy.velocity.z = -x * sin + z * cos;
+    return true;
+  }
+
+  /** Whether one of its attacks gets as far as her. Crawlers know each clip's reach; the others go by "Attack Radius". */
+  private reaches(enemy: EnemyInternal, dist: number): boolean {
+    if (!enemy.byTouch) return true;
+    if (!enemy.reaches) {
+      const known = this.reachOf.get(enemy.kind?.cls ?? '');
+      if (known) enemy.reaches = known;
+      else {
+        enemy.reaches = {};
+        for (const clip of ['attack_1', 'attack_2', 'attack_3']) {
+          if (this.animationSystem.getClipDuration(enemy.id, clip)) enemy.reaches[clip] = this.animationSystem.clipReach(enemy.id, clip, enemy.claws) + RYNN_BODY;
+        }
+        this.reachOf.set(enemy.kind?.cls ?? '', enemy.reaches);
+      }
+    }
+    return Object.values(enemy.reaches).some((r) => dist <= r);
+  }
+
+  private readonly reachOf = new Map<string, Record<string, number>>();
+  private readonly _claw = new THREE.Vector3();
+
+  /** One of its claws or fangs is at Rynn's body. */
+  private touches(enemy: EnemyInternal, playerPos: THREE.Vector3): boolean {
+    if (!enemy.clawJoints) {
+      const found: THREE.Object3D[] = [];
+      enemy.root.traverse((o) => {
+        const m = /^j_(\d+)_/.exec(o.name);
+        if (m && enemy.claws.includes(Number(m[1]))) found.push(o);
+      });
+      enemy.clawJoints = found;
+    }
+    for (const j of enemy.clawJoints) {
+      j.getWorldPosition(this._claw);
+      const y = Math.max(playerPos.y + 0.2, Math.min(playerPos.y + 1.45, this._claw.y));
+      if (Math.hypot(this._claw.x - playerPos.x, this._claw.y - y, this._claw.z - playerPos.z) < RYNN_BODY + CLAW_SIZE) return true;
+    }
+    return false;
+  }
+
   /** One of its exported attack clips (attack_1..attack_3), at random; null when it has fewer than two. */
-  private pickAttackClip(enemy: EnemyInternal): 'attack_1' | 'attack_2' | 'attack_3' | null {
+  private pickAttackClip(enemy: EnemyInternal, dist: number): 'attack_1' | 'attack_2' | 'attack_3' | null {
     const keys = (['attack_1', 'attack_2', 'attack_3'] as const).filter((k) => {
       const d = this.animationSystem.getClipDuration(enemy.id, k);
       return typeof d === 'number' && d > 0.1;
     });
+    if (enemy.reaches) {
+      const near = keys.filter((k) => dist <= (enemy.reaches as Record<string, number>)[k]);
+      return near[Math.floor(Math.random() * near.length)] ?? null;
+    }
     if (keys.length < 2) return null;
     if (enemy.kind && this.powers) return keys[this.powers.pickAttack(enemy.kind, keys.length, enemy.hp / Math.max(1, enemy.maxHp), this.rynnHealth())];
     return keys[Math.floor(Math.random() * keys.length)];
@@ -1319,6 +1429,7 @@ export class EnemyManager {
   private strikeWith(enemy: EnemyInternal, clip: string, length: number): void {
     const seconds = enemy.kind && this.powers ? this.powers.attackSeconds(enemy.kind, length) : length;
     enemy.state = 'attack';
+    enemy.moveClip = clip;
     enemy.stateTimer = 0;
     enemy.attackDidStrike = false;
     enemy.attackWindup = seconds * (enemy.attackWindup / Math.max(0.1, enemy.attackDuration));

@@ -107,7 +107,7 @@
   right: calc(env(safe-area-inset-right) + 18px);
   bottom: calc(env(safe-area-inset-bottom) + 16px);
   width: 236px;
-  height: 214px;
+  height: 234px;
   pointer-events: none;
 }
 
@@ -144,11 +144,31 @@
   bottom: 0;
 }
 
+.touch-btn.crouch {
+  right: 174px;
+  bottom: 70px;
+}
+
+.touch-btn.special {
+  right: 0;
+  bottom: 170px;
+}
+
 .touch-btn.interact {
-  right: 162px;
-  bottom: 84px;
+  right: 82px;
+  bottom: 146px;
   border-color: #f59e0b;
   background: rgba(180, 100, 10, 0.75);
+}
+
+.touch-items {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 92px);
+  right: calc(env(safe-area-inset-right) + 270px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
 }
 
 .touch-menu {
@@ -156,6 +176,9 @@
   top: calc(env(safe-area-inset-top) + 8px);
   right: calc(env(safe-area-inset-right) + 12px);
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: calc(100% - 300px);
   gap: 6px;
 }
 

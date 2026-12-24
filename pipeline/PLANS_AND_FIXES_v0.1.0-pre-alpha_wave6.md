@@ -896,4 +896,12 @@ Whole way, findings and dead ends: `debug/2026-12-23_original_scripts/PROCESS.tx
 - **Not tested in play yet:** magic blade (G), invulnerability potion, breath powers in the saddle, a turret against Arokh, arrows and blade on
   Navaros by hand, saving in the boss fight, map window, rain and fog by eye, enemy poses by eye, ladder in the Grotto, enemies led into traps.
 - **Not built:** "Chance Of Causing Heavy Hit (%)" with her ...H reactions, sparkle 0x86, flame 0x14, small visuals 0x51, 0x43, 0x3C, 0x63, way point 1184,
-  prompt of the outhouse door, phone buttons for items, breath powers, crouch and special attacks.
+  prompt of the outhouse door.
+
+## Wave 6, the owner's bug list (24 Dec 2026)
+
+Whole way: `debug/2026-12-24_owner_bug_list/PROCESS.txt`. Wanted differences: `pipeline/CREATIVE_ADDITIONS.md`. Checks: `scenecheck/owner_bugs.js`.
+
+- **Done:** every point of the list; fog, light and gamma from the game files (export v18); phone buttons.
+- **Open:** light per surface instead of per place (bake each layer's light into its vertices); which side the light comes from; Goblin "Start/End Jump";
+  heavy hits ("Chance Of Causing Heavy Hit (%)", 5 weapon classes); the small visuals above.

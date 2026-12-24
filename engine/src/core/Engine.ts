@@ -1,3 +1,6 @@
+import { PlaceLight } from '../world/PlaceLight';
+import { changeSettings, DIFFICULTIES, getSettings, onSettings } from './GameSettings';
+import { Gore } from '../gameplay/Gore';
 import * as THREE from 'three';
 import { LayeredAssetProvider } from '../assets/LayeredAssetProvider';
 import { SAVE_VERSION, SaveSystem, type SaveGame, type SaveSlotId } from '../gameplay/SaveSystem';
@@ -147,6 +150,10 @@ export interface EngineOptions {
   touch?: boolean;
   assetBase?: string;
 }
+
+/** Full sound volume keeps the mix there was; full music is louder: the default 60 of 100 is the level there was (0.55). */
+const ATMOSPHERE_FULL = 0.7;
+const MUSIC_FULL = 0.55 / 0.6;
 
 export class Engine {
   private readonly eventBus = new EventBus();
@@ -401,6 +408,17 @@ export class Engine {
       },
       hurtRider: (amount) => this.flightMode.damage(amount),
     });
+    this.interactableSystem.setBurst((cls, at, turn) => {
+      if (!this.effects.has(cls)) return false;
+      this.effects.spawn(cls, at, new THREE.Vector3(), turn);
+      return true;
+    });
+    this.interactableSystem.setReach((height) => this.onFootMode.reachFor(height));
+    this.gore = new Gore(this.effects);
+    this.enemyManager.bleeds = (enemy, healthLeft, dirX, dirZ, blade) => {
+      const cls = this.enemyManager.classOf(enemy.id);
+      return cls !== null && this.gore.hit(enemy, cls, healthLeft, dirX, dirZ, blade);
+    };
     this.effects.setDensity(this.qualityManager.getPreset() === 'potato' ? 0.35 : 1);
     this.enemyPowers = new EnemyPowers(this.effects, this.collisionWorld, this.animationSystem, {
       playAt: (file, position) => {
@@ -454,10 +472,10 @@ export class Engine {
         shoot: (from, dir, speed, life, damage) => this.fireballs.launch(from, dir, speed, life, damage, 'player'),
         aimHelp: (origin, sight, from, speed) => this.aimHelp(origin, sight, from, speed),
         dismounted: () => this.controlModes.setMode('on_foot'),
+        // The bond: when Arokh dies, Rynn dies too (owner's rule after the game's lore, 24 Dec 2026).
         crashed: () => {
           this.controlModes.setMode('on_foot');
-          this.flightMode.heal();
-          this.hud.showToast('Arokh was shot down. He needs a moment.', 3);
+          this.combatSystem.dieWithArokh();
         },
         waterSurfaceAt: (x, z, belowY) => this.worldManager.waterSurfaceAt(x, z, belowY),
         breath: (cls, from, dir) => this.effects.shoot(cls, from.clone(), dir.clone(), true),
@@ -611,6 +629,7 @@ export class Engine {
       else this.music.stop(1);
       return before;
     };
+    this.menu.onQuality = (preset) => this.setQuality(preset);
     this.menu.onSkin = (target, skin) => this.setSkin(target, skin);
     this.onFootMode.setSkin(this.skins.rynn);
     this.flightMode.setSkin(this.skins.arokh);
@@ -623,6 +642,30 @@ export class Engine {
     });
     this.hud.setContinueHandler(() => this.continueFromCheckpoint());
 
+    this.combatSystem.bleeds = (healthLeft, dirX, dirZ) => {
+      const fields = this.effectClasses.rynn?.fields;
+      if (!fields) return false;
+      const rynn = { id: 'player', position: this._playerPos, hitRadius: 0.35, hitHeight: 1.65, root: this.onFootMode.getBody() };
+      return this.gore.hit(rynn, fields, healthLeft, dirX, dirZ, false);
+    };
+    const wallHit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
+    const wallDir = new THREE.Vector3();
+    this.combatSystem.wallBetween = (from, to) => {
+      const far = wallDir.copy(to).sub(from).length();
+      if (far < 0.02) return false;
+      this.collisionWorld.raycast(from, wallDir.divideScalar(far), far, wallHit);
+      return wallHit.hit;
+    };
+    this.onFootMode.onWaterfall = () => this.combatSystem.dieInWaterfall();
+    this.eventUnsubs.push(onSettings((s) => {
+      this.audioManager.setVolume(s.sound / 100);
+      this.atmosphere.setVolume(ATMOSPHERE_FULL * (s.sound / 100));
+      this.rendererManager.setGamma(s.gamma / 100);
+      this.music.setVolume(MUSIC_FULL * (s.music / 100));
+      this.gore.violence = s.violence;
+      this.combatSystem.hurtFactor = DIFFICULTIES[s.difficulty].hurt;
+      this.enemyManager.damageFactor = DIFFICULTIES[s.difficulty].blows;
+    }));
     this.wireEvents();
 
     this.loop = new FixedLoop({
@@ -745,6 +788,11 @@ export class Engine {
     this.combatSystem.drownSound = files(rynn['Drown Sound'])[0] ?? null;
     this.levelLogic.setClasses(classes as Record<string, { fields?: Record<string, unknown> }>);
     this.powers.setClasses(classes as Record<string, { rfl?: number; fields?: Record<string, unknown> }>);
+    // No red flash when she is hurt (owner, 24 Dec 2026): neither ours nor the original's faint one.
+    const hurt = classes.got_hit_rynn?.fields as Record<string, unknown> | undefined;
+    if (Array.isArray(hurt?.['Spawn Object'])) {
+      hurt['Spawn Object'] = (hurt['Spawn Object'] as Array<{ class?: string }>).filter((o) => o?.class !== 'rynn_got_hit_flash');
+    }
     this.effects.setClasses(classes as Record<string, { rfl?: number; fields?: Record<string, unknown> }>);
     this.effectClasses = classes as Record<string, { rfl?: number; fields?: Record<string, unknown> }>;
     this.enemyPowers.setClasses(this.effectClasses);
@@ -796,6 +844,11 @@ export class Engine {
     }
     this.combatSystem.reset();
     this.onFootMode.placeAtSpawn(this.checkpoint);
+    if (this.flightMode.isFallen()) {
+      // He died with her: he is well again too, and comes to where she goes on.
+      this.flightMode.heal();
+      this.flightMode.call(new THREE.Vector3(...this.checkpoint.position), this.checkpoint.rotationY);
+    }
     this.deathOverlayTimer = -1;
     this.hud.setDead(false);
     this.input.consumeStepEdges();
@@ -825,6 +878,11 @@ export class Engine {
       this.restarting = false;
     }
   }
+
+  private readonly placeLight = new PlaceLight((v) => this.rendererManager.setPlaceLight(v.ambient, v.light, v.ceiling, v.dir));
+
+  /** False while a level loads, until Rynn stands where she starts. */
+  private levelPlaced = false;
 
   /** Set by New Game: the next level load plays its opening even if an earlier game finished that level. */
   private freshStart = false;
@@ -1025,6 +1083,7 @@ export class Engine {
   }
 
   private wheelSum = 0;
+  private readonly gore: Gore;
 
   /** The level itself asks for the menu; with the credits the game is over: no way back into it. */
   private async launchMenu(ending: boolean): Promise<void> {
@@ -1116,6 +1175,7 @@ export class Engine {
         powers: this.powers.getState(),
       },
       quests: this.questTracker.getState(),
+      song: this.music.currentSongId,
     };
     return game;
   }
@@ -1210,7 +1270,16 @@ export class Engine {
     if (this.touch || this.disposed) {
       return;
     }
-    this.touch = new TouchControls(document.body, this.input);
+    this.touch = new TouchControls(document.body, this.input, {
+      nextQuality: () => {
+        const order: QualityPreset[] = ['potato', 'low', 'medium', 'high'];
+        const next = order[(order.indexOf(this.qualityManager.getPreset()) + 1) % order.length];
+        this.setQuality(next);
+        this.hud.showToast(`Quality: ${next}`, 1.2);
+      },
+      bow: () => this.inventory.toggleBow(),
+      special: () => this.onFootMode.wishSpecial(),
+    });
     this.hud.toggleObjectives(); // start collapsed on small screens
   }
 
@@ -1279,10 +1348,8 @@ export class Engine {
           void this.wearArmor(entityId);
         }
       }),
-      this.eventBus.on('player:damaged', ({ blocked }) => {
-        this.hud.flashDamage(blocked);
-      }),
-      this.eventBus.on('weapon:broken', ({ label }) => {
+      this.eventBus.on('weapon:broken', ({ label, weaponId }) => {
+        this.onFootMode.breakWeapon(weaponId);
         this.hud.showToast(`${label} broke`);
       }),
       this.eventBus.on('trigger:entered', ({ triggerId, side }) => {
@@ -1342,7 +1409,9 @@ export class Engine {
   /** Rynn leaves the level through this exit (its script sent it On). */
   private leaveThrough(def: EntityDef): void {
     const { targetLevel } = def.params;
-    if (this.leaving) return;
+    // A level that is only its opening (the book) leaves when that scene ends, see loadActiveLevel. Its script says so too: both
+    // together loaded the village twice, and the second time without what Rynn had done there.
+    if (this.leaving || def.params.afterIntro === true) return;
     if (!this.levelIds.includes(String(targetLevel))) {
       this.hud.showToast(`${formatItemName(String(targetLevel))} is not part of this build`, 3);
       return;
@@ -1360,6 +1429,7 @@ export class Engine {
       try {
         // A scene that is playing ends first (the exit may be the last thing it starts).
         while (this.sceneDepth > 0 && !this.disposed) await new Promise<void>((r) => setTimeout(r, 50));
+        if (this.disposed || this.activeLevelId !== from) return;
         if (exitScene) await this.playScene(exitScene);
         if (this.disposed || this.activeLevelId !== from) return;
         // A short visit (Ruined Village's book): the level is kept as she leaves it, after the exit's scene (which
@@ -1434,8 +1504,10 @@ export class Engine {
     this.loadingScreen.show(levelId);
     this.loadingScreen.setProgress(15, 'Loading world chunks...');
     this.activeLevelId = levelId;
+    this.levelPlaced = false;
     this.music.unloadLevel();
-    void this.atmosphere.loadLevel(levelId).then(() => {
+    void this.atmosphere.loadLevel(levelId, save?.song ?? null).then(() => {
+      this.placeLight.setLayers(this.atmosphere.layers);
       const w = this.atmosphere.water;
       if (w) this.rendererManager.setUnderwaterFilter(w.filterColor, w.filterAlpha);
     });
@@ -1447,6 +1519,7 @@ export class Engine {
     this.interactableSystem.clear();
     this.levelLogic.clear();
     this.effects.clear();
+    this.gore.clear();
     this.quickening.stop();
     this.sky.clear();
     this.ambient.clear();
@@ -1507,6 +1580,8 @@ export class Engine {
       this.enemyPowers.load((logic?.nodes ?? []) as EffectNode[]);
       this.enemyDragons.setScripted(this.levelLogic.hasScripts());
       this.enemyManager.spawnFromEntities(world.spawnedEntities, this.activeBalance.enemies);
+      for (const enemy of this.enemyManager.getEnemies()) this.gore.prepare(this.enemyManager.classOf(enemy.id) ?? {});
+      this.gore.prepare(this.effectClasses.rynn?.fields ?? {});
       this.questTracker.initFromLevel(world.level, this.assetProvider.getSourceInfo().mode !== 'REAL EXPORT');
       this.hud.setObjectives(this.questTracker.getObjectives());
       this.hud.setInventory(this.inventory.getSnapshot());
@@ -1571,6 +1646,11 @@ export class Engine {
         this.controlModes.setMode('flight'); // back in the saddle where the game was saved
       }
 
+      // Only now is it known where she is: until here the music zones would be tested with her place in the level before.
+      if (this.controlModes.getActiveModeId() === 'flight') this.flightMode.getPosition(this._playerPos);
+      else this.onFootMode.getFeetPosition(this._playerPos);
+      this.levelPlaced = true;
+
       const source = this.assetProvider.getSourceInfo();
       this.hud.setSourceInfo(source, world.level.displayName);
       this.eventBus.emit('world:loaded', {
@@ -1620,7 +1700,9 @@ export class Engine {
         if (exit && this.levelIds.includes(target)) {
           this.saves.markFinished(levelId);
           this.arrivingFrom = levelId;
-          setTimeout(() => void this.switchLevel(target, true), 0);
+          setTimeout(() => {
+            if (this.activeLevelId === levelId) void this.switchLevel(target, true);
+          }, 0);
           return;
         }
         if (rynn && initialMode === 'on_foot') {
@@ -2022,6 +2104,7 @@ export class Engine {
         this.mapPicture.style.visibility = this.mapPictureLeft > 0 && this.mapPictureLeft % 1 > 0.5 ? 'visible' : 'hidden';
       }
       this.animationSystem.update(frameDt);
+      this.gore.apply();
       if (this.deathOverlayTimer > 0) {
         this.deathOverlayTimer -= frameDt;
         if (this.deathOverlayTimer <= 0) {
@@ -2044,10 +2127,11 @@ export class Engine {
     cam.getWorldDirection(this._listenerFwd);
     // Zones test Rynn's body centre (feet + half her 1.65 m capsule), the listener is the camera.
     this._zonePos.copy(this._playerPos).y += 0.825;
+    this.placeLight.update(frameDt, this.cutscenePlayer.isPlaying() || !this.levelPlaced ? cam.position : this._playerPos);
     // Sound never stops the frame: a bad position (NaN) or a browser audio error only skips this update.
     if (Number.isFinite(cam.position.x + cam.position.y + cam.position.z + this._zonePos.x + this._zonePos.y + this._zonePos.z)) {
       try {
-        this.atmosphere.update(frameDt, cam.position, this._listenerFwd, cam.up, this._zonePos);
+        if (this.levelPlaced) this.atmosphere.update(frameDt, cam.position, this._listenerFwd, cam.up, this._zonePos);
         this.music.update(frameDt);
       } catch (err) {
         if (!this.atmosphereWarned) {
@@ -2096,6 +2180,12 @@ export class Engine {
       swimming: this._modeDebug.locomotionState.startsWith('swim'),
       cutscene: this.cutscenePlayer.isPlaying(),
       dead: this.combatSystem.isDead(),
+      breaths: this.flightMode.breathCount() > 1,
+      hasBow: this.inventory.hasBow(),
+      bowHeld: this.inventory.isBow(this.inventory.getEquippedWeapon().id),
+      arrows: this.inventory.getSelected(true) !== null,
+      crystals: this.inventory.getSelected(false) !== null,
+      bladePower: this.powers.hasBladePower(),
     });
 
     const showPrompt =
@@ -2188,18 +2278,23 @@ export class Engine {
         e.preventDefault();
         this.keyLegend.toggle();
         break;
-      case 'Digit0':
-        this.setQuality('potato');
-        break;
       case 'Digit1':
-        this.setQuality('low');
-        break;
       case 'Digit2':
-        this.setQuality('medium');
-        break;
       case 'Digit3':
-        this.setQuality('high');
+      case 'Digit4':
+        if (this.controlModes.isEnabled() && this.controlModes.getActiveModeId() === 'on_foot' && !this.combatSystem.isDead() && !this.menu.isOpen()) {
+          if (code === 'Digit4') this.inventory.cycleFrom(3);
+          else this.inventory.equipPlace(Number(code.slice(5)) - 1);
+        }
         break;
+      case 'Minus':
+      case 'Equal': {
+        const by = code === 'Equal' ? 10 : -10;
+        const level = (v: number): number => Math.max(0, Math.min(100, v + by));
+        changeSettings({ sound: level(getSettings().sound), music: level(getSettings().music) });
+        this.hud.showToast(`Volume: sound ${getSettings().sound}, music ${getSettings().music}`, 1.2);
+        break;
+      }
       case 'KeyM':
         if (this.cutscenePlayer.isPlaying() || this.menu.isOpen()) break;
         this.refreshMap();

@@ -483,7 +483,8 @@ def atmosphere(ex):
         x, z, y = layer.x, layer.z, layer.verts
         doc["layers"].append({"id": layer.id, "name": layer.name, "kind": ("floor", "ceiling", "between")[layer.kind],
                               "bounds": [[ex.m(x), ex.m(min(y)), ex.m(z)], [ex.m(x + layer.width), ex.m(max(y)), ex.m(z + layer.height)]],
-                              "light": "#%02x%02x%02x" % tuple(layer.light[:3]), "ambient": "#%02x%02x%02x" % tuple(layer.ambient[:3])})
+                              "light": "#%02x%02x%02x" % tuple(layer.light[:3]), "ambient": "#%02x%02x%02x" % tuple(layer.ambient[:3]),
+                              "lightDir": round(layer.light_dir, 1), "lightAsc": round(layer.light_asc, 1)})
     return doc
 
 

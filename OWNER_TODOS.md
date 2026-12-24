@@ -33,7 +33,7 @@ Sizes, shapes and rules: [FORMAT.txt](art_kit/FORMAT.txt). All templates in one 
 | Question | What you may need | Status |
 |---|---|---|
 | Other creative ideas for the screen (you wanted to discuss them later) | [Today's touch layout](art_kit/originals/touch_layout_now.jpg) | Later, with you |
-| How does the inventory open on a phone? A top row button is in the templates, but nothing is connected. | [draw_here/touch_top_row](art_kit/draw_here/touch_top_row/) | Open |
+| New phone buttons need pictures: crouch, special, shoot, fire_2; top row and items: map, breath, bow, blade, arrows, use_item, next_item, blade_power | [draw_here/touch](art_kit/draw_here/touch/), [draw_here/touch_top_row](art_kit/draw_here/touch_top_row/) | Waiting for your drawings |
 
 ## 4. Story and scripts
 
@@ -50,11 +50,17 @@ Sizes, shapes and rules: [FORMAT.txt](art_kit/FORMAT.txt). All templates in one 
 - 23 Dec 2026: WASD to move, E to interact, I for the inventory. All keys can be changed under Options.
 - 23 Dec 2026: health sphere at the top left. New pictures keep the item's shape and may be high resolution.
 - 23 Dec 2026: images, textures, game files and releases stay on your PC. Code and notes go to GitHub automatically.
+- 24 Dec 2026: phones get buttons for potions, crystals, bow, crouch, special attacks and Arokh's other breaths. Built.
+- 24 Dec 2026: the default keys M, N, B, X, F, G and V stay.
+- 24 Dec 2026: ladders are climbed slowly and Arokh glides only while diving, as in the original. You will probably change this later.
+- 24 Dec 2026: keys 1 to 3 draw the first three weapons, 4 goes through the others.
+- 24 Dec 2026: when Arokh is shot down, Rynn dies too. No red flash when she is hit. Three difficulties.
+- All differences from the original are listed in [CREATIVE_ADDITIONS.md](pipeline/CREATIVE_ADDITIONS.md).
 
 ## Open since 24 Dec 2026
 
 | Question | What you may need | Status |
 |---|---|---|
-| Phones have no buttons yet for potions, crystals, bow, crouch, special attacks and Arokh's other breaths. Which of them get a button, and where? | [draw_here/touch](art_kit/draw_here/touch/) | Open |
-| New default keys I had to pick, all changeable under Options: M map, N sound, B, X, F and G for items and powers, V changes weapon or, in the saddle, Arokh's breath. Keep them? | Options, Keys | Open |
-| The original climbs ladders more slowly, and Arokh glides only while diving. Both follow the original now. Keep them? | | Open |
+| Difficulty: Easy counts her wounds 60% and her blows 130%, Hard 150% and 80%. The numbers are mine. Do they suit you? | Options, Difficulty | Open |
+| A river that carries her over a drop of 4 m or more kills her. Is that the right height? | | Open |
+| Block with empty hands uses her crouched block. Do you want another pose? | Right mouse button, unarmed | Open |

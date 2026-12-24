@@ -66,7 +66,10 @@ interface Mover {
   baseQuat: THREE.Quaternion;
   slideDir: THREE.Vector3;
   rotAxis: THREE.Vector3;
-  progress: number; // 0..1 along the move
+  progress: number; // in whole moves from its placed spot: 0..1 for a loop, any number (also below 0) for the others
+  /** The end of the move it is making, and the moves still to come (On +1, Off -1); not used by loops. */
+  target: number;
+  queued: number;
   dir: 0 | 1 | -1; // running forward, back, or stopped
   pause: number;
   running: boolean; // a looping mover keeps going
@@ -315,7 +318,7 @@ export interface LogicState {
   disabled: number[];
   done: number[];
   counters: Record<string, number>;
-  movers: Record<string, [number, number, number]>; // progress, dir, running
+  movers: Record<string, [number, number, number, number?]>; // progress, dir, running, queued moves
   shown: string[];
   hidden: string[];
   platesDown: number[];
@@ -749,9 +752,9 @@ export class LevelLogicSystem {
   }
 
   getState(): LogicState {
-    const movers: Record<string, [number, number, number]> = {};
+    const movers: LogicState['movers'] = {};
     for (const [id, m] of this.movers) {
-      movers[id] = [m.progress, m.dir, m.running ? 1 : 0];
+      movers[id] = m.queued ? [m.progress, m.dir, m.running ? 1 : 0, m.queued] : [m.progress, m.dir, m.running ? 1 : 0];
     }
     const counters: Record<string, number> = {};
     for (const [id, v] of this.counters) {
@@ -794,12 +797,14 @@ export class LevelLogicSystem {
       if (t) t.done = true;
     }
     for (const [id, v] of Object.entries(state.counters ?? {})) this.counters.set(Number(id), v);
-    for (const [id, [progress, dir, running]] of Object.entries(state.movers ?? {})) {
+    for (const [id, [progress, dir, running, queued]] of Object.entries(state.movers ?? {})) {
       const m = this.movers.get(Number(id));
       if (!m) continue;
       m.progress = progress;
       m.dir = (dir === 1 || dir === -1 ? dir : 0) as 0 | 1 | -1;
       m.running = running === 1;
+      m.queued = Number.isFinite(queued) ? Math.trunc(queued as number) : 0;
+      m.target = m.dir > 0 ? Math.floor(progress) + 1 : m.dir < 0 ? Math.ceil(progress) - 1 : progress;
       this.poseMover(m);
       this.refreshCollision(m);
     }
@@ -1198,7 +1203,7 @@ export class LevelLogicSystem {
       baseQuat,
       slideDir: (AXES[def.slide?.axis ?? 'y'] ?? AXES.y).clone().applyQuaternion(baseQuat),
       rotAxis: (AXES[def.rotate?.axis ?? 'y'] ?? AXES.y).clone(),
-      progress: 0, dir: 0, pause: 0, running: false,
+      progress: 0, target: 0, queued: 0, dir: 0, pause: 0, running: false,
       collidable: ent.def.params.collidable === true,
       hurtCooldown: 0,
     };
@@ -1216,7 +1221,17 @@ export class LevelLogicSystem {
       }
       return;
     }
-    m.dir = msg === MSG_OFF ? -1 : 1;
+    // Confirmed in dragon.rfl 0x10038ef0 / 0x10039b60: On asks for one whole move forward, Off for one back, from wherever it
+    // stands; there is no end stop, an opposite one still waiting is taken off, and the move it is making is finished first.
+    m.queued += msg === MSG_OFF ? -1 : 1;
+    this.nextMove(m);
+  }
+
+  private nextMove(m: Mover): void {
+    if (m.dir !== 0 || m.queued === 0) return;
+    m.dir = m.queued > 0 ? 1 : -1;
+    m.queued -= m.dir;
+    m.target = Math.round(m.progress) + m.dir;
   }
 
   private duration(m: Mover): number {
@@ -1238,9 +1253,9 @@ export class LevelLogicSystem {
     const riding = player && grounded && m.collidable && this.standsOn(m, player);
     if (riding) this._prev.copy(m.ent.root.position);
     m.progress += (m.dir * dt) / this.duration(m);
-    if (m.progress >= 1 || m.progress <= 0) {
+    if (m.def.loop ? m.progress >= 1 || m.progress <= 0 : (m.progress - m.target) * m.dir >= 0) {
       const end = m.progress >= 1;
-      m.progress = end ? 1 : 0;
+      m.progress = m.def.loop ? (end ? 1 : 0) : m.target;
       // At the end of a move, either way, a mechanism sends On to its links ("Generate Events" 1 sends it earlier, as it
       // starts to slow down, and 2 both; confirmed in dragon.rfl 0x10039b60. No placed mechanism with links uses 1 or 2).
       arrived = this.num(m.node, 'Generate Events', 0) !== 1;
@@ -1249,6 +1264,7 @@ export class LevelLogicSystem {
         m.pause = end ? m.def.pauseForward : m.def.pauseBackward;
       } else {
         m.dir = 0;
+        if (!m.def.loop) this.nextMove(m);
       }
     }
     this.poseMover(m);
@@ -1258,7 +1274,11 @@ export class LevelLogicSystem {
   }
 
   private poseMover(m: Mover): void {
-    const smooth = (t: number, d?: MotionDef) => (d && (d.accelerate > 0 || d.decelerate > 0) ? t * t * (3 - 2 * t) : t);
+    const smooth = (all: number, d?: MotionDef) => {
+      if (!d || !(d.accelerate > 0 || d.decelerate > 0)) return all;
+      const whole = Math.floor(all), t = all - whole;
+      return whole + t * t * (3 - 2 * t);
+    };
     const root = m.ent.root;
     root.position.copy(m.basePos);
     root.quaternion.copy(m.baseQuat);
@@ -1677,7 +1697,8 @@ export class LevelLogicSystem {
       const distance = slide.distance ?? 0;
       const towards = this._v.set(feet.x, feet.y + BODY_HEIGHT / 2, feet.z).sub(m.ent.root.position).dot(m.slideDir);
       if (towards * distance * m.dir < 0) return 0;
-      const eased = slide.accelerate > 0 || slide.decelerate > 0 ? 6 * m.progress * (1 - m.progress) : 1;
+      const part = m.def.loop ? m.progress : m.progress - Math.floor(m.progress);
+      const eased = slide.accelerate > 0 || slide.decelerate > 0 ? 6 * part * (1 - part) : 1;
       const speed = (Math.abs(distance) / M_PER_LU / Math.max(0.05, slide.seconds)) * eased;
       const full = this.num(m.node, 'Velocity for Max Damage (lu/s)', 3);
       amount = Math.floor(amount * (full > 0 ? Math.min(1, speed / full) : 1) + 0.5);

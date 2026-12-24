@@ -193,6 +193,20 @@ interface Solid {
   angle: number;
 }
 
+/** A stain on the ground. */
+interface Pool {
+  mesh: THREE.Mesh;
+  cls: string;
+  width: number;
+  height: number;
+  scale: number;
+  goal: number;
+  age: number;
+  life: number;
+  shrink: number;
+  vanish: number;
+}
+
 interface Emitter {
   node: EffectNode;
   cls: string;
@@ -367,6 +381,8 @@ export class EffectSystem {
       s.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     }
     for (const s of this.solids) s.root.removeFromParent();
+    for (const p of this.pools) p.mesh.removeFromParent();
+    this.pools = [];
     this.emitters.clear();
     this.spawnedEmitters = [];
     this.weather.clear();
@@ -511,7 +527,7 @@ export class EffectSystem {
     for (const p of look?.pictures ?? []) void this.sheet(p.sheet, p.frames, p.fps, this.additiveClass(cls));
     if (look?.model) this.model(look.model);
     const f = this.classes[cls]?.fields ?? {};
-    for (const key of ['Spawn Object', 'Smoke Object', 'Lightning Object', 'Spawned Explosions', 'Special Effect', 'Strike Explosion', 'Stream Link']) {
+    for (const key of ['Spawn Object', 'Smoke Object', 'Lightning Object', 'Spawned Explosions', 'Special Effect', 'Strike Explosion', 'Stream Link', 'Pool Object', 'Explosion Generator']) {
       for (const next of this.classRefs(f[key])) this.preload(next, depth + 1, seen);
     }
   }
@@ -659,6 +675,10 @@ export class EffectSystem {
     this.spawn(cls, e.position, v, e.quaternion, e.node.id);
   }
 
+  has(cls: string): boolean {
+    return this.classes[cls] !== undefined;
+  }
+
   /** Bring one object of an effect class into the world. */
   spawn(cls: string, at: THREE.Vector3, velocity: THREE.Vector3, turn: THREE.Quaternion, owner = -1, depth = 0): void {
     const c = this.classes[cls];
@@ -720,11 +740,70 @@ export class EffectSystem {
         this.flare(cls, f, at);
         break;
       case POOL:
-        break; // the stain itself is drawn by nothing yet; it carries no rule
+        this.pool(cls, f, at, new THREE.Vector3(0, 1, 0));
+        break;
       default:
         break;
     }
   }
+
+  /**
+   * A stain on the ground or a wall (class Pool). A drop that falls within "Growth Distance" of one makes that one grow
+   * by "Growth Speed" instead of leaving its own; after "Lifetime" it dries at "Shrink Speed" down to "Vanishing Scale".
+   * How the fields play together is read from their names and units (estimate); a grown stain ends at twice its size.
+   */
+  private pool(cls: string, f: Fields, at: THREE.Vector3, normal: THREE.Vector3): void {
+    const near = this.num(f, 'Growth Distance') * WU;
+    const speed = this.num(f, 'Growth Speed');
+    if (near > 0) {
+      const old = this.pools.find((p) => p.cls === cls && p.mesh.position.distanceTo(at) < near);
+      if (old) {
+        old.goal = Math.min(2, old.goal + Math.max(0.05, speed));
+        old.age = 0;
+        return;
+      }
+    }
+    const look = this.looks[cls];
+    const sheet = this.sheetOf(cls);
+    if (!sheet || !look) return;
+    let material = this.poolMaterials.get(cls);
+    if (!material) {
+      material = new THREE.MeshLambertMaterial({ map: sheet.batch.texture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+      this.poolMaterials.set(cls, material);
+    }
+    const mesh = new THREE.Mesh(this.poolShape, material);
+    mesh.position.copy(at).addScaledVector(normal, 0.012);
+    mesh.quaternion.setFromUnitVectors(this._d.set(0, 0, 1), normal).multiply(this._q.setFromAxisAngle(this._d, Math.random() * Math.PI * 2));
+    mesh.renderOrder = 1;
+    this.group.add(mesh);
+    const pool: Pool = { mesh, cls, width: look.width ?? 0.3, height: look.height ?? 0.3, scale: near > 0 ? 0.35 : 1, goal: 1, age: 0,
+      life: this.num(f, 'Lifetime (0=forever)') || Infinity, shrink: this.num(f, 'Shrink Speed'), vanish: this.num(f, 'Vanishing Scale') };
+    mesh.scale.set(pool.width * pool.scale, pool.height * pool.scale, 1);
+    this.pools.push(pool);
+    const most = this.density < 0.5 ? 30 : 140;
+    while (this.pools.length > most) (this.pools.shift() as Pool).mesh.removeFromParent();
+  }
+
+  private stepPools(dt: number): void {
+    for (let i = this.pools.length - 1; i >= 0; i -= 1) {
+      const p = this.pools[i];
+      p.age += dt;
+      if (p.scale < p.goal && p.age < p.life) p.scale = Math.min(p.goal, p.scale + dt * 1.5);
+      if (p.age > p.life) {
+        p.scale -= Math.max(p.shrink, 0.02) * dt;
+        if (p.scale <= Math.min(0.95, Math.max(0.05, p.vanish))) {
+          p.mesh.removeFromParent();
+          this.pools.splice(i, 1);
+          continue;
+        }
+      }
+      p.mesh.scale.set(p.width * p.scale, p.height * p.scale, 1);
+    }
+  }
+
+  private pools: Pool[] = [];
+  private readonly poolMaterials = new Map<string, THREE.MeshLambertMaterial>();
+  private readonly poolShape = new THREE.PlaneGeometry(1, 1);
 
   // --- what comes out -------------------------------------------------------------------------------------------------
 
@@ -1017,6 +1096,7 @@ export class EffectSystem {
   }
 
   private stepSolids(dt: number): void {
+    this.stepPools(dt);
     for (let i = this.solids.length - 1; i >= 0; i -= 1) {
       const s = this.solids[i];
       if (!s) continue;
@@ -1086,6 +1166,9 @@ export class EffectSystem {
             this.playFrom(list[Math.floor(Math.random() * list.length)], s.root.position);
           } else {
             struck = true;
+            const stain = this.classRef(this.classes[s.cls]?.fields?.['Pool Object']);
+            const own = stain ? this.classes[stain] : null;
+            if (stain && own) this.pool(stain, own.fields ?? {}, this._hit.point.clone(), this._hit.normal.clone());
           }
         } else {
           s.root.position.addScaledVector(this._d, step);

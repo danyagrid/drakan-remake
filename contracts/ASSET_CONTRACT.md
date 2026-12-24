@@ -326,3 +326,9 @@ keyed height.
 - `scale` (optional, `[x, y, z]`): the level object's scale when it is not 1; the engine draws the actor at that scale and scales its root motion (1.1's Wartok Chain 1 and Plate 1 are placed at 1.5). Absent = 1.
 - `place` (optional): for actors without `keys`, where the level places them (meters, Euler radians as in entities) until a holder takes them.
 - `attachTo` events: the actor takes actor `attachTo` (an `actorId` of the same scene) into the node `joint` of its model; `attachTo: 0` lets go of what it holds on that `channel`, which stays where it is. Skinned scene models have one node `channel_<n>` per attachment channel, oriented like `weapon_r` (blade along +Z).
+
+## Optional additions, 24 Dec 2026
+
+- `level.json` environment `fogVerified: true`: fog colour and distances come from the level's own properties; without it the engine uses its older fog.
+- `atmosphere.json` `layers[]`: `lightDir`, `lightAsc` (radians): direction and height of the layer's light.
+- Door `params`: `openSpeed`, `closeSpeed` (m/s, sliding gates), `bounce`, `lockAfterClosing`, `sounds`. Destructible `params`: `burst`, `blast` (effect classes).

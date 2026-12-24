@@ -40,6 +40,7 @@ CONTRACT = "1.3"
 
 # RFL class ids
 LEVEL_PROPERTIES = 54  # "Level Properties": fog, field of view, gravity (wu/s^2), flight ceiling, current speeds
+FOG_DISTANCE = 24  # lu, dragon.rfl settings table 0x1016c2c8 ("FogDistance", 12 to 30)
 BUILDING, PUSHABLE, SWITCH, DOOR, FLAME, WEAPON, HEALTH, KEY, LOCK, MOVER = (
     0x11, 0x10, 0x0D, 0x13, 0x14, 0x0E, 0x0A, 0x21, 0x22, 0x23)
 PLAYER, SPIDER, SCAVENGER, ORC, FIRE, BREAK_FLOOR, ARMOR, DETECTOR, PLATE, LIGHT, CRYSTAL = (
@@ -747,23 +748,41 @@ class Exporter:
                 if model is None:
                     continue
                 xs = [v[0] for v in model.verts]
-                slides = "iron" in cls.name.lower()
+                # "Open Direction" (dragon.rfl 0x100470a0, 0x10047470): 0 and 1 swing on the hinge, both ways; 2 slides up,
+                # 3 down, 4 and 5 sideways along the door's own x axis (minus, plus), "Move Distance" at "Open Speed".
+                way = f.get("Open Direction", 0)
+                slides = way >= 2
                 if slides:
-                    # "Open Direction" 3 slides down (Mines' cell gates hang raised over their gateways and drop
-                    # when opened); the class default 2 slides up. Read from the placements, not from a manual.
-                    down = f.get("Open Direction") == 3
-                    offset = [0, m(-f["Move Distance (lu)"] if down else f["Move Distance (lu)"]), 0]
+                    d = f["Move Distance (lu)"]
+                    if way in (2, 3):
+                        offset = [0, m(d if way == 2 else -d), 0]
+                    else:
+                        offset = [m(c) for c in apply(rotation(o.rot), (-d if way == 4 else d, 0, 0))]
                 else:  # contract has no hinge: slide sideways by the door width, real angle in openAngle
                     reach = max(xs) if abs(max(xs)) > abs(min(xs)) else min(xs)
                     offset = [m(-c) for c in apply(rotation(o.rot), (reach, 0, 0))]
                 p = {"locked": bool(f["Locked"]), "requiresKey": need[0] if need else None, "openOffset": offset}
                 if not slides:
-                    sign = 1 if f.get("Open Direction") else -1
+                    sign = 1 if way else -1
                     p["openAngle"] = round(sign * f["Opened Rotation Angle"], 4)
+                else:
+                    p["openSpeed"], p["closeSpeed"] = m(f["Open Speed (lu/s)"]), m(f["Close Speed (lu/s)"])
+                p["bounce"] = max(0, min(0.5, f.get("Bounce Multiplier (0.0 - 0.5)", 0)))
+                p["lockAfterClosing"] = bool(f.get("Lock After Closing"))
+                noise = {}
+                for key, field in (("openStart", "Open Start Sound"), ("openLoop", "Open Looped Sound"), ("openStop", "Open Stop sound"),
+                                   ("closeStart", "Close Start Sound"), ("closeLoop", "Close Looped Sound"),
+                                   ("closeStop", "Close Stop Sound"), ("bang", "Bang Hinges Sound")):
+                    ref = f.get(field)
+                    got = self.shared.sound(self.dbs[o.cls[1]], ref) if ref and ref != (0, 0) else None
+                    if got:
+                        noise[key] = got
+                if noise:
+                    p["sounds"] = noise
                 said = [x for x in (self.shared.sound(self.dbs[o.cls[1]], r) for r in f.get("Rynn's 'It's Locked Sound'") or []) if x]
                 if said:
                     p["lockedSounds"] = said  # Rynn's "It's locked" line (the original shows no text)
-                add(item, "door", p, "gate_iron" if slides else None)
+                add(item, "door", p, "gate_iron" if "iron" in cls.name.lower() else None)
             elif cls.rfl == SWITCH and (model or cls.name.startswith("Switch")):
                 # Every switch of the original: levers, candle levers, buttons, cranks. Its own motion: "type" 0 turns
                 # about its x axis from +half to -half of "degrees", 1 slides "distance" along its y axis, 2 keeps
@@ -816,6 +835,12 @@ class Exporter:
                     p = {"hp": f["Initial Health"], "drops": []}
                     if "explode" in cls.name.lower():
                         p["explosive"] = True
+                    # What it bursts into (generators of its own pieces) and what its blast does to those near it.
+                    for key, field in (("burst", "Explosion Generator"), ("blast", "2D Explosion Object")):
+                        ref = f.get(field)
+                        made = self.shared.value(self.dbs[o.cls[1]], ref) if ref and ref != (0, 0) else None
+                        if isinstance(made, dict) and made.get("class"):
+                            p[key] = made["class"]
                     add(item, "prop_destructible", p)
                 else:
                     self.dropped["hidden breakables"] += 1
@@ -1192,6 +1217,18 @@ class Exporter:
         # No made-up intro flight: a level opens the way the original does (its own intro.scene, or straight in play).
         day = min(ambient) >= 0x30 and "night" not in self.level_id and any(i[1].rfl == 0x1A for i in self.items)
 
+        props = next((f for _, c, f, _, _ in self.items if c.rfl == LEVEL_PROPERTIES and "Gravity (wu/s^2)" in f), None)
+        if props is None:  # not placed: the class in this level's own database
+            props = next((c.fields for d in self.dbs.values() if d and d.path.startswith(self.folder)
+                          for c in d.classes().values() if c.rfl == LEVEL_PROPERTIES and "Gravity (wu/s^2)" in c.fields), None)
+        fog = {"fogColor": "#8ba0b4" if day else "#0c111a", "fogNear": 80 if day else 30, "fogFar": 420 if day else 180}
+        if props is not None and "Fog Color" in props:
+            # The level's own fog. Its depth was the player's setting "FogDistance" (24 lu when never changed) inside the
+            # level's limits; it starts at that share of the depth (1 and more: no fog, the view just ends).
+            far = min(max(FOG_DISTANCE, props["Min Fog Depth (lu)"]), props["Max Fog Depth (lu)"]) * M_PER_LU
+            fog = {"fogColor": "#%06x" % props["Fog Color"], "fogNear": round(min(0.98, props["Fog Start Ratio"]) * far, 2),
+                   "fogFar": far, "fogVerified": True}
+
         def spawn(obj, lift):
             return {"position": [m(obj.pos[0]), round(m(obj.pos[1] + lift) + 0.05, 4), m(obj.pos[2])],
                     "rotationY": round(math.radians((obj.rot[1] - 90 + 180) % 360 - 180), 5)}
@@ -1200,7 +1237,7 @@ class Exporter:
             "id": self.level_id, "displayName": self.name, "modesAllowed": ["on_foot", "flight"] if arokh else ["on_foot"],
             # The game stores no time of day: a level under a sky with bright ambient light counts as day (estimate).
             "lighting": {"timeOfDay": "day" if day else "night", "ambientColor": "#%02x%02x%02x" % tuple(min(255, 2 * c) for c in ambient),
-                         "fogColor": "#8ba0b4" if day else "#0c111a", "fogNear": 80 if day else 30, "fogFar": 420 if day else 180},
+                         **fog},
             "intro": {"video": None, "cutscene": None}, "chunks": chunks,
             "spawns": {"player": spawn(o, foot),
                        "arokh": spawn(arokh[0], self.model_files[arokh[3].path, arokh[4].id][1]) if arokh else None},
@@ -1225,10 +1262,6 @@ class Exporter:
         self.write_json(root + "atmosphere.json", air, compact=True)
         level["extras"] = {"logic": root + "logic.json", "atmosphere": root + "atmosphere.json", "cutscenes": scenes,
                            "ladders": self.ladders()}
-        props = next((f for _, c, f, _, _ in self.items if c.rfl == LEVEL_PROPERTIES and "Gravity (wu/s^2)" in f), None)
-        if props is None:  # not placed: the class in this level's own database
-            props = next((c.fields for d in self.dbs.values() if d and d.path.startswith(self.folder)
-                          for c in d.classes().values() if c.rfl == LEVEL_PROPERTIES and "Gravity (wu/s^2)" in c.fields), None)
         if props is not None:  # optional (contract v1.x): the level's own gravity, m/s^2
             level["physics"] = {"gravity": {"value": round(props["Gravity (wu/s^2)"] / 2048 * M_PER_LU, 4), "verified": True}}
         self.write_json(root + "level.json", level)
