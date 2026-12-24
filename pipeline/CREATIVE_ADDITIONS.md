@@ -13,7 +13,7 @@ Decided by the owner (creative director) unless marked "made to fit", which the 
 | Sound when a weapon is drawn | Only the sheathe sound | 24 Dec 2026 | `OnFootMode` |
 | Keys 1 to 3 draw the first three weapons, 4 goes through the others | Its own weapon keys | 24 Dec 2026 | `KeyBindings.ts` |
 | Block with empty hands has its own pose (her crouched block without a weapon: made to fit) | Same clip | 24 Dec 2026 | `AnimationSystem.setGuarding` |
-| When Arokh is shot down she feels it and dies too | Only the ride ends | 24 Dec 2026 | `CombatSystem.dieWithArokh` |
+| When Arokh is shot down she feels it and dies too (owner's rule) | Not checked in the game files | 24 Dec 2026 | `CombatSystem.dieWithArokh` |
 | A river that carries her over a drop of 4 m or more kills her (height: made to fit) | Two deadly zones only | 24 Dec 2026 | `OnFootMode.stepWaterfall` |
 | Trees cannot be climbed; a felled one can be walked on | Not possible | 24 Dec 2026 | `CollisionWorld` "noFooting" |
 | A flip's last pose lasts until she lands | Clip ends in the air | 24 Dec 2026 | `OnFootMode` |
@@ -25,7 +25,7 @@ Decided by the owner (creative director) unless marked "made to fit", which the 
 | Difficulty: Easy (wounds 60%, her blows 130%), Normal, Hard (150%, 80%). The numbers are made to fit | Stores a difficulty, nothing reads it. Normal = the original | 24 Dec 2026 | `GameSettings.ts` |
 | No red flash when she is hit | Faint red flash, 0.1 s | 24 Dec 2026 | `Engine.ts` |
 | Creatures' blows do not go through walls, nor do hers | Not traced | 24 Dec 2026 | `CombatSystem.wallBetween` |
-| Crawlers stay near her after a hit | They back off | 24 Dec 2026 | `EnemyAI.ts` |
+| Crawlers stay near her after a hit (owner's wish) | They run away, says the owner; not found in the game files yet | 24 Dec 2026 | `EnemyAI.ts` |
 | Pools of blood stay a while (size and time: made to fit) | Not fully traced | 24 Dec 2026 | `EffectSystem.ts` |
 
 ## World, picture, sound
