@@ -7,11 +7,18 @@ import { AudioManager } from '../audio/AudioManager';
 import { CutscenePlayer } from '../cutscene/CutscenePlayer';
 import { CombatSystem } from '../gameplay/CombatSystem';
 import { EnemyManager, type EnemyActor } from '../gameplay/EnemyAI';
+import { EnemyPowers } from '../gameplay/EnemyPowers';
 import { EnemyDragons } from '../gameplay/EnemyDragons';
 import { InteractableSystem } from '../gameplay/InteractableSystem';
 import { formatItemName, Inventory } from '../gameplay/Inventory';
 import { QuestTracker } from '../gameplay/QuestTracker';
 import { ControlModeManager } from '../modes/ControlModeManager';
+import { AmbientSystem } from '../world/AmbientSystem';
+import { ItemPowers } from '../gameplay/ItemPowers';
+import { Navaros } from '../gameplay/Navaros';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { Quickening } from '../world/Quickening';
+import { Turrets } from '../gameplay/Turrets';
 import { Fireballs, type FireballOwner } from '../modes/flight/Fireballs';
 import type { FlameBreath } from '../modes/flight/FlightMode';
 import { FlightMode } from '../modes/flight/FlightMode';
@@ -26,12 +33,16 @@ import { TouchControls } from '../ui/TouchControls';
 import { CollisionWorld } from '../world/CollisionWorld';
 import { WorldManager } from '../world/WorldManager';
 import { ScenePlayer, type SceneData } from '../cutscene/ScenePlayer';
+import { createMapOverlay, type MapOverlayHandle } from '../ui/MapOverlay';
+import { SkySystem } from '../world/SkySystem';
+import { EffectSystem, type EffectNode, type EffectState } from '../world/EffectSystem';
 import { ScreenFader } from '../cutscene/ScreenFader';
+import { actionKeyName, onKeysChanged, standardCode } from './KeyBindings';
 import { KeyLegendOverlay } from '../ui/KeyLegend';
 import { parseLadders } from '../gameplay/Ladders';
 import { CHEAT_KEYS, Cheats, cheatsAllowed } from '../dev/Cheats';
 import { loadSkinChoice, nextSkin, saveSkinChoice, SKINS, type SkinTarget } from '../render/Skins';
-import type { RaycastHit, SpawnTransform } from './types';
+import type { EntityDef, RaycastHit, SpawnTransform } from './types';
 import { EventBus } from './EventBus';
 import { LevelLogicSystem, type LogicState } from '../world/LevelLogicSystem';
 import { FixedLoop } from './FixedLoop';
@@ -50,6 +61,8 @@ import type {
 
 /** The scene in which Arokh wakes up and joins Rynn (Ruined Village); after it she can call him. */
 const AROKH_AWAKENING_SCENE = '201_arokh_awakening';
+/** Arokh's body for touching power-ups, m around his middle (estimate from his model's chest and shoulders). */
+const AROKH_TOUCH_RADIUS = 2.5;
 /** Seconds between two damage steps of Arokh's flame breath (the damage per second is the original's). */
 const FLAME_TICK = 0.25;
 
@@ -161,6 +174,23 @@ export class Engine {
   private readonly levelLogic: LevelLogicSystem;
   /** The original's Fader objects: scenes end in black and open from it (1.1 -> 1.2a). */
   private readonly screenFader: ScreenFader;
+  /** Short flashes of blasts, apart from the script's faders. */
+  private readonly flashFader: ScreenFader;
+  private readonly effects: EffectSystem;
+  private readonly sky: SkySystem;
+  private readonly map: MapOverlayHandle;
+  private mapPicture: HTMLImageElement | null = null;
+  private mapPictureLeft = 0;
+  private readonly hudRoot: HTMLElement;
+  private cameraShake = 0;
+  private readonly _bladeTip = new THREE.Vector3();
+  /** The ground shaking under giants' blows (m), dying away. */
+  private enemyShake = 0;
+  private enemyPowers!: EnemyPowers;
+  /** classes.json is read (effects need their class fields as a level loads). */
+  private classesReady: Promise<void> = Promise.resolve();
+  private effectClasses: Record<string, { rfl?: number; fields?: Record<string, unknown> }> = {};
+  private readonly _shakeFrom = new THREE.Vector3();
   /** Lock Code of each key class (classes.json), so a lock knows its key. */
   private keyLockCodes = new Map<string, number>();
   /** A level Rynn left for a short visit (Ruined Village -> the book) and comes back to as she left it. */
@@ -169,6 +199,13 @@ export class Engine {
   private readonly onFootMode: OnFootMode;
   private readonly flightMode: FlightMode;
   private readonly fireballs: Fireballs;
+  private readonly quickening: Quickening;
+  private readonly turrets: Turrets;
+  private readonly navaros: Navaros;
+  private readonly ambient: AmbientSystem;
+  private readonly powers: ItemPowers;
+  /** Weapons whose model file has another name (several bows share one). */
+  private itemModels: Record<string, string> = {};
   private readonly enemyDragons: EnemyDragons;
   private readonly combatSystem: CombatSystem;
   private readonly questTracker: QuestTracker;
@@ -277,6 +314,8 @@ export class Engine {
       playScene: (id) => void this.playScene(id),
       setDoorOpen: (id, open) => this.interactableSystem.setDoorOpenById(id, open),
       hurtPlayer: (amount, source) => this.combatSystem.hurt(amount, source),
+      enemies: () => this.enemyManager.getEnemies(),
+      hurtEnemy: (id, amount) => void this.enemyManager.applyDamage(id, amount, 'trap', 0, 0),
       carryPlayer: (delta) => this.onFootMode.carry(delta),
       hasKeyForLock: (code) => {
         const key = this.inventory.getState().keys.find((k) => this.keyLockCodes.get(k.id) === code);
@@ -291,10 +330,96 @@ export class Engine {
         const v = distance === null ? 1 : distance <= 3 ? 0.9 : distance >= 32 ? 0 : 0.9 * (3 / distance);
         if (v > 0.02) this.audioManager.playFile(file, v);
       },
-      enemyMessage: (id, msg) => this.enemyManager.receiveMessage(id, msg),
+      enemyMessage: (id, msg) =>
+        this.enemyDragons.has(id) ? this.enemyDragons.receiveMessage(id, msg) : this.enemyManager.receiveMessage(id, msg),
+      showEnemy: (id, visible) => {
+        if (visible && !this.enemyManager.appear(id)) this.enemyDragons.appear(id);
+      },
+      setDoorLocked: (id, locked) => this.interactableSystem.setDoorLockedById(id, locked),
+      breakObject: (id) => this.interactableSystem.breakById(id),
+      resetSwitch: (id) => this.interactableSystem.resetLeverById(id),
+      enableSwitch: (id) => this.interactableSystem.enableLeverById(id),
+      leaveLevel: (id) => {
+        const def = this.entityDef(id);
+        if (def) this.leaveThrough(def);
+      },
+      carries: (cls) => this.inventory.carries(cls),
+      dragonPowerUp: (cls, health) => this.flightMode.powerUp(cls, health),
+      moveDragon: (position, yaw) => this.flightMode.moveTo(position, yaw),
+      setNoFly: (on) => { this.flightMode.noFly = on; },
+      placeSwitch: (id, position, quaternion) => this.interactableSystem.placeLever(id, position, quaternion),
+      loopSound: (file) => this.audioManager.playVoice(file, 0.6, true),
+      showMessage: (text) => this.hud.showToast(text, 6),
+      launchScreen: (which) => {
+        if (which === 1) this.map.toggle();
+        else void this.launchMenu(which === 2);
+      },
+      mapUpdated: (sound) => {
+        if (sound) this.audioManager.playFile(sound, 0.8);
+        void this.blinkMapPicture();
+        if (this.map.isOpen()) this.refreshMap();
+      },
+      effectMessage: (id, msg) => this.effects.receive(id, msg),
+      burst: (cls, at, turn) => this.effects.spawn(cls, at, new THREE.Vector3(), turn),
+      showEffect: (id, visible) => this.effects.show(id, visible),
       fade: (spec) => (spec === 'release' ? this.screenFader.release() : this.screenFader.start(spec)),
     });
+    this.flashFader = new ScreenFader(elements.hudRoot.parentElement ?? document.body);
+    this.hudRoot = elements.hudRoot;
+    this.map = createMapOverlay(elements.hudRoot, this.assetProvider);
+    this.sky = new SkySystem(this.rendererManager.scene, (color) => this.rendererManager.setFogTint(color));
+    this.effects = new EffectSystem(this.rendererManager.scene, this.collisionWorld, {
+      hurtPlayer: (amount, source) => this.combatSystem.hurt(amount, source),
+      playAt: (file, distance) => {
+        const v = distance <= 3 ? 0.9 : distance >= 32 ? 0 : 0.9 * (3 / distance);
+        if (v > 0.02) this.audioManager.playFile(file, v);
+      },
+      loopSound: (file) => this.audioManager.playVoice(file, 0.4, true),
+      flash: (color, alpha, seconds) => {
+        const c = new THREE.Color(color).getStyle().replace('rgb(', 'rgba(').replace(')', `,${alpha.toFixed(3)})`);
+        this.flashFader.start({ color: c, fadeIn: 0, hold: 0, fadeOut: seconds });
+      },
+      shake: (metres) => { this.cameraShake = metres; },
+      send: (id, msg) => this.levelLogic.sendFrom(id, msg),
+      objectOf: (id) => this.levelLogic.objectOf(id),
+      strike: (from, dir, cls) => this.powers.strike(from, dir, cls),
+      targetAt: (p) => this.powers.targetAt(p) ?? this.boulderAt(p, 0.1),
+      targetPlace: (id, out) => {
+        if (id !== 'rynn') return this.powers.targetPlace(id, out);
+        out.copy(this.bodyCentre());
+        return true;
+      },
+      hurtTarget: (id, amount, cls, dir) => {
+        if (this.boulderIds.has(id)) this.levelLogic.hurtBoulder(id, amount);
+        else this.powers.hurtTarget(id, amount, cls, dir);
+      },
+      hurtBetween: (...a) => this.powers.hurtBetween(...a),
+      riderDistance: (p) => {
+        if (!this.flightMode.isActive()) return Infinity;
+        this.flightMode.getPosition(this._rider);
+        return Math.max(0, this._rider.distanceTo(p) - 2); // his body: about 2 m round his middle
+      },
+      hurtRider: (amount) => this.flightMode.damage(amount),
+    });
+    this.effects.setDensity(this.qualityManager.getPreset() === 'potato' ? 0.35 : 1);
+    this.enemyPowers = new EnemyPowers(this.effects, this.collisionWorld, this.animationSystem, {
+      playAt: (file, position) => {
+        const distance = this._playerPos.distanceTo(position);
+        const v = distance <= 3 ? 0.9 : distance >= 32 ? 0 : 0.9 * (3 / distance);
+        if (v > 0.02) this.audioManager.playFile(file, v);
+      },
+      shake: (metres) => { this.enemyShake = Math.max(this.enemyShake, metres); },
+      knockDown: () => this.combatSystem.heavyHit(),
+      hold: (at) => this.onFootMode.hold(at),
+      throwRynn: (velocity) => this.onFootMode.fling(velocity),
+      onFoot: () => !this.flightMode.isActive() && !this.combatSystem.isDead() && this.combatSystem.canBeGrabbed(),
+      gravity: () => this.onFootMode.getGravity(),
+      rynnVelocity: (out) => out.copy(this.onFootMode.getVelocity()),
+    });
+    this.enemyManager.setPowers(this.enemyPowers);
+    this.enemyManager.setRynnHealth(() => this.combatSystem.getHp() / Math.max(1, this.combatSystem.getMaxHp()));
     this.interactableSystem.setTriggerGate((id) => this.levelLogic.isTriggerEnabled(id));
+    this.interactableSystem.setTriggerRule((id) => this.levelLogic.detectorRule(id));
     this.interactableSystem.setSwitchHandler((id, on) => this.levelLogic.onSwitch(id, on));
     // Scripted waypoints (a Wartok waving others over, pounding a boulder loose) send their messages into the logic.
     this.enemyManager.setWaypointEventHandler((targets, msg) => this.levelLogic.deliver(targets, msg));
@@ -335,6 +460,7 @@ export class Engine {
           this.hud.showToast('Arokh was shot down. He needs a moment.', 3);
         },
         waterSurfaceAt: (x, z, belowY) => this.worldManager.waterSurfaceAt(x, z, belowY),
+        breath: (cls, from, dir) => this.effects.shoot(cls, from.clone(), dir.clone(), true),
         flame: (from, dir, dt, breath) => this.flameBreath(from, dir, dt, breath),
       },
       elements.hudRoot,
@@ -353,6 +479,91 @@ export class Engine {
       this.eventBus,
       DEFAULT_BALANCE.player,
     );
+    this.ambient = new AmbientSystem(this.rendererManager.scene, this.collisionWorld, {
+      playAt: (file, distance) => {
+        const v = distance >= 32 ? 0 : 0.6 * Math.min(1, 3 / distance);
+        if (v > 0.02) this.audioManager.playFile(file, v);
+      },
+      loopSound: (file) => this.audioManager.playVoice(file, 0.3, true),
+      drop: (at) => this.effects.drop(at),
+    });
+    this.quickening = new Quickening(this.rendererManager.scene, {
+      spark: (cls, at, size, life, color, velocity) => this.effects.glint(cls, at, size, life, color, velocity),
+      bolt: (cls, at, direction) => this.effects.shootBolt(cls, at, direction),
+      loadModel: async (path) => (await this.assetProvider.loadGltf(path))?.scene.clone() ?? null,
+    });
+    this.turrets = new Turrets(this.collisionWorld, this.effects, async (path) => (await this.assetProvider.loadGltf(path))?.scene.clone() ?? null);
+    this.navaros = new Navaros(this.effects, this.eventBus, {
+      distance: (p) => {
+        if (this.flightMode.isActive()) return Math.max(0, this.bodyCentre().distanceTo(p) - 2); // as in riderDistance
+        const c = this.bodyCentre();
+        return Math.max(0, Math.hypot(p.x - c.x, Math.max(0, Math.abs(p.y - c.y) - 0.55), p.z - c.z) - 0.35);
+      },
+      hurt: (amount) => (this.flightMode.isActive() ? this.flightMode.damage(amount) : this.combatSystem.hurt(amount, 'enemy_boss')),
+      // He is 55 m long and roars across the whole rift: full to 40 m, gone at 260 m (estimate).
+      play: (file, at) => {
+        const d = this.rendererManager.camera.position.distanceTo(at);
+        if (d < 260) this.audioManager.playFile(file, 0.9 * Math.min(1, 40 / d));
+      },
+      shots: (visit) => {
+        this.fireballs.forEachOwn(visit);
+        this.effects.forEachOwn(visit);
+      },
+      model: async (path) => {
+        const gltf = await this.assetProvider.loadGltf(path);
+        return gltf ? { scene: cloneSkinned(gltf.scene), animations: gltf.animations } : null;
+      },
+    });
+    this.enemyDragons.boss = this.navaros;
+    this.powers = new ItemPowers(
+      this.input, this.onFootMode, this.inventory, this.combatSystem, this.enemyManager, this.enemyDragons, this.turrets,
+      this.interactableSystem, this.effects, this.collisionWorld, this.animationSystem,
+      {
+        play: (file, volume = 0.8) => this.audioManager.playFile(file, volume),
+        loop: (file) => this.audioManager.playVoice(file, 0.5, true),
+        toast: (text) => this.hud.showToast(text, 1.6),
+        model: async (id) => (await this.assetProvider.loadGltf(this.itemModels[id] ?? `models/${id}.glb`))?.scene.clone() ?? null,
+        burn: (id, seconds, dps, sound) => {
+          if (sound && !this.burning.has(id)) this.audioManager.playFile(sound, 0.35);
+          this.burning.set(id, { left: seconds, tick: 1, dps, flame: sound ? 0 : Infinity });
+        },
+        camera: () => this.rendererManager.camera,
+      },
+    );
+    this.combatSystem.flyerStrike = (at, forward, range, cosArc, minY, maxY, damage, struck) => {
+      let hits = this.enemyDragons.strike(at, forward, range, cosArc, minY, maxY, damage, struck);
+      const rocks: string[] = [];
+      this.levelLogic.forEachBreakable((id, p, radius) => {
+        const dx = p.x - at.x;
+        const dz = p.z - at.z;
+        const d = Math.hypot(dx, dz);
+        if (struck.has(id) || p.y + radius < minY || p.y - radius > maxY || d > range + radius || (d > 0.35 && (dx * forward.x + dz * forward.z) / d < cosArc)) return;
+        rocks.push(id);
+      });
+      for (const id of rocks) {
+        struck.add(id);
+        hits += 1;
+        this.levelLogic.hurtBoulder(id, damage);
+      }
+      this.turrets.forEach((id, p, radius) => {
+        const dx = p.x - at.x;
+        const dz = p.z - at.z;
+        const d = Math.hypot(dx, dz);
+        if (struck.has(id) || p.y + radius < minY || p.y - radius > maxY || d > range + radius || (d > 0.35 && (dx * forward.x + dz * forward.z) / d < cosArc)) return;
+        struck.add(id);
+        hits += 1;
+        this.turrets.hurt(id, damage);
+      });
+      // A neck of Navaros within the blade's reach.
+      this._bladeTip.set(at.x + forward.x * range, THREE.MathUtils.clamp(at.y + 1, minY, maxY), at.z + forward.z * range);
+      const neck = this.navaros.at(this._bladeTip);
+      if (neck && !struck.has(neck.id)) {
+        struck.add(neck.id);
+        hits += 1;
+        this.navaros.hurt(neck.id, damage, neck.head);
+      }
+      return hits;
+    };
 
     this.questTracker = new QuestTracker(this.eventBus);
 
@@ -368,6 +579,7 @@ export class Engine {
       return camHit.hit ? camHit.distance : Infinity;
     });
     this.hud = new HudManager(elements.hudRoot);
+    this.eventUnsubs.push(onKeysChanged(() => this.hud.refreshKeyBar()));
     this.keyLegend = new KeyLegendOverlay(
       elements.hudRoot,
       cheatsAllowed() ? [{ title: 'Dev cheats', keys: CHEAT_KEYS }] : [],
@@ -393,6 +605,12 @@ export class Engine {
     this.rendererManager.scene.add(this.sceneNpcs);
     this.loadingScreen = new LoadingScreen(this.assetProvider);
     this.menu = new MainMenu(this.assetProvider, this.audioManager, this.saves);
+    this.menu.onMusic = (song) => {
+      const before = this.music.currentSongId;
+      if (song > 0) void this.music.playSong(song, 0, 1);
+      else this.music.stop(1);
+      return before;
+    };
     this.menu.onSkin = (target, skin) => this.setSkin(target, skin);
     this.onFootMode.setSkin(this.skins.rynn);
     this.flightMode.setSkin(this.skins.arokh);
@@ -426,7 +644,7 @@ export class Engine {
     void this.fireballs.load(this.assetProvider, this.rendererManager.camera, (path, volume, rate) =>
       this.audioManager.playFile(path, volume, rate),
     );
-    void this.loadOriginalSounds();
+    this.classesReady = this.loadOriginalSounds();
     void applyRetroHud(this.assetProvider);
     const manifest = await this.assetProvider.loadJson<ManifestData>('manifest.json');
     if (!manifest || !manifest.defaultLevel) {
@@ -455,6 +673,7 @@ export class Engine {
     this.flightMode.setBalance(this.activeBalance.flight);
     this.inventory.setWeaponsBalance(this.activeBalance.weapons);
     this.combatSystem.setBalance(this.activeBalance.player);
+    this.itemModels = manifest.extras?.itemModels ?? {};
     this.fallbackCutsceneStrategy = manifest.fallbacks?.cutscenes ?? 'camera_json';
 
     const wanted = new URLSearchParams(window.location.search).get('level');
@@ -478,6 +697,7 @@ export class Engine {
       first = choice.level;
       this.freshStart = true; // New Game: the opening plays even if an earlier game finished the level
       this.arokhAwakened = false;
+      this.flightMode.forgetPowers();
     }
     await this.loadActiveLevel(first ?? manifest.defaultLevel, true);
     this.loop.start();
@@ -514,8 +734,21 @@ export class Engine {
     }
     this.combatSystem.setTwoHanded(new Set(Object.entries(classes)
       .filter(([, cls]) => (cls.fields as Record<string, unknown>)['Weapon Type'] === 1).map(([id]) => id)));
+    this.onFootMode.setSheatheSound(files(classes.rynn?.fields['Sheathe Sound'])[0] ?? null);
     this.combatSystem.setOriginalSounds(files(classes.rynn?.fields['Attack Grunts']), swooshes);
+    const rynn = classes.rynn?.fields ?? {};
+    this.combatSystem.setSpecialDamage(Object.fromEntries(['Thrust', 'Left', 'Right', 'Spin', 'Swing 180', 'Jump'].map((name) => {
+      const factor = rynn[`SA ${name} Damage Multiplier`];
+      return [name, typeof factor === 'number' ? factor : 1];
+    })));
+    this.onFootMode.slideSound = files(rynn['Slide Sound (looped)'])[0] ?? null;
+    this.combatSystem.drownSound = files(rynn['Drown Sound'])[0] ?? null;
     this.levelLogic.setClasses(classes as Record<string, { fields?: Record<string, unknown> }>);
+    this.powers.setClasses(classes as Record<string, { rfl?: number; fields?: Record<string, unknown> }>);
+    this.effects.setClasses(classes as Record<string, { rfl?: number; fields?: Record<string, unknown> }>);
+    this.effectClasses = classes as Record<string, { rfl?: number; fields?: Record<string, unknown> }>;
+    this.enemyPowers.setClasses(this.effectClasses);
+    await this.effects.init(this.assetProvider);
     for (const [id, cls] of Object.entries(classes)) {
       const code = (cls.fields as Record<string, unknown>)['Lock Code'];
       if (typeof code === 'number') {
@@ -584,6 +817,7 @@ export class Engine {
     this.scenesSeen.clear();
     this.freshStart = true;
     this.arokhAwakened = false;
+    this.flightMode.forgetPowers();
     this.restarting = true;
     try {
       await this.loadActiveLevel(levelId, true, false);
@@ -616,6 +850,8 @@ export class Engine {
   private readonly faderStash = new Map<string, ReturnType<ScreenFader['snapshot']>>();
   /** The level now loading is one Rynn left for a short visit, restored as she left it. */
   private levelRestored = false;
+  /** Counts level loads: a scene chain of an earlier load must not go on in the new one. */
+  private loadSerial = 0;
   /** Scenes playing now (a chain counts once); input stays off while it is above 0. */
   private sceneDepth = 0;
 
@@ -626,7 +862,9 @@ export class Engine {
       return;
     }
     this.sceneArokhEnd = null;
+    const load = this.loadSerial;
     const rynn = await this.playSceneChain(`levels/${this.activeLevelId}/cutscenes/${id}.json`);
+    if (load !== this.loadSerial) return;
     // The scene's Rynn is Rynn herself (original: one object): a scene that moves her leaves her where it ends
     // (Ruined Village: "Book 1B" lowers her with the seal to the foot of the temple stairs, 9 m down).
     if (rynn && !this.disposed && !this.flightMode.isActive()) {
@@ -666,6 +904,7 @@ export class Engine {
   private async playSceneChain(first: string): Promise<SpawnTransform | null> {
     let path: string | null = first;
     let rynn: SpawnTransform | null = null;
+    const load = this.loadSerial;
     // No walking, attacking, grunting or calling Arokh while a scene plays: the game waits, as in the original.
     const controlsWereOn = this.controlModes.isEnabled();
     this.controlModes.setEnabled(false);
@@ -675,7 +914,7 @@ export class Engine {
     this.flightMode.setHidden(true);
     document.body.classList.add('in-scene');
     try {
-      while (path && !this.disposed) {
+      while (path && !this.disposed && load === this.loadSerial) {
         this.scenesSeen.add(path.split('/').pop()?.replace(/\.json$/, '') ?? path);
         const data: SceneData | null = await this.assetProvider.loadJson<SceneData>(path);
         if (!data || !Array.isArray(data.keyframes) || data.keyframes.length < 2) {
@@ -712,7 +951,11 @@ export class Engine {
             this.collisionWorld.raycast(groundFrom, DOWN, 15, groundHit);
             return groundHit.hit ? groundHit.point.y : null;
           },
-          (objectId, msg) => this.levelLogic.sceneMessage(objectId, msg),
+          (objectId, msg) => {
+            if (this.quickening.has(objectId)) {
+              if (this.cutscenePlayer.isPlaying()) this.quickening.start(objectId, actors.figureOf(/^dragon$/i), actors.figureOf(/^rynn$/i));
+            } else this.levelLogic.sceneMessage(objectId, msg);
+          },
           // The scene's own music action (1.1 starts song 6 at 11.5 s, 1.3 fades the music out at 4.6 s).
           (song, fadeIn, fadeOut) => {
             if (song > 0) void this.music.playSong(song, fadeIn, fadeOut);
@@ -720,6 +963,10 @@ export class Engine {
           },
         );
         await actors.load(this.assetProvider, data);
+        if (load !== this.loadSerial) {
+          actors.dispose();
+          break;
+        }
         // A scene actor is the level object itself in the original (its door, its club, the Scavenger): the level's
         // copy is hidden while the scene shows it, so it is never there twice, and comes back when the scene ends.
         const linked = new Set(data.actors.map((a) => a.entity).filter((id): id is string => typeof id === 'string'));
@@ -728,13 +975,18 @@ export class Engine {
         try {
           await new Promise<void>((resolve) =>
             this.cutscenePlayer.playScene(data, actors, (_p, _q, skipped) => {
-              if (skipped) this.screenFader.settle();
+              if (skipped) {
+                this.screenFader.settle();
+                this.quickening.stop();
+              }
               resolve();
-            }),
+            }, resolve),
           );
         } finally {
           for (const ent of hidden) ent.root.visible = true;
         }
+        if (load !== this.loadSerial) break;
+        this.keepSceneCreatures(data);
         this.sceneArokhEnd = ScenePlayer.finalPose(data, 'dragon');
         const pose = ScenePlayer.finalPose(data, 'rynn');
         if (pose) {
@@ -749,7 +1001,10 @@ export class Engine {
       this.onFootMode.setHidden(this.controlModes.getActiveModeId() !== 'on_foot');
       this.flightMode.setHidden(false);
       document.body.classList.remove('in-scene');
-      if (controlsWereOn && !this.disposed) {
+      const arokh = this.flightMode.getFigures();
+      if (arokh.body?.visible) this.quickening.follow(arokh.body, arokh.rider);
+      else this.quickening.stop();
+      if (controlsWereOn && !this.disposed && load === this.loadSerial) {
         this.input.consumeStepEdges(); // clicks and keys pressed during the scene do nothing afterwards
         this.controlModes.setEnabled(true);
         this.input.setPointerLockEnabled(true);
@@ -765,24 +1020,28 @@ export class Engine {
 
   /** Next or previous weapon (V, ] and [, the mouse wheel on foot), empty hands included. */
   private cycleWeapon(step: number): void {
-    const cycled = this.inventory.cycleWeapon(step);
-    if (cycled && this.controlModes.getActiveModeId() === 'on_foot') {
-      // Rynn's own "sheathe" clip (one of her original animations) plays on the upper body at its recorded speed; the
-      // weapon box on the HUD shows the new weapon (the original shows no text for it).
-      const len = this.animationSystem.getClipDuration('player', 'sheathe');
-      if (len && len > 0.05) this.animationSystem.playUpperBody('player', 'sheathe', len);
-    }
+    if (this.flightMode.isActive()) return; // in the saddle the same keys choose Arokh's breath (FlightMode)
+    this.inventory.cycleWeapon(step); // she puts the old weapon away and draws the new one (inventory:changed)
   }
 
   private wheelSum = 0;
 
-  private async openMenu(): Promise<void> {
+  /** The level itself asks for the menu; with the credits the game is over: no way back into it. */
+  private async launchMenu(ending: boolean): Promise<void> {
+    while (this.cutscenePlayer.isPlaying() || this.sceneDepth > 0) {
+      if (this.disposed) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    await this.openMenu(ending);
+  }
+
+  private async openMenu(ending = false): Promise<void> {
     if (this.menu.isOpen() || this.restarting || this.cutscenePlayer.isPlaying()) {
       return;
     }
     this.setPaused(true);
     this.input.setPointerLockEnabled(false);
-    const choice = await this.menu.open((slot) => this.saveGame(slot));
+    const choice = await this.menu.open(ending ? null : (slot) => this.saveGame(slot), ending);
     if (choice && 'level' in choice) {
       await this.startNewGame(choice.level);
     } else if (choice && 'load' in choice) {
@@ -847,10 +1106,14 @@ export class Engine {
       inventory: this.inventory.getState(),
       world: {
         ...this.interactableSystem.getState(),
-        defeatedEnemies: this.enemyManager.getDefeatedIds(),
-        wokenEnemies: this.enemyManager.getWokenByMessage(),
+        defeatedEnemies: [...this.enemyManager.getDefeatedIds(), ...this.enemyDragons.getDefeatedIds()],
+        wokenEnemies: [...this.enemyManager.getWokenByMessage(), ...this.enemyDragons.getWokenIds()],
+        goneEnemies: this.enemyDragons.getGoneIds(),
         scenesSeen: [...this.scenesSeen],
         logic: this.levelLogic.getState(),
+        effects: this.effects.getState(),
+        turrets: this.turrets.getDestroyed(),
+        powers: this.powers.getState(),
       },
       quests: this.questTracker.getState(),
     };
@@ -877,8 +1140,12 @@ export class Engine {
     this.inventory.applyState(game.inventory);
     this.interactableSystem.applyState(game.world);
     this.enemyManager.applyState(game.world.firedTriggers, game.world.defeatedEnemies, game.world.wokenEnemies ?? []);
+    this.enemyDragons.applyState(game.world.defeatedEnemies, game.world.wokenEnemies ?? [], game.world.goneEnemies ?? []);
     this.questTracker.applyState(game.quests);
     this.levelLogic.applyState(game.world.logic as Partial<LogicState> | undefined);
+    this.effects.applyState(game.world.effects as EffectState | undefined);
+    this.turrets.applyState(game.world.turrets);
+    this.powers.applyState(game.world.powers);
     this.hud.setObjectives(this.questTracker.getObjectives());
     this.hud.setInventory(this.inventory.getSnapshot());
     this.combatSystem.setHp(game.player.hp);
@@ -908,7 +1175,12 @@ export class Engine {
     this.onFootMode.setEquippedWeaponVisual(this.inventory.getSnapshot().equippedWeaponId);
     this.bodyModel = game.player.bodyModel;
     if (game.player.bodyModel) {
-      void this.assetProvider.loadGltf(game.player.bodyModel).then((gltf) => gltf && this.onFootMode.wearBody(gltf));
+      void this.assetProvider.loadGltf(game.player.bodyModel).then((gltf) => {
+        if (!gltf) return;
+        this.onFootMode.wearBody(gltf);
+      this.powers.bodyChanged();
+        this.powers.bodyChanged();
+      });
     }
   }
 
@@ -916,7 +1188,7 @@ export class Engine {
     if (this.menu.isOpen()) {
       return;
     }
-    this.hud.showToast(this.saveGame('quick') ? 'Quick saved (F9 loads)' : 'Cannot save right now', 2);
+    this.hud.showToast(this.saveGame('quick') ? `Quick saved (${actionKeyName('quickload')} loads)` : 'Cannot save right now', 2);
   }
 
   async restartLevel(): Promise<void> {
@@ -947,6 +1219,7 @@ export class Engine {
     const config = this.qualityManager.setPreset(preset);
     this.rendererManager.applyQuality(config);
     this.enemyManager.setQualityPreset(preset);
+    this.effects.setDensity(preset === 'potato' ? 0.35 : 1);
   }
 
   setPaused(paused: boolean): void {
@@ -970,6 +1243,8 @@ export class Engine {
     this.deathOverlayTimer = -1;
     this.cutscenePlayer.dispose();
     this.screenFader.dispose();
+    this.flashFader.dispose();
+    this.map.dispose();
     this.keyLegend.dispose();
     this.questTracker.dispose();
     this.interactableSystem.dispose();
@@ -995,7 +1270,7 @@ export class Engine {
     this.eventUnsubs.push(
       this.eventBus.on('inventory:changed', ({ snapshot }) => {
         this.hud.setInventory(snapshot);
-        this.onFootMode.setEquippedWeaponVisual(snapshot.equippedWeaponId);
+        this.onFootMode.setEquippedWeaponVisual(snapshot.equippedWeaponId, this.controlModes.isEnabled() && this.controlModes.getActiveModeId() === 'on_foot');
       }),
       this.eventBus.on('pickup:collected', ({ label, entityId, type }) => {
         this.hud.showToast(label);
@@ -1010,56 +1285,28 @@ export class Engine {
       this.eventBus.on('weapon:broken', ({ label }) => {
         this.hud.showToast(`${label} broke`);
       }),
-      this.eventBus.on('trigger:entered', ({ triggerId }) => {
-        this.levelLogic.onTriggerEntered(triggerId);
+      this.eventBus.on('trigger:entered', ({ triggerId, side }) => {
+        this.levelLogic.onTriggerEntered(triggerId, side);
+        if (this.levelLogic.knows(triggerId)) return; // its script plays the scene and works the exit
         const trigger = this.worldManager.getSpawnedEntities().find(({ def }) => def.id === triggerId)?.def;
         const scenes = trigger?.params.cutscenes;
         if (Array.isArray(scenes) && scenes.length) {
           void this.playScene(String(scenes[0]));
         }
         for (const { def } of this.worldManager.getSpawnedEntities()) {
-          const { targetLevel, triggeredBy } = def.params;
+          const { triggeredBy } = def.params;
           if (def.type === 'zone_portal' && Array.isArray(triggeredBy) && triggeredBy.includes(triggerId)) {
-            if (!this.levelIds.includes(String(targetLevel))) {
-              this.hud.showToast(`${formatItemName(String(targetLevel))} is not part of this build`, 3);
-              return;
-            }
-            const back = this.levelReturnsHere(String(targetLevel));
-            if (this.activeLevelId && !back) {
-              this.saves.markFinished(this.activeLevelId);
-            }
-            // The exit's own scene first (original field "ExitSequence": Ruined Village's altar plays "Book 1B"), then
-            // the new level; after this simulation step: the level must not change while its entities are being updated.
-            const exitScene = typeof def.params.exitScene === 'string' ? def.params.exitScene : '';
-            const from = this.activeLevelId;
-            setTimeout(() => void (async () => {
-              if (exitScene) await this.playScene(exitScene);
-              if (this.disposed || this.activeLevelId !== from) return;
-              // A short visit (Ruined Village's book): the level is kept as she leaves it, after the exit's scene (which
-              // moves her: original "Maintain Player Position" is where "Book 1B" ends), its fader too (held black).
-              if (from && back) {
-                // Two frames so she stands where the scene left her (the save takes her last firm ground).
-                await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
-                if (this.disposed || this.activeLevelId !== from) return;
-                const game = this.snapshotGame();
-                if (game) this.levelStash.set(from, game);
-                this.faderStash.set(from, this.screenFader.snapshot());
-              }
-              this.arrivingFrom = from;
-              // Original "Maintain Player Position": she arrives at the same place relative to the matching transition
-              // of the new level as she left this one (Ruined Village -> Wartok Canyons: out of the cave).
-              this.keepArrival = def.params.keepPosition === true ? this.relativeToPortal(def) : null;
-              await this.switchLevel(String(targetLevel), true);
-            })(), 0);
+            this.leaveThrough(def);
             return;
           }
         }
       }),
+      this.eventBus.on('destructible:broken', ({ entityId }) => this.levelLogic.onBroken(entityId)),
       this.eventBus.on('player:healed', ({ amount, source }) => {
         void amount; void source; // the original shows no text for healing: the health orb shows it
       }),
-      this.eventBus.on('player:died', () => {
-        const clipDur = this.animationSystem.getClipDuration('player', 'death');
+      this.eventBus.on('player:died', ({ sourceId }) => {
+        const clipDur = this.animationSystem.getClipDuration('player', sourceId === 'drowning' ? 'drown' : 'death');
         this.deathOverlayTimer =
           clipDur !== null && clipDur > 0.2 ? Math.min(3.0, Math.max(1.2, clipDur)) : 1.5;
       }),
@@ -1081,12 +1328,91 @@ export class Engine {
         this.hud.setObjectives(this.questTracker.getObjectives());
       }),
       this.eventBus.on('enemy:killed', ({ entityId }) => {
+        this.levelLogic.onEnemyKilled(entityId);
         const loot = this.enemyManager.takeDrops(entityId);
         if (loot) {
           this.interactableSystem.spawnEnemyDrops(entityId, loot.position, loot.drops);
         }
       }),
     );
+  }
+
+  private leaving = false;
+
+  /** Rynn leaves the level through this exit (its script sent it On). */
+  private leaveThrough(def: EntityDef): void {
+    const { targetLevel } = def.params;
+    if (this.leaving) return;
+    if (!this.levelIds.includes(String(targetLevel))) {
+      this.hud.showToast(`${formatItemName(String(targetLevel))} is not part of this build`, 3);
+      return;
+    }
+    this.leaving = true;
+    const back = this.levelReturnsHere(String(targetLevel));
+    if (this.activeLevelId && !back) {
+      this.saves.markFinished(this.activeLevelId);
+    }
+    // The exit's own scene first (original field "ExitSequence": Ruined Village's altar plays "Book 1B"), then
+    // the new level; after this simulation step: the level must not change while its entities are being updated.
+    const exitScene = typeof def.params.exitScene === 'string' ? def.params.exitScene : '';
+    const from = this.activeLevelId;
+    setTimeout(() => void (async () => {
+      try {
+        // A scene that is playing ends first (the exit may be the last thing it starts).
+        while (this.sceneDepth > 0 && !this.disposed) await new Promise<void>((r) => setTimeout(r, 50));
+        if (exitScene) await this.playScene(exitScene);
+        if (this.disposed || this.activeLevelId !== from) return;
+        // A short visit (Ruined Village's book): the level is kept as she leaves it, after the exit's scene (which
+        // moves her: original "Maintain Player Position" is where "Book 1B" ends), its fader too (held black).
+        if (from && back) {
+          // Two frames so she stands where the scene left her (the save takes her last firm ground).
+          await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+          if (this.disposed || this.activeLevelId !== from) return;
+          const game = this.snapshotGame();
+          if (game) this.levelStash.set(from, game);
+          this.faderStash.set(from, this.screenFader.snapshot());
+        }
+        this.arrivingFrom = from;
+        // Original "Maintain Player Position": she arrives at the same place relative to the matching transition
+        // of the new level as she left this one (Ruined Village -> Wartok Canyons: out of the cave).
+        this.keepArrival = def.params.keepPosition === true ? this.relativeToPortal(def) : null;
+        await this.switchLevel(String(targetLevel), true);
+      } finally {
+        this.leaving = false;
+      }
+    })(), 0);
+  }
+
+  private entityDef(id: string): EntityDef | undefined {
+    return this.worldManager.getSpawnedEntities().find(({ def }) => def.id === id)?.def;
+  }
+
+  /** A creature a scene showed and left with its mind on fights on from where the scene put it (original: one object). */
+  private keepSceneCreatures(data: SceneData): void {
+    for (const a of data.actors) {
+      if (typeof a.entity !== 'string') continue;
+      let visible: boolean | undefined;
+      let ai: boolean | undefined;
+      for (const e of a.events ?? []) {
+        if (typeof e.visible === 'boolean') visible = e.visible;
+        if (typeof e.ai === 'boolean') ai = e.ai;
+      }
+      const def = this.entityDef(a.entity);
+      if (!def || visible === undefined || def.type === 'mount_arokh') continue;
+      if (!def.type.startsWith('enemy_')) {
+        this.levelLogic.sceneVisibility(a.entity, visible); // the key a scene hands over, a rune it reveals
+        continue;
+      }
+      if (!visible) {
+        if (ai === false && !this.enemyManager.vanish(a.entity)) this.enemyDragons.vanish(a.entity);
+        continue;
+      }
+      if (ai === false) continue;
+      const last = a.keys?.[a.keys.length - 1];
+      const yaw = last ? new THREE.Euler().setFromQuaternion(new THREE.Quaternion(...last.rotation), 'YXZ').y : null;
+      const shown = this.enemyManager.appear(a.entity, last?.position ?? null, yaw) || this.enemyDragons.appear(a.entity, last?.position ?? null, yaw);
+      if (shown) this.levelLogic.markShown(a.entity);
+    }
   }
 
   private playerModelLoaded = false;
@@ -1102,6 +1428,8 @@ export class Engine {
   }
 
   private async loadActiveLevel(levelId: string, playIntro: boolean, keepInventory = false, save: SaveGame | null = null): Promise<void> {
+    this.loadSerial += 1;
+    this.cutscenePlayer.abort(); // a scene of the level she leaves (F9 or a new game while it plays)
     this.controlModes.setEnabled(false);
     this.loadingScreen.show(levelId);
     this.loadingScreen.setProgress(15, 'Loading world chunks...');
@@ -1118,6 +1446,11 @@ export class Engine {
     this.deathOverlayTimer = -1;
     this.interactableSystem.clear();
     this.levelLogic.clear();
+    this.effects.clear();
+    this.quickening.stop();
+    this.sky.clear();
+    this.ambient.clear();
+    this.flashFader.clear();
     this.enemyManager.clear();
     this.animationSystem.clear();
     if (this.controlModes.getActiveModeId() === 'flight') {
@@ -1148,10 +1481,16 @@ export class Engine {
 
       this.interactableSystem.registerFromEntities(world.spawnedEntities);
       this.onFootMode.setLevelGravity(world.level.physics?.gravity?.value ?? null);
-      this.levelLogic.load(
-        await this.assetProvider.loadJson<{ nodes?: [] }>(`levels/${levelId}/logic.json`),
-        world.spawnedEntities,
-      );
+      const logic = await this.assetProvider.loadJson<{ nodes?: [] }>(`levels/${levelId}/logic.json`);
+      this.levelLogic.load(logic, world.spawnedEntities);
+      this.map.close();
+      this.map.setLevel(levelId, world.level.displayName);
+      this.effects.setGravity(world.level.physics?.gravity?.value ?? null);
+      await this.classesReady;
+      await this.effects.load((logic?.nodes ?? []) as EffectNode[]);
+      this.quickening.load((logic?.nodes ?? []) as EffectNode[], this.effectClasses);
+      await this.ambient.load((logic?.nodes ?? []) as EffectNode[], this.effectClasses, this.assetProvider, (cls) => this.effects.modelOf(cls));
+      await this.sky.load((logic?.nodes ?? []) as EffectNode[], this.effectClasses, this.assetProvider);
       this.screenFader.clear();
       this.levelRestored = keepInventory && !save && this.levelStash.has(levelId);
       if (keepInventory && !save && this.faderStash.has(levelId)) {
@@ -1164,6 +1503,9 @@ export class Engine {
         this.levelStash.delete(levelId);
         save = { ...stashed, inventory: this.inventory.getState(), player: { ...stashed.player, hp: this.combatSystem.getHp() } };
       }
+      this.enemyManager.setScripted(this.levelLogic.hasScripts());
+      this.enemyPowers.load((logic?.nodes ?? []) as EffectNode[]);
+      this.enemyDragons.setScripted(this.levelLogic.hasScripts());
       this.enemyManager.spawnFromEntities(world.spawnedEntities, this.activeBalance.enemies);
       this.questTracker.initFromLevel(world.level, this.assetProvider.getSourceInfo().mode !== 'REAL EXPORT');
       this.hud.setObjectives(this.questTracker.getObjectives());
@@ -1176,7 +1518,7 @@ export class Engine {
         const rynn = await this.assetProvider.loadGltf('models/rynn.glb');
         if (rynn && rynn.animations.length > 0) {
           this.onFootMode.useCharacterModel(rynn, async (id) => {
-            const gltf = await this.assetProvider.loadGltf(`models/${id}.glb`);
+            const gltf = await this.assetProvider.loadGltf(this.itemModels[id] ?? `models/${id}.glb`);
             return gltf ? gltf.scene.clone() : null;
           });
         }
@@ -1185,6 +1527,7 @@ export class Engine {
       const startBody = await this.assetProvider.loadGltf('models/rynn.glb');
       if (startBody && !keepInventory) {
         this.onFootMode.wearBody(startBody);
+        this.powers.bodyChanged();
       }
       this.onFootMode.setSkin(this.skins.rynn); // also on the model useCharacterModel put in
       const box = new THREE.Box3();
@@ -1194,6 +1537,8 @@ export class Engine {
       await this.flightMode.attachLevel(world.spawnedEntities, box, this.assetProvider);
       if (this.arokhAwakened) this.flightMode.reveal();
       this.enemyDragons.spawn(world.spawnedEntities, this.activeBalance.enemies);
+      this.turrets.spawn(world.spawnedEntities);
+      this.powers.reset(keepInventory);
       this.controlModes.setAllowedModes(
         this.flightMode.hasArokh() ? world.level.modesAllowed : world.level.modesAllowed.filter((m) => m !== 'flight'),
       );
@@ -1377,6 +1722,9 @@ export class Engine {
       }
       this.levelLogic.fixedUpdate(dt, onFoot ? this._playerPos : null, onFoot && this.onFootMode.isGrounded(),
         onFoot ? this.onFootMode.getMoveInput(this._pushDir) : null, onFoot ? this.onFootMode.getWantedSpeed() : 0);
+      this.onFootMode.pushing = onFoot && this.levelLogic.pushing;
+      this.ambient.fixedUpdate(dt, onFoot ? this._playerPos : null, this.rendererManager.camera.position);
+      this.effects.fixedUpdate(dt, onFoot ? this._playerPos : null, this.rendererManager.camera.position);
     }
     this.worldManager.update(this.elapsedSec);
     this.rendererManager.updateTorches(this.elapsedSec);
@@ -1385,12 +1733,14 @@ export class Engine {
       this.controlModes.fixedUpdate(dt);
 
       const isOnFoot = this.controlModes.getActiveModeId() === 'on_foot';
+      this.enemyManager.setRiding(!isOnFoot);
       this.fireballs.fixedUpdate(dt);
       this.updateBurning(dt);
       if (!isOnFoot) {
         this.flightMode.getPosition(this._playerPos);
         this.interactableSystem.fixedUpdateVisualsOnly(dt);
-        this.interactableSystem.evaluateTriggers(this._playerPos);
+        this.interactableSystem.evaluateTriggers(this._playerPos, dt, true);
+        this.levelLogic.dragonAt(this._playerPos, AROKH_TOUCH_RADIUS);
         this.enemyManager.fixedUpdate(dt, this._playerPos, true, this.hitArokhBound);
       }
       if (isOnFoot) {
@@ -1425,7 +1775,7 @@ export class Engine {
           this.enemyManager.fixedUpdate(
             dt,
             this._playerPos,
-            true,
+            !this.powers.isInvisible(),
             this.combatSystem.resolveEnemyAttackBound,
           );
         } else {
@@ -1438,7 +1788,11 @@ export class Engine {
           );
         }
       }
-      this.enemyDragons.fixedUpdate(dt, this._playerPos, !this.combatSystem.isDead(), this.enemyShotBound);
+      const found = !this.combatSystem.isDead() && !this.powers.isInvisible();
+      this.enemyDragons.fixedUpdate(dt, this._playerPos, found, this.enemyShotBound);
+      this.navaros.fixedUpdate(dt, this.bodyCentre(), found);
+      this.powers.fixedUpdate(dt, isOnFoot);
+      this.turrets.fixedUpdate(dt, this._rider.copy(this._playerPos).setY(this._playerPos.y + (isOnFoot ? 0.9 : 0)), found);
     }
 
     this.input.consumeStepEdges();
@@ -1458,7 +1812,14 @@ export class Engine {
     this.fireballs.launch(from, direction, 32, 4, damage, 'enemy');
   };
 
+  /** The middle of Rynn's body, or of Arokh's with her in the saddle. */
+  private bodyCentre(): THREE.Vector3 {
+    return this._centre.copy(this._playerPos).setY(this._playerPos.y + (this.flightMode.isActive() ? 0 : 0.9));
+  }
+  private readonly _centre = new THREE.Vector3();
+
   private readonly _aim = new THREE.Vector3();
+  private readonly _rider = new THREE.Vector3();
   private readonly _aimBest = new THREE.Vector3();
   private readonly _still = new THREE.Vector3();
 
@@ -1478,6 +1839,7 @@ export class Engine {
       }
     };
     this.enemyDragons.forEachTarget(consider);
+    this.turrets.forEach((_, p) => consider(p, this._still));
     for (const e of this.enemyManager.getEnemies()) {
       if (e.state !== 'dead') {
         consider(this._blast.copy(e.position).setY(e.position.y + e.hitHeight * 0.5), this._still);
@@ -1528,6 +1890,12 @@ export class Engine {
     for (let d = 2; d <= reach; d += 4) {
       this._flameEnd.copy(from).addScaledVector(dir, d);
       this.enemyDragons.damageAround(this._flameEnd, 0.4 + d * 0.075, damage);
+      this.turrets.forEach((id, p, radius) => {
+        if (burnt.has(id) || p.distanceTo(this._flameEnd) > radius + 0.4 + d * 0.075) return;
+        burnt.add(id);
+        this.turrets.hurt(id, damage);
+      });
+      this.hurtBouldersNear(this._flameEnd, 0.4 + d * 0.075, damage, burnt);
       for (const box of this.interactableSystem.getDestructibles()) {
         if (box.alive && !burnt.has(box.id) && box.position.distanceTo(this._flameEnd) < 0.8 + d * 0.075) {
           burnt.add(box.id);
@@ -1564,12 +1932,35 @@ export class Engine {
     }
   }
 
+  private readonly boulderIds = new Set<string>();
+
+  /** The breakable boulder at a point, for shots. */
+  private boulderAt(point: THREE.Vector3, reach: number): string | null {
+    let found: string | null = null;
+    this.levelLogic.forEachBreakable((id, center, radius) => {
+      if (!found && center.distanceTo(point) <= radius + reach) found = id;
+    });
+    if (found) this.boulderIds.add(found);
+    return found;
+  }
+
+  private hurtBouldersNear(point: THREE.Vector3, reach: number, damage: number, done?: Set<string>): void {
+    const near: string[] = [];
+    this.levelLogic.forEachBreakable((id, center, radius) => {
+      if (!done?.has(id) && center.distanceTo(point) <= radius + reach) near.push(id);
+    });
+    for (const id of near) {
+      done?.add(id);
+      this.levelLogic.hurtBoulder(id, damage);
+    }
+  }
+
   private fireballTouches(point: THREE.Vector3, owner: FireballOwner): boolean {
     if (owner === 'enemy') {
       const reach = this.flightMode.isActive() ? 2.6 : 1.3;
       return this._blast.copy(this._playerPos).setY(this._playerPos.y + (this.flightMode.isActive() ? 0 : 0.9)).distanceTo(point) < reach;
     }
-    if (this.enemyDragons.touches(point)) {
+    if (this.enemyDragons.touches(point) || this.turrets.at(point, 0.4) || this.boulderAt(point, 0.4)) {
       return true;
     }
     return this.enemyManager.getEnemies().some(
@@ -1596,6 +1987,8 @@ export class Engine {
     }
     const blast = 2.6;
     this.enemyDragons.damageAround(point, 1.0, damage);
+    this.turrets.damageAround(point, 1.0, damage);
+    this.hurtBouldersNear(point, 1.0, damage);
     const burn = this.fireballs.getBurn();
     for (const e of this.enemyManager.getEnemies()) {
       const dx = e.position.x - point.x;
@@ -1623,6 +2016,11 @@ export class Engine {
       this.stepSmoother.apply(alpha);
       this.flightMode.updateAlways(frameDt);
       this.screenFader.update(frameDt);
+      this.flashFader.update(frameDt);
+      if (this.mapPicture && this.mapPictureLeft > 0) {
+        this.mapPictureLeft -= frameDt;
+        this.mapPicture.style.visibility = this.mapPictureLeft > 0 && this.mapPictureLeft % 1 > 0.5 ? 'visible' : 'hidden';
+      }
       this.animationSystem.update(frameDt);
       if (this.deathOverlayTimer > 0) {
         this.deathOverlayTimer -= frameDt;
@@ -1666,7 +2064,19 @@ export class Engine {
       this.stopUnderwaterLoop();
       this.stopUnderwaterLoop = null;
     }
+    if (!this.loop.isPaused()) this.quickening.update(frameDt);
+    this.effects.render(cam.position);
+    this.sky.update(cam.position, cam.far, this.rendererManager.isUnderwaterEffect());
+    this._shakeFrom.copy(cam.position);
+    const shake = Math.max(this.cameraShake, this.enemyShake);
+    this.enemyShake = this.enemyShake > 0.003 ? this.enemyShake * 0.88 : 0;
+    if (shake > 0 && !this.loop.isPaused()) {
+      cam.position.x += (Math.random() * 2 - 1) * shake;
+      cam.position.y += (Math.random() * 2 - 1) * shake;
+      cam.position.z += (Math.random() * 2 - 1) * shake;
+    }
     this.rendererManager.render();
+    cam.position.copy(this._shakeFrom);
     this.rendererManager.getStats(this._renderStats);
     this.controlModes.getDebugInfo(this._modeDebug);
 
@@ -1710,6 +2120,28 @@ export class Engine {
     );
   }
 
+  /** The original's sign that the map has something new: its parchment picture (0x17) blinks for 5.5 s, half a second each. */
+  private async blinkMapPicture(): Promise<void> {
+    if (!this.mapPicture) {
+      const url = await this.assetProvider.resolveUrl('menu/misc/0017.png');
+      if (!url || this.mapPicture) return;
+      const img = document.createElement('img');
+      img.alt = '';
+      Object.assign(img.style, { position: 'absolute', left: '118px', top: '14px', width: '64px', height: '64px', pointerEvents: 'none', visibility: 'hidden' } satisfies Partial<CSSStyleDeclaration>);
+      img.src = url;
+      this.hudRoot.appendChild(img);
+      this.mapPicture = img;
+    }
+    this.mapPictureLeft = 5.5;
+  }
+
+  /** The map as it is now: the level's picture with the quests Rynn has heard of, open or done. */
+  private refreshMap(): void {
+    this.map.setObjectives(this.questTracker.getObjectives());
+    this.map.setQuestPictures(this.levelLogic.mapPictures().map((p) => ({
+      sheet: `menu/maps/${p.bitmap.toString(16)}.png`, source: p.source, size: p.size, at: p.at })));
+  }
+
   private handleResize(): void {
     const width = this.canvas.clientWidth || window.innerWidth;
     const height = this.canvas.clientHeight || window.innerHeight;
@@ -1721,23 +2153,31 @@ export class Engine {
       return;
     }
 
-    if (this.cutscenePlayer.isPlaying() && (e.code === 'Escape' || e.code === 'Space')) {
+    const code = standardCode(e); // the player's own keys
+    if (!code) return;
+    if (this.cutscenePlayer.isPlaying() && (code === 'Escape' || code === 'Space')) {
       e.preventDefault();
       this.cutscenePlayer.skip();
       return;
     }
 
-    if (this.keyLegend.isOpen() && e.code === 'Escape') {
+    if (this.map.isOpen() && code === 'Escape') {
+      e.preventDefault();
+      this.map.close();
+      return;
+    }
+
+    if (this.keyLegend.isOpen() && code === 'Escape') {
       this.keyLegend.hide();
       return;
     }
 
-    if (this.cheats && this.cheats.handleKey(e.code)) {
+    if (this.cheats && this.cheats.handleKey(code)) {
       e.preventDefault();
       return;
     }
 
-    switch (e.code) {
+    switch (code) {
       case 'F7': {
         e.preventDefault();
         const target: SkinTarget = e.shiftKey ? 'arokh' : 'rynn';
@@ -1761,6 +2201,11 @@ export class Engine {
         this.setQuality('high');
         break;
       case 'KeyM':
+        if (this.cutscenePlayer.isPlaying() || this.menu.isOpen()) break;
+        this.refreshMap();
+        this.map.toggle();
+        break;
+      case 'KeyN':
         this.audioManager.toggleMute();
         break;
       case 'Tab':
@@ -1789,12 +2234,28 @@ export class Engine {
           void this.loadGame('quick').then((ok) => ok || this.hud.showToast('No quick save yet', 2));
         }
         break;
+      case 'KeyB':
+      case 'KeyX':
+      case 'KeyF':
+      case 'KeyG':
+        if (this.controlModes.isEnabled() && this.controlModes.getActiveModeId() === 'on_foot' && !this.combatSystem.isDead() && !this.menu.isOpen()) {
+          if (code === 'KeyF') this.powers.useSelected();
+          else if (code === 'KeyG') this.powers.useBladePower();
+          else this.powers.selectNext(code === 'KeyB');
+        }
+        break;
       case 'KeyT':
         if (this.controlModes.isEnabled() && !this.combatSystem.isDead() && this.flightMode.hasArokh()) {
           // Before the story has shown him the key does nothing (the original neither calls nor mentions him).
           if (this.canCallArokh()) {
             this.flightMode.call(this._playerPos, this.onFootMode.getFacingYaw());
           }
+        }
+        break;
+      case 'KeyI':
+        // The inventory's look is not decided yet (OWNER_TODOS.md): for now she only reaches into her pocket.
+        if (this.controlModes.isEnabled() && this.controlModes.getActiveModeId() === 'on_foot' && !this.combatSystem.isDead() && !this.menu.isOpen()) {
+          this.onFootMode.openPocket(() => this.onFootMode.closePocket()); // no window yet: closed at once
         }
         break;
       case 'KeyR':

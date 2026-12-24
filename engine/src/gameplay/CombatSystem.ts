@@ -46,12 +46,23 @@ export class CombatSystem {
 
   private comboStep = 0;
   private swingTimer = 0;
+  /** Damage factor of the special attack she is in (Rynn's "SA ... Damage Multiplier"), or 0 for a usual swing. */
+  private specialFactor = 0;
+  /** Pressed late in a roll: the cut follows as she comes out of it. */
+  private swingAfterRoll = false;
+  private specialDamage: Record<string, number> = {};
+
+  setSpecialDamage(factors: Record<string, number>): void {
+    this.specialDamage = factors;
+  }
   private swingDuration = 0.36;
   private hitActiveStart = 0.08;
   private hitActiveEnd = 0.24;
   private attackCooldownTimer = 0;
   private comboWindowTimer = 0;
   private drownTickTimer = 0;
+  /** Rynn's "Drown Sound" (class field 55), as a sound file. */
+  drownSound: string | null = null;
 
   private readonly swingHitIds = new Set<string>();
   private readonly _enemyTargetPos = new THREE.Vector3();
@@ -205,7 +216,11 @@ export class CombatSystem {
       this.comboWindowTimer = Math.max(0, this.comboWindowTimer - dt);
     }
 
-    const canCombat = !this.onFootMode.isSwimming() && !this.onFootMode.isDodging();
+    const canCombat = !this.onFootMode.isSwimming() && !this.onFootMode.isDodging() && !this.onFootMode.isAcrobatic();
+    const pressed = this.input.wasMousePressed(0);
+    if (pressed && this.onFootMode.isDodging() && !this.onFootMode.canRollStrike()) this.swingAfterRoll = true;
+    const wantSwing = pressed || (this.swingAfterRoll && canCombat);
+    if (canCombat || this.onFootMode.isSwimming()) this.swingAfterRoll = false;
 
     // Right-click block.
     const wantBlock = canCombat && this.swingTimer <= 0 && this.input.isMouseDown(2);
@@ -217,8 +232,12 @@ export class CombatSystem {
       this.animationSystem.setGuarding('player', this.blocking);
     }
 
+    // A bow in her hand: the button shoots (ItemPowers), no swing.
+    const bow = this.inventory.isBow(this.inventory.getEquippedWeapon().id);
+    if (bow && canCombat && !this.blocking && this.input.isMouseDown(0)) this.shootBow?.();
+
     // Left-click melee swing with 3-hit combo window.
-    if (canCombat && this.attackCooldownTimer <= 0 && this.input.wasMousePressed(0)) {
+    if (!bow && (canCombat || this.onFootMode.canRollStrike()) && this.attackCooldownTimer <= 0 && wantSwing) {
       this.blocking = false;
       this.onFootMode.setBlocking(false);
       this.animationSystem.setGuarding('player', false);
@@ -242,10 +261,14 @@ export class CombatSystem {
       const motion = this.onFootMode.swingMotion();
       const bothHands = this.twoHanded.has(weapon.id) && this.animationSystem.getClipDuration('player', TWO_HAND_UB) !== null;
       const swing = (bothHands ? TWO_HAND_SWINGS : ONE_HAND_SWINGS)[this.comboStep];
-      const ubClip = motion === 'forward' ? (bothHands ? TWO_HAND_UB : UB_SWINGS[this.comboStep]) : motion === 'planted' ? null : UB_SIDE_SWINGS[motion];
+      const special = this.onFootMode.attackMove(bothHands);
+      const move = special && (special.field === null || weapon.id !== UNARMED_WEAPON_STATS.id) &&
+        this.animationSystem.getClipDuration('player', special.clip) !== null ? special : null;
+      this.specialFactor = move?.field ? this.specialDamage[move.field] ?? 1 : 0;
+      const ubClip = move ? (move.upper ? move.clip : null) : motion === 'forward' ? (bothHands ? TWO_HAND_UB : UB_SWINGS[this.comboStep]) : motion === 'planted' ? null : UB_SIDE_SWINGS[motion];
       const ubLength = ubClip ? this.animationSystem.getClipDuration('player', ubClip) : null;
       const upperBody = !!ubClip && !!ubLength && ubLength > 0.1;
-      const clipLength = upperBody ? ubLength : this.animationSystem.getClipDuration('player', swing);
+      const clipLength = upperBody ? ubLength : this.animationSystem.getClipDuration('player', move?.clip ?? swing);
       this.swingDuration = clipLength && clipLength > 0.1 ? clipLength : Math.min(0.42, Math.max(0.24, weapon.attackCooldown * 0.85));
       this.swingTimer = this.swingDuration;
       this.hitActiveStart = this.swingDuration * 0.2; // hit window inside the swing: estimate
@@ -258,9 +281,10 @@ export class CombatSystem {
       if (upperBody && ubClip) {
         this.animationSystem.playUpperBody('player', ubClip, this.swingDuration);
       } else {
-        this.animationSystem.playAction('player', COMBO_ANIMS[this.comboStep], this.swingDuration, swing);
+        this.animationSystem.playAction('player', COMBO_ANIMS[this.comboStep], this.swingDuration, move?.clip ?? swing);
       }
       this.onFootMode.startAttack(this.swingDuration);
+      if (move && !move.upper) this.onFootMode.carryAttack(move.clip);
       // Empty hands: no blade, so no swoosh (the swing still hits, with the unarmed numbers).
       const armed = weapon.id !== UNARMED_WEAPON_STATS.id;
       const swooshes = this.originalSounds.swooshes[weapon.id];
@@ -305,6 +329,15 @@ export class CombatSystem {
     return this.dead;
   }
 
+  /** Set by the engine: Rynn's bow; what her blade does besides the cut (Flame Sword, Ice Sword). */
+  shootBow: (() => void) | null = null;
+  bladeHit: ((enemyId: string) => void) | null = null;
+  /** The invulnerability potion works. */
+  shielded = false;
+
+  /** Set by the engine: hits flying enemies and returns how many. */
+  flyerStrike: ((at: THREE.Vector3, forward: THREE.Vector3, range: number, cosArc: number, minY: number, maxY: number, damage: number, struck: Set<string>) => number) | null = null;
+
   isBlocking(): boolean {
     return this.blocking;
   }
@@ -338,7 +371,7 @@ export class CombatSystem {
 
   private evaluatePlayerSwingHits(playerPos: THREE.Vector3, playerForward: THREE.Vector3): void {
     const weapon = this.inventory.getEquippedWeapon();
-    const damage = Math.round(weapon.damage * COMBO_MULT[this.comboStep]);
+    const damage = Math.round(weapon.damage * (this.specialFactor || COMBO_MULT[this.comboStep]));
     const halfArcRad = weapon.arcDeg * 0.5 * DEG_TO_RAD;
     const cosHalfArc = Math.cos(halfArcRad);
 
@@ -383,8 +416,13 @@ export class CombatSystem {
 
       this.swingHitIds.add(enemy.id);
       this.enemyManager.applyDamage(enemy.id, damage, 'player', dx, dz);
+      this.bladeHit?.(enemy.id);
       this.audioManager.play('hit', 0.9);
     }
+
+    // Flying enemies that come within reach of the blade.
+    const flyerHits = this.flyerStrike?.(playerPos, playerForward, weapon.range, cosHalfArc - 0.15, minReachY, maxReachY, damage, this.swingHitIds) ?? 0;
+    if (flyerHits > 0) this.audioManager.play('hit', 0.9);
 
     // 2. Check destructible props (barrels/crates).
     const destructibles = this.interactables.getDestructibles();
@@ -504,10 +542,25 @@ export class CombatSystem {
 
   /** Damage from things that are not a melee enemy, such as fireballs. */
   hurt(amount: number, sourceId: string): void {
-    if (!this.dead && !this.onFootMode.isInvulnerable()) {
+    if (amount > 0 && !this.dead && !this.onFootMode.isInvulnerable()) {
       const scaled = amount * this.inventory.getArmorDamageMultiplier();
       this.applyDirectDamage(Math.max(1, Math.round(scaled)), sourceId, false, 0, 0);
     }
+  }
+
+  /** A giant can pick her up: not while a cheat, a potion or a roll protects her. */
+  canBeGrabbed(): boolean {
+    return !this.invulnerable && !this.shielded && !this.onFootMode.isInvulnerable();
+  }
+
+  /** The original's heavy blow (a giant's strike near her): her heavy flinch, whatever she was doing. */
+  heavyHit(): void {
+    if (this.dead || this.invulnerable || this.shielded || this.onFootMode.isInvulnerable()) return;
+    const clip = this.animationSystem.getClipDuration('player', 'reel_big') ? 'reel_big' : 'hit';
+    const seconds = this.animationSystem.getClipDuration('player', clip) ?? 0.8;
+    this.swingTimer = 0;
+    this.onFootMode.startAttack(seconds); // she stays where she is meanwhile
+    this.animationSystem.playAction('player', 'hit', seconds, clip);
   }
 
   /** Dev cheat (dev/Cheats.ts): no damage. */
@@ -520,8 +573,8 @@ export class CombatSystem {
     knockVx: number,
     knockVz: number,
   ): void {
-    if (this.invulnerable) {
-      return; // dev cheat: god mode
+    if (this.invulnerable || (this.shielded && sourceId !== 'drowning')) {
+      return; // dev cheat: god mode, or the invulnerability potion
     }
     this.hp = Math.max(0, this.hp - amount);
 
@@ -556,9 +609,12 @@ export class CombatSystem {
       this.swingTimer = 0;
       this.onFootMode.setDead(true);
       this.animationSystem.setGuarding('player', false);
-      const deathDur = this.animationSystem.getClipDuration('player', 'death') ?? 1.2;
-      this.animationSystem.playAction('player', 'death', deathDur);
-      this.audioManager.play('death', 0.95);
+      // Under water the original has its own clip and sound: "Drown" and "Drown Sound" (class fields 54, 55).
+      const drown = sourceId === 'drowning' ? this.animationSystem.getClipDuration('player', 'drown') : null;
+      const deathDur = drown ?? this.animationSystem.getClipDuration('player', 'death') ?? 1.2;
+      this.animationSystem.playAction('player', 'death', deathDur, drown !== null ? 'drown' : undefined);
+      if (drown !== null && this.drownSound) this.audioManager.playVoice(this.drownSound, 0.95);
+      else this.audioManager.play('death', 0.95);
       this.eventBus.emit('player:died', { sourceId });
     }
   }

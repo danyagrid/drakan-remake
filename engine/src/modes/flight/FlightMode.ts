@@ -26,6 +26,8 @@ export interface FlightHooks {
   /** The water surface under (x, z), or -Infinity: Arokh stays above it. */
   waterSurfaceAt(x: number, z: number, belowY: number): number;
   /** One step of the flame breath from his jaw along `direction` (unit): draws the stream and burns what it reaches. */
+  /** One shot of another power (a weapon class of the game) from his jaw. */
+  breath(cls: string, from: THREE.Vector3, direction: THREE.Vector3): void;
   flame(from: THREE.Vector3, direction: THREE.Vector3, dt: number, breath: FlameBreath): void;
 }
 
@@ -64,8 +66,15 @@ export interface ArokhSave {
   hp: number;
   energy: number;
   riding: 'ground' | 'air' | null;
+  /** Power-ups he has taken, in order, and the one chosen (older saves have neither). */
+  powers?: string[];
+  power?: number;
+  /** In a no-fly zone. */
+  noFly?: boolean;
 }
 
+/** 2048 world units, one length unit (0x10055fc0). */
+const NO_FLY_LANDS_BELOW = 4;
 const RADIUS = 1.4;
 const HEIGHT = 3.0;
 const BODY_Y = 1.13; // Arokh's own origin above his feet
@@ -92,6 +101,10 @@ const MOUNT_START = new THREE.Vector3(-0.54, BODY_Y - 0.07, -1.1);
 
 const approach = (v: number, to: number, step: number): number => (v < to ? Math.min(to, v + step) : Math.max(to, v - step));
 const angle = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+
+/** What he can do from the start (field "Default Weapon"); the flame breath belongs to the fire crystals. */
+const FIRE = { taken: '', name: 'Fire', main: 'fire_ball', alt: 'flame_breath_stream' };
+const FIREBALL_CLASS = 0x30;
 
 /** Arokh: waiting, coming when called, mounting, walking, flying, breathing fire, landing. */
 export class FlightMode implements IControlMode {
@@ -224,6 +237,7 @@ export class FlightMode implements IControlMode {
     this.riderOffsetY = Number(def.params.riderOffsetY) || 0;
     this.initialMode = Number(def.params.initialMode) || 0;
     this.known = def.params.hidden !== true;
+    this.noFly = false;
     root.visible = this.known;
     this.hp = this.stat('maxHp', 200);
     this.energy = this.stat('energyMax', 100);
@@ -236,6 +250,7 @@ export class FlightMode implements IControlMode {
   private async loadSounds(assets: IAssetProvider): Promise<void> {
     const doc = await assets.loadJson<{ classes: Record<string, { fields: Record<string, unknown> }> }>('classes.json');
     this.flameCfg = readFlameBreath(doc?.classes);
+    this.classes = doc?.classes ?? this.classes;
     for (const [key, value] of Object.entries(doc?.classes.dragon?.fields ?? {})) {
       const list = (Array.isArray(value) ? value : [value]) as Array<{ sound?: string } | null>;
       const files = list.map((v) => v?.sound).filter((v): v is string => typeof v === 'string');
@@ -284,7 +299,8 @@ export class FlightMode implements IControlMode {
       return null;
     }
     const riding = this.active ? (this.state === 'ground' || this.state === 'mounting' ? 'ground' : 'air') : null;
-    return { position: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw, known: this.known, hp: this.hp, energy: this.energy, riding };
+    return { position: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw, known: this.known, hp: this.hp, energy: this.energy, riding,
+      powers: this.powers.slice(1).map((p) => p.taken), power: this.power, noFly: this.noFly };
   }
 
   /** After attachLevel: put him where the save had him. With `riding`, the next enter() seats Rynn at once. */
@@ -301,6 +317,12 @@ export class FlightMode implements IControlMode {
     this.root.rotation.set(0, this.yaw, 0);
     this.hp = Number.isFinite(save.hp) && save.hp > 0 ? save.hp : this.hp;
     this.energy = Number.isFinite(save.energy) ? save.energy : this.energy;
+    this.noFly = save.noFly === true;
+    if (Array.isArray(save.powers)) {
+      this.forgetPowers();
+      for (const p of save.powers) this.learn(p);
+      this.power = Math.max(0, Math.min(this.powers.length - 1, save.power ?? 0));
+    }
     this.state = 'waiting';
     this.resume = save.riding === 'ground' || save.riding === 'air' ? save.riding : null;
   }
@@ -509,10 +531,72 @@ export class FlightMode implements IControlMode {
     if (this.hp <= 0) {
       this.state = 'falling';
       this.timer = 0;
-      this.anim?.play('fall_loop', 0.3);
+      if (!this.anim?.play('fall_start', 0.2, true)) this.anim?.play('fall_loop', 0.3);
     } else if (this.hp < this.stat('maxHp', 200) * 0.25) {
       this.say('Health Low Sounds', 1, 0.3);
     }
+  }
+
+  /** When "Fly-->Hover" began (this.timer). */
+  private hoverFrom = 0;
+
+  /**
+   * What he can breathe: pairs of a main weapon (left mouse) and an alternative one (right mouse), as dragon.rfl keeps them
+   * (0x10056550, message 0x1005): a new pair is added at the end and chosen at once; all share his one store of energy.
+   */
+  private powers: Array<{ taken: string; name: string; main: string; alt: string }> = [{ ...FIRE }];
+  private power = 0;
+  private classes: Record<string, { rfl?: number; fields: Record<string, unknown> }> = {};
+  private altTimer = 0;
+  private altHeld = false;
+
+  private learn(classKey: string): void {
+    const f = this.classes[classKey]?.fields ?? {};
+    const ref = (v: unknown): string => (v as { class?: string } | undefined)?.class ?? '';
+    const main = ref(f.Weapon);
+    if (!main) return;
+    // Both fire crystals teach what he can do from the start.
+    let at = this.powers.findIndex((p) => p.main === main || (p.main === FIRE.main && this.classes[main]?.rfl === FIREBALL_CLASS));
+    if (at < 0) {
+      const named = Object.values(this.classes).find((c) => ref(c.fields?.Weapon) === main && typeof c.fields.DisplayName === 'string');
+      const name = String(f.DisplayName ?? named?.fields.DisplayName ?? (main.includes('magma') ? 'Magma' : 'Fire'));
+      at = this.powers.push({ taken: classKey, name, main, alt: ref(f['Alt. Weapon']) }) - 1;
+    }
+    this.power = at;
+  }
+
+  /** In a no-fly zone (detector task 3, flag +0x560 of Arokh): he cannot take off, and lands when he comes near the ground. */
+  noFly = false;
+
+  /** The next (or the one before) of his powers. */
+  private nextPower(step: number): void {
+    if (this.powers.length < 2) return;
+    this.power = (this.power + step + this.powers.length) % this.powers.length;
+    this.fireTimer = Math.max(this.fireTimer, 0.1);
+  }
+
+  /** A new game: he knows fire only. */
+  forgetPowers(): void {
+    this.powers = [{ ...FIRE }];
+    this.power = 0;
+  }
+
+  /** He flew into a power-up: it may heal him, and he keeps what it teaches him. */
+  powerUp(classKey: string, health: number): void {
+    if (health > 0) this.hp = Math.min(this.stat('maxHp', 200), this.hp + health);
+    this.learn(classKey);
+  }
+
+  /** The level's scripts put him somewhere else to wait (cave exits); never while Rynn rides him. */
+  moveTo(position: readonly [number, number, number], yaw: number): void {
+    if (!this.root || !this.known || this.active) return;
+    this.pos.set(position[0], position[1], position[2]);
+    this.prev.copy(this.pos);
+    this.yaw = this.prevYaw = yaw;
+    this.root.position.copy(this.pos);
+    this.root.rotation.set(0, yaw, 0);
+    this.state = 'waiting';
+    this.anim?.play('idle', 0.3);
   }
 
   heal(): void {
@@ -544,12 +628,26 @@ export class FlightMode implements IControlMode {
         return;
       }
     } else if (this.state === 'falling') {
-      this.velocity.y -= 12 * dt;
-      this.roll += dt;
-      this.move(dt, false);
-      if (this._solve.grounded || this.timer > 6) {
-        this.hooks.crashed();
-        return;
+      if (this.anim.current === 'fall_impact') {
+        // On the ground: his impact clip, then the ride is over.
+        this.velocity.set(0, 0, 0);
+        if (this.timer >= this.anim.duration('fall_impact')) {
+          this.hooks.crashed();
+          return;
+        }
+      } else {
+        this.velocity.y -= 12 * dt;
+        this.roll += dt;
+        this.move(dt, false);
+        if (this.anim.current === 'fall_start' && this.timer >= this.anim.duration('fall_start')) this.anim.play('fall_loop', 0.1);
+        if (this._solve.grounded || this.timer > 6) {
+          if (!this._solve.grounded || !this.anim.play('fall_impact', 0.1, true)) {
+            this.hooks.crashed();
+            return;
+          }
+          this.timer = 0;
+          this.roll = this.pitch = 0;
+        }
       }
     } else if (this.state === 'ground') {
       this.stepGround(dt);
@@ -561,6 +659,7 @@ export class FlightMode implements IControlMode {
       (100 * this.hp) / this.stat('maxHp', 200),
       (100 * this.energy) / this.stat('energyMax', 100),
     );
+    this.hud.setPower(this.powers[this.power].name);
   }
 
   private axis(plus: string, plus2: string, minus: string, minus2: string, touch: number): number {
@@ -576,7 +675,10 @@ export class FlightMode implements IControlMode {
     const top = ahead > 0 && run ? this.stat('runSpeed', 10) : walk;
     this.throttle = approach(this.throttle, ahead * top, this.stat('throttleAccel', 10) * 1.6 * dt);
     this.strafe = approach(this.strafe, side * walk * 0.8, 24 * dt);
+    const yawBefore = this.yaw;
     this.turnTo(this.aimYaw, dt, ahead !== 0 || side !== 0 ? 1.6 : 0);
+    const turnRate = angle(yawBefore, this.yaw) / Math.max(1e-3, dt);
+    const turning = Math.abs(turnRate) > 0.3 ? Math.sign(turnRate) : 0;
     this.pitch *= Math.exp(-6 * dt);
     this.roll *= Math.exp(-8 * dt);
     this._fwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
@@ -592,14 +694,16 @@ export class FlightMode implements IControlMode {
       : this.throttle < -0.5 ? 'walk_back'
       : this.strafe > 0.5 ? 'strafe_r'
       : this.strafe < -0.5 ? 'strafe_l'
+      : turning !== 0 && this.anim?.duration('ground_turn_l') ? (turning > 0 ? 'ground_turn_l' : 'ground_turn_r')
       : 'idle';
     this.anim?.play(clip, 0.25);
-    this.breathe();
-    this.flameBreath(dt);
+    this.breathe(dt);
 
     if (this.input.wasKeyPressed('Space')) {
       this.collision.raycast(this._a.copy(this.pos).setY(this.pos.y + 2), this._up, 9, this._hit);
-      if (this._hit.hit) {
+      if (this.noFly) {
+        this.say("Can't Fly Sounds");
+      } else if (this._hit.hit) {
         this.say("Can't Fly Sounds");
         this.hooks.toast('Not enough room to take off');
       } else {
@@ -684,8 +788,12 @@ export class FlightMode implements IControlMode {
         this.hooks.toast('Fly lower over flat ground to land');
       }
     }
+    if (this.noFly && this.state === 'air' && lift <= 0) {
+      this.collision.raycast(this._a.copy(this.pos).setY(this.pos.y + 0.5), this._b.set(0, -1, 0), NO_FLY_LANDS_BELOW + 0.5, this._hit);
+      if (this._hit.hit && this._hit.normal.y > 0.75) this.state = 'landing';
+    }
     if (this.state === 'landing') {
-      if (ahead !== 0 || lift > 0) {
+      if (!this.noFly && (ahead !== 0 || lift > 0)) {
         this.state = 'air';
       } else {
         this.climb = approach(this.climb, -7, 40 * dt);
@@ -693,20 +801,29 @@ export class FlightMode implements IControlMode {
     }
 
     if (this.timer >= 0) {
-      const gliding = this.pitch < -this.stat('soarAngle', 0.3) || (!boost && this.pitch < 0.05 && Math.sin(this.timer * 0.5) > 0.55);
-      const clip =
-        Math.abs(this.throttle) >= this.stat('flyAnimSpeed', 6) ? (gliding ? 'soar' : 'fly')
-        : this.throttle < -2 ? 'hover_back'
-        : this.strafe > 5 ? 'air_strafe_r'
-        : this.strafe < -5 ? 'air_strafe_l'
-        : 'hover';
-      this.anim?.play(clip, 0.35, false, clip === 'fly' && (boost || this.pitch > 0.3) ? 1.35 : 1);
+      // The original's choice (0x10051370): slowing down, "Fly-->Hover" plays to its end, then he hovers; sideways and
+      // up have clips of their own; he soars only diving, nose under the soar angle; between the two speeds he goes on
+      // with what he does.
+      const now = this.anim?.current ?? '';
+      const soars = Math.sin(this.pitch) < -(now === 'soar' ? 0.1 : this.stat('soarAngle', 0.3));
+      const slowing = this.anim ? this.anim.duration('fly_to_hover') : 0;
+      let clip: string;
+      if (now === 'fly_to_hover' && this.timer - this.hoverFrom < slowing) clip = now;
+      else if (now === 'fly_to_hover') clip = 'hover';
+      else if (side < 0) clip = 'air_strafe_l';
+      else if (side > 0) clip = 'air_strafe_r';
+      else if (lift > 0 && this.anim?.duration('air_strafe_up')) clip = 'air_strafe_up';
+      else if (this.throttle > this.stat('flyAnimSpeed', 6)) clip = soars && ahead > 0 ? 'soar' : 'fly';
+      else if (this.throttle < -0.1) clip = 'hover_back';
+      else if (this.throttle < this.stat('hoverAnimSpeed', 2)) clip = now === 'hover' || slowing <= 0 ? 'hover' : 'fly_to_hover';
+      else clip = now === 'fly' || now === 'soar' || now === 'hover' ? now : 'fly';
+      if (clip === 'fly_to_hover' && now !== clip) this.hoverFrom = this.timer;
+      this.anim?.play(clip, clip === 'fly_to_hover' || now === 'fly_to_hover' ? 0.15 : 0.35, clip === 'fly_to_hover', clip === 'fly' && (boost || this.pitch > 0.3) ? 1.35 : 1);
       if (clip !== 'soar') {
         this.flap(dt);
       }
     }
-    this.breathe();
-    this.flameBreath(dt);
+    this.breathe(dt);
   }
 
   private turnTo(target: number, dt: number, rate: number): void {
@@ -731,33 +848,59 @@ export class FlightMode implements IControlMode {
     }
   }
 
-  private breathe(): void {
+  private breathe(dt: number): void {
+    if (this.input.wasKeyPressed('KeyV') || this.input.wasKeyPressed('BracketRight')) this.nextPower(1);
+    else if (this.input.wasKeyPressed('BracketLeft')) this.nextPower(-1);
+    const p = this.powers[this.power];
+    if (p.main !== FIRE.main) {
+      this.breathePower(p, dt);
+      return;
+    }
+    this.flameBreath(dt);
     const cost = this.stat('energyCost', 5);
     if (!this.input.isMouseDown(0) || this.flaming || this.fireTimer > 0 || this.energy < cost) {
       return;
     }
     this.fireTimer = this.stat('breathCooldown', 0.3);
     this.energy -= cost;
+    const speed = this.stat('fireballSpeed', 60);
+    this.aimFromJaw(speed);
+    this.hooks.shoot(this._a, this._b, speed, this.stat('fireballLifetime', 6), this.stat('breathDamage', 15));
+  }
+
+  /** Ice, lightning, magma, gas: each weapon class brings its own cost and reloading time; "Auto Fire" 0 asks for a new press. */
+  private breathePower(p: { main: string; alt: string }, dt: number): void {
+    this.flaming = false;
+    this.altTimer = Math.max(0, this.altTimer - dt);
+    const alt = this.input.isMouseDown(2);
+    const pressed = alt && !this.altHeld;
+    this.altHeld = alt;
+    const cls = this.input.isMouseDown(0) ? p.main : alt ? p.alt : '';
+    if (!cls || this.fireTimer > 0) return;
+    const f = this.classes[cls]?.fields ?? {};
+    const num = (key: string, fallback: number): number => (typeof f[key] === 'number' ? (f[key] as number) : fallback);
+    if (cls === p.alt && num('Auto Fire', 1) === 0 && !pressed) return;
+    const cost = num('Energy Cost (0-100)', 5);
+    if (this.energy < cost) return;
+    this.energy -= cost;
+    this.fireTimer = num('Reloading Time (sec)', 0.5);
+    this.aimFromJaw(num('Top Speed (lu/s)', 200) * 4);
+    this.hooks.breath(cls, this._a, this._b);
+  }
+
+  /** From his jaw (_a) towards what the middle of the screen shows (_b), with the same help as for fireballs. */
+  private aimFromJaw(speed: number): void {
     const from = this._a;
-    if (this.jaw) {
-      this.jaw.getWorldPosition(from);
-    } else {
-      from.copy(this.pos);
-    }
-    // Aim at what the middle of the screen shows.
+    if (this.jaw) this.jaw.getWorldPosition(from);
+    else from.copy(this.pos);
     const cam = this.renderer.camera;
     cam.getWorldDirection(this._b);
     this.collision.raycast(cam.position, this._b, 220, this._hit);
-    const speed = this.stat('fireballSpeed', 60);
     const help = this.hooks.aimHelp(cam.position, this._b, from, speed);
     const reach = this._hit.hit ? Math.max(this._hit.distance, this.camDist + 10) : 220;
-    if (help) {
-      this._b.copy(help).sub(from).normalize();
-    } else {
-      this._b.multiplyScalar(reach).add(cam.position).sub(from).normalize();
-    }
+    if (help) this._b.copy(help).sub(from).normalize();
+    else this._b.multiplyScalar(reach).add(cam.position).sub(from).normalize();
     this.limitToHead(this._b);
-    this.hooks.shoot(from, this._b, speed, this.stat('fireballLifetime', 6), this.stat('breathDamage', 15));
   }
 
   /** Right mouse: the flame breath, a short stream from his jaw while held, as long as his fire energy lasts. */
@@ -864,6 +1007,11 @@ export class FlightMode implements IControlMode {
     out.oxygen = 1;
     out.maxOxygen = 1;
     out.speed = this.velocity.length();
+  }
+
+  /** Arokh as he is drawn, and Rynn in his saddle (the quickening takes him apart). */
+  getFigures(): { body: THREE.Object3D | null; rider: THREE.Object3D } {
+    return { body: this.root, rider: this.riderGroup };
   }
 
   /** Hide the model while a scene shows its own actor in its place. */

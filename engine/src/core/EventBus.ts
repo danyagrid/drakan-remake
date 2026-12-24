@@ -29,7 +29,7 @@ export interface EngineEventMap {
   'door:locked': { doorId: string; requiresKey: string | null };
   'destructible:broken': { entityId: string; position: Vec3Tuple };
   'enemy:killed': { entityId: string; enemyType: EntityType; killerId: string };
-  'trigger:entered': { triggerId: string; event: string };
+  'trigger:entered': { triggerId: string; event: string; side?: number };
   'water:entered': { volumeId: string };
   'audio:muted': { muted: boolean };
   'quest:updated': { completedCount: number; totalCount: number };

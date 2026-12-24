@@ -48,7 +48,7 @@ This document defines the strict interface between `pipeline/` (offline exporter
 ```
 
 - **`world_visual.glb`** (v1.3): non-collidable geometry (water surfaces, waterfalls). Listed in `chunks[]` with `"collision": false`.
-- **`logic.json`** (v1.3): `{ "note", "nodes": [{ "id", "kind", "class", "position", "rotation"?, "hidden"?, "links"?, "fields"?, "entity"?, "mover"? }] }`. Placed objects with behaviour; `links` are the node ids that receive this node's messages; `fields` override `classes.json`. Kinds include `mover` (`mover: { type: "slide" | "rotate" | ..., loop, pauseForward, pauseBackward, damage, startsOn, slide | rotate: {...} }`), `counter`, `timer`, `detector`, `pressure_plate`, `cutscene_player`, `level_exit`, `waypoint`. `entity` names the `entities[]` id that the node moves.
+- **`logic.json`** (v1.3): `{ "note", "nodes": [{ "id", "kind", "class", "position", "rotation"?, "hidden"?, "links"?, "fields"?, "entity"?, "mover"? }] }`. Placed objects with behaviour; `hidden: true` = its model is not drawn; it does NOT mean switched off (that is each class's own field, e.g. "Initial State"); `links` are the node ids that receive this node's messages; `fields` override `classes.json`. Kinds include `mover` (`mover: { type: "slide" | "rotate" | ..., loop, pauseForward, pauseBackward, damage, startsOn, slide | rotate: {...} }`), `counter`, `timer`, `detector`, `pressure_plate`, `cutscene_player`, `level_exit`, `waypoint`. `entity` names the `entities[]` id that the node moves.
 - **`atmosphere.json`** (v1.3): `sounds`, `lights`, `reverb`, `ambientTransitions`, `currents`, music zones. Positions in meters.
 - **`cutscenes/<scene>.json`** (v1.3): original in-engine scenes, see section 7.
 - **`menu/`, `music/`, `fx/`, `classes.json`, `audio/original.json`** (v1.3): referenced from `manifest.extras` (section 3).
@@ -83,7 +83,8 @@ This document defines the strict interface between `pipeline/` (offline exporter
     "music": "music/index.json",
     "menu": "menu/menu.json",
     "fx": "fx/fx.json",
-    "sounds": "audio/original.json"
+    "sounds": "audio/original.json",
+    "itemModels": { "heavy_bow": "models/long_bow.glb" }
   },
   "files": ["balance.json", "levels/<level_id>/level.json"]
 }
@@ -204,6 +205,7 @@ Each entity has:
 | `pickup_potion` | Restores HP | `healAmount` |
 | `pickup_key` | Key item for locked doors/levers | `keyId` |
 | `pickup_armor` | Armor upgrade | `armorValue` (0–100), `bodyModel` (v1.3) |
+| `pickup_item` | Arrow pack, magic potion or elemental crystal: a counted item | `itemId` (class id in `classes.json`), `itemKind` (`arrows`, `magic_potion`, `crystal`), `label`, `quantity` |
 | `lever` | Interactive switch | `targetId`, `requiresKey` |
 | `door` | Openable gate/door | `locked`, `requiresKey`, `openOffset`, `openAngle` (v1.3), `keyFrom` |
 | `trigger` | Invisible volume/script trigger | `radius`, `event`, `targets` (v1.3), `cutscenes` (v1.3) |
@@ -240,8 +242,9 @@ Each entity has:
 | Type | Purpose | Common `params` |
 | --- | --- | --- |
 | `mount_arokh` | Mountable dragon interaction point | `arokhId`, `hidden`, `initialMode`, `saddleNode`, `jawNode`, `riderOffsetY` (v1.3) |
-| `enemy_ballista` | Anti-air/ground siege emplacement | `range`, `damage`, `fireRate` |
+| `enemy_ballista` | Anti-air/ground siege emplacement (class `0x25`) | `range`, `damage`, `fireRate`, optional `hp`, `detectRadius`, `reload`, `aimSpeed`, `shots`, `fireHeight`, `pitch` `[min, max]` in degrees, `projectile`, `explosion` (class ids), `base` (model), `baseHeight` |
 | `enemy_dragon` | Aerial enemy dragon | `hp`, `flightRadius`, + enemy params (v1.3) |
+| `enemy_boss` | One head of Navaros (class `0x5C`), a neck that grows out of the ground. Optional type. | `hp`, `maxHp`, `reactionDamage`, `vulnerableSeconds`, `idleSeconds`, `idleAfterReaction`, `turnSpeed` and `turnAcceleration` (rotations/s), `sectors` (degrees with 2, 3, 4 heads alive), `dodgePct`, `damage`, `attackSpeed`, `range`, `neck` and `touch` (joint nodes), `head`, `mouth`, `weapons` and `gibs` (class ids), `sounds`, `ambientPeriod`, `headless` (model with a `death` clip), `dormant` |
 | `zone_portal` | Transition to another `<level_id>` | `targetLevel`, `targetSpawn`, `triggeredBy` (v1.3), `onMessageOnly` (v1.3) |
 | `checkpoint` | Respawn / save marker | `checkpointId` |
 

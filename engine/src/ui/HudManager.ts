@@ -1,3 +1,4 @@
+import { actionKeyName } from '../core/KeyBindings';
 import pkg from '../../package.json';
 import type {
   AssetSourceInfo,
@@ -370,8 +371,14 @@ export class HudManager {
   setArokhKnown(known: boolean): void {
     if (this.arokhKnown === known && this.promptEl.textContent) return;
     this.arokhKnown = known;
+    this.refreshKeyBar();
+  }
+
+  /** Written again when the player changes the keys. */
+  refreshKeyBar(): void {
+    const k = actionKeyName;
     this.promptEl.textContent =
-      `F1 keys · Esc menu · LMB attack · RMB block · V weapon · E use${known ? ' · T Arokh' : ''} · F5/F9 save/load`;
+      `F1 keys · Esc menu · LMB attack · RMB block · ${k('weapon')} weapon · ${k('use')} use${this.arokhKnown ? ` · ${k('arokh')} Arokh` : ''} · ${k('quicksave')}/${k('quickload')} save/load`;
   }
 
   private arokhKnown = false;

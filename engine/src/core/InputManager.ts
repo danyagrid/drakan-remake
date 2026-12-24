@@ -1,3 +1,5 @@
+import { standardCode } from './KeyBindings';
+
 const PREVENT_DEFAULT_CODES = new Set<string>([
   'Space',
   'Tab',
@@ -187,14 +189,17 @@ export class InputManager {
     if (PREVENT_DEFAULT_CODES.has(e.code)) {
       e.preventDefault();
     }
-    if (!this.keysDown.has(e.code)) {
-      this.keysPressed.add(e.code);
+    const code = standardCode(e); // the player's own keys
+    if (code !== e.code && code) e.preventDefault();
+    if (!code) return;
+    if (!this.keysDown.has(code)) {
+      this.keysPressed.add(code);
     }
-    this.keysDown.add(e.code);
+    this.keysDown.add(code);
   }
 
   private handleKeyUp(e: KeyboardEvent): void {
-    this.keysDown.delete(e.code);
+    this.keysDown.delete(standardCode(e));
   }
 
   private handleBlur(): void {

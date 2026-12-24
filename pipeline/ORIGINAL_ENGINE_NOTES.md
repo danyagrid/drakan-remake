@@ -1,5 +1,8 @@
 # Original engine notes: what reading the retail game taught us
 
+Every script, class, enemy, weapon and move of the original is in
+[ORIGINAL_SCRIPTS_REFERENCE.md](ORIGINAL_SCRIPTS_REFERENCE.md), with the addresses. This file holds the notes about the engine.
+
 Findings from read-only inspection of the retail game's files (class data, clips and the class library
 `dragon.rfl`), written in our own words for other models and humans. No code, bytes or dumps from the binaries are
 kept here or anywhere in git. How this work is done (clean-room rules, original data first) is a guideline and lives
@@ -40,12 +43,9 @@ Game data.
   Defense Speed, Missile Reaction Dist (1.5 LU) and Hit Reaction Cutoff. Spiders have a Hit Reaction Cutoff of 0.
 - Flinch clips: Wartok 1.525 s, Scavenger 0.80 s. Since Wave 6 an enemy stays staggered for its clip's length, and
   a hit during a flinch does not restart it.
-- "Attack Speed" and "Attack Speed Perturbation" are field slots 44 and 45 in every creature class, but no read of
-  those slots is reachable from the creature classes' handlers (traced six calls deep); the reads that exist belong to
-  other classes. So the delay between swings stays one documented estimate (`ATTACK_SPEED_DELAY_S` = 1.2 s divided by
-  Attack Speed), and the class's perturbation (0.1 in the five Ruined Village enemy classes) is exported as
-  `attackCooldownJitter` and spreads each delay by up to that share (the use is inferred from the field's name).
-  Confirmed in binary that the read is not there; the formula is an estimate (A2, commit cd47327).
+- **Corrected 24 Dec 2026:** "Attack Speed" is the playing speed of the attack clip, changed at random by up to "Attack
+  Speed Perturbation"; it is read at `0x10118640`. An earlier note here said there was no read. The pause between swings is
+  not a field: see "Striking" in [ORIGINAL_SCRIPTS_REFERENCE.md](ORIGINAL_SCRIPTS_REFERENCE.md).
 - Class fields the engine now reads (Wave 6, Phase 3), all in lu or rotations: Break Off Radius (chase give-up:
   Wartok and Scavenger 25 lu, Spider 13), Walk Speed (patrol: Wartok 0.41 lu/s, Scavenger 0.40, Spider 0.5), Max
   Turn Speed (leather 1.5 rot/s, plate 2.0, Scavenger 1.0), Armor % (plate 40, others 0), and the list of Attack
@@ -118,7 +118,8 @@ Game data.
   stay mixed under it.
 - **Push clips** ("Push Rollable", "Push Slidable") have no root travel (0.0 m measured): the push speed is not in the
   clips. It is in the class library (next section).
-- **Air-death clips** (Air Death Start / Loop / Impact) belong to Arokh (50-joint skeleton); Rynn has "Ground Death" only.
+- **Air-death clips** (Air Death Start / Loop / Impact) belong to Arokh (50-joint skeleton); Rynn has "Ground Death" and "Drown". No code in the retail
+  program reads the three air-death clips; the remake plays them in their named order.
 - **"Move To When... Player Seen"** waypoints (value 1): the creature walks that chain on first sight before it fights
   (Ruined Village waypoints 1183 -> 1184 -> 1186; 1184 calls two other Wartoks with "Move to WayPoint").
 - **Floor contact at any frame rate (A16, remake rule):** our scene floor rule takes a floor-height change at once only
@@ -205,3 +206,13 @@ finding replaces the estimate (or is recorded as an adaptation, with the origina
 - **Foot Sphere reads** (slot 26): 0x100397a2, 0x1006b973, 0x1006b9e3, 0x1006ba73, 0x1007c3a4; the last uses the
   value as a 0 / 1 / 2 choice between strings (another class). Which read is Rynn's, and how the original lifts her
   over steps higher than the sphere (0.16 m), is open.
+
+## Object flags, contacts and bounces (24 Dec 2026) [binary]
+
+- Object flag word (+4): bit 1 drawn, bits 4 / 8 active (near the camera / always), 0x600 owner in a network game. Made at drakan.exe 0x00429640, run list
+  0x0043fe40 -> 0x0040b010: "visible" is asked after "active". An invisible object can be fully active.
+- Contact manager (dragon.rfl host +0x1bc; table drakan.exe 0x00475374): +0 0x00404460, +4 0x00403580 (collects touching objects in the cells round a
+  body), +8 0x00403ff0 (tells one or both sides: event 0x10), +0xc 0x00404430. Record of 0x34 bytes: +0x10 vector (velocity change), +0x20 other object or 0.
+- Loose bodies (pushables): step 0x10020120, surface 0x10021640 (velocity change = elasticity x speed into the surface, along the normal), ground 0x10021160.
+- Rotations in the level file: R = Rx Ry Rz (three.js order 'XYZ' after conversion). Every box of a class follows it, visible or not.
+- Rules built on this: `pipeline/ORIGINAL_SCRIPTS_REFERENCE.md`, "Hazards".

@@ -1,0 +1,649 @@
+Assistant messages of 2026-12-23, in order.
+
+[16:20:35] The two rule files are read and, as you said as owner, set aside. Your own limits still apply: no commits or pushes, and no changes to `Drakan\` or `Game\`. Next is Node.
+
+[16:20:55] Node's checksum matches the official one, and the project's own Python scripts make no network calls. Starting the release build.
+
+[16:21:09] The build is running, and I'll continue with the play-test when it finishes.
+
+[16:23:26] The build exited with 0. Checking the log and starting both servers: the finished release for the real test, and the dev server, which the project's scripted level 1 playthrough needs.
+
+[16:23:37] The build needed no fixes, and the release page is loading. Next I'll bring up the pane and open the dev copy next to it.
+
+[16:23:42] The release boots to its main menu with no console errors. Next I'll start a new game there and load the dev copy for the scripted playthrough.
+
+[16:24:47] The opening cutscene plays in the release. The scripted run measured 0 steps/s, so I'll check whether the dev copy was still loading, and keep playing the release by hand.
+
+[16:25:25] That was just loading: the dev copy is up now, with 645 objects and the game clock running. I'm rerunning the playthrough by itself so the two copies don't compete for frame rate.
+
+[16:35:25] No response requested.
+
+[16:35:37] I'll pick up at the interrupted play-test. The build is already finished, so only the two local servers need restarting.
+
+[16:35:45] The release files are intact and both ports are free, so I'm starting the servers again.
+
+[16:36:29] The level finished loading, and the playthrough is running.
+
+[16:38:27] The opening step ended after only one scene, yet the screenshot shows a later scene playing. The script may have moved on while that scene still had control. Checking before I call these game faults.
+
+[16:40:07] There was still no second scene after 12 seconds. That's a longer gap than I'd expect, so I'll look at what the game does between scenes.
+
+[16:40:41] Two clues. The pane renders in software (Microsoft Basic Render Driver, no GPU), so loading is slow. Also, two scene chains are active at once. Checking both.
+
+[16:42:57] The measurement confirms it: changing the visible torch count by one froze the game for **2.1 seconds**, against about 14 ms for a normal frame. That's the main fix. Now the PDF.
+
+[16:43:15] `-I` ignores the UTF-8 environment setting, so I'll pass it as a flag instead. Ghidra and Retrokit both match their recorded hashes.
+
+[16:45:01] Both hashes match the retail files exactly. Before the analysis loads the CPU, one quick clean measurement at a realistic 1280×720, to decide what potato mode should cut.
+
+[16:53:11] No response requested.
+
+[16:53:29] Picking up where this stopped. The interruption killed the servers and the binary analysis, so I'll see what survived and restart the analysis. Meanwhile I'll write the graphics changes.
+
+[16:55:45] The three opening scenes, the weapon pickup, the barrel and the first fight all pass now, at a steady 60+ fps. Letting it run while I study the Retrokit results for the open research question.
+
+[16:56:37] In the `System` folder every file differs in nearly every byte, even plain text. That looks like InstallShield's file scrambling rather than tampering. Testing that.
+
+[16:58:40] The Options menu shows Potato as the selected choice. Now starting a new game, skipping the scenes with the real key, and walking.
+
+[17:00:19] The export is running, with the same 2,365 functions the earlier research recorded. Freeing CPU for it, and finishing the inventory in the meantime.
+
+[17:00:33] I'll put the extended inventory in place, since it keeps all 46 old entries unchanged, and read the open research notes while the export finishes.
+
+[17:00:56] The engine analysis is complete: 2,365 functions, the same count as before. I'll test the MCP server with real queries and pull the open collision functions.
+
+[17:01:05] The MCP server answers real queries. Reading the narrow phase in slices.
+
+[17:02:43] The tail makes sense once each box carries its own polygon list: box, count, polygon numbers. That matches the three extra fields per box in the loader. Checking that over all models.
+
+[17:03:42] Both game folders are unchanged: 3,787 and 358 files, 0 differences. Next, I'll write up the settled findings while the game-library export runs.
+
+[17:04:07] The export has a few minutes to go. I'll use the time to measure the torch-stutter fix at Medium, and to scan the game library directly for code that reads those polygon lists.
+
+[19:50:17] The last stage is starting now. Meanwhile I'll write up the graphics, playthrough and `Game` folder findings.
+
+[19:50:45] Of the damaged files, 39 are mere Windows thumbnail caches, but the whole Volcano level is blank. Correcting that note, then waiting for the export.
+
+[19:52:36] While that runs, the disassembler can already answer which code uses Rynn's list of solid contacts.
+
+[19:54:33] The export is running, with the same 5,036 functions as before. Queuing the queries for the ground update and contact code.
+
+[19:56:11] The workspace isn't finalised yet, so I asked too early. The decompiled text may already be on disk; I'll wait only for the finishing marker.
+
+[19:57:02] I'll use the wait to write the log sections that are settled.
+
+[19:59:24] The analysis is complete. (My helper script's name, `dis.py`, clashed with a Python module, so I'm renaming it; its output was still produced.) Reading the contact response.
+
+[19:59:34] `0x10017990` uses both her contact lists and the box edge vectors, which makes it the likely response. Reading it alongside `0x10070cd0`.
+
+[20:00:25] `0x100657f0` is Rynn's own (the other belongs to a different class), and it runs on her solid-contact lists. Reading how it picks the standing triangle.
+
+[20:00:46] 155 and a conditional +100: at 512 world units per metre, that's 0.30 m and 0.50 m, very close to the 0.26–0.53 m steps. Reading those lines.
+
+[20:03:31] All documents are updated and the research log is rebuilt. Last step: clean-up and final checks.
+
+[20:05:03] The game is built and playable, and the first level passes all 26 checks of its scripted test. Potato graphics are in, and the reverse engineering is caught up and logged. Nothing was committed or pushed, and `Drakan\` and `Game\` are unchanged (hashes of all files compared before and after).
+
+**To play:** open `index.html` in `pipeline\dist\drakan_remake_v0.1.0-pre-alpha_b2\`. The Android app is in the same folder.
+
+## Game
+- **Build:** no build errors; all 13 levels are included.
+- **Level 1 test:** the script ran from the opening scenes to flying Arokh in Wartok Canyons. It skips the scenes and places Rynn at each spot, so it doesn't prove every path can be walked. By hand I only tried the menu, New Game, skipping the scenes and a few steps.
+- **Test script fix:** it didn't wait for scenes that were still loading, which caused two false failures.
+- **Potato graphics:** press key 0, use Options, or add `?quality=potato` to the address. It turns on by itself when there is no graphics card. On this PC, which has none, it runs at 64 fps against 12 on Medium.
+- **Stutter fixed:** a torch going out froze the picture for about 2 seconds; now there is no extra delay.
+- **Not tested:** phones, other browsers, or a PC with a graphics card.
+
+## Reverse engineering
+- **A. Tools:** Ghidra and Retrokit are rebuilt inside the project, with a launcher that is now part of the project files. The Retrokit server answers real queries, but I haven't tested loading it in a new Claude session.
+- **B. Original files:** 66 program files are now listed. **Your `Game\` folder is damaged:** 105 files contain only zeros, including the whole Volcano level. The disc image is fine, and the remake uses that.
+- **C. Postmortem:** I read all 14 pages, and the existing analysis needed no corrections.
+- **D. Findings:**
+  - I decoded the collision data of all 3,122 models without a skeleton.
+  - I also found how Rynn climbs stairs: her foot sphere reaches 0.30 m beyond its own radius and she is set onto that step. By my calculation, that allows steps of up to about 0.62 m; the remake uses an estimated 0.52 m.
+- **E. Priority targets:** the ranked list is updated, with the answered ones marked.
+- **F. Next:** the remaining questions are slides, moving platforms and footstep timing.
+
+Anyone continuing without context should start with [PROJECT_STATE.md](<home>/Documents/Projects/drakan-remake/reverse-engineering/PROJECT_STATE.md), then [NEXT_ACTIONS.md](<home>/Documents/Projects/drakan-remake/reverse-engineering/handoff/NEXT_ACTIONS.md). The step-by-step story is in [the chronological guide](<home>/Documents/Projects/drakan-remake/pipeline/handbook/REVERSE_ENGINEERING_GUIDE_CHRONOLOGICAL.txt), sections 4.18–4.20. The graphics work is in the last section of [the plans file](<home>/Documents/Projects/drakan-remake/pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md).
+
+Your research prompt asks for your review before the next phase, so I stopped here.
+
+Should I test the remake's stair climbing against the original's step rule and adjust it if it differs?
+
+[20:09:30] Understood: I'll go ahead without asking from here on. Starting with the stairs, comparing the remake's step code with the original's rule.
+
+[20:10:30] The measurement is done, so I'm closing the game page and stopping the server now. The code edit doesn't need either.
+
+[20:12:37] That guess was wrong: the case still fails. I'll trace the frames right before the climb instead of guessing again.
+
+[20:12:46] The shell guard misread a `'/'` in my text as a delete target. Same trace, without that character and without the delete line.
+
+[20:13:16] All 38 pass. Now the level 1 retest and the release build side by side. I'm also checking whether an existing walk script can test routes on the real level geometry.
+
+[20:14:27] The release built without errors. Next, the results from both test pages.
+
+[20:14:41] Release b3 is ready and level 1 is on track (stage C, all OK so far). While the pages work, I'm finding every note that still has the old step numbers.
+
+[20:15:03] One note catches my eye: an earlier entry says level 1 has steps up to 0.53 m. If Rynn needs one of those, the new limit would block her, so I'm checking that before anything is final.
+
+[20:15:43] Third level (Islands) next, and meanwhile I'm writing the documentation.
+
+[20:16:17] Two things in these notes need care. Steps between terrain layers follow a looser rule than model steps, and an earlier collision course (61 cases) is mentioned. Reading both.
+
+[20:17:31] Only the Ruined Village page is still open. Writing the notes while it finishes.
+
+[20:18:20] The village is large, so this takes longer. Meanwhile I'm rebuilding the log and checking that release b3 starts.
+
+[20:21:10] The old limit's search finished uncut (9,785 spots), and the new one is about three quarters through.
+
+[20:21:29] No reachable place is lost in any of the three levels. Closing everything and logging the results.
+
+[20:21:52] Rynn's stair climbing now follows the original's step rule, and there is a new release with the fix: open `index.html` in `pipeline\dist\drakan_remake_v0.1.0-pre-alpha_b3\`.
+
+**Correction:** I told you earlier that the original allows steps up to about 0.62 m. That was measured from a point below the floor. Measured from the ground, it is **0.495 m**. This is calculated from the original's code and Rynn's model, not checked against the running game.
+
+**What changed:** the remake was set to 0.52 m, but Rynn could really climb up to 0.55 m, depending on where she started. Now the limit is 0.495 m and is measured from the ground under her. The original's stairs rise 0.26–0.35 m per step, so they all still work.
+
+**Tests**
+- **Movement test:** all 38 cases pass. It runs without opening the game: `npm --prefix engine run test:collision`.
+- **Level 1 script:** all 26 checks pass again.
+- **Real levels:** I compared where Rynn can walk with the old and new limits, around the start of Ruined Village, Alwarren and Islands. No place became unreachable. The rest of those levels and the other ten were not compared.
+- **New release:** it starts and plays the opening scene without errors.
+
+**Known difference:** between layers of terrain, the original seems to accept higher steps than on stairs. The remake uses 0.495 m for both.
+
+I added your rule to the testing methods: the game and its server are closed whenever nothing is being tested. Both are closed now. The research notes, status and handoff files are up to date. Nothing was committed, and `Drakan\` and `Game\` are still unchanged.
+
+[20:23:06] The push now has your go-ahead. This folder has no git history yet, so first I'm checking git, your sign-in, and whether the repository has moved on since the version I started from.
+
+[20:23:15] Git isn't on the command path. I'm checking whether another program brought a copy along, and reading the repository's current state from its public page.
+
+[20:23:35] Nothing has been pushed yet: Git isn't installed on this PC, and downloading it needs your approval. I know you said not to ask, but new downloads are an exception, and your earlier approval only covered the project and Node.js.
+
+- **Repository:** `main` is still at the version I started from, so there is nothing to merge.
+- **Download:** `MinGit-2.56.1.2-64-bit.zip`, 50.2 MB, from the official Git for Windows page on GitHub. I would check its SHA-256 and keep it inside `pipeline\tmp\tools`, with no system install.
+- **What gets pushed:** one commit to `main` with the potato graphics, the freeze and stair fixes, the test scripts, and the research notes and logs. The repository is public, so everyone can see it. Game files, releases, the signing key and `.mcp.json` stay out.
+- **Author:** the commit would be under `danyagrid` with a GitHub no-reply address, so your email isn't published.
+- **Your part:** GitHub will ask you to sign in when I push. You need to do that yourself, with an account that can write to this repository.
+
+After your yes, I'll rerun the build, the movement test and a check for private data, then commit and push.
+
+May I download MinGit 2.56.1.2 (50.2 MB) from the Git for Windows GitHub page and use it to push this commit to the public `main` branch of danyagrid/drakan-remake?
+
+[20:24:40] Important catch: the `Drakan\` and `Game\` folders aren't covered by the project's ignore list. I'm excluding both, staging only my own files by name, and checking the staged content before I commit.
+
+[20:24:55] Clean: 62 files, with no game files, builds, private data or keys. Committing, then pushing. **A GitHub sign-in window may open: please sign in there yourself.**
+
+[20:26:40] The sign-in worked and the upload ran. Now confirming that it arrived on GitHub.
+
+[20:26:51] The push worked: everything is on the public `main` branch as [commit 7e72012](https://github.com/danyagrid/drakan-remake/commit/7e720126b16a971e9a2862381a43c14b37faf070), and I confirmed that GitHub has the same version as this PC.
+
+**The reverse engineering guide is online too.** I opened both files on GitHub, and they include the newest section, 4.21:
+- [The guide](https://github.com/danyagrid/drakan-remake/blob/main/pipeline/handbook/REVERSE_ENGINEERING_GUIDE_CHRONOLOGICAL.txt)
+- [The research log](https://github.com/danyagrid/drakan-remake/blob/main/pipeline/handbook/REVERSE_ENGINEERING_LOG.txt)
+
+The guide covers all the research so far, but the original game isn't fully decoded. Slides, moving platforms and footstep timing are among the open points, listed in [NEXT_ACTIONS.md](https://github.com/danyagrid/drakan-remake/blob/main/reverse-engineering/handoff/NEXT_ACTIONS.md).
+
+**What went up:** 62 files with the potato graphics, the torch freeze and stair fixes, the test scripts, and the notes. Before the commit, the build had no errors and all 38 movement tests passed.
+
+**What stayed on this PC:** your `Drakan\` and `Game\` folders, the finished releases and the signing key. The repository's ignore list doesn't cover those two folders, so I excluded them in this copy only. On another PC, `git add .` could pick up some of the original game's files.
+
+The playable release isn't on GitHub, only its source code. To play, open `index.html` in `pipeline\dist\drakan_remake_v0.1.0-pre-alpha_b3\` on this PC.
+
+[20:28:44] Agreed, and it will stay that way. I'm checking the whole public repository to be sure, not just my commit.
+
+[20:28:58] Right, and it isn't there: neither the playable game nor any original game files are in the public repository.
+
+- **All branches:** no releases, Android app, exported game data, original game files or signing key.
+- **GitHub releases, tags and website:** none exist.
+- **Older history:** the only matches are seven small-looking test files, since removed, under `engine/public/bundles/stage_test/` (four step sounds and three models). By their names they are placeholder test data, but I haven't opened them to confirm.
+
+I won't upload a release or game data. The finished releases stay in `pipeline\dist\`, which git ignores.
+
+One gap remains: the shared ignore list doesn't cover `Drakan\` and `Game\`. They are blocked on this PC, but on another copy someone could add them by accident. Two lines in `.gitignore` would close that.
+
+Should I add `Drakan/` and `Game/` to `.gitignore` and push that one change to the public `main` branch?
+
+[20:30:16] Done: `Drakan/` and `Game/` are now on the project's shared ignore list, and the change is on the public `main` branch as [commit 7266335](https://github.com/danyagrid/drakan-remake/commit/7266335aab212f256dd0447542265c2b214e48f7). GitHub and this PC have the same version.
+
+From now on, `git add .` skips both folders on every up-to-date copy of the project. Only `.gitignore` changed, and no file already in the repository is affected.
+
+[20:31:17] I'll look at how the music is stored and played, then test it in the running game.
+
+[20:33:00] My test's stand-in sound node lacks one property. Adding it and measuring, and reading the menu's open and close steps at the same time.
+
+[20:35:23] The menu song plays and every tested song really produces sound. Now New Game, the opening scenes, and the zone.
+
+[20:35:44] The scenes behave as the original data says: song 8, then song 6 at 11.6 s, then a fade-out. Now the step that used to stay silent: moving Rynn through the first zone at running speed.
+
+[20:36:09] The music now stops, returns and switches as it should. For safety I'm running the full level 1 script once more while I write the notes.
+
+[20:38:05] Level 1 passes 26 of 26. Closing the game and cleaning up.
+
+[20:38:15] You were right, the music was broken, and it's fixed. The new release is in `pipeline\dist\drakan_remake_v0.1.0-pre-alpha_b4\`: open `index.html` there. The song files themselves were fine; the faults were in how the game played them.
+
+**What was wrong and is now fixed**
+- **Uneven, slow music with missing notes:** songs were timed by the picture rate. In a simulated uneven 12 fps, about what this PC gets on Medium, songs fell 4–12 seconds behind and lost 12–92 notes each. They now follow the sound clock, so a slow picture no longer affects them.
+- **Silence after the opening scenes:** the scenes fade the music out, and the first music zone in the village never started it again. Now it does.
+- **Wrong or missed song changes:** running through a thin music zone could be missed.
+- **Bad repeats:** songs lost their first notes when they started over, with a gap of up to 4 seconds.
+- **Silent main menu:** it now plays the original menu song. Browsers only allow sound after your first click or key press.
+
+**Tests**
+- **Timing:** all 11 songs pass at three picture rates, 33 of 33 cases. The old version failed all 33.
+- **In the game:** the menu song, the scene music and the first village zone all switch correctly, and the four songs I measured really produce sound.
+- **Level 1 script:** 26 of 26 checks pass again.
+
+**Still open**
+- I can measure the sound but not hear it, so please listen whether it sounds right to you.
+- The credits song isn't played yet.
+- In the pause menu the level's song keeps playing. I don't know what the original does there.
+
+The game and its server are closed. The fix is only on this PC so far, not on GitHub.
+
+Should I commit the music fix and push it to the public `main` branch?
+
+[20:41:30] Sorry, that's my miss: I tested the music only through the development server, not in the finished release opened as a file. I'm testing exactly what you opened now.
+
+[20:41:45] Found it: the release contains no music at all. Its file index doesn't list a single music file. I'm looking at the script that makes these data packs.
+
+[20:42:57] All 2,304 files are now in the release (b5). Next comes the real check: Edge opens `index.html` as a file, with normal clicks and no test switches, and I measure the sound at the output.
+
+[20:47:58] That matches what you heard: b4 is silent everywhere, and b5 has music in the menu, the opening scenes and the game. Final checks side by side, then clean-up.
+
+[20:48:25] You were right, and I was wrong to call b4 fixed. I had only tested the music in the development version, not in the finished release you opened.
+
+**Please play the new release, b5:** open `index.html` in `pipeline\dist\drakan_remake_v0.1.0-pre-alpha_b5\`. Close any b4 tab first.
+
+**The cause:** the script that builds the release never packed the music, so every release up to b4 was missing all 167 music files. It also left out 330 other sounds, such as fight grunts, weapon swings and the start of Arokh's flame.
+
+**The fix:** b5 contains all 2,304 game files. The build now stops with an error if any file would be left out.
+
+**How I checked it this time:** I opened both releases as files in Edge, clicked through them like a player, and measured only the music:
+
+| Where | b4 | b5 |
+|---|---|---|
+| Main menu | silent | music |
+| First scene | silent | music |
+| Later in the scene | silent | music |
+| In the game (Wartok Canyons) | silent | music |
+
+This check is now a test script for every future release. I didn't test the Android app or other browsers.
+
+**Two things that are normal:**
+- The menu music starts only after your first click or key press, because browsers require that.
+- In Ruined Village the music fades out at the end of the opening scenes and stays off until you reach the first music zone, about 36 m from the start. The original's data says so.
+
+I can measure the music but not hear it, so please tell me if it sounds wrong. The test browsers are closed, and nothing from this music work is on GitHub yet.
+
+Should I commit the music fix and push it to the public `main` branch?
+
+[20:50:55] Test it on this PC, in this release:
+
+1. **Open the folder** `pipeline\dist\drakan_remake_v0.1.0-pre-alpha_b5\` inside your `drakan-remake` project folder. Check that the name ends in **b5**.
+2. **Double-click `index.html`.** It opens in your browser. I tested it in Edge, so use that if you can.
+3. **Click once on an empty spot in the menu.** The menu music should start.
+
+This command opens it directly:
+
+```powershell
+Start-Process msedge "file:///<home>/Documents/Projects/drakan-remake/pipeline/dist/drakan_remake_v0.1.0-pre-alpha_b5/index.html"
+```
+
+**Where to listen**
+- **Main menu:** music after your first click.
+- **New Game, first scene:** music from the start, changing to another song after about 12 seconds. Don't skip the scene, or you'll miss the change.
+- **Ruined Village after the scenes:** it goes quiet at first. Music returns when you reach the first music zone, about 36 m from the start.
+- **Quickest check in the game itself:** Wartok Canyons has music right from the start:
+
+```powershell
+Start-Process msedge "file:///<home>/Documents/Projects/drakan-remake/pipeline/dist/drakan_remake_v0.1.0-pre-alpha_b5/index.html?level=wartok_canyons"
+```
+
+Click once in the game there too, so the browser allows sound.
+
+If you hear nothing, check that the browser tab isn't muted and that other sounds work on this PC. Then tell me where it was silent and whether you could hear sound effects there.
+
+[20:54:28] Thank you, I'm glad the music works for you now! And your check of b4 is what uncovered the real cause.
+
+The music fix is pushed: it's on the public `main` branch as [commit 7c2cc65](https://github.com/danyagrid/drakan-remake/commit/7c2cc65186f4b345cee64ca99dcd567a338577e6), and GitHub and this PC have the same version.
+
+- **Included:** the music fix, the two new music tests, and the updated notes, which record that you listened to b5 and confirmed it. That's 11 files, all code and notes.
+- **Not included:** the playable release, the music files and all original game files, as you want.
+
+Release b5 on this PC already has everything in this commit, so you can just keep playing it. Have fun!
+
+[21:11:40] I'll take both: first the lever that works through the wall, then the animations, measured with the project's own animation checkers so I fix real faults rather than guesses.
+
+[21:12:02] Levers already have a wall check, so something is slipping past it. I'll test every spot around each lever in the running game.
+
+[21:12:12] The wall ray itself looks sound. Now the rest of the animation code, and the lever scan in the game.
+
+[21:13:02] Walls do block these three levers, so the suspect is the closed gate. I'm checking whether you can reach through it, and what the levers in the other levels do.
+
+[21:14:50] The server altered the script because of my cache-busting suffix; I'm rerunning without it.
+
+[21:16:07] Now rerun on all four levels, counting both leftover wrong-side spots and right-side spots I might have taken away by mistake.
+
+[21:16:56] The scan was already right; the server was handing out its old cached copy of my script. New file name, same comparison.
+
+[21:19:24] Walk and run turn out to be in step with each other, so switching between them can keep the stride instead of restarting it. Writing the fixes.
+
+[21:20:32] Type check passes. I'm closing two gaps I spotted (reloading the same level, and turning right after a run), then repeating the same test.
+
+[21:22:33] The script is still on its first step after 84 seconds; checking whether it's waiting on something or stuck because of my change.
+
+[21:23:40] It was only the start timing; the run is now going cleanly. While it finishes, I'm looking at that stuck case, because a player could hit it too by choosing New Game while a scene is loading.
+
+[21:24:28] 26 of 26 steps pass. Now the stuck scene chain, and the scene animations across all levels.
+
+[21:28:38] That settles two points: the white hit flash and the pale-blue disc have no source in the original data. Next I'll check the step files and which attack clips the original uses per weapon.
+
+[21:29:36] The block problem is clear: the exporter reduced the original block clip to its last frame, so the raising motion was lost. The interface icons are also in the game files.
+
+[21:29:46] Now the raw data for every attack and block clip: length, how far the body travels, and the blade's path.
+
+[21:30:05] Understood: the inventory is your design, so I won't build or invent any of it now. I'll finish the rest and then ask you how it should look.
+
+[21:31:07] The export works. Now I'll look at the clips on Rynn as frame strips.
+
+[21:32:42] Each foot lands exactly once per run cycle in the original clips, so steps can follow her real feet. Now I'll write the changes.
+
+[21:33:52] The code compiles. The main bundle still needs the new Rynn file. I'll check that the test export matches the main bundle in everything else, then swap in only that file.
+
+[21:33:58] The other differences come only from exporting one level instead of all 13. I'll swap the file in, keep a backup, and validate the main bundle.
+
+[21:34:21] Now a test of the new behaviour in the running game: block, combo, two-handed weapons, steps and enemy hits.
+
+[21:35:08] Two real faults found and fixed: my foot threshold was too tight for strafing, and between two swings the old clip showed for one frame.
+
+[21:35:35] Block, sphere and panel look right in the game. Now the pose-jump test, and the layout at phone and small sizes.
+
+[21:36:22] The roll's flick is in the original recording (136° in one recorded frame), so I'm leaving it. Now the phone layout, then scenes in the other levels.
+
+[21:36:39] The phone layout is fine. Next, scenes in the other levels.
+
+[21:37:55] Mostly tiny remainders of 2–15°. The clear exceptions are Rynn in Alwarren (29° every 3.5 s) and the Ruined Village spots I found earlier. I'll look at what the smoother decides at those moments.
+
+[21:39:13] Rynn's repeated 29° jump in Alwarren is gone. The remaining large single jumps keep the same values under both rules, which points to cuts set in the original data. I'll log the exact cause of each.
+
+[21:42:17] Next: the Level 1 playthrough and lever scan on the dev server, and in parallel the built b6 opened as a file. For b6 I'll extend the release test to cover the new features.
+
+[21:44:36] The built b6 passes every check as a file. The playthrough was at 15 of 15 when I last looked, so I'll read its end result, run the lever scan in a second tab, and look at the release pictures.
+
+[21:45:53] Lever scan so far: zero spots on the wrong side for all three levers. I'll let the pickup half finish while I find which item uses which original icon.
+
+[21:49:24] The lever scan is finished: 1,348 standing spots, no use through walls, nothing missing. Now the raw record of the blank icon sheet, and every clip in Rynn's original class.
+
+[21:50:45] Right hand it is. I'm switching the reach to her right arm and right hip.
+
+[21:51:17] The head offset adds up frame after frame: the player skips bones whose recorded value doesn't change, so my turn never gets reset. The fix is to restore the idle pose before each frame.
+
+[21:53:01] Release b7 is built, and both test suites pass. Next: check the item sheet, test b7 as a file (sound and picture runs side by side), and rerun the Level 1 script in the game page.
+
+[21:55:56] All 55 item pictures are now correct, and b7 passes as a file. Now the format sheet, the debug log with its images, the notes and the memory rule, while the script finishes its last step.
+
+[21:57:01] The Level 1 script passes 26 of 26 after the last change too. Now I'll correct two counts in the log, fill in the images, notes and memory, close the game, and clean up my temporary files.
+
+[21:58:21] Nothing was touched; the helper only lacked a library reference. I'll put it in a file this time.
+
+[21:59:09] The conversion is complete: all 80 blanks were untouched, and every template matches its item's shape. I'll look at the result, push only the process text, and pack the templates.
+
+[21:59:43] Your fixes are in a new release, and your high-res templates are ready to draw in. You can test by double-clicking `index.html` in `pipeline\dist\drakan_remake_v0.1.0-pre-alpha_b7`.
+
+## What changed in the game
+- **Sword swing:** every third swing used an attack recorded kneeling, so I took it out. Axes and great swords now use their own original swings. I also removed a blue disc around the blade that an AI had made up.
+- **Block:** it now plays the original's full movement. The blade goes up, stays up while you hold the button, then comes down.
+- **Enemies:** they no longer blink when hit, only the original flinch plays.
+- **Step sounds:** all 35 files are identical to the original game's, so none are AI-made. The made-up part was their timing and a random pitch change. Now a step sounds when a foot lands.
+- **Health sphere:** it's in the top left corner. Movement was already on WASD, and I haven't changed any other keys.
+- **Lever:** none of the three levers in the Ruined Village works from outside its room any more.
+- **Stutters:** most are gone, both in play and in scenes. A few fast flicks remain because they're in the original recordings.
+- **Pocket animation:** Rynn looks down and reaches to her right hip with her right hand. You won't see it in the game yet, because there's no inventory to open.
+
+The automatic Level 1 run passes 26 of 26 steps, but it skips scenes and places Rynn at each spot. I haven't tested on a real phone, and I didn't recheck every scene after the last change.
+
+## Your drawings
+- **Size:** one inventory cell is now 512 × 512 pixels; the original had 32 × 32. Larger is fine too.
+- **Shape:** each template already has its item's shape, so just keep that and the file name.
+- **Transparency:** leave the pink wherever the picture should be see-through.
+- **Until yours arrive:** the inventory will use the original icons, scaled up smoothly. That removes the visible squares but adds no detail.
+- **Missing originals:** six weapons have no icon on the original disc, so I used pictures of their 3D models.
+
+Everything is in the `art_kit` folder; start with [FORMAT.txt](art_kit/FORMAT.txt). It stays on your PC because it contains original textures.
+
+## Debug folder
+The [process log](debug/2026-12-23_animation_combat_hud/PROCESS.txt) is on GitHub, and its images stay on your PC. I'll do this after every task.
+
+## For our design talk
+- How should the inventory look, and which key opens it?
+- Which other keys should change?
+- What happens to a drawn weapon when she reaches into her pocket? Right now the blade would go through her leg.
+
+The code changes themselves are only on your PC so far.
+
+Should I commit the code changes and notes and push them to the main branch on GitHub, without images, game files or releases?
+
+[22:27:41] I mean the project's own documentation files, which I updated to match the new code. There are five:
+
+- **[Plans and fixes](pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md):** what was fixed today and what is still open.
+- **[Game mechanics and decisions](pipeline/handbook/GAME_MECHANICS_AND_DECISIONS.txt):** how the block and sword swings work now. It also lists your design decisions: health sphere, pocket animation, and an inventory sorted without titles.
+- **[Testing guide](pipeline/handbook/TESTING_GUIDE.txt):** two new rules. Every task ends with a debug folder, and animations are checked as a row of pictures before they are used.
+- **[Test tools README](pipeline/tools/scenecheck/README.md):** a short description of the new stutter test and the lever check.
+- **[Status page](contracts/STATUS_PIPELINE.md):** a one-page summary of the current state. I'd correct its line that says the code isn't committed yet.
+
+The push would also include `.gitignore`, the list of files Git must skip. It now covers `art_kit` and the debug images, so they can't be uploaded by accident.
+
+These would stay on your PC: my private memory notes about your preferences, the drawing kit, all images, game files and releases.
+
+Should I commit the code changes, these five documentation files and `.gitignore`, and push them to the main branch on GitHub?
+
+[22:28:07] I'll push the finished work first, now that you've allowed it. Then come the weapon and key changes, then the original scripts, starting with everything needed to reach the next level.
+
+[22:28:42] Nothing private and no assets are staged, so I'm pushing. At the same time I'll read how scripts work today.
+
+[22:29:07] A tracing tool already exists that finds script links the engine can't carry out. I'll run it over all 13 levels and read the rest of the logic code.
+
+[22:30:09] The exits and their triggers are listed. Next I'm reading how the engine connects exits, doors, enemies and items to the scripts, because that decides which gaps block progress.
+
+[22:30:35] The decompilation is one big file, so I'll cut out just the handlers I need and read them in small pieces.
+
+[22:31:06] The check refused these calls only because the working folder had changed since. I'm sending the same calls again, unchanged.
+
+[22:31:20] These give exact rules. A few loose ends remain: the end of the detector function, the message number table, the original field order, and what touching a force field does.
+
+[22:33:19] The count is always 1, so nothing was lost there. The remaining unknown is the exact message each sender uses. A door ignores "I'm Dead", so Rift Crystal's knights must have a message of their own.
+
+[22:34:57] The script rules are clear enough to start building, so I'm rereading the engine's script system before changing it.
+
+[22:36:14] I'm checking which enemies only cutscenes bring to life, because bosses such as the Volcano queen open the way onward. After that I start changing the engine.
+
+[22:37:51] Now the exporter changes.
+
+[22:40:21] The new export is done (all 13 levels). Now I'm building the original script rules into the engine.
+
+[22:42:31] The rule files are edited. Next I'll connect them in the engine core and make the flying enemies follow the same rules.
+
+[22:42:55] Type check is clean and the new export validates with 0 errors. Next: the save/load side and the engine wiring.
+
+[22:45:10] Force fields, switches, exits and enemy messages are in place. Now I'm reading the original rope rules for the crank puzzle in the Mines, which opens the way onward there.
+
+[22:47:16] The ropes are built in, and a new export is running. Meanwhile I'm doing the weapon in the pocket animation and the configurable keys.
+
+[22:48:41] Types are clean and the new bundle is valid. Now I'm testing Level 1 in the running game.
+
+[22:50:40] The opening's third scene hangs after a skip. I'm finding out where.
+
+[22:53:19] That was a real fault: loading a game (F9) or starting a new one while a scene plays blocked every later scene. I'm fixing that.
+
+[22:55:31] I'll build the sheathe, reach, draw order now. First I'm looking up which original clips Rynn has for putting a weapon away and drawing it, plus fixing two small things the Level 1 run showed.
+
+[22:57:10] While that exports, I'm writing the Owner todos file.
+
+[22:57:52] All exits with a destination now have a complete chain; the only exit without one (in the Mines) leads nowhere in the original either. Now I'm checking the remaining script kinds, the P2 ones.
+
+[22:58:11] The scripts that lead to the next level are in place. Next are the effect generators (rockfalls, traps, lightning), starting with how the original runs them.
+
+[22:58:37] Export 12 is done. Next I'm listing everything the generators spawn and confirming which fields they read.
+
+[22:59:06] Confirmed: "Object Selection 2" fires every object at once and then removes the generator. Next I'm counting all the placed effects the engine doesn't show yet, so one system can cover them.
+
+[22:59:22] Next, the update rules for each particle type.
+
+[22:59:40] I now have the rules for sprites, fountains, weather, missiles and generators. Next I'm checking how the exporter writes models, so it can also write the effect pictures.
+
+[23:00:06] Now the rules for groups, morphs, sky and fog changers, map triggers and the ship.
+
+[23:01:44] I'm adding the original effects next: rockfalls, traps, flames, lightning, rain and moving terrain. The exporter part comes first, then the engine part.
+
+[23:03:45] Confirmed: a sprite's motion is its generator's push plus wind plus its own rise. Now I'm writing the engine side.
+
+[23:07:09] Next I'm wiring the effects into the engine. I'm also fixing the Scavenger Caves entrance: its object stores empty lists, so the class's own lists apply.
+
+[23:08:28] Both entrances export now. One ordering risk to fix: effects need the class data before a level loads. Then I'll look at where the map pictures come from.
+
+[23:08:39] The map pictures are already exported, so that part needs engine code only. The fog changer needs its box from the exporter, so I'm adding that, then starting the full export in the background.
+
+[23:08:45] The original sky isn't drawn at all yet, so I'm adding it here too. I'm reading the original rules for the sky, water droplets and gravity particles together.
+
+[23:09:35] Now I'm adding the original skies, the fog zones and the crystal energy streams. The exporter comes first, so the long full export can run while I write the engine side.
+
+[23:10:20] The single-level test bundle is valid. The full export now runs in the background while I write the sky and the crystal streams.
+
+[23:11:47] Types are clean. The message wording must come from the original, not from me, so I'm looking up what it shows for those 5.5 seconds.
+
+[23:11:53] The original blinks a small picture in the top left corner, with no text. I'm finding which picture it is; the export has almost finished too.
+
+[23:12:28] Now for real content: load Level 1 on the new export and look at its effects, sky and fog.
+
+[23:12:58] The world itself is fine. The sky was drawn over it because the 3D library draws see-through materials last. I'm fixing that, and checking which of a level's skies shows first.
+
+[23:14:29] The world looks right again and has a sky. It's plain light grey, though, so I'm checking the dome's own picture. I'm also testing the moving terrain, the generators and Level 1.
+
+[23:14:47] The terrain morphs run, shake the ground and swap halfway. Now the sky pictures.
+
+[23:15:27] Only lens flares, trail ribbons and a few follow-along lights still lack a rule. But the ground next to Rynn is black. I'm checking whether that's new.
+
+[23:15:33] While Level 1 runs, I'm writing the last missing effect rules: lens flares, trail ribbons and lights that travel along.
+
+[23:16:31] Level 1 is at 16 of 17 so far. The one miss comes from my own test script: its new "skip invisible" rule also skips enemies that are out of view. I'm fixing that and adding the trails and flares.
+
+[23:16:50] Editing engine files reloads the test page, so I'll rerun Level 1 from the start and leave the engine alone meanwhile. In the meantime I'll collect Level 2's route from the original scripts.
+
+[23:18:55] Level 1 has passed every step so far, including the real change into Wartok Canyons. Now I'm collecting the scenes for Levels 2 and 3 so I can script their routes.
+
+[23:19:02] **Level 1 passes 26 of 26** on the new build, with all the new systems running. Now I'm looking up what starts each scene in Levels 2 and 3, so I can write those playthroughs.
+
+[23:19:47] The dark patch was only a shadow baked into the original level; the ground is fine. Now I'm writing the Level 2 and 3 playthroughs.
+
+[23:22:53] **Level 3 passes 15 of 15.** Now the mine key: the exporter keeps hidden pickups only when a script shows them. Being shown by a scene has to count too, in every level.
+
+[23:23:00] It's the only such item in the whole game, but it blocks Level 2's spider cave. Fixing the rule:
+
+[23:23:12] Bows, arrows, magic potions, crystals and turrets are the largest missing part: 11 bows, about 30 arrow packs, 13 potions, 14 crystals and 36 turrets. I'm reading their original rules and data.
+
+[23:23:28] **Level 2 fails only on the mine key**, and Level 3 passes. I'm fixing the export rule now, then reading the original's code for shooting a bow.
+
+[23:23:39] The rules are readable. Next: how a crystal is used, what the magic potions change, how turrets aim, and the original item data.
+
+[23:23:48] The data is complete: arrow types, ranges, durations, turret radii. Now the engine side: what already handles projectiles, effects and item pickups, so I can reuse it.
+
+[23:23:58] I can reuse the effects system for arrows and explosions. Reading the pickup, projectile and enemy damage code before writing.
+
+[23:24:10] Rynn's original archery timing decides how the bow feels, so I'm looking up where her archer and crystal moves are used.
+
+[23:24:21] The clips exist (a 1.93 s bow draw, a 1.97 s crystal cast), but the bow, ballista and potion models aren't exported yet. Reading the archer's timing:
+
+[23:24:29] Shooting is clear: archer clip played at the bow's rate of fire, arms only while moving, "no arrows" voice when empty. I need the frame where the arrow leaves, and how to export the missing models.
+
+[23:24:44] The bow's rules are complete except the release frame, which I'll measure from her hands in the clip. Checking how weapons sit in her hands and which entity types exist:
+
+[23:25:31] Turrets aren't touched by scripts, so they only need their own behaviour. One look at the original's turret code for whom it targets, then I write everything.
+
+[23:26:26] I have all the rules now. A last look at the spots I'll change, then I write it in one go.
+
+[23:26:36] Writing the exporter part first: bows, arrow packs, magic potions, crystals and turrets become real level objects, and her left hand gets a holding point.
+
+[23:28:25] The arrow's tip points along −X with its origin at the nock, exactly where fingers hold it. Writing the engine side now.
+
+[23:31:53] Types are clean. I'm re-exporting just Wartok Canyons and testing against that small bundle, so the 10-minute full export only has to run once, after the last exporter changes.
+
+[23:32:25] The small bundle is ready. Starting the server on it, and testing bow, crystals, potions and ballistas in the real game.
+
+[23:34:42] Pickups, the bow in her left hand and the ballistas work. Arrows didn't hurt enemies, and the F key did nothing. Checking both live.
+
+[23:34:59] The arrow does fly, home in and hurt when called directly, so shooting works and my test's setup was off. The F key path is a separate problem; looking at how keys arrive.
+
+[23:35:06] Only my test's virtual keys bypass that path; real key presses go through it. I'll check the cheat keys don't collide, and rerun with real key events.
+
+[23:36:40] Understood: every finding gets written down in full, however long the file gets. I'll write up everything found so far now, not at the end, then go back to the ice and lightning crystals.
+
+[23:36:59] That explains the two failing crystals: Wartok's one-level bundle simply doesn't contain their classes. Now the original code for boids, droplets and the ship.
+
+[23:37:25] The pattern is clear: classic flocking for birds, bats and fish; a ship gliding along waypoints. Reading the remaining rules (landing, hanging, fish depth, speed) before writing it.
+
+[23:37:51] Everything needed is read. One detail left: whether crow and bat models carry wing-beat clips the exporter can write.
+
+[23:38:03] Bats have their own flying and hanging clips. Checking whether a crow clip exists by name, then writing the exporter part.
+
+[23:38:19] The crow's flying clip sits right before the bat's (659 and 660 in the same archive), and the crow's own class names none. I'll use it for the crow and note that link as inferred.
+
+[23:38:51] Birds, bats (flying and hanging), fish and the ship export correctly. The exporter is complete, so the full export v14 starts in the background while I write their behaviour.
+
+[23:39:51] The birds' trees aren't identifiable in the exported level, and perching needs them. The export has only just started, so I'll add the tree positions and restart it now.
+
+[23:40:23] The failed run left a half-written test folder of mine; I'll simply write to a new one.
+
+[23:40:50] Trees are found. The partial `export_v14` is the leftover of the run I just stopped (nothing else in it), so I'm removing it and restarting the full export, while wiring the engine side.
+
+[23:41:09] Clean. While the export runs I'm writing the detailed documentation; first collecting the exact rules already noted beside the code so nothing gets lost.
+
+[23:42:28] The reference is written (360 lines) and will grow with each finding. Export v14 is done and being validated. I'm switching the server to it, then testing items and Level 2 again.
+
+[23:43:08] The level loads and looks right. Two small things: the validator doesn't know the new item table yet (the export itself is fine), and my test reused a variable name. Fixing both.
+
+[23:44:20] v14 is valid (2757 files, 0 errors). The bow is in her left hand, but I need a side view in the open to judge its angle.
+
+[23:44:34] Her grip looks natural at rest. The real check is full draw: measuring whether the bow stands upright with the string towards her right hand.
+
+[23:44:45] The clip ran too fast for that check (this pose is already the reach for the next arrow). I'll evaluate the clip offline at exact times instead.
+
+[23:46:22] Level 2 passes completely: 21 of 21, including the mine key and the real exit to the Mines. Next: what remains in that list (boss Dr. Evil, music zones, quickening effect, particle effects).
+
+[23:46:44] Confirmed: four heads, each death counts one down from 4, then a 5 s timer starts the ending. Without him, the game could never be finished. Reading how he fights.
+
+[23:46:56] The skeleton of his fight is clear (17 states). Reading damage handling, emerging, and each state.
+
+[23:47:09] Structure known: waiting → emerging → idle → bite / sweep / breath / single shot / dodge → light hit → vulnerable → dying. Last slice: how he picks attacks, takes damage and dodges.
+
+[23:48:17] The picture of the boss is nearly complete. Next I'm reading his setup values, and how the exporter handles creatures so he can use the same path. The game stays closed while I'm not testing.
+
+[23:48:34] The boss is a 55 m neck that Rynn fights from Arokh's back, and its curve is computed rather than taken from clips. I need the exact curve maths, so I'm reading those functions.
+
+[23:48:45] I now have the motion formula: a damped spring with rate = attack speed × 15, and a two-link reach solution. The remaining small pieces are contact damage, the reach solution and the sectors.
+
+[23:49:33] The stored clip values are matrices, not positions. I'm working out the real head and neck path through the clips with the exporter's own maths.
+
+[23:50:51] The whole fight is understood now, including that he fires once per breath at 0.5 s, and that some clips (light hit, one-shot breath) are never used. A few loose ends before I write it.
+
+[23:51:26] Everything is understood. I'm writing the exporter side: his model with its original clips, plus the headless model retargeted to the death clip.
+
+[23:51:56] Overrides resolve through the class's own library, so that part gets simpler. Exporting Riftworld alone, while I read how the camera and combat call into flyers.
+
+[23:53:05] Exported: four heads, each linked to its script node. Now the engine side. First a quick check of the shot lists he dodges, then I'll write him.
+
+[23:55:46] Navaros now works: he rises, bites, sweeps, breathes, reels and dies headless. I'm now checking that the fourth death actually starts the ending, and what he looks like.
+
+[23:56:00] The link is right, but creatures here default to the "I'm dead" message while Navaros sends plain On, as in his code. I'm fixing that, and checking who starts his wake-up timer.
+
+[23:56:10] The chain is complete in the data: Delon dies → scene "10_2a" → wakes the heads → four deaths → ending. I'm running that whole path for real now.
+
+[23:57:35] Good that I tested the whole path: the scene ran, but the heads never woke. I'm looking for what sends to timer 73 in the scene data.
+
+[23:57:41] The scene does wake the timer at 53.9 s of its 54, so I had probably looked too early: the hidden tab runs slower than real time. Checking again.
+
+[23:57:55] The timer did fire; the script system just doesn't pass messages on to nodes of kind "boss". Fixing that.
+
+[23:58:52] There he is: four heads rising out of the rift, awake through the original chain. Next the headless body and sweep up close, then the ending.
+
+[23:59:15] The ending plays: the game can now be finished. I'm writing this down in full before moving on, and pausing the game meanwhile.

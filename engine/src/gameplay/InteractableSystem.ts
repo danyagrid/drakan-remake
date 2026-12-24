@@ -13,6 +13,8 @@ import type {
 import type { CollisionWorld } from '../world/CollisionWorld';
 import type { SpawnedEntity, WorldManager } from '../world/WorldManager';
 import { formatItemName, type Inventory } from './Inventory';
+import { actionKeyName } from '../core/KeyBindings';
+import type { DetectorRule } from '../world/LevelLogicSystem';
 
 const INTERACT_RADIUS = 2.65;
 const REACH_CHEST = 1.2; // ray starts above her feet
@@ -56,6 +58,17 @@ interface LeverRecord {
   animProgress: number;
   targetId: string | null;
   requiresKey: string | null;
+  /** The original switch's own motion: turned (0), slid (1) or cranked round (2); null: the engine's plain lever. */
+  motion: { type: number; degrees: number; distance: number; seconds: number } | null;
+  /** Used once and then left alone. */
+  once: boolean;
+  /** "Activated" 0: it cannot be used until a script sends it On. */
+  usable: boolean;
+  sounds: (string | null)[];
+  restPos: THREE.Vector3;
+  restQuat: THREE.Quaternion;
+  /** Its message goes out as its motion ends. */
+  pending: boolean;
 }
 
 interface DoorRecord {
@@ -91,6 +104,8 @@ interface DestructibleRecord extends DestructibleTarget {
   maxHp: number;
   hitShakeTimer: number;
   drops: DestructibleDropSpec[];
+  /** Only a script breaks it (the original's Initial Health 0). */
+  scriptOnly: boolean;
   collisionChunkId: string;
   /** World box of the intact prop: a pickup inside it (a potion in a barrel) waits until it is broken. */
   box: THREE.Box3;
@@ -127,7 +142,17 @@ interface TriggerRecord {
   once: boolean;
   fired: boolean;
   inside: boolean;
+  /** Seconds of contact, and since the last contact (the original waits 0.1 s for both). */
+  contact: number;
+  away: number;
+  /** "One Way?": the visitor came in from the front, so it stays quiet. */
+  blocked: boolean;
+  /** Which side of it the visitor is on: 1 in front, -1 behind. */
+  side: number;
 }
+
+/** The original's wait before a detector fires, coming in or leaving (dragon.rfl 0x100339e0). */
+const DETECT_DELAY_S = 0.1;
 
 interface DebrisParticle {
   mesh: THREE.Mesh;
@@ -166,6 +191,7 @@ export class InteractableSystem {
   private readonly destructibles: DestructibleRecord[] = [];
   private readonly triggers: TriggerRecord[] = [];
   private triggerGate: ((triggerId: string) => boolean) | null = null;
+  private triggerRule: ((triggerId: string) => DetectorRule | null) | null = null;
   /** Level scripts that take over a lever (the original Switch sends its links a message); true = handled there. */
   private switchHandler: ((leverId: string, on: boolean) => boolean) | null = null;
   private readonly customInteractables: CustomInteractable[] = [];
@@ -241,6 +267,7 @@ export class InteractableSystem {
         case 'pickup_potion':
         case 'pickup_key':
         case 'pickup_armor':
+        case 'pickup_item':
           this.registerPickup(spawned, i);
           break;
 
@@ -259,7 +286,12 @@ export class InteractableSystem {
             animProgress: 0,
             targetId,
             requiresKey,
+            ...readLever(def.params),
+            restPos: spawned.root.position.clone(),
+            restQuat: spawned.root.quaternion.clone(),
+            pending: false,
           });
+          this.poseLever(this.levers[this.levers.length - 1]);
           break;
         }
 
@@ -338,8 +370,8 @@ export class InteractableSystem {
             position: new THREE.Vector3(def.position[0], def.position[1], def.position[2]),
             hp: maxHp,
             maxHp,
-            hitRadius: 0.58,
-            height: 1.0,
+            ...destructibleSize(spawned.root, def.params.scripted === true),
+            scriptOnly: def.params.scripted === true && !(typeof def.params.hp === 'number' && def.params.hp > 0),
             alive: true,
             hitShakeTimer: 0,
             drops,
@@ -366,6 +398,10 @@ export class InteractableSystem {
             once,
             fired: false,
             inside: false,
+            contact: 0,
+            away: 0,
+            blocked: false,
+        side: 0,
           });
           break;
         }
@@ -375,6 +411,29 @@ export class InteractableSystem {
       }
     }
   }
+
+  /** A switch at its place between off (0) and on (1): it turns about its own x axis from +half to -half of its angle,
+   *  or slides along its own y axis (dragon.rfl 0x10040870, 0x10040dd0). */
+  private poseLever(lever: LeverRecord): void {
+    const m = lever.motion;
+    if (!m) {
+      if (lever.handlePivot) lever.handlePivot.rotation.x = -0.55 + lever.animProgress * 1.1;
+      return;
+    }
+    if (m.type === 1) {
+      this._leverAxis.set(0, 1, 0).applyQuaternion(lever.restQuat);
+      lever.root.position.copy(lever.restPos).addScaledVector(this._leverAxis, -m.distance * lever.animProgress);
+    } else {
+      const from = m.type === 2 ? 0 : 0.5;
+      const angle = THREE.MathUtils.degToRad(m.degrees) * (from - lever.animProgress);
+      this._leverTurn.setFromAxisAngle(this._leverAxis.set(1, 0, 0), angle);
+      lever.root.quaternion.copy(lever.restQuat).multiply(this._leverTurn);
+    }
+    lever.root.updateMatrixWorld(true);
+  }
+
+  private readonly _leverAxis = new THREE.Vector3();
+  private readonly _leverTurn = new THREE.Quaternion();
 
   /** Place a door between closed (0) and open (1): swing around the hinge, or slide for doors without an angle. */
   private poseDoor(door: DoorRecord, u: number): void {
@@ -393,7 +452,7 @@ export class InteractableSystem {
     input: InputManager,
   ): void {
     this.updateAnimationsAndDebris(dt, playerPos);
-    this.evaluateTriggers(playerPos);
+    this.evaluateTriggers(playerPos, dt);
     this.selectBestInteractable(playerPos, playerForward);
 
     if (this._promptState.visible && input.wasKeyPressed('KeyE')) {
@@ -419,8 +478,11 @@ export class InteractableSystem {
         break;
       }
     }
-    if (!target || !target.alive) {
+    if (!target || !target.alive || !target.root.visible) {
       return false;
+    }
+    if (target.scriptOnly && Number.isFinite(damage)) {
+      return true; // struck, but only a script breaks it
     }
 
     target.hp -= damage;
@@ -476,9 +538,8 @@ export class InteractableSystem {
     for (const lever of this.levers) {
       lever.active = has(state.activeLevers, lever.id);
       lever.animProgress = lever.active ? 1 : 0;
-      if (lever.handlePivot) {
-        lever.handlePivot.rotation.x = -0.55 + lever.animProgress * 1.1;
-      }
+      lever.pending = false;
+      this.poseLever(lever);
     }
     for (const door of this.doors) {
       if (has(state.unlockedDoors, door.id)) {
@@ -506,6 +567,7 @@ export class InteractableSystem {
   }
 
   getPromptState(): Readonly<InteractPromptState> {
+    this._promptState.key = actionKeyName('use');
     return this._promptState;
   }
 
@@ -552,6 +614,8 @@ export class InteractableSystem {
     } else if (def.type === 'pickup_key') {
       const keyId = typeof def.params.keyId === 'string' ? def.params.keyId : def.id;
       label = typeof def.params.label === 'string' ? def.params.label : formatItemName(keyId);
+    } else if (def.type === 'pickup_item') {
+      label = String(def.params.label ?? formatItemName(String(def.params.itemId ?? def.id)));
     } else if (def.type === 'pickup_armor') {
       const armorValue = typeof def.params.armorValue === 'number' ? def.params.armorValue : 25;
       label = `Armor (+${Math.round(armorValue)})`;
@@ -582,14 +646,21 @@ export class InteractableSystem {
       const lever = this.levers[i];
       const target = lever.active ? 1 : 0;
       if (lever.animProgress !== target) {
-        const step = dt / LEVER_ANIM_DURATION;
+        const step = dt / (lever.motion ? Math.max(0.05, lever.motion.seconds) : LEVER_ANIM_DURATION);
         if (lever.animProgress < target) {
           lever.animProgress = Math.min(1, lever.animProgress + step);
         } else {
           lever.animProgress = Math.max(0, lever.animProgress - step);
         }
-        if (lever.handlePivot) {
-          lever.handlePivot.rotation.x = -0.55 + lever.animProgress * 1.1;
+        this.poseLever(lever);
+        if (lever.pending && lever.motion?.type === 2) this.sendLever(lever); // a crank sends all the way round
+        if (lever.pending && lever.animProgress === target) {
+          if (lever.motion?.type === 2) {
+            lever.pending = false;
+            continue;
+          }
+          lever.pending = false;
+          this.sendLever(lever);
         }
       }
     }
@@ -683,6 +754,48 @@ export class InteractableSystem {
     this.switchHandler = handler;
   }
 
+  /** How each detector notices visitors (LevelLogicSystem); null for triggers without a script object. */
+  setTriggerRule(rule: ((triggerId: string) => DetectorRule | null) | null): void {
+    this.triggerRule = rule;
+  }
+
+  /** Lock and Unlock messages: the door stays as it is. */
+  setDoorLockedById(doorId: string, locked: boolean): void {
+    const door = this.doorsById.get(doorId);
+    if (!door) return;
+    door.locked = locked;
+    if (!locked) door.requiresKey = null; // its lock was opened with the key already
+  }
+
+  /** On makes a switch usable; Off turns it back without a message (dragon.rfl 0x10040a70). */
+  enableLeverById(id: string): void {
+    const lever = this.levers.find((l) => l.id === id);
+    if (lever) lever.usable = true;
+  }
+
+  /** A switch that hangs on a rope moves with it. */
+  placeLever(id: string, position: THREE.Vector3, quaternion: THREE.Quaternion): void {
+    const lever = this.levers.find((l) => l.id === id);
+    if (!lever) return;
+    lever.restPos.copy(position);
+    lever.restQuat.copy(quaternion);
+    this.poseLever(lever);
+  }
+
+  resetLeverById(id: string): void {
+    const lever = this.levers.find((l) => l.id === id);
+    if (!lever) return;
+    lever.active = !lever.active;
+    lever.pending = false;
+    lever.animProgress = lever.active ? 1 : 0;
+    this.poseLever(lever);
+  }
+
+  /** A script breaks a prop, whatever its health. */
+  breakById(id: string): void {
+    this.damageDestructible(id, Infinity);
+  }
+
   setTriggerGate(gate: ((triggerId: string) => boolean) | null): void {
     this.triggerGate = gate;
   }
@@ -694,10 +807,15 @@ export class InteractableSystem {
     }
   }
 
-  evaluateTriggers(playerPos: THREE.Vector3): void {
+  evaluateTriggers(playerPos: THREE.Vector3, dt = 0, riding = false): void {
     for (let i = 0; i < this.triggers.length; i += 1) {
       const tr = this.triggers[i];
       if (tr.once && tr.fired) {
+        continue;
+      }
+      const rule = this.triggerRule?.(tr.id) ?? null;
+      if (rule) {
+        this.stepDetector(tr, rule, playerPos, dt, riding);
         continue;
       }
       const isInside = this.insideTrigger(tr, playerPos);
@@ -712,6 +830,39 @@ export class InteractableSystem {
         tr.inside = false;
       }
     }
+  }
+
+  /** An original detector: whom it notices, coming in or leaving, one way or both, 0.1 s after the contact changes. */
+  private stepDetector(tr: TriggerRecord, rule: DetectorRule, at: THREE.Vector3, dt: number, riding: boolean): void {
+    const noticed = riding ? rule.which !== 0 : rule.which === 0 || rule.which === 2;
+    if (noticed && this.insideTrigger(tr, at)) {
+      const b = tr.box;
+      // Kept up to date for as long as they touch: a zone acts on the side they leave on.
+      tr.side = b ? Math.sign((at.x - b.center[0]) * b.axes[1][0] + (at.z - b.center[2]) * b.axes[1][1]) : 0;
+      if (tr.contact === 0) {
+        // Its forward axis is its model's z; the side counts where the visitor first touches it.
+        tr.blocked = rule.oneWay && tr.side > 0;
+      }
+      tr.contact += Math.max(dt, 1e-6);
+      tr.away = 0;
+      if (tr.inside || rule.onLeave || tr.blocked || tr.contact < DETECT_DELAY_S) return;
+      this.fireTrigger(tr); // once switched on it fires even if she is still standing in it
+      return;
+    }
+    if (tr.contact === 0) return;
+    tr.away += dt;
+    if (tr.away < DETECT_DELAY_S) return;
+    if (rule.onLeave && !tr.blocked) this.fireTrigger(tr);
+    tr.contact = 0;
+    tr.away = 0;
+    tr.inside = false;
+  }
+
+  private fireTrigger(tr: TriggerRecord): void {
+    if (this.triggerGate && !this.triggerGate(tr.id)) return;
+    tr.inside = true;
+    tr.fired = true;
+    this.eventBus.emit('trigger:entered', { triggerId: tr.id, event: tr.event, side: tr.side });
   }
 
   /** Inside the detector's box (her body overlapping it), or within the circle of an old bundle. */
@@ -742,7 +893,7 @@ export class InteractableSystem {
 
     for (let i = 0; i < this.pickups.length; i += 1) {
       const p = this.pickups[i];
-      if (p.collected) {
+      if (p.collected || !p.root.visible) {
         continue;
       }
       const score = this.scoreCandidate(playerPos, playerForward, p.root.position, maxSq);
@@ -757,6 +908,7 @@ export class InteractableSystem {
 
     for (let i = 0; i < this.levers.length; i += 1) {
       const l = this.levers[i];
+      if (!l.root.visible || !l.usable || l.pending || (l.once && l.active)) continue;
       const score = this.scoreCandidate(playerPos, playerForward, l.root.position, maxSq);
       if (score < bestScore && this.canReachLever(playerPos, l.root)) {
         bestScore = score;
@@ -980,6 +1132,12 @@ export class InteractableSystem {
         const customLabel = typeof p.params.label === 'string' ? p.params.label : undefined;
         const res = this.inventory.addKey(itemId, customLabel);
         label = res.label;
+      } else if (p.type === 'pickup_item') {
+        itemId = String(p.params.itemId ?? p.id);
+        const kind = p.params.itemKind === 'arrows' || p.params.itemKind === 'magic_potion' ? p.params.itemKind : 'crystal';
+        const count = typeof p.params.quantity === 'number' ? p.params.quantity : 1;
+        this.inventory.addItem(itemId, kind, p.label, count);
+        if (count > 1) label = `${p.label} (${count})`;
       } else if (p.type === 'pickup_armor') {
         const armorVal = typeof p.params.armorValue === 'number' ? p.params.armorValue : 25;
         const res = this.inventory.addArmor(armorVal);
@@ -1010,19 +1168,21 @@ export class InteractableSystem {
         return;
       }
 
-      lever.active = !lever.active;
-      this.audioManager.play('lever', 0.85);
+      lever.active = lever.motion?.type === 2 ? true : !lever.active;
+      const own = lever.sounds[lever.active ? 0 : 1];
+      if (own) this.audioManager.playFile(own, 0.85);
+      else if (!lever.motion) this.audioManager.play('lever', 0.85);
       this.eventBus.emit('lever:toggled', {
         leverId: lever.id,
         targetId: lever.targetId,
         active: lever.active,
       });
 
-      if (this.switchHandler?.(lever.id, lever.active)) {
-        return;
-      }
-      if (lever.targetId) {
-        this.setDoorOpen(lever.targetId, lever.active, true);
+      if (lever.motion) {
+        if (lever.motion.type === 2) lever.animProgress = 0; // a crank goes round once more each time
+        lever.pending = true; // its message goes out as its motion ends
+      } else {
+        this.sendLever(lever);
       }
       return;
     }
@@ -1055,6 +1215,11 @@ export class InteractableSystem {
     if (kind === 'custom') {
       this.customInteractables[index]?.onInteract();
     }
+  }
+
+  private sendLever(lever: LeverRecord): void {
+    if (this.switchHandler?.(lever.id, lever.active)) return;
+    if (lever.targetId) this.setDoorOpen(lever.targetId, lever.active, true);
   }
 
   private lastPlayerPos: THREE.Vector3 | null = null;
@@ -1240,4 +1405,22 @@ function doorBlocker(root: THREE.Object3D): THREE.Object3D {
   holder.applyMatrix4(root.matrixWorld);
   holder.updateMatrixWorld(true);
   return holder;
+}
+
+/** A switch's own motion and rules (exporter: lever params from the original Switch class); an old bundle has none. */
+function readLever(params: Record<string, unknown>): Pick<LeverRecord, 'motion' | 'once' | 'usable' | 'sounds'> {
+  const m = params.motion as { type?: number; degrees?: number; distance?: number; seconds?: number } | undefined;
+  return {
+    motion: m ? { type: m.type ?? 0, degrees: m.degrees ?? 20, distance: m.distance ?? 0, seconds: m.seconds ?? 0.5 } : null,
+    once: params.once === true,
+    usable: params.active !== false,
+    sounds: Array.isArray(params.sounds) ? params.sounds.map((s) => (typeof s === 'string' ? s : null)) : [],
+  };
+}
+
+/** How near a blow must come: the barrel size of old, or a scripted building's own size. */
+function destructibleSize(root: THREE.Object3D, scripted: boolean): { hitRadius: number; height: number } {
+  if (!scripted) return { hitRadius: 0.58, height: 1.0 };
+  const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
+  return { hitRadius: Math.max(0.58, Math.max(size.x, size.z) / 2), height: Math.max(1, size.y) };
 }

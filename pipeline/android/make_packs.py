@@ -52,6 +52,19 @@ def main():
     base |= {"balance.json", "classes.json"}
     music = {f for f in files if f.startswith("music/")}
 
+    # A level names a generator, its class names the shot, the shot's class the explosion: follow the classes to the end.
+    classes = load("classes.json")["classes"]
+    refs = {k: {w for w in strings(c) if w in classes and w != k} for k, c in classes.items()}
+
+    def with_classes(words):
+        todo, seen = [w for w in words if w in classes], set()
+        while todo:
+            k = todo.pop()
+            if k not in seen:
+                seen.add(k)
+                todo += refs[k]
+        return words.union(seen, *(set(strings(classes[k])) for k in seen))
+
     per_level = {}
     for level in levels:
         own = {f for f in files if f.startswith("levels/%s/" % level)}
@@ -59,6 +72,7 @@ def main():
         for rel in own:
             if rel.endswith(".json"):
                 words |= set(strings(load(rel)))
+        words = with_classes(words)
         named = {w for w in words if w in files}
         named |= {f for f in files if f.startswith("models/") and os.path.basename(f)[:-4] in words}
         per_level[level] = own | named
@@ -68,8 +82,8 @@ def main():
         for f in s - base:
             count[f] = count.get(f, 0) + 1
     shared = base | {f for f, n in count.items() if n > 1}
-    # Sounds no level names: the classes name them (grunts, swooshes, Arokh's flame), so any level may play them.
-    shared |= {f for f in files if f.startswith("audio/")} - set().union(*per_level.values())
+    # Sounds and models no level names: the game itself does (grunts, swooshes, spells, Arokh's powers), so any level may.
+    shared |= {f for f in files if f.startswith(("audio/", "models/"))} - set().union(*per_level.values())
     packs = {"shared": sorted((shared & files) - music), "music": sorted(music)}
     for level in levels:
         packs["levels/" + level] = sorted((per_level[level] - shared - music) & files)

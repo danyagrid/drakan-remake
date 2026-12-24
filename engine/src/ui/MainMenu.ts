@@ -6,6 +6,7 @@ import { MANUAL_SLOTS, type SaveSlotId, type SaveSystem } from '../gameplay/Save
 import { getCurrentQualityPreset } from '../render/QualityManager';
 import { SKIN_CATALOG, type SkinTarget } from '../render/SkinCatalog';
 import { loadSkinChoice } from '../render/Skins';
+import { KEY_ACTIONS, actionKeyName, bindKey, resetKeys } from '../core/KeyBindings';
 import { renderKeyLegend } from './KeyLegend';
 import { MenuCrystals, type CrystalMenuData } from './MenuCrystals';
 import './dragon.css';
@@ -29,6 +30,17 @@ interface MenuData {
   introLevel: string;
   firstLevel: string;
   maps: Record<string, { map: string }>;
+  music?: number;
+  creditsMusic?: number;
+  credits?: string | null;
+}
+
+interface Credits {
+  frame: [number, number];
+  /** Pixels below the frame's top at which the page starts, and pixels a second it climbs. */
+  start: number;
+  speed: number;
+  parts: Array<{ pictures?: string[]; text?: string }>;
 }
 
 /** What the player chose: a level to start, a saved game to load, or null to go on playing. */
@@ -54,6 +66,16 @@ export class MainMenu {
   /** Set while a game runs: writes the running game into a slot, false when the browser refused. */
   private saveGame: ((slot: SaveSlotId) => boolean) | null = null;
   private openedAt = 0;
+  /** The action whose new key is being chosen in Options. */
+  private waitingForKey: string | null = null;
+
+  private keepScroll(draw: () => void): void {
+    const at = this.el.querySelector('.options-panel')?.scrollTop ?? 0;
+    draw();
+    const panel = this.el.querySelector('.options-panel');
+    if (panel) panel.scrollTop = at;
+  }
+
   private forwardingQualityKey = false;
   private readonly onKeyBound = (e: KeyboardEvent): void => {
     if (this.forwardingQualityKey) {
@@ -61,6 +83,14 @@ export class MainMenu {
     }
     if (this.choose) {
       e.stopPropagation();
+      if (this.waitingForKey) {
+        const action = this.waitingForKey;
+        this.waitingForKey = null;
+        e.preventDefault();
+        if (e.code !== 'Escape') bindKey(action, e.code);
+        this.keepScroll(() => this.showKeys());
+        return;
+      }
       // The Escape that ended pointer lock and opened the menu must not close it again at once.
       if (e.code === 'Escape' && performance.now() - this.openedAt > 300) {
         this.back();
@@ -109,11 +139,11 @@ export class MainMenu {
   }
 
   /** Resolves with the player's choice; null when an already running game goes on. */
-  async open(saveGame: ((slot: SaveSlotId) => boolean) | null): Promise<MenuChoice> {
+  async open(saveGame: ((slot: SaveSlotId) => boolean) | null, credits = false): Promise<MenuChoice> {
     this.saveGame = saveGame;
     this.openedAt = performance.now();
     this.el.hidden = false;
-    await this.showMain();
+    if (!credits || !(await this.showCredits())) await this.showMain();
     return new Promise((resolve) => {
       this.choose = (choice) => {
         this.choose = null;
@@ -124,6 +154,7 @@ export class MainMenu {
   }
 
   close(): void {
+    this.leaveCredits();
     this.dropCrystals();
     this.el.hidden = true;
     this.el.replaceChildren();
@@ -139,6 +170,7 @@ export class MainMenu {
 
   private back(): void {
     this.sound('exit_sound');
+    this.leaveCredits();
     if (this.inList) {
       void this.showMain();
     } else if (this.saveGame) {
@@ -157,7 +189,69 @@ export class MainMenu {
     if (id === 'new_game' || id === 'load' || id === 'options' || id === 'quit') {
       return true;
     }
+    if (id === 'credits') return !!this.data?.credits;
     return id === 'save' && this.saveGame !== null;
+  }
+
+  /** Changes the song (the credits have their own, "Credits Music ID"); returns the one that played. */
+  onMusic: ((song: number) => number) | null = null;
+  private creditsFrame = 0;
+  private songBefore: number | null = null;
+
+  private leaveCredits(): void {
+    if (!this.creditsFrame) return;
+    cancelAnimationFrame(this.creditsFrame);
+    this.creditsFrame = 0;
+    if (this.songBefore !== null) this.onMusic?.(this.songBefore > 0 ? this.songBefore : this.data?.music ?? 0);
+    this.songBefore = null;
+  }
+
+  /** The original's credits (0x10136450): they climb and start over; a click stops and starts them, Escape leaves. */
+  private async showCredits(): Promise<boolean> {
+    const roll = this.data?.credits ? await this.assets.loadJson<Credits>(this.data.credits) : null;
+    if (!roll) return false;
+    this.dropCrystals();
+    this.inList = true;
+    const frame = document.createElement('div');
+    frame.className = 'menu-credits';
+    frame.style.setProperty('--w', String(roll.frame[0]));
+    frame.style.setProperty('--h', String(roll.frame[1]));
+    const page = document.createElement('div');
+    for (const part of roll.parts) {
+      const box = document.createElement('div');
+      if (part.text !== undefined) {
+        box.className = 'menu-credits-text';
+        box.textContent = part.text;
+      }
+      for (const path of part.pictures ?? []) {
+        const url = await this.picture(path);
+        if (url) box.appendChild(Object.assign(new Image(), { src: url, alt: '' }));
+      }
+      page.appendChild(box);
+    }
+    frame.appendChild(page);
+    const back = Object.assign(document.createElement('button'), { type: 'button', className: 'menu-credits-back', textContent: 'Back' });
+    back.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.back();
+    });
+    this.el.replaceChildren(frame, back);
+    let paused = false;
+    frame.addEventListener('click', () => { paused = !paused; });
+    let climbed = -roll.start;
+    let last = performance.now();
+    const step = (now: number): void => {
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      if (!paused) climbed += roll.speed * dt;
+      const unit = frame.clientHeight / roll.frame[1];
+      if (climbed * unit > page.offsetHeight) climbed = -roll.start;
+      page.style.transform = `translateY(${-climbed * unit}px)`;
+      this.creditsFrame = requestAnimationFrame(step);
+    };
+    this.creditsFrame = requestAnimationFrame(step);
+    this.songBefore = this.data?.creditsMusic ? this.onMusic?.(this.data.creditsMusic) ?? null : null;
+    return true;
   }
 
   private async showMain(): Promise<void> {
@@ -193,6 +287,8 @@ export class MainMenu {
             void this.showSave();
           } else if (b.id === 'quit') {
             this.showQuitOverlay();
+          } else if (b.id === 'credits') {
+            void this.showCredits();
           } else if (b.id === 'options') {
             this.showKeys();
           } else {
@@ -504,6 +600,39 @@ export class MainMenu {
       }
       list.appendChild(grid);
     }
+
+    // The player's own keys: press one, then the new key.
+    this.optionsSectionHeader(list, 'Keys', 'Click, then press a key');
+    const keys = document.createElement('div');
+    keys.className = 'options-keys-grid';
+    for (const action of KEY_ACTIONS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const waiting = this.waitingForKey === action.id;
+      btn.className = waiting ? 'empty options-key-btn waiting' : 'empty options-key-btn';
+      btn.append(
+        Object.assign(document.createElement('span'), { textContent: action.label }),
+        Object.assign(document.createElement('kbd'), { textContent: waiting ? 'Press a key' : actionKeyName(action.id) }),
+      );
+      btn.addEventListener('click', () => {
+        this.sound('button_click_sound');
+        this.waitingForKey = waiting ? null : action.id;
+        this.keepScroll(() => this.showKeys());
+      });
+      keys.appendChild(btn);
+    }
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.className = 'empty options-key-btn';
+    reset.append(Object.assign(document.createElement('span'), { textContent: 'Reset all keys' }));
+    reset.addEventListener('click', () => {
+      this.sound('button_click_sound');
+      this.waitingForKey = null;
+      resetKeys();
+      this.keepScroll(() => this.showKeys());
+    });
+    keys.appendChild(reset);
+    list.appendChild(keys);
 
     // Framed control legend.
     this.optionsSectionHeader(list, 'Controls', 'F1 in game');

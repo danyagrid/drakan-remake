@@ -28,9 +28,24 @@ export interface ManifestData {
   fallbacks: ManifestFallbacks;
   stats: Record<string, LevelStats>;
   files: string[];
+  extras?: { itemModels?: Record<string, string>; [key: string]: unknown };
+}
+
+/** How one of Rynn's moves carries her (m, model axes: x right, z behind her), from the clip's own root. */
+export interface MoveData {
+  seconds: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Turn over the whole move (rad, + to her left). */
+  turn: number;
+  /** [seconds, x, y, z], when the way is a curve. */
+  path?: [number, number, number, number][];
 }
 
 export interface PlayerBalance {
+  /** By clip name; missing in older bundles (the moves are then left out). */
+  moves?: Record<string, MoveData>;
   maxHp: VerifiedNumber;
   walkSpeed: VerifiedNumber;
   runSpeed: VerifiedNumber;
@@ -154,6 +169,7 @@ export type EntityType =
   | 'pickup_potion'
   | 'pickup_key'
   | 'pickup_armor'
+  | 'pickup_item'
   | 'lever'
   | 'door'
   | 'trigger'
@@ -163,6 +179,7 @@ export type EntityType =
   | 'mount_arokh'
   | 'enemy_ballista'
   | 'enemy_dragon'
+  | 'enemy_boss'
   | 'zone_portal'
   | 'checkpoint';
 
@@ -286,8 +303,18 @@ export interface KeyItem {
   label: string;
 }
 
+/** Counted things with a power of their own (classes 0x27, 0x59, 0x5B). */
+export type ItemKind = 'arrows' | 'magic_potion' | 'crystal';
+
+export interface ItemStack {
+  id: string;
+  kind: ItemKind;
+  label: string;
+  count: number;
+}
+
 export interface InventorySlot {
-  kind: 'weapon' | 'potion' | 'key' | 'armor';
+  kind: 'weapon' | 'potion' | 'key' | 'armor' | ItemKind;
   id: string;
   label: string;
   count: number;
@@ -302,6 +329,10 @@ export interface InventorySnapshot {
   bluePotions: number;
   armorValue: number;
   keys: readonly KeyItem[];
+  items: readonly ItemStack[];
+  /** The arrows for the bow and the crystal or potion the "use item" key takes. */
+  selectedArrows: string | null;
+  selectedItem: string | null;
   slots: readonly InventorySlot[];
 }
 

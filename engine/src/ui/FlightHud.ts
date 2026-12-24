@@ -1,10 +1,13 @@
-import { FLIGHT_HUD_HINT } from './KeyLegend';
+import { onKeysChanged } from '../core/KeyBindings';
+import { flightHudHint } from './KeyLegend';
 
 export interface FlightHudHandle {
   readonly element: HTMLDivElement;
   readonly hpBar: HTMLElement;
   readonly energyBar: HTMLElement;
   setValues(hpPct: number, energyPct: number): void;
+  /** Name of the power he breathes now (the game's own word: Fire, Ice, Lightning, ...). */
+  setPower(name: string): void;
   setVisible(visible: boolean): void;
   dispose(): void;
 }
@@ -50,7 +53,8 @@ export function createFlightHud(parent: HTMLElement): FlightHudHandle {
   fireRow.append(fireLabel, fireTrack);
 
   const hint = document.createElement('span');
-  hint.textContent = FLIGHT_HUD_HINT;
+  hint.textContent = flightHudHint();
+  onKeysChanged(() => { hint.textContent = flightHudHint(); });
 
   element.append(header, hpRow, fireRow, hint);
   parent.appendChild(element);
@@ -80,6 +84,10 @@ export function createFlightHud(parent: HTMLElement): FlightHudHandle {
         lastEnergy = clampedEnergy;
         energyBar.style.width = `${clampedEnergy}%`;
       }
+    },
+    setPower(name: string): void {
+      const text = name.toUpperCase();
+      if (fireLabel.textContent !== text) fireLabel.textContent = text;
     },
     setVisible(visible: boolean): void {
       if (visible === lastVisible) {

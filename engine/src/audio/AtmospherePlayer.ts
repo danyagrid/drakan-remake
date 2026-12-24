@@ -157,6 +157,9 @@ interface AmbientSlotRuntime {
   gain: GainNode | null;
 }
 
+/** How far her body reaches from its middle, when she touches a current's box. */
+const CURRENT_BODY_M = 0.35;
+
 interface CurrentRuntime {
   spec: AtmosphereCurrentSpec;
   dirX: number;
@@ -241,6 +244,7 @@ export function createAtmospherePlayer(
   const soundByNode = new Map<number, SoundRuntime>();
   const ambientSlots = new Map<number, AmbientSlotRuntime>();
   const currentRuntimes: CurrentRuntime[] = [];
+  let homeCurrent: CurrentRuntime | null = null;
   const bufferCache = new Map<string, AudioBuffer | null>();
   const bufferInflight = new Map<string, Promise<AudioBuffer | null>>();
 
@@ -254,7 +258,8 @@ export function createAtmospherePlayer(
   // Pre-allocated scratch math objects (zero allocations inside update() / sampleCurrentAt()).
   const _delta = new THREE.Vector3();
   const _local = new THREE.Vector3();
-  const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
+  /** The exporter writes every rotation for R = Rx Ry Rz (export_level.py euler_xyz), three.js's own default. */
+  const _euler = new THREE.Euler(0, 0, 0, 'XYZ');
   const _quat = new THREE.Quaternion();
   const _invQuat = new THREE.Quaternion();
   const _dir = new THREE.Vector3();
@@ -523,6 +528,7 @@ export function createAtmospherePlayer(
     }
     ambientSlots.clear();
     currentRuntimes.length = 0;
+    homeCurrent = null;
     bufferCache.clear();
     bufferInflight.clear();
 
@@ -539,6 +545,7 @@ export function createAtmospherePlayer(
 
   const buildCurrentRuntimes = (currents: readonly AtmosphereCurrentSpec[]): void => {
     currentRuntimes.length = 0;
+    homeCurrent = null;
     for (let i = 0; i < currents.length; i += 1) {
       const spec = currents[i];
       if (!spec.box) {
@@ -546,7 +553,7 @@ export function createAtmospherePlayer(
       }
       // The water flows along the box's local -z (its long axis; downhill in 9 of 12 neighbour pairs of Level 1,
       // and the same front side as the ambient transitions).
-      _euler.set(spec.rotation[0] || 0, spec.rotation[1] || 0, spec.rotation[2] || 0, 'YXZ');
+      _euler.set(spec.rotation[0] || 0, spec.rotation[1] || 0, spec.rotation[2] || 0, 'XYZ');
       _quat.setFromEuler(_euler);
       _dir.set(0, 0, -1).applyQuaternion(_quat);
       currentRuntimes.push({
@@ -672,7 +679,7 @@ export function createAtmospherePlayer(
     box?: { min: Vec3Tuple; max: Vec3Tuple } | null,
   ): boolean => {
     _delta.set(pos.x - center[0], pos.y - center[1], pos.z - center[2]);
-    _euler.set(rotation[0] || 0, rotation[1] || 0, rotation[2] || 0, 'YXZ');
+    _euler.set(rotation[0] || 0, rotation[1] || 0, rotation[2] || 0, 'XYZ');
     _invQuat.setFromEuler(_euler).invert();
     _local.copy(_delta).applyQuaternion(_invQuat);
     if (box) {
@@ -830,23 +837,24 @@ export function createAtmospherePlayer(
     if (!loaded || currentRuntimes.length === 0) {
       return false;
     }
-    // Inside a current's box the water carries along its direction at its Speed; where boxes overlap, the one
-    // whose centre is nearest acts (no adding up).
+    // The original's rule (dragon.rfl 0x10064530): touching one current's box makes it hers and her "home". While she
+    // touches several, the last one that is not her home acts, so a chain of boxes hands her on down the river; the home
+    // changes only once she touches a single box again. No adding up.
     let best: CurrentRuntime | null = null;
-    let bestD = Infinity;
+    let touched = 0;
     for (let i = 0; i < currentRuntimes.length; i += 1) {
       const c = currentRuntimes[i];
       const b = c.spec.box!;
       _delta.set(position.x - c.spec.position[0], position.y - c.spec.position[1], position.z - c.spec.position[2]);
-      const d = _delta.lengthSq();
-      if (d >= bestD) continue;
       _local.copy(_delta).applyQuaternion(c.inv);
-      if (_local.x >= b.min[0] && _local.x <= b.max[0] && _local.y >= b.min[1] && _local.y <= b.max[1]
-        && _local.z >= b.min[2] && _local.z <= b.max[2]) {
-        best = c;
-        bestD = d;
+      if (_local.x >= b.min[0] - CURRENT_BODY_M && _local.x <= b.max[0] + CURRENT_BODY_M
+        && _local.y >= b.min[1] - CURRENT_BODY_M && _local.y <= b.max[1] + CURRENT_BODY_M
+        && _local.z >= b.min[2] - CURRENT_BODY_M && _local.z <= b.max[2] + CURRENT_BODY_M) {
+        touched += 1;
+        if (!best || c !== homeCurrent) best = c;
       }
     }
+    if (touched === 1) homeCurrent = best;
     if (!best) return false;
     outVelocity.set(best.dirX * best.spec.speed, best.dirY * best.spec.speed, best.dirZ * best.spec.speed);
     return true;

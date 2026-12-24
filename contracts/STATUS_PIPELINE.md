@@ -1,15 +1,17 @@
-# STATUS_PIPELINE (Claude, 23 Dec 2026, night)
+# STATUS_PIPELINE (Claude, 24 Dec 2026)
 
-- Everything below is on `main` (the owner allows automatic pushes; images, assets, game files and releases stay local).
-- Newest release: `drakan_remake_v0.1.0-pre-alpha_b7` (13 levels, 2,304 files), checked as a file: music, sphere, block.
-- Tests: Level 1 script 26 of 26 (scenes skipped, Rynn placed at each spot), `test:music` passed, `test:collision` 38 of 38.
-- Export: Rynn has 5 more clips (th_rm, th_rh, th_rl, th_ub, parry); only `models/rynn.glb` changed.
-- Engine: levers and doors not usable through walls; pose jumps smoothed in play and at scene seams.
-- Combat: no kneeling swing, own clips for two-handed weapons, whole block clip, no hit flash, no swing disc.
-- Steps sound when a foot lands; all 35 step files are identical to the original's.
-- HUD: health sphere top left (allowed by the owner for `engine/src/ui/`, `engine/src/render/`).
-- New clip "pocket" (owner's design), not triggered: the inventory does not exist yet.
-- `art_kit/` (git-ignored): originals, sizes and empty pictures for the owner's touch buttons and inventory.
-- Process log: `debug/2026-12-23_animation_combat_hud/PROCESS.txt`; one for every task from now on.
-- CONFIRMED: item icon = texture 0x1021 + "Bit Map Number", cell "Icon Index", size "Icon Slot Size"; 0x1022 is empty.
-- Next: owner's drawings and inventory design; `reverse-engineering/handoff/NEXT_ACTIONS.md`.
+- Newest release (owner's PC only): `drakan_remake_v0.1.0-pre-alpha_b8`, from export v16; 13 levels.
+- Original scripts rebuilt: exits, effects, sky, fog, ropes, ships, birds, turrets, items, enemy powers, dragons, Navaros, credits.
+- Rynn's missing moves (`modes/onfoot/Moves.ts`), Arokh's clips and breath powers; keys configurable under Options.
+- Playthrough scripts: Level 1 26/26, Level 2 21/21, Level 3 15/15; real exits tested up to Riftworld.
+- Hazards with a Rynn who can be hurt: traps, deadly zones, shooters, boulders. Level 1's currents can carry her to her death.
+- Fixed: "hidden" was read as "switched off" (deadly zones, flames); currents and sound zones turned the wrong way.
+- New: boulders and snowballs bounce, lose health and break by the original's rule (dragon.rfl 0x10021640, 0x10046080).
+- Packer follows class references: 207 effect models would have been missing from the release.
+- Rules with addresses: `pipeline/ORIGINAL_SCRIPTS_REFERENCE.md`; the way there: `debug/2026-12-23_original_scripts/PROCESS.txt`.
+- New tests in `pipeline/tools/scenecheck/`; testing guide rules 19hhh to 19kkk.
+- `save_screenshots.py`, `save_messages.py`, `save_outputs.py` run after every task; pictures and outputs stay local.
+- Edits in `engine/src/ui/` and `engine/src/render/` were allowed by the owner.
+- Contract: `hidden` in `logic.json` means "not drawn", not "off".
+- Not tested in play: list in PROCESS.txt. Not built: phone buttons for new actions, heavy-hit chance, a few small visuals.
+- Next: owner's answers in `OWNER_TODOS.md`, drawings, inventory.

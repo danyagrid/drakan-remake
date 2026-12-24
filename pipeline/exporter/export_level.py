@@ -18,13 +18,15 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "validator")]
 
 import menu  # noqa: E402
+import effects  # noqa: E402
 import fx  # noqa: E402
 import music  # noqa: E402
 import scene  # noqa: E402
 import sequences  # noqa: E402
 import srsc  # noqa: E402
 from cab_extract import GameFiles  # noqa: E402
-from characters import DRAGON_CLIPS, ENEMY_CLIPS, FLYER_CLIPS, PLAYER_CLIPS, Character  # noqa: E402
+from characters import (BOSS_CLIPS, DRAGON_CLIPS, ENEMY_CLIPS, FLYER_CLIPS, PLAYER_CLIPS, MOVE_CLIPS, Character, clip_move, joint_node, other_body,  # noqa: E402
+                        read_clip, read_skeleton, vertex_weights)
 from gltf_writer import HELD, Glb  # noqa: E402
 from scene import slug  # noqa: E402
 from water import is_hole, water_volumes  # noqa: E402
@@ -46,13 +48,17 @@ WAYPOINT = 0x70
 CUTSCENE_PLAYER = 0x33
 TIMER = 0x3E
 LADDER = 0x0F  # a ladder: its model is the visible ladder (drawn, no collision) and the climbing strip (extras.ladders)
+CROW_CLIP = ("mountain world/mountain world common/mountain world common", 659)
+BOW, TURRET, BOSS = 0x4F, 0x25, 0x5C
+ITEMS = {0x27: "arrows", 0x59: "magic_potion", 0x5B: "crystal"}  # counted things she carries
 BAKED = {BUILDING, PUSHABLE, LOCK, PLATE, CRYSTAL, BREAK_FLOOR}
 AROKH, FLYER, GIANT, KNIGHT, MAGE, GOBLIN, SUCCUBUS, QUEEN, LEVEL_EXIT = 0x1C, 0x1E, 0x3B, 0x44, 0x52, 0x58, 0x64, 0x65, 0x37
 # The contract has no types for the later creatures: walkers use enemy_wartok, flyers enemy_dragon; params.species tells them apart.
 ENEMIES = {SPIDER: "enemy_spider", SCAVENGER: "enemy_scavenger", ORC: "enemy_wartok", GIANT: "enemy_wartok", KNIGHT: "enemy_wartok",
            MAGE: "enemy_wartok", GOBLIN: "enemy_wartok", FLYER: "enemy_dragon", SUCCUBUS: "enemy_dragon", QUEEN: "enemy_dragon"}
 FLYERS = {FLYER, SUCCUBUS, QUEEN}
-CLIPS = {PLAYER: PLAYER_CLIPS, AROKH: DRAGON_CLIPS, **{k: FLYER_CLIPS for k in FLYERS}}
+CLIPS = {PLAYER: PLAYER_CLIPS, AROKH: DRAGON_CLIPS, **{k: FLYER_CLIPS for k in FLYERS},
+         0x41: {"flying": "Bat Flying", "hanging": "Bat Hanging"}, BOSS: BOSS_CLIPS}
 FRIENDLY = re.compile(r"slave|lady|hueges", re.I)
 BREAKABLE = re.compile(r"barrel|crate|jug|glass|plate", re.I)
 
@@ -341,7 +347,10 @@ class Exporter:
 
     def build_world(self):
         solid, visual = Glb(), Glb()
+        moving = effects.morph_layers(self)
         for layer in self.layers:
+            if layer.id in moving:
+                continue  # a Landscape Morph moves it: a model of its own (effects.terrain_morph)
             if layer.kind == srsc.LAYER_BETWEEN:
                 self.add_layer(visual, "water_no_collision", layer, color=(1, 1, 1, 0.45), alpha="BLEND", double=True)
             else:
@@ -354,6 +363,8 @@ class Exporter:
                 continue
             if cls.rfl == CRYSTAL and (o.links or self.incoming[o.index]):
                 continue  # picked up: an entity of its own
+            if scene.is_scripted_break(self, (o, cls, fields, mdb, model)):
+                continue  # broken by the scripts: an entity of its own
             if not o.flags & srsc.OBJ_VISIBLE:
                 self.skipped["hidden statics"] += 1
                 continue
@@ -431,6 +442,18 @@ class Exporter:
             glb, weights = Glb(), None
             if animated and model.skinned:
                 who = Character(*animated, mdb, model, CLIPS.get(cls.rfl, ENEMY_CLIPS))
+                if cls.rfl == BOSS:  # his neck starts in the ground; only "ready" repeats
+                    who.foot, who.low = 0.0, {}
+                    for k, c in who.clips.items():
+                        c["loop"] = k in ("ready", "upright")
+                if cls.rfl == 0x41:  # birds and bats: they fly, so nothing puts their feet on the ground
+                    who.foot, who.low = 0.0, {}
+                    if not who.clips:
+                        # The crow's class names no clip. Clip 659 "flying" lies right before the bat's (660) in the same
+                        # archive and fits its six joints: taken as the crow's (inferred, see ORIGINAL_ENGINE_NOTES.md).
+                        clip = read_clip(self.shared.pool.get(CROW_CLIP[0]), CROW_CLIP[1])
+                        if clip and len(clip["tracks"]) == len(who.joints):
+                            who.clips["flying"] = clip
                 if who.foot is not None:  # stand on the ground in the idle pose, not in the bind pose
                     foot, weights, glb.skin = who.foot, who.weights, who.skin(M_PER_LU)
                 if cls.rfl == PLAYER and "dodge" in who.clips:
@@ -438,6 +461,7 @@ class Exporter:
                     roll = who.clips["dodge"]
                     a, b = roll["tracks"][0][0][1][9:12], roll["tracks"][0][-1][1][9:12]
                     self.player_roll = (math.hypot(b[0] - a[0], b[2] - a[2]) * M_PER_LU, roll["duration"])
+                    self.player_moves = {n: clip_move(who.clips[n], n) for n in MOVE_CLIPS if n in who.clips}
                 self.characters[name] = {"clips": {k: round(c["duration"], 2) for k, c in who.clips.items()},
                                          "missing": who.missing, "joints": len(who.joints)}
             self.add_model(glb, lambda mode: name, mdb, model,
@@ -454,6 +478,39 @@ class Exporter:
             rel = self.shared.write_once("models/%s.glb" % name, glb.to_bytes())
             self.model_files[key] = (rel, foot, glb.triangles())
         return self.model_files[key][:2]
+
+    def boss_params(self, o, cls, f):
+        """One head of Navaros (class 0x5C, dragon.rfl 0x1011d860). Everything here is a class field of his."""
+        db = self.dbs[o.cls[1]]
+        mdb, mid = db.follow(cls.model)
+        joints = read_skeleton(mdb, mid)
+        node = lambda key: joint_node(f[key], joints[f[key]][0])
+        classes = lambda key: [v["class"] for v in self.shared.value(db, f.get(key) or []) if v.get("class")]
+        p = {"hp": f["Initial Health"], "maxHp": f["Initial Health"], "reactionDamage": f["Damage needed to cause reaction"],
+             "vulnerableSeconds": f["Vulnerability duration (s)"], "idleSeconds": f["Default Idle Time (s)"],
+             "idleAfterReaction": f["Idle Time after damage reaction (s)"], "turnSpeed": f["Max Turn Speed (rot/s)"],
+             "turnAcceleration": f["Turn Acceleration (rot/s^2)"],
+             "sectors": [f["Rotation range for %d heads (deg)" % n] for n in (2, 3, 4)],
+             "dodgePct": f["Percent Chance of Dodge (0-100)"], "damage": f["Physical Attack Damage"],
+             "attackSpeed": f["Attack Speed (0-1)"], "range": m(f["Outer Attack Range (lu)"]),
+             "neck": [joint_node(i, joints[i][0]) for i in f["Bend Channel List"]], "head": node("Head Channel"),
+             "mouth": node("Weapon Channel"), "weapons": classes("Weapon Objects"), "gibs": classes("Gib Generators"),
+             "touch": [joint_node(i, joints[i][0]) for i in f["Dmg Inflicting Chans"]],
+             "sounds": {}, "ambientPeriod": [f["Ambient Sound Period (s)"], f["Ambient Sound Period Deviation (2)"]],
+             "dormant": bool(f["Emerge only when triggered?"])}
+        for key, field in (("maul", "Bite Sound"), ("reel", "Vulnerable Sound"), ("death", "Death Sound"), ("ambient", "Ambient Sound")):
+            v = self.shared.value(db, f.get(field))
+            if isinstance(v, dict) and v.get("sound"):
+                p["sounds"][key] = v["sound"]
+        hdb, hid = db.follow(f["Headless Model"])
+        body = read_skeleton(hdb, hid)
+        glb, model = Glb(), hdb.model(hid)
+        clip = read_clip(*db.follow(cls.fields["Death Animation"]))
+        glb.skin = other_body(joints, clip, body, M_PER_LU, "death")
+        self.add_model(glb, lambda mode: "headless", hdb, model, lambda v: tuple(c * M_PER_LU for c in v), None,
+                       weights=vertex_weights(body, len(model.verts)))
+        p["headless"] = self.shared.write_once("models/navaros_headless.glb", glb.to_bytes())
+        return p
 
     def outfit(self, db, cls, fields):
         """Write Rynn's body in this armour: same skeleton and node names as rynn.glb, which has the clips."""
@@ -564,7 +621,7 @@ class Exporter:
 
         def add(item, kind, params, name=None, use_model=True, rot=True):
             o, cls, f, mdb, model = item
-            animated = (self.dbs[o.cls[1]], cls.fields) if cls.rfl in ENEMIES or cls.rfl == AROKH else None
+            animated = (self.dbs[o.cls[1]], cls.fields) if cls.rfl in ENEMIES or cls.rfl in (AROKH, BOSS) else None
             # A placed enemy can carry another weapon than its class, or none (Ruined Village's cellar Wartok).
             weapon = f.get("Weapon Object") if animated and "Weapon Object" in o.fields and o.fields["Weapon Object"] != cls.fields.get("Weapon Object") else None
             path, foot = self.model_file(cls, mdb, model, name, animated, weapon) if use_model else (None, 0.0)
@@ -576,6 +633,8 @@ class Exporter:
                  "scale": [round(s, 4) for s in o.scale], "model": path, "params": params}
             ids[o.index] = e["id"]
             ents.append((item, e))
+            if path and params.get("weaponId"):
+                self.shared.item_models[params["weaponId"]] = path  # several bows share one model
 
         for item in self.items:
             o, cls, f, mdb, model = item
@@ -615,6 +674,8 @@ class Exporter:
                 if cls.rfl in FLYERS:
                     p.update(flightRadius=m(f["Strafe Radius (lu)"]), flightFloor=m(f["Flight Floor (lu)"]), damage=f["Physical Attack Damage"])
                 add(item, ENEMIES[cls.rfl], p, name)
+            elif cls.rfl == BOSS and model:
+                add(item, "enemy_boss", self.boss_params(o, cls, f), "navaros")
             elif cls.rfl == AROKH:
                 add(item, "mount_arokh", {"arokhId": "arokh", "hidden": not visible, "hp": f["Begin Health"],
                                           "initialMode": f["Initial Mode"], "saddleNode": "j_%02d_saddle" % f["Saddle Channel"], "jawNode": "j_%02d_jaw" % f["Jaw Channel"],
@@ -635,21 +696,38 @@ class Exporter:
                     if f.get("Maintain Player Position"):
                         portal["keepPosition"] = True
                     add(item, "zone_portal", portal, "exit_" + slug(target[:-4]), False)
+            elif scene.is_scripted_break(self, item) and not self.is_breakable(cls, f):
+                # hp 0: only a script breaks it. "message": what its links get as it breaks.
+                p = {"hp": max(0, f.get("Initial Health", 0)), "drops": [], "scripted": True, "message": f.get("Message To Send", 0)}
+                if not visible:
+                    p["hidden"] = True
+                add(item, "prop_destructible", p)
             elif scene.is_machine(self, item):
                 add(item, "prop_static", scene.machine_params(self, item))
-            elif cls.rfl == 0x5B and visible and model:
-                # Elemental crystals (Fire Crystal...): an inventory item; taking it sends its links an On (the Ruined
-                # Village one wakes a hidden scavenger). Using the crystal is not implemented yet.
-                add(item, "pickup_key", {"keyId": slug(cls.name), "label": display(f.get("DisplayName") or cls.name),
-                                         "quantity": f.get("Quantity", 1)})
+            elif cls.rfl in ITEMS and model:
+                # Arrow packs, magic potions and elemental crystals: counted items. Taking one sends its links an On (the
+                # Ruined Village's Fire Crystal wakes a hidden scavenger). Their rules are class fields in classes.json.
+                if not visible and not self.incoming[o.index] and o.id not in self.scene_toggled():
+                    self.dropped["hidden pickups"] += 1
+                    continue
+                add(item, "pickup_item", self.item_params(cls, f))
+                if not visible:
+                    ents[-1][1]["params"]["hidden"] = True
+            elif cls.rfl == BOW and model and (visible or self.incoming[o.index]):
+                add(item, "pickup_weapon", {"weaponId": slug(cls.name), "bow": True})
+                if not visible:
+                    ents[-1][1]["params"]["hidden"] = True
+            elif cls.rfl == TURRET and model and visible:
+                add(item, "enemy_ballista", self.turret_params(o, cls, f))
             elif cls.rfl == CRYSTAL and visible and model and (o.links or self.incoming[o.index]):
                 # A crystal that scripts react to (the temple's Heron's Soul Crystal: taking it drops the ring floor and
                 # starts the lift) is picked up, not baked into the scenery.
                 add(item, "pickup_key", {"keyId": slug(cls.name), "label": display(f.get("DisplayName") or cls.name)})
             elif cls.rfl in (WEAPON, HEALTH, KEY, ARMOR):
-                if not visible:  # revealed by scripts or carried by enemies
+                if not visible and not self.incoming[o.index] and o.id not in self.scene_toggled():  # carried by enemies, or nothing ever shows it (a scene may: the farmer's mine key)
                     self.dropped["hidden pickups"] += 1
-                elif cls.rfl == WEAPON:
+                    continue
+                if cls.rfl == WEAPON:
                     add(item, "pickup_weapon", {"weaponId": slug(cls.name), "damage": f["Damage Maximum"]})
                 elif cls.rfl == HEALTH:
                     add(item, "pickup_potion", {"healAmount": f["Health Boost"]})
@@ -661,6 +739,8 @@ class Exporter:
                     if body:
                         p["bodyModel"] = body
                     add(item, "pickup_armor", p)
+                if not visible:
+                    ents[-1][1]["params"]["hidden"] = True  # a script shows it
             elif cls.rfl == DOOR:
                 need = [keys.get(self.by_index[i][2].get("Lock Code")) for i in o.links
                         if i in self.by_index and self.by_index[i][1].rfl == LOCK]
@@ -684,8 +764,22 @@ class Exporter:
                 if said:
                     p["lockedSounds"] = said  # Rynn's "It's locked" line (the original shows no text)
                 add(item, "door", p, "gate_iron" if slides else None)
-            elif cls.rfl == SWITCH and cls.name.startswith("Switch"):
-                add(item, "lever", {"targetId": None, "requiresKey": None}, "lever")
+            elif cls.rfl == SWITCH and (model or cls.name.startswith("Switch")):
+                # Every switch of the original: levers, candle levers, buttons, cranks. Its own motion: "type" 0 turns
+                # about its x axis from +half to -half of "degrees", 1 slides "distance" along its y axis, 2 keeps
+                # turning. It sends its message when the motion ends ("seconds"). "once": it stays on (field "Switch
+                # Type" 0 of index 0). Confirmed in dragon.rfl 0x10040870 / 0x10040bb0 / 0x10040dd0.
+                db = self.dbs[o.cls[1]]
+                snd = [f.get(n) for n in ("On Sound", "Off Sound")]
+                p = {"targetId": None, "requiresKey": None, "motion": {
+                    "type": f.get("Switch Type", 0), "degrees": round(f.get("Total Rotation (degrees)", 20.0), 3),
+                    "distance": round(f.get("Total Distance (wu)", 0.0) / 2048 * M_PER_LU, 4),
+                    "seconds": round(f.get("Total Rotation Time", 0.5), 3)},
+                    "once": f.get("Switch Use", 1) < 1, "active": bool(f.get("Activated", 1)),
+                    "sounds": [self.shared.sound(db, x) if x and x[0] else None for x in snd]}
+                if not visible:
+                    p["hidden"] = True
+                add(item, "lever", p, "lever" if cls.name.startswith("Switch") else None)
             elif cls.rfl in (DETECTOR, PLATE):
                 # Sound Triggers too: they start the level's scripted sounds (Rynn's spoken hints, rock slides).
                 size = max((abs(v[a]) * o.scale[a] for v in model.verts for a in (0, 2)), default=0.5) if model else 0.5
@@ -774,8 +868,6 @@ class Exporter:
             if e["params"].get("requiresKey") not in placed | {None}:  # the key is given by a script or another level
                 e["params"]["keyFrom"], e["params"]["requiresKey"] = e["params"]["requiresKey"], None
                 e["params"]["locked"] = True
-            if e["type"] == "lever" and e["params"]["targetId"] is None:  # moves something the contract has no type for
-                e["type"], e["params"] = "trigger", {"radius": 1.5, "event": "switch"}
             if e["type"] == "zone_portal":
                 e["params"]["triggeredBy"] = [ids[i] for i in e["params"]["triggeredBy"] if i in ids]
         self.link_cutscenes(ents)
@@ -905,6 +997,35 @@ class Exporter:
                         todo.append((j, left - 1))
         return sorted(out)
 
+    def item_params(self, cls, f):
+        """An arrow pack, magic potion or elemental crystal as a counted item."""
+        return {"itemId": slug(cls.name), "itemKind": ITEMS[cls.rfl], "label": display(f.get("DisplayName") or cls.name),
+                "quantity": max(1, f.get("Quantity", 1))}
+
+    def turret_params(self, o, cls, f):
+        """A Weapon Battery (class 0x25: ballista, crystal): its class fields in metres and seconds."""
+        db = self.dbs[o.cls[1]]
+
+        def named(field):
+            target, cid = db.follow(f.get(field, (0, 0)))
+            c = target.classes().get(cid) if target else None
+            return target, c
+        shot, base = named("Weapon Projectile")[1], named("Base")
+        p = {"hp": f["Initial Health"], "range": m(f["Attack Radius"]), "detectRadius": m(f["Detect Radius"]),
+             "damage": shot.fields.get("Damage", 0) if shot else 0, "fireRate": round(1 / max(0.05, f["Reload Time (sec)"]), 4),
+             "reload": f["Reload Time (sec)"], "aimSpeed": f["Aiming Speed"], "shots": f["Shots Per Fix"],
+             "fireHeight": m(f["Firing Height (lu from Origin)"]), "pitch": [f["Minimum Pitch"], f["Maximum Pitch"]],
+             "projectile": slug(shot.name) if shot else None}
+        blast = named("Explosion Generator")[1]
+        if blast:
+            p["explosion"] = slug(blast.name)
+        if base[1]:
+            mdb, mid = base[0].follow(base[1].model)
+            path = self.model_file(base[1], mdb, mdb.model(mid) if mdb else None)[0]
+            if path:
+                p.update(base=path, baseHeight=m(f["Base Height (lu from Origin)"]))
+        return p
+
     def drops(self, o, refs):
         """What an enemy leaves behind, in the form that prop_destructible uses."""
         out, db = [], self.dbs[o.cls[1]]
@@ -913,7 +1034,13 @@ class Exporter:
             c = target.classes().get(cid) if target else None
             if c is None:
                 continue
+            if c.rfl in ITEMS:
+                mdb, mid = target.follow(c.model)
+                model = self.model_file(c, mdb, mdb.model(mid) if mdb else None)[0]
+                out.append({"type": "pickup_item", "params": self.item_params(c, c.fields), "chance": 1, "model": model})
+                continue
             kind = {HEALTH: ("pickup_potion", "healAmount", lambda: c.fields["Health Boost"]), KEY: ("pickup_key", "keyId", lambda: slug(c.name)),
+                    BOW: ("pickup_weapon", "weaponId", lambda: slug(c.name)),
                     WEAPON: ("pickup_weapon", "weaponId", lambda: slug(c.name))}.get(c.rfl)
             if kind:
                 mdb, mid = target.follow(c.model)
@@ -950,6 +1077,7 @@ class Exporter:
                 "runSpeed": real(pf["Run Speed (lu/s)"] * M_PER_LU), "swimSpeed": guess(3.4),
                 "oxygenSeconds": real(100.0 / pf["Air Consumption Rate (%/sec)"]), "dodgeSpeed": (real(round(self.player_roll[0] / self.player_roll[1], 3))
                                                                                 if getattr(self, "player_roll", None) else guess(11.5)),
+                "moves": getattr(self, "player_moves", None) or {},
                 "dodgeDuration": (real(round(self.player_roll[1], 3)) if getattr(self, "player_roll", None) else guess(0.3)),
                 # Jump: Rynn's class code sets her upward speed to 2800 wu/s when she leaves the ground (read in the
                 # class library, dragon.rfl; 1 wu = 1/2048 lu). Gravity: "Gravity (wu/s^2)" of the level's Level
@@ -1146,13 +1274,15 @@ def export_bundle(game, names, out, version):
     report["menu"] = menu.export(shared, M_PER_LU)
     report["fx"] = fx.export(shared, M_PER_LU)
     shared.write_catalogue()
+    report["effects"] = effects.Effects(shared, M_PER_LU).export(first)
     if not balance:
         raise SystemExit("none of these levels has a player; export at least one playable level")
     shared.write_json("balance.json", balance)
     shared.write_json("manifest.json", {
         "contractVersion": CONTRACT, "exportVersion": version, "defaultLevel": first.level_id, "levels": list(stats),
         "fallbacks": {"animations": "fallback_procedural", "cutscenes": "camera_json"}, "stats": stats,
-        "extras": {"classes": "classes.json", "music": "music/index.json", "menu": "menu/menu.json", "fx": "fx/fx.json", "sounds": "audio/original.json"},
+        "extras": {"classes": "classes.json", "music": "music/index.json", "menu": "menu/menu.json", "fx": "fx/fx.json", "effects": "fx/effects.json", "sounds": "audio/original.json",
+                   "itemModels": dict(sorted(shared.item_models.items()))},
         "files": sorted(shared.files + ["manifest.json"])})
     report.update(characters=shared.characters, models=len(shared.model_files), actors=len(shared.actors),
                   classes=len(shared.classes), original_sounds=len(set(shared.sounds.values())), files=len(shared.files))

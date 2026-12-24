@@ -12,6 +12,13 @@ export type MapBoundsInput =
   | Readonly<MapWorldBounds>
   | readonly [readonly [number, number, number], readonly [number, number, number]];
 
+export interface QuestPicture {
+  sheet: string;
+  source: [number, number];
+  size: [number, number];
+  at: [number, number];
+}
+
 export interface MapOverlayHandle {
   readonly element: HTMLDivElement;
   isOpen(): boolean;
@@ -21,6 +28,8 @@ export interface MapOverlayHandle {
   setLevel(levelId: string, displayName?: string): void;
   unloadLevel(): void;
   setObjectives(objectives: readonly ObjectiveItem[]): void;
+  /** The original quest pictures: a cut-out of a sheet at a place of the 640 x 480 map. */
+  setQuestPictures(list: readonly QuestPicture[]): void;
   updatePlayerPos(
     x: number,
     z: number,
@@ -83,6 +92,12 @@ export function createMapOverlay(
   artImg.className = 'map-art hidden';
   artImg.alt = '';
 
+  const questCanvas = document.createElement('canvas');
+  questCanvas.className = 'map-art';
+  questCanvas.width = 640;
+  questCanvas.height = 480;
+  let questSeq = 0;
+
   const fallbackEl = document.createElement('div');
   fallbackEl.className = 'map-parchment-fallback';
   const rose = document.createElement('div');
@@ -130,7 +145,7 @@ export function createMapOverlay(
   const coordsEl = document.createElement('span');
   coordsEl.className = 'map-coords hidden';
 
-  canvasFrame.append(artImg, fallbackEl, compassLabels, markerEl, coordsEl);
+  canvasFrame.append(artImg, fallbackEl, questCanvas, compassLabels, markerEl, coordsEl);
 
   const objPane = document.createElement('div');
   objPane.className = 'map-objectives-pane';
@@ -342,6 +357,32 @@ export function createMapOverlay(
     objCountEl.textContent = `${doneCount} / ${objectives.length}`;
   };
 
+  const setQuestPictures = (list: readonly QuestPicture[]): void => {
+    const seq = ++questSeq;
+    const ctx = questCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, 640, 480);
+    const sheets = new Map<string, Promise<ImageBitmap | null>>();
+    const load = async (path: string): Promise<ImageBitmap | null> => {
+      try {
+        const url = await assets.resolveUrl(path);
+        return url ? await createImageBitmap(await (await fetch(url)).blob()) : null;
+      } catch {
+        return null;
+      }
+    };
+    for (const q of list) {
+      const wait = sheets.get(q.sheet) ?? load(q.sheet);
+      sheets.set(q.sheet, wait);
+      void wait.then((img) => {
+        if (!img || disposed || seq !== questSeq) return;
+        const w = Math.min(q.size[0], img.width - q.source[0]);
+        const h = Math.min(q.size[1], img.height - q.source[1]);
+        if (w > 0 && h > 0) ctx.drawImage(img, q.source[0], q.source[1], w, h, q.at[0], q.at[1], w, h);
+      });
+    }
+  };
+
   const updatePlayerPos = (
     x: number,
     z: number,
@@ -444,6 +485,7 @@ export function createMapOverlay(
     setLevel,
     unloadLevel,
     setObjectives,
+    setQuestPictures,
     updatePlayerPos,
     dispose,
   };

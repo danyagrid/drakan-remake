@@ -25,11 +25,21 @@ export interface InventoryState {
   weaponDamage?: Record<string, number>;
   /** Durability points left per weapon (F4); a weapon missing here is as new. */
   weaponWear?: Record<string, number>;
+  /** Arrows, magic potions and crystals. */
+  items?: Array<{ id: string; kind: 'arrows' | 'magic_potion' | 'crystal'; label: string; count: number }>;
+  selectedArrows?: string | null;
+  selectedItem?: string | null;
+  /** Charges used of energy bows and of the magic blades' powers. */
+  chargesUsed?: Record<string, number>;
 }
 
 export interface WorldState {
   collected: string[];
   broken: string[];
+  /** Turrets shot to pieces. */
+  turrets?: string[];
+  /** Potion and shield seconds left. */
+  powers?: Record<string, number>;
   openDoors: string[];
   unlockedDoors: string[];
   activeLevers: string[];
@@ -37,10 +47,14 @@ export interface WorldState {
   defeatedEnemies: string[];
   /** Enemies woken by a level message rather than a detector (the flamebook, timers). Optional. */
   wokenEnemies?: string[];
+  /** Optional: flying enemies a scene took away. */
+  goneEnemies?: string[];
   /** Scenes already shown in this level (not shown again; Arokh's awakening lets Rynn call him). Optional. */
   scenesSeen?: string[];
   /** The level's scripting (LevelLogicSystem.getState): movers, counters, switched detectors. Optional. */
   logic?: unknown;
+  /** Generators, weather, moved terrain (EffectSystem.getState). Optional. */
+  effects?: unknown;
 }
 
 export interface QuestState {

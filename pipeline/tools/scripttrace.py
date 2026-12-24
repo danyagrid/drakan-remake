@@ -25,17 +25,69 @@ from collections import Counter, defaultdict
 HANDLED = {"fire": False, "detector": False, "timer": False, "counter": False, "mover": True, "door": True,
            "visibility_toggler": False, "cutscene_player": False, "pressure_plate": False, "enemy_orc": True,
            "enemy_scavenger": True, "enemy_spider": True, "pushable": False, "breakable_floor": True, "fader": False,
-           "sound": False, "dynamic_light": True}
+           "sound": False, "dynamic_light": True,
+           # 23 Dec 2026: the original's remaining message rules
+           "enemy_goblin": True, "enemy_knight": True, "enemy_giant": True, "enemy_mage": True, "enemy_flyer": True,
+           "enemy_succubus": True, "enemy_queen": True, "level_exit": True, "force_field": True, "switch": True,
+           "combination_lock": False, "class_messenger": False, "building": True, "rope": False}
+# Links that name a thing instead of sending it a message: a creature's or marker's route, what hangs on a rope, the lamp a
+# light belongs to, the map marker of a creature. They need no handler.
+NOT_A_MESSAGE = {("rope", None), ("waypoint", "waypoint"), ("enemy", "waypoint"), ("enemy", "map_marker"), ("enemy", "marker"),
+                 ("npc", "waypoint"), ("arokh", None), ("object_group", None)}
+
+
+def names_only(src, tgt):
+    kind = "enemy" if src.startswith("enemy_") else src
+    return (kind, None) in NOT_A_MESSAGE or (kind, tgt) in NOT_A_MESSAGE
+
+
 # Targets of a visibility toggler need an entity (or a hidden node the engine spawns).
 STARTS = {"detector", "pressure_plate", "switch", "lock", "key", "crystal", "elemental_crystal", "timer", "potion", "weapon",
           "armor"}
 
 
+def exits(bundle):
+    """P1: everything that can send a message towards a level exit, backwards along the links, must be carried out."""
+    open_kinds, blocked = Counter(), 0
+    for name in sorted(os.listdir(os.path.join(bundle, "levels"))):
+        d = os.path.join(bundle, "levels", name)
+        nodes = {n["id"]: n for n in json.load(open(os.path.join(d, "logic.json"), encoding="utf-8"))["nodes"]}
+        ents = {e["id"] for e in json.load(open(os.path.join(d, "level.json"), encoding="utf-8"))["entities"]}
+        back = defaultdict(list)
+        for n in nodes.values():
+            for t in n.get("links", []):
+                if t in nodes and not names_only(n["kind"], nodes[t]["kind"]):
+                    back[t].append(n["id"])
+                    if nodes[t]["kind"] not in HANDLED and n["kind"] != "visibility_toggler":
+                        open_kinds[nodes[t]["kind"]] += 1
+        for x in (n for n in nodes.values() if n["kind"] == "level_exit"):
+            seen, todo, bad = {x["id"]}, [x["id"]], []
+            while todo:
+                cur = nodes[todo.pop()]
+                k = cur["kind"]
+                if (k in HANDLED and HANDLED[k] or k in ("detector", "key", "crystal", "weapon", "armor")) and cur.get("entity") not in ents:
+                    bad.append("%d %s has no engine object" % (cur["id"], k))
+                elif k not in HANDLED and k not in STARTS and k not in ("waypoint", "dragon_power_up") and back[cur["id"]]:
+                    bad.append("%d %s is not carried out" % (cur["id"], k))
+                for s in back[cur["id"]]:
+                    if s not in seen:
+                        seen.add(s)
+                        todo.append(s)
+            blocked += bool(bad)
+            print("%-20s exit %5d %-32s %3d objects before it  %s" % (name, x["id"], x.get("entity"), len(seen) - 1, "; ".join(bad) or "ok"))
+    print("\nexits with a gap: %d\nkinds that drop messages: %s" % (blocked, dict(open_kinds.most_common())))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--level-dir", required=True)
+    ap.add_argument("--level-dir")
+    ap.add_argument("--bundle", help="every level of a bundle: only what stands between the player and the exits (P1), and the open kinds")
     ap.add_argument("--out")
     a = ap.parse_args()
+    if a.bundle:
+        return exits(a.bundle)
+    if not a.level_dir:
+        ap.error("--level-dir or --bundle")
     nodes = {n["id"]: n for n in json.load(open(os.path.join(a.level_dir, "logic.json"), encoding="utf-8"))["nodes"]}
     level = json.load(open(os.path.join(a.level_dir, "level.json"), encoding="utf-8"))
     ents = {e["id"] for e in level["entities"]}
@@ -45,6 +97,8 @@ def main():
         if t is None:
             return "missing_node"
         k = t["kind"]
+        if names_only(src["kind"], k):
+            return "handled"
         if src["kind"] == "visibility_toggler":
             return "handled" if t.get("entity") in ents else "no_entity"
         if k not in HANDLED:

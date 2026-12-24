@@ -1,0 +1,118 @@
+PROCESS LOG: ALL ORIGINAL SCRIPTS, MISSING MOVES, HAZARDS, LEVELS 1 TO 3, NAVAROS, CREDITS
+==========================================================================================
+Date: 23 to 24 Dec 2026. Base: commit dcfc011 on main. Author: Claude (AI), for the project owner.
+Reader: a person or an AI with no other context. Steps are in the order they were done.
+
+HOW TO READ THIS
+  [data]    read in the original game's files         [binary]    read in the decompiled dragon.rfl or drakan.exe
+  [measured] by a script in the running remake        [seen]      looked at on screen
+  [estimate] a value of the remake with no source     [open]      not known or not tested
+  Exact numbers, field names and addresses of every rule: pipeline/ORIGINAL_SCRIPTS_REFERENCE.md. This file tells the way there.
+  Pictures: images/ next to this file and debug/screenshots/. Command outputs: debug/outputs/. All three stay on the owner's PC.
+  My own messages, by time: debug/messages/. No original code was copied.
+
+WHAT THE OWNER ASKED FOR
+  1. Rebuild ALL original scripts. First (P1) those without which one cannot get to the next level. Add missing mechanics.
+     Invent nothing, make nothing worse, keep pictures and game data on the PC.
+  2. The same proof as for Level 1 for Levels 2 and 3. Then test Rynn's and Arokh's moves against the original.
+  3. A drawn weapon is put away before she reaches into her pocket, and drawn again after.
+  4. Swinging axes and spikes; "can you think of similar cases?"; the current in Level 1 must be able to kill her.
+  5. Document every finding. Save pictures, my messages and command outputs after every task.
+
+METHOD
+  a. List every placed object of every level by class; every class without a handler in the remake is a gap [data].
+  b. Class number -> handler: table in dragon.rfl at 0x10174788. Read start, tick, contact and message part in the decompiled text. Where the
+     decompiler lost the arguments of a call, read the instructions (at most 100 lines at a time).
+  c. Build the rule, then test it in the running game with a script; for hazards with a Rynn who can be hurt.
+
+
+STEP 1. WAYS OUT OF THE LEVELS (P1)
+-----------------------------------
+Problem     Several levels could be finished only by a shortcut of the remake.
+Finding     [data] Each exit object hangs on a detector, timer or ship. Two are special: Succubus Lair -> Volcano goes detector 693, counter 695,
+            ship 142, exit 158; Volcano -> Riftworld opens only for Arokh, and only after the Runeblade is taken (timer 1158).
+Result      [measured] Every tested exit loads the right level: Grotto, Islands, Alwarren, Rift Crystal, Islands Night, Succubus Lair, Volcano,
+            Riftworld. Not run: Islands back to the Grotto, Grotto back to the Mines.
+
+STEP 2. OBJECTS THAT MAKE OTHER OBJECTS, SKY, FOG, ROPES, SHIPS, BIRDS
+----------------------------------------------------------------------
+Built       engine/src/world/EffectSystem.ts, SkySystem.ts, AmbientSystem.ts, SpriteBatch.ts, exporter/effects.py, fx.py, scene.py.
+Finding     [binary] A generator's shots, their trails and their explosions are classes that name each other; one chain can be five classes long.
+Dead end    Drawing every flame as its own object was far too slow. All flat pictures now go into one batch per picture sheet.
+
+STEP 3. ENEMIES, TURRETS, DRAGONS, ITEMS, POWERS
+------------------------------------------------
+Built       EnemyPowers.ts, Turrets.ts, EnemyDragons.ts, ItemPowers.ts, Quickening.ts, Navaros.ts.
+Finding     [binary] Magicians do not fight hand to hand: they cast and move away. Giants shake the ground with each foot and can grab her.
+            Navaros is one class for necks that grow out of the ground; only the open mouth can be hurt.
+Estimates   The moment of a strike inside a clip, sizes of necks, some speeds. Each is marked in the reference.
+
+STEP 4. RYNN'S AND AROKH'S MOVES
+--------------------------------
+Finding     [binary] Which function plays which clip: reference, sections 12 to 13c. Clips the original has but never plays (stairs) stay unused.
+Built       engine/src/modes/onfoot/Moves.ts: flips, cartwheels, crouch moves, special attacks, swimming, ladder; Arokh's flight clips.
+Change      Arokh no longer glides in level flight and she climbs ladders more slowly: both as in the original.
+Owner       WASD, E, I are set; all keys can be changed under Options (engine/src/core/KeyBindings.ts).
+
+STEP 5. LEVELS 1 TO 3 FROM START TO END
+---------------------------------------
+Result      [measured] Level 1: 26 of 26, Level 2: 21 of 21, Level 3: 15 of 15, by the game's own levers, keys, doors and exits.
+Limit       Rynn is placed next to each target; a script cannot find her way through a level. Level scripts keep her from being hurt, so these
+            runs prove the way, not the danger. The owner pointed this out, which led to steps 6 to 9.
+
+STEP 6. MOVING TRAPS
+--------------------
+Finding     [binary] 0x100390f0: a trap that is not "velocity-based" hurts at any touch, even at rest, with its whole damage.
+Error       My first body spots stood beside the blades and reported "never hits". The spots were wrong, not the traps.
+Result      [measured] Every placed trap that does damage hits with the right amount and leaves a gap of at least 2.87 s.
+Estimate    1 s between two hits. The original seems to have no pause.
+
+STEP 7. THE RIVER OF LEVEL 1
+----------------------------
+Problem     Owner: "the current in the first level can kill Rynn if player plays wrong". In the remake it could not.
+Cause 1     The exporter writes rotations as Rx Ry Rz, the engine read them as YXZ. Many currents pushed sideways: 27 of 61 led into another one.
+Cause 2     [binary] While she touches several currents, the last one that is not her "home" acts. We took the nearest.
+Cause 3     The death zones at the falls (1847, 1849) were off, because their "invisible" mark was read as "switched off". That was my own wrong
+            assumption. The original keeps "drawn" (bit 1) and "active" (bits 4 and 8) apart, and tests "drawn" last.
+Result      [measured] From current 1225 she drifts 51 m and dies after 6.3 s, from 1291 72 m and 11.1 s. Elsewhere in the river she lives.
+Also fixed  With cause 3: death zones in five more levels, and most of Alwarren's magic flames, which had never burned.
+            With cause 1: sound and music zones, and the ship.
+
+STEP 8. EVERYTHING ELSE THAT CAN HURT HER
+-----------------------------------------
+Deadly zones  [measured] Every zone in Ruined Village, Mines, Rift Crystal, Alwarren and Islands hurts or not as its data says.
+Shooters      [measured] All but three of the generators that let loose something harmful hit a body in their way. The three, all in Wartok:
+              980 lets loose only wood and fire pictures, 888 throws a barrel without damage, 1903 throws its rocks past where the test stood.
+
+STEP 9. BOULDERS
+----------------
+Dead end    I first read 0x1002a530 as the boulder's handler. It belongs to class 0x11, buildings. The table at 0x10174788 settles such questions.
+Error       The remake had a damage limit of 200 and a minimum speed. Both were guesses; both are gone.
+Finding     [binary] Bounce 0x10021640: speed into a surface x "Elasticity" is given back. The same number x "Damage (per lu/s)" goes off the rock's
+            health. At 0 it lets loose its "Explosion Generator". 38 placed boulders and snowballs can break; none could in the remake.
+Error       When a thrown barrel did not explode, I was about to add "explodes when its time is up". The original shows the opposite: it fades over
+            2 s and is gone; the level fires the explosion by a timer of its own. Reading first saved an invented rule.
+Built       LevelLogicSystem.ts (boulderStrikes, hurtBoulder), Engine.ts (blade, arrow, fire), EffectSystem.ts (fade).
+Result      [measured] Losses equal the rule at each landing; blade, fireball and arrow break them; broken ones stay broken after loading.
+            Boulder 1341 waits for its orc and then rolls; saved while rolling, it goes on exactly as before.
+
+STEP 10. NAVAROS AND THE CREDITS
+--------------------------------
+Result      [measured] Fourth death, end scene, credits, Escape, main menu. [seen] Credits with logo, text and pictures.
+False alarm The credits looked empty: the page was behind another one, and such a page gets no pictures from the browser.
+
+STEP 11. RELEASE
+----------------
+Problem     The packer stopped: 207 files in no pack. A level names a generator, its class names the shot, that one the explosion; the packer
+            looked only at the first name.
+Fix         pipeline/android/make_packs.py follows the classes to the end; what only the engine names goes into the shared pack.
+
+NOT TESTED [open]
+  Magic blade (G), invulnerability potion, breath powers in the saddle, a turret against Arokh, blade and arrows on Navaros by hand, saving during
+  the boss fight, map window, rain, fog and enemy poses by eye, ladder in the Grotto, enemies led into traps, Android phone.
+NOT BUILT [open]
+  "Chance Of Causing Heavy Hit (%)" with her ...H reactions; sparkle 0x86, flame 0x14; small visuals 0x51, 0x43, 0x3C, 0x63; way point 1184; prompt of
+  the outhouse door; phone buttons for the new actions (owner decides, see OWNER_TODOS.md).
+
+HOW TO REPEAT THE TESTS
+  python pipeline/drakan.py serve --cheats --bundle <export>; open ?level=<id>&cheats&bgtick; load a script of pipeline/tools/scenecheck/ (README there).

@@ -51,6 +51,7 @@ interface SceneSound {
 interface SceneEvent {
   time: number;
   visible?: boolean;
+  ai?: boolean;
   /** This actor takes actor `attachTo` (its actorId; 0 lets go) into the node `joint` of its model. */
   attachTo?: number;
   channel?: number;
@@ -739,6 +740,11 @@ export class ScenePlayer {
       }
     }
     return out.sort((x, y) => x.time - y.time);
+  }
+
+  /** The figure of an actor of this class that the scene shows. */
+  figureOf(cls: RegExp): THREE.Object3D | null {
+    return this.actors.find((a) => cls.test(a.data.class ?? '') && a.root)?.root ?? null;
   }
 
   dispose(): void {

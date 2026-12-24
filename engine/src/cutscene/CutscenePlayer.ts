@@ -130,12 +130,21 @@ export class CutscenePlayer {
   }
 
   /** An in-level scene: its camera track plus actors, voices and captions (NPC meetings and the like). */
-  playScene(track: CutsceneData, actors: ScenePlayer, onComplete: CutsceneCompleteCallback): void {
+  /** onAbort: the scene was stopped from outside (another level or save loads) and will never complete. */
+  playScene(track: CutsceneData, actors: ScenePlayer, onComplete: CutsceneCompleteCallback, onAbort: (() => void) | null = null): void {
     this.stopInternal(false, false);
+    this.onAbort = onAbort;
     this.baseFov = this.camera.fov;
     this.onComplete = onComplete;
     this.actors = actors;
     this.startCameraTrack(track);
+  }
+
+  private onAbort: (() => void) | null = null;
+
+  /** Ends whatever plays without completing it. */
+  abort(): void {
+    this.stopInternal(false, false);
   }
 
   isPlaying(): boolean {
@@ -411,6 +420,8 @@ export class CutscenePlayer {
 
   private stopInternal(emitEnd: boolean, skipped: boolean): void {
     const wasPlaying = this.activeKind !== 'none';
+    const aborted = this.onComplete ? this.onAbort : null; // finish() takes onComplete first
+    this.onAbort = null;
     this.cleanupVideo();
     this.activeKind = 'none';
     this.activeTrack = null;
@@ -428,6 +439,7 @@ export class CutscenePlayer {
     if (emitEnd && wasPlaying) {
       this.eventBus.emit('cutscene:end', { skipped });
     }
+    aborted?.();
   }
 
   private cleanupVideo(): void {

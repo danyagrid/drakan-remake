@@ -265,6 +265,32 @@
   opacity: 1;
 }
 
+/* The original's credits: a frame of 640 x 480 in which the page climbs. */
+.menu-credits {
+  position: relative;
+  height: min(92vh, 92vw * var(--h) / var(--w));
+  aspect-ratio: var(--w) / var(--h);
+  overflow: hidden;
+  container-type: size;
+  color: #d8d3e8;
+  cursor: pointer;
+}
+.menu-credits > div { position: absolute; inset: 0 0 auto 0; }
+.menu-credits > div > div { text-align: center; }
+.menu-credits img { width: calc(256 / 640 * 100%); image-rendering: auto; }
+.menu-credits .menu-credits-text {
+  text-align: left;
+  white-space: pre;
+  tab-size: 2.8em;
+  font-size: calc(100cqh * 13 / 480);
+  line-height: calc(100cqh * 15 / 480);
+}
+.menu-credits-back {
+  position: absolute;
+  right: 3vmin;
+  bottom: 3vmin;
+}
+
 /* Hint under the main menu picture: the optional looks. */
 .menu-hint {
   position: absolute;
@@ -356,7 +382,8 @@
   gap: 10px;
 }
 
-.menu-quit-actions button {
+.menu-quit-actions button,
+.menu-credits-back {
   padding: 9px 20px;
   border: 1px solid #b98a2e;
   border-radius: 4px;
@@ -366,14 +393,17 @@
   cursor: pointer;
 }
 
-.menu-quit-actions button.minor {
+.menu-quit-actions button.minor,
+.menu-credits-back {
   background: transparent;
   border-color: #6b5426;
   color: #cdbb8a;
 }
 
 .menu-quit-actions button:hover,
-.menu-quit-actions button:focus-visible {
+.menu-quit-actions button:focus-visible,
+.menu-credits-back:hover,
+.menu-credits-back:focus-visible {
   outline: 0;
   border-color: #f4c95d;
   color: #fff6d6;
@@ -488,6 +518,33 @@
   border-radius: 50%;
   border: 1px solid rgba(255, 240, 200, 0.52);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.72);
+}
+
+.options-keys-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px;
+}
+
+.main-menu-levels.options-panel button.options-key-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: auto;
+  height: auto;
+  min-height: 34px;
+  padding: 4px 12px;
+}
+
+.options-key-btn kbd {
+  color: #f4c95d;
+  font: 600 12px/1.4 var(--font-mono);
+  white-space: nowrap;
+}
+
+.options-key-btn.waiting {
+  border-color: #f4c95d;
 }
 
 .options-legend-card {

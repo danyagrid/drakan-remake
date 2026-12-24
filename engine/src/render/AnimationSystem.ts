@@ -6,8 +6,13 @@ export type LocomotionAnimState =
   // Original controls: strafing (running / walking) and moving backward, Rynn's own clips.
   | 'gstrafe_l' | 'gstrafe_r' | 'wstrafe_l' | 'wstrafe_r' | 'backpedal'
   // Turning on the spot with the mouse: Rynn's "Turn Left" / "Turn Right" clips.
-  | 'turn_l' | 'turn_r';
-const DIRECT_LOCOMOTION = new Set(['gstrafe_l', 'gstrafe_r', 'wstrafe_l', 'wstrafe_r', 'backpedal', 'turn_l', 'turn_r']);
+  | 'turn_l' | 'turn_r'
+  // The rest of her original moves: crouching, sliding, pushing, ladder rests, swimming.
+  | 'crouch' | 'waddle' | 'slide_fwd' | 'slide_back' | 'push' | 'ladder_rest_ul' | 'ladder_rest_ur' | 'ladder_rest_dr'
+  | 'tread' | 'uw_rest' | 'backstroke' | 'dive';
+const DIRECT_LOCOMOTION = new Set(['gstrafe_l', 'gstrafe_r', 'wstrafe_l', 'wstrafe_r', 'backpedal', 'turn_l', 'turn_r',
+  'crouch', 'waddle', 'slide_fwd', 'slide_back', 'push', 'ladder_rest_ul', 'ladder_rest_ur', 'ladder_rest_dr',
+  'tread', 'uw_rest', 'backstroke', 'dive']);
 export type ActionAnimState =
   | 'attack_1'
   | 'attack_2'
@@ -395,6 +400,32 @@ export class AnimationSystem {
   }
 
   /**
+   * One of her own moves, once, in `seconds` (its recorded length if left out); `reverse` plays it from its end. The last
+   * pose stays for `tail` seconds, so the next step of a chain (a ladder) follows without a frame of something else.
+   * Returns false when the model has no such clip.
+   */
+  playMove(id: string, clip: string, seconds?: number, reverse = false, tail = 0.05): boolean {
+    const entry = this.actors.get(id);
+    const source = entry?.mixer && !entry.dead ? this.resolveSourceClip(entry, clip) : null;
+    if (!entry || !source) return false;
+    const length = seconds ?? source.duration;
+    this.playAction(id, 'dodge', length, clip);
+    const action = entry.activeMixerAction;
+    if (action) {
+      action.timeScale = (source.duration / Math.max(0.05, length)) * (reverse ? -1 : 1);
+      if (reverse) action.time = source.duration;
+    }
+    entry.actionDuration = length + tail;
+    return true;
+  }
+
+  /** Ends a one-off move early. */
+  endMove(id: string): void {
+    const entry = this.actors.get(id);
+    if (entry && entry.action === 'dodge') entry.action = null;
+  }
+
+  /**
    * Plays `clip` only on the bone subtree rooted at `rootJoint` (default `j_01_upperbody`),
    * leaving the base locomotion clip driving the legs. Automatically blends out and cleans up
    * after `seconds` (or clip end). Fails gracefully if the actor, clip, or joint is missing.
@@ -442,6 +473,19 @@ export class AnimationSystem {
     entry.upperBodyElapsed = 0;
     entry.upperBodyDuration = totalDuration;
   }
+  private readonly frozen = new Set<string>();
+
+  /** Ice holds an actor in its pose. */
+  setFrozen(entityId: string, frozen: boolean): void {
+    if (frozen) this.frozen.add(entityId);
+    else this.frozen.delete(entityId);
+  }
+
+  /** The upper-body clip an actor is playing now (its file name), or null. */
+  getUpperBodyClip(entityId: string): string | null {
+    return this.actors.get(entityId)?.upperBodyAction?.getClip().name ?? null;
+  }
+
   /** Ends any active upper-body overlay; the arms move on to the other clips' pose (over `fadeOutSec`, if given). */
   stopUpperBody(entityId: string, fadeOutSec = 0): void {
     const entry = this.actors.get(entityId);
@@ -479,6 +523,7 @@ export class AnimationSystem {
         this.endBlend(entry); // nobody saw the old pose
         continue;
       }
+      if (this.frozen.has(entry.id) && !entry.dead) continue; // ice holds the pose
 
       if (entry.action !== null) {
         entry.actionElapsed += dt;
@@ -780,6 +825,8 @@ export class AnimationSystem {
     if (!forceRestart && entry.activeMixerAction === nextAction && entry.activeClipState === desiredState) {
       if (desiredState === 'climb') {
         nextAction.timeScale = entry.speedNorm; // hands and feet move only while she climbs; backwards going down
+      } else if (desiredState === 'waddle') {
+        nextAction.timeScale = entry.speedNorm < 0 ? -1 : 1;
       }
       return;
     }

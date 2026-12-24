@@ -100,7 +100,7 @@ def export(shared, scale):
                 if sc is not None:
                     key = slug(sc.name)
                     add(key, sd, sc, {"count": cf["Multiples"], "scatter": round(cf["Random H Velocity"] * scale, 3),
-                                      "pickOne": cf["Object Selection"] == 2 and len(cf["Spawn Object"]) > 1})
+                                      "pickOne": cf["Object Selection"] == 0 and len(cf["Spawn Object"]) > 1})
                     impact.append(key)
         elif "Duration" in cf:  # screen flash when the explosion is close to the camera
             parts["flash"] = {"class": c.name.strip(), "color": "#%06x" % (cf["Color"] & 0xFFFFFF), "alpha": round(cf["Alpha (0-1)"], 3),

@@ -113,3 +113,9 @@ World units: 2048 per LU, 512 per metre. Order of events, all in retail `dragon.
 - The rest of 0x100046e0 (11,458 bytes, mostly polygon clipping) and 0x100657f0 (jumps, slides, moving platforms).
 - The caller of 0x10058a10 / 0x10054bd0, another walker class that uses the same support object with -95 wu.
 - The structure behind engine object +0x74 / +0x3c (LIKELY the feet offset).
+
+## Currents and hits (24 Dec 2026)
+- 0x10064530 stores the current she touches (+0x290) and her "home" (+0x292); 0x10085450 turns it into a velocity, eased over 0.8 s; 0x100741a0 uses it
+  only while she swims when "Usage" is 0. CONFIRMED.
+- Hits: 0x1006b330, gate 0x10082db0. No pause between two hits was found. LIKELY there is none: hits are single events.
+- Which function plays which move: `pipeline/ORIGINAL_SCRIPTS_REFERENCE.md`, sections 12 to 13c.

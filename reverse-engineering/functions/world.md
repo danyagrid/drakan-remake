@@ -96,3 +96,10 @@ statement now backed by code (CONFIRMED for the query side; the renderer side is
 - 0x10002c60 and 0x10002010; where the layer records are filled from the `.lvl` record 0x0001 (loader not located).
 - The +0x3c table (0x28-byte entries) and why vertices keep a byte index into it.
 - (answered for Rynn) The response after slot +4, which puts her on a model step: `functions/player.md`.
+
+## Traps, boulders, zones (24 Dec 2026)
+CONFIRMED unless marked. Details and numbers: `pipeline/ORIGINAL_SCRIPTS_REFERENCE.md`, "Hazards".
+- Mover contact 0x100390f0. Pushable 0x10043380 (start 0x10043690, tick 0x10043ed0, ground 0x10044460, contact 0x10044b40, amount 0x10045210, messages
+  0x10045a90, breaking 0x10045ca0, health 0x10046080). Particle fountain and death zone 0x100a2a00 (0x100a2b10, 0x100a2dc0, 0x100a2f40, 0x100a3920).
+- River current 0x10034cc0 (only registers itself; Rynn's side is in `player.md`). Visibility toggler 0x10092d80 changes the drawn bit only.
+- 0x1002a530 is class 0x11 (building), not the boulder: a dead end that cost an hour. Look handlers up in the class table at 0x10174788.

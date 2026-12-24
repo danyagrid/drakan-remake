@@ -843,3 +843,24 @@ PART 10. KNOWN TRAPS (each cost a run once)
 19ggg. Look at a clip as a row of pictures before using it, and find the cause of a pose jump before smoothing (23 Dec 2026).
      - scenecheck/posejumps.js: bone turns per frame while playing. A jump is a seam, a camera cut or the recording itself;
        only seams are smoothed (engine/src/cutscene/SeamSmoother.ts).
+
+19hhh. Hazards are tested with a Rynn who can be hurt (owner, 24 Dec 2026), universal.
+     - Level scripts keep her from being hurt, so they prove the way, not the danger. Catch the damage at the hook (LevelLogicSystem and
+       EffectSystem `hooks.hurtPlayer`) and check for every hazard: it moves, it does the original's amount, it leaves a moment to pass.
+     - Every kind, in every level: moving traps, rope blades, boulders, death zones, currents that carry her into them, darts, lightning,
+       falling rocks, gas, lifts, breaking floors, air under water. scenecheck/: traps.js, hazards.js, shooters.js, river.js.
+     - A test that finds "never hits" or "never safe" is checked first: does it stand where the player would stand?
+
+19iii. Code that lists a thing does not prove the thing works (24 Dec 2026), universal.
+     - The currents and death zones were read, exported and handled, and still she could not die in the river: the zones were off. Follow the
+       chain to its end (she dies, the door is open, the next level loads), never only to the call.
+     - "hidden", "visible", "enabled" are the original's own flags: look up in the binary what each one changes before giving it a meaning.
+
+19jjj. At most two game pages at once, and keep the one being looked at in front (24 Dec 2026), universal.
+     - Three pages made a timed step fail that passes alone. A page behind another gets no pictures at all (requestAnimationFrame stops):
+       a scroll or animation that "stands still" there is no bug.
+     - Falls count: a test that puts her in the air can kill her, and then the game rightly stands still.
+
+19kkk. Keep what the commands said (owner, 24 Dec 2026), universal.
+     - After every task: tools/save_screenshots.py, save_messages.py and save_outputs.py. Pictures and outputs stay on this PC (git-ignored);
+       the messages go to git after a look for private data.

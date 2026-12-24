@@ -34,10 +34,22 @@ for _key in PLAYER_CLIPS:
     if _key not in _STATE_KEYS and any(w in _key for w in ENGINE_MATCH_WORDS):
         raise SystemExit("characters.py: extra clip key %r contains an engine match word; rename it" % _key)
 
+# Navaros, the last enemy (class 0x5C): each of his four heads is a neck of its own.
+BOSS_CLIPS = {"riseup": "Emerging Animation", "ready": "Idle Animation", "maul": "BiteAttackAnim", "breath": "Breath Attack Animation",
+              "upright": "Swing Attack Animation", "reel": "Vulnerable Animation", "death": "Death Animation", "sway_l": "Dodge Left Animation",
+              "sway_r": "Dodge Right Animation", "sway_back": "Dodge Back Animation"}
 ENEMY_CLIPS = {
     "idle": "Base Idle", "walk": "Walk", "run": "Run", "block": "Defense Animations",
     "attack_1": ("Attack Animations", 0), "attack_2": ("Attack Animations", 1), "attack_3": ("Attack Animations", 2),
-    "hit": "Hit Rxn Med", "death": "Death", "flee": "Flee", "taunt": "Taunt Animation", "let_go": "Let Go", "land": "Land"}
+    "hit": "Hit Rxn Med", "death": "Death", "flee": "Flee", "taunt": "Taunt Animation", "let_go": "Let Go", "land": "Land",
+    # What each kind does besides (engine/src/gameplay/EnemyPowers.ts); the names avoid the engine's keywords.
+    "flinch_lo": "Hit Rxn Low", "flinch_hi": "Hit Rxn High", "slump_fwd": "Forward Death", "taunt_2": ("Taunt Animation", 1),
+    "riposte": "Defense Attack Animation", "ub_strike": "Upper Body Attacks", "cheer": "Victory Dance", "backstep": "Walk Backwards",
+    "cringe": "Cower", "to_cringe": "Into Cower",
+    "shoot": "Fire",  # goblins
+    "spear_call": " Summon Spear", "spear_aim": "Aim Spear", "hurl": "Throw", "blades_call": "Summon Weapon", "spell": "Animation",  # knights
+    "spell_1": "Summon 1", "spell_2": "Summon",  # mages: two spells, two pairs of fields with the same names
+    "grab": "Pickup", "grab_l": "Pickup Left", "grab_r": "Pickup Right"}  # giants
 PLAYER_CLIPS.update({  # later additions; names again avoid the engine's keywords
     "ride": "Ride (Air)", "ride_ground": "Ride (Ground)", "mount": "Mount", "dismount": "Dismount", "cast": "Use Magic Crystal",
     "push": "Push Rollable", "throw": "Throw", "bow": "Archer Medium", "crouch": "Noncombat Crouched", "climb": "Ladder Up 1",
@@ -51,20 +63,40 @@ PLAYER_CLIPS.update({  # later additions; names again avoid the engine's keyword
     # Two-handed weapons ("Weapon Type" 1) have swings of their own; the engine asks for them by name.
     "th_rm": "TwoHand RM1", "th_rh": "TwoHand RH", "th_rl": "TwoHand RL", "th_ub": "TwoHand UB1",
     # The whole block: blade up, a short hold, down again. "block" is only its last frame (blade already down).
-    "parry": "Block"})
+    "parry": "Block",
+    "reel_big": "=hitrxn_FSH",  # her heavy flinch (a giant's blow)
+    # The rest of Rynn's own moves (23 Dec 2026), for the complete original movement.
+    "unsheathe": "Unsheathe", "nc_rest": "Combat Idle OneHand", "r_1h": "Run OneHanded",
+    "tumble_l": "Roll Left", "tumble_r": "Roll Right", "tumble_back": "Roll Back", "cartwheel_l": "Cartwheel L", "cartwheel_r": "Cartwheel R",
+    "tumble_l_strike": "Roll L Attack", "tumble_r_strike": "Roll R Attack",
+    "land_small": "Landing Small", "land_moving": "Landing Run", "to_crouch": "Noncombat To Crouch", "waddle": "Waddle Forward",
+    "ladder_up_2": "Ladder Up 2", "ladder_down_1": "Ladder Down 1", "ladder_down_2": "Ladder Down 2",
+    "ladder_rest_ul": "Ladder Up L Idle", "ladder_rest_ur": "Ladder Up R Idle", "ladder_rest_dr": "Ladder Down R Idle",
+    "ladder_on_b": "Get On Ladder B", "ladder_off_b": "Get Off Ladder B", "ladder_on_t": "Get On Ladder T", "ladder_off_t": "Get Off Ladder T",
+    "turn_180": "180 Turn", "slide_fwd": "Slide Forward", "slide_back": "Slide Backward", "balance": "Balancing", "bow_low": "Archer Low",
+    "oh_sh": "OneHand SH", "oh_sm": "OneHand SM", "oh_sl": "OneHand SL", "th_sh": "TwoHand SH", "th_sm": "TwoHand SM", "th_sl": "TwoHand SL",
+    "sa_cast": "Fire SA", "sa_thrust": "Special Attack Thrust", "sa_left": "Special Attack Left", "sa_right": "Special Attack Right",
+    "sa_spin": "Special Attack Spin", "sa_half": "Special Attack Swing 180", "sa_leap": "Special Attack Jump", "nc_to_r": "Noncombat2Run", "r_to_ready": "Run2Ready", "r_to_ready_l": "Run2ReadyL",
+    "w_to_ready": "Walk2Ready", "sl_to_ready": "StrafeL2Ready", "sr_to_ready": "StrafeR2Ready", "slow_w": "Slow Walk", "bump": "Bump Into Wall",
+    "to_dive": "InAir To Swan Dive", "backstroke": "Backswim", "to_backstroke": "Swim To Backswim", "from_backstroke": "Backswim To Swim",
+    "uw_rest": "Idle Underwater", "uw_to_top": "IdleUW to Tread", "out_of_water": "Swim To Run"})
 DRAGON_CLIPS = {
     "idle": "Ready", "walk": "Walk", "run": "Run", "walk_back": "Walk Backward", "strafe_l": "Ground Strafe L",
     "strafe_r": "Ground Strafe R", "fly": "Fly", "fly_to_hover": "Fly-->Hover", "hover": "Hover", "hover_back": "Hover Backwards",
     "soar": "Soar", "air_strafe_l": "Strafe Left Air", "air_strafe_r": "Strafe Right Air", "landing": "Landing", "bite": "Bite",
     "mount": "Mount", "dismount": "Dismount", "crash": "Fly Into Wall", "death": ("Ground Death", 0),
+    "air_strafe_up": "Strafe Up", "ground_turn_l": "Turn Left (Gnd)", "ground_turn_r": "Turn Right (Gnd)", "into_wall": "Run Into Wall",
     "fall_start": "Air Death Start", "fall_loop": "Air Death Loop", "fall_impact": "Air Death Impact"}
 FLYER_CLIPS = {
     "idle": "Hover", "walk": "Glide", "run": "Flight", "fly_back": "Fly Back", "strafe_l": "Strafe Left", "strafe_r": "Strafe Right",
     "hit": "Hit Reaction", "fall": "Fall", "crash": "Crash", "attack_1": "Physical Attack", "attack_2": "Launch Weapon",
     "attack_3": "Ground Attack", "ground_idle": "Idle", "landing": "Landing", "take_off": "Take Off", "death": "Ground Death"}
-KEEP_TRAVEL = {"mount", "dismount", "landing", "take_off", "crash", "dive", "climb", "death", "drown", "jump", "let_go", "land"}  # every other clip is exported in place
+KEEP_TRAVEL = {"mount", "dismount", "landing", "take_off", "crash", "dive", "death", "drown", "jump", "let_go", "land"}  # every other clip is exported in place
 FREE_HEIGHT = {"ride", "ride_ground", "mount", "dismount", "climb", "dive", "fly", "fly_to_hover", "hover", "hover_back", "soar",
-               "air_strafe_l", "air_strafe_r", "landing", "take_off", "crash", "fall", "fall_start", "fall_loop", "fall_impact", "swim", "tread", "drown", "jump", "in_air", "land", "let_go"}  # every other clip is put on the ground
+               "backstroke", "to_backstroke", "from_backstroke", "uw_rest", "uw_to_top", "to_dive", "air_strafe_up",
+               "air_strafe_l", "air_strafe_r", "landing", "take_off", "crash", "fall", "fall_start", "fall_loop", "fall_impact", "swim", "tread", "drown", "jump", "in_air", "land", "let_go",
+               "cartwheel_l", "cartwheel_r", "flip_forward", "flip_back", "ladder_up_2", "ladder_down_1", "ladder_down_2",
+               "ladder_rest_ul", "ladder_rest_ur", "ladder_rest_dr", "ladder_on_b", "ladder_off_b", "ladder_on_t", "ladder_off_t"}  # every other clip is put on the ground
 
 
 # Arm and leg joints. Export v9 gave these joints the model's own bone length in cutscene clips (Julian's forearm
@@ -238,6 +270,65 @@ def close_loop(track, duration, root):
     return track + [(duration, tuple(k))]
 
 
+# Rynn's moves that carry her: how far, how high and how much they turn her comes from the clip's own root.
+MOVE_CLIPS = ("dodge", "tumble_l", "tumble_r", "tumble_back", "cartwheel_l", "cartwheel_r", "flip_forward", "flip_back",
+              "tumble_l_strike", "tumble_r_strike", "land", "land_small", "land_moving", "to_crouch", "waddle", "sa_thrust", "sa_left",
+              "sa_right", "sa_spin", "sa_half", "sa_leap", "climb", "ladder_up_2", "ladder_down_1", "ladder_down_2",
+              "ladder_on_b", "ladder_off_b", "ladder_on_t", "ladder_off_t", "to_dive", "dive", "out_of_water", "backstroke",
+              "slide_fwd", "slide_back", "push", "swim")
+
+
+# Moves whose way is a curve: the whole way of the root leaves the clip and goes to balance.json ("path"), so the engine
+# carries her body along it (True: height too). Turns: the angle the original turns her by (class library 0x1005d990
+# for the special attacks, 0x10060bd0 for the flip, 0x100787a0 for the ladder), + to her left.
+PATH_CLIPS = {"cartwheel_l": True, "cartwheel_r": True, "flip_forward": True, "flip_back": True, "ladder_on_b": True,
+              "ladder_off_b": True, "ladder_on_t": True, "ladder_off_t": True, "sa_thrust": False, "sa_left": False,
+              "sa_right": False, "sa_spin": False, "sa_half": False, "sa_leap": False,
+              "tumble_l_strike": False, "tumble_r_strike": False}
+MOVE_TURNS = {"flip_forward": math.pi, "sa_right": math.pi / 2, "sa_left": -1.3508848, "sa_spin": -math.pi, "ladder_on_t": -math.pi}
+STEP_CLIPS = {"climb", "ladder_up_2", "ladder_down_1", "ladder_down_2"}  # one rung each: the engine lifts her evenly
+
+
+def _move_at(name, key, first, share):
+    """Way of the body (LU) at a root key: root = way + turn(share) * first root place."""
+    a = MOVE_TURNS.get(name, 0.0) * share
+    c, s = math.cos(a), math.sin(a)
+    return (key[0] - (c * first[0] + s * first[2]), key[1] - first[1] if PATH_CLIPS[name] else 0.0,
+            key[2] - (c * first[2] - s * first[0]))
+
+
+def without_path(name, keys):
+    """Root keys with the body's way and turn taken out (the engine adds them back)."""
+    first, end = keys[0][1], keys[-1][0] or 1.0
+    out = []
+    for t, p, q, *rest in keys:
+        h = -MOVE_TURNS.get(name, 0.0) * t / end / 2
+        c, s = math.cos(h), math.sin(h)
+        x, y, z, w = q
+        out.append((t, [first[0], first[1] if PATH_CLIPS[name] else p[1], first[2]],
+                    (c * x + s * z, c * y + s * w, c * z - s * x, c * w - s * y), *rest))
+    return out
+
+
+def clip_move(clip, name=""):
+    """-> {seconds, x, y, z (m, model axes: she looks along -Z), turn (rad)} between the root's first and last key."""
+    a, b = clip["tracks"][0][0][1], clip["tracks"][0][-1][1]
+    turn = math.atan2(a[2] * b[8] - a[8] * b[2], a[2] * b[2] + a[8] * b[8])
+    return {"seconds": round(clip["duration"], 3), "x": round((b[9] - a[9]) * 4, 3), "y": round((b[10] - a[10]) * 4, 3),
+            "z": round((b[11] - a[11]) * 4, 3), "turn": round(MOVE_TURNS.get(name, 0.0 if name in PATH_CLIPS else turn), 4),
+            **({"path": _path(clip, name)} if name in PATH_CLIPS else {})}
+
+
+def _path(clip, name):
+    """[[seconds, x, y, z (m)], ...] about every 1/20 s, along the clip's root track."""
+    track = clip["tracks"][0]
+    first, end, out = track[0][1][9:12], track[-1][0] or 1.0, []
+    for i, (t, k) in enumerate(track):
+        if i in (0, len(track) - 1) or t - out[-1][0] >= 0.049:
+            out.append([round(t, 3), *(round(v * 4, 3) for v in _move_at(name, k[9:12], first, t / end))])
+    return out
+
+
 def in_place(keys):
     """Remove the steady horizontal travel between the first and the last key of the root."""
     if len(keys) < 2 or keys[-1][0] <= keys[0][0]:
@@ -294,6 +385,54 @@ def vertex_weights(joints, count):
     return out
 
 
+def other_body(joints, clip, body, scale, name, rate=30.0):
+    """A clip of one skeleton on another model that has the same named joints in another rest pose (Navaros's headless
+    model, modelled in the curve of his neck) -> dict for Glb.skin.
+
+    A joint's posed frame is its skin rotation times its rest frame; the other model's joint takes the same posed frame."""
+    def mul(a, b):
+        return [[sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+
+    def turn(a, v):
+        return [sum(a[i][k] * v[k] for k in range(3)) for i in range(3)]
+
+    def flip(a):
+        return [list(c) for c in zip(*a)]
+
+    index = {j[0]: i for i, j in enumerate(joints)}
+    tracks = [[] for _ in body]
+    count = max(2, int(math.ceil(clip["duration"] * rate)) + 1)
+    for s in range(count):
+        at = clip["duration"] * s / (count - 1)
+        skin = []
+        for (_, parent, _, _, _), track in zip(joints, clip["tracks"]):
+            k = min(track, key=lambda q: abs(q[0] - at))[1]
+            rot, move = [[k[a + 3 * b] for b in range(3)] for a in range(3)], [k[9], k[10], k[11]]
+            if parent >= 0:
+                pr, pm = skin[parent]
+                rot, move = mul(pr, rot), [x + y for x, y in zip(turn(pr, move), pm)]
+            skin.append((rot, move))
+        posed = []
+        for i, (label, parent, frame, _, _) in enumerate(body):
+            j = index[label]
+            rot = mul(mul(skin[j][0], joints[j][2]), flip(frame))
+            place = [x + y for x, y in zip(turn(skin[j][0], joints[j][3]), skin[j][1])]
+            posed.append((rot, place))
+            if parent < 0:
+                local, move = rot, place
+            else:
+                back = flip(posed[parent][0])
+                local, move = mul(back, rot), turn(back, [x - y for x, y in zip(place, posed[parent][1])])
+            q = quaternion(local)
+            if tracks[i] and sum(x * y for x, y in zip(q, tracks[i][-1][2])) < 0:
+                q = tuple(-v for v in q)
+            tracks[i].append((at, [scale * v for v in move], q, [1.0, 1.0, 1.0]))
+    nodes = [{"name": joint_node(i, label), "parent": parent,
+              "translation": [scale * (pivot[a] - (body[parent][3][a] if parent >= 0 else 0)) for a in range(3)],
+              "bind": [scale * v for v in pivot]} for i, (label, parent, _, pivot, _) in enumerate(body)]
+    return {"nodes": nodes, "extra": [], "clips": {name: tracks}, "clipExtras": {}}
+
+
 class Character:
     """Everything the exporter needs to write one skinned model."""
 
@@ -306,7 +445,7 @@ class Character:
         if self.raw:
             self.clips = {k: c for k, c in clips.items() if len(c["tracks"]) == len(self.joints) and all(c["tracks"])}
             self.missing = sorted(set(clips) - set(self.clips))
-            self.low, self.foot, self.weapon_joint = {}, 0.0, None
+            self.low, self.foot, self.weapon_joint, self.left_joint = {}, 0.0, None, None
             # Lowest drawn vertex of each scene clip (LU below the model origin, at RAW_LOW_SAMPLES fixed times): lets
             # the engine set people on the floor by their real pose, the same at any frame rate (Wave 6 A7).
             drawn = drawn_vertices(model)
@@ -340,6 +479,8 @@ class Character:
         self.foot = min(self.low["idle"]) if "idle" in self.clips else None
         channel = fields.get("Right Weapon Channel", fields.get("Weapon Channel", -1))
         self.weapon_joint = channel if isinstance(channel, int) and 0 <= channel < len(self.joints) else None
+        left = fields.get("Left Weapon Channel", -1)  # Rynn holds bows in her left hand
+        self.left_joint = left if isinstance(left, int) and 0 < left < len(self.joints) else None
 
     @staticmethod
     def times(clip):
@@ -373,7 +514,13 @@ class Character:
                     track = track + [(clip["duration"], track[-1][1])]
                 keys = local_keys(self.joints, i, track, scale)
                 if self.joints[i][1] < 0:
-                    keys = keys if self.raw or name in KEEP_TRAVEL else in_place(keys)
+                    if not self.raw and name in PATH_CLIPS and self.joints and "dodge" in self.clips:
+                        keys = without_path(name, keys)
+                    else:
+                        keys = keys if self.raw or name in KEEP_TRAVEL else in_place(keys)
+                    if not self.raw and name in STEP_CLIPS and "dodge" in self.clips and keys[-1][0] > 0:
+                        rise = (keys[-1][1][1] - keys[0][1][1]) / keys[-1][0]
+                        keys = [(t, [p[0], p[1] - rise * t, p[2]], *rest) for t, p, *rest in keys]
                     keys = [(t, [p[0], p[1] + lift[1] + scale * self.ground(name, t), p[2]], *rest) for t, p, *rest in keys]
                 tracks.append(keys)
             clips[name] = tracks
@@ -381,6 +528,9 @@ class Character:
         if self.weapon_joint is not None:
             frame = [(-r[0], r[1], -r[2]) for r in self.joints[self.weapon_joint][2]]  # half a turn: checked on renders
             extra.append({"name": "weapon_r", "parent": self.weapon_joint, "rotation": list(quaternion(frame))})
+        if getattr(self, "left_joint", None) is not None:
+            frame = [(-r[0], r[1], -r[2]) for r in self.joints[self.left_joint][2]]
+            extra.append({"name": "weapon_l", "parent": self.left_joint, "rotation": list(quaternion(frame))})
         if self.raw:  # cutscene actors: one node per attachment channel, oriented like weapon_r, for held objects
             for c, j in enumerate(self.channels):
                 frame = [(-r[0], r[1], -r[2]) for r in self.joints[j][2]]

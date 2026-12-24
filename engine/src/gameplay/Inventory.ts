@@ -3,6 +3,8 @@ import type { EventBus } from '../core/EventBus';
 import type {
   InventorySlot,
   InventorySnapshot,
+  ItemKind,
+  ItemStack,
   KeyItem,
   PotionKind,
   WeaponBalance,
@@ -60,6 +62,13 @@ export class Inventory {
   /** Durability points left (F4); a weapon not listed is as new, one whose class has none never wears out. */
   private weaponWear: Record<string, number> = {};
 
+  private readonly items: ItemStack[] = [];
+  private selectedArrows: string | null = null;
+  private selectedItem: string | null = null;
+  private chargesUsed: Record<string, number> = {};
+  /** Bows (class 0x4F) and their durability: they never replace a blade by themselves. */
+  private bows = new Map<string, number>();
+
   private snapshot: InventorySnapshot;
 
   constructor(eventBus: EventBus, weaponsBalance: Record<string, WeaponBalance>) {
@@ -82,6 +91,69 @@ export class Inventory {
     this.keys.length = 0;
     this.weaponDamage = {};
     this.weaponWear = {};
+    this.items.length = 0;
+    this.selectedArrows = this.selectedItem = null;
+    this.chargesUsed = {};
+    this.emitChanged();
+  }
+
+  setBows(bows: Map<string, number>): void {
+    this.bows = bows;
+  }
+
+  isBow(weaponId: string): boolean {
+    return this.bows.has(weaponId);
+  }
+
+  addItem(id: string, kind: ItemKind, label: string, count: number): void {
+    const had = this.items.find((s) => s.id === id);
+    if (had) had.count += count;
+    else this.items.push({ id, kind, label, count });
+    if (kind === 'arrows') this.selectedArrows ??= id;
+    else this.selectedItem ??= id;
+    this.emitChanged();
+  }
+
+  itemCount(id: string): number {
+    return this.items.find((s) => s.id === id)?.count ?? 0;
+  }
+
+  /** Takes one away; the next kind is chosen when it was the last. */
+  takeItem(id: string): boolean {
+    const i = this.items.findIndex((s) => s.id === id);
+    if (i < 0) return false;
+    const stack = this.items[i];
+    stack.count -= 1;
+    if (stack.count <= 0) {
+      this.items.splice(i, 1);
+      if (this.selectedArrows === id) this.selectedArrows = this.items.find((s) => s.kind === 'arrows')?.id ?? null;
+      if (this.selectedItem === id) this.selectedItem = this.items.find((s) => s.kind !== 'arrows')?.id ?? null;
+    }
+    this.emitChanged();
+    return true;
+  }
+
+  getSelected(arrows: boolean): ItemStack | null {
+    const id = arrows ? this.selectedArrows : this.selectedItem;
+    return this.items.find((s) => s.id === id) ?? null;
+  }
+
+  selectNext(arrows: boolean): ItemStack | null {
+    const list = this.items.filter((s) => (s.kind === 'arrows') === arrows);
+    if (!list.length) return null;
+    const next = list[(list.findIndex((s) => s.id === (arrows ? this.selectedArrows : this.selectedItem)) + 1) % list.length];
+    if (arrows) this.selectedArrows = next.id;
+    else this.selectedItem = next.id;
+    this.emitChanged();
+    return next;
+  }
+
+  getChargesUsed(weaponId: string): number {
+    return this.chargesUsed[weaponId] ?? 0;
+  }
+
+  useCharge(weaponId: string): void {
+    this.chargesUsed[weaponId] = this.getChargesUsed(weaponId) + 1;
     this.emitChanged();
   }
 
@@ -99,6 +171,7 @@ export class Inventory {
     if (!this.ownedWeapons.includes(normalized)) {
       this.ownedWeapons.push(normalized);
     } else {
+      delete this.chargesUsed[normalized];
       delete this.weaponWear[normalized]; // a fresh copy of a worn weapon: one slot per kind, the better copy counts
     }
 
@@ -106,7 +179,7 @@ export class Inventory {
     if (this.equippedWeaponId === null) {
       this.equippedWeaponId = normalized;
       autoEquipped = true;
-    } else if (this.equippedWeaponId !== normalized) {
+    } else if (this.equippedWeaponId !== normalized && !this.isBow(normalized) && !this.isBow(this.equippedWeaponId)) {
       const currentDmg = this.resolveWeapon(this.equippedWeaponId).damage;
       const incomingDmg = this.resolveWeapon(normalized).damage;
       if (incomingDmg > currentDmg) {
@@ -117,6 +190,12 @@ export class Inventory {
 
     this.emitChanged();
     return { label, autoEquipped };
+  }
+
+  /** True when she carries this item (a key, crystal or other quest item, or a weapon) by its original class. */
+  carries(classKey: string): boolean {
+    const id = classKey.toLowerCase();
+    return this.keys.some((k) => k.id === id || k.id === `key_${id}`) || this.ownedWeapons.includes(id) || this.itemCount(id) > 0;
   }
 
   /** Everything carried, for a saved game. */
@@ -130,6 +209,10 @@ export class Inventory {
       keys: this.keys.map((k) => ({ id: k.id, label: k.label })),
       weaponDamage: { ...this.weaponDamage },
       weaponWear: { ...this.weaponWear },
+      items: this.items.map((s) => ({ ...s })),
+      selectedArrows: this.selectedArrows,
+      selectedItem: this.selectedItem,
+      chargesUsed: { ...this.chargesUsed },
     };
   }
 
@@ -141,7 +224,17 @@ export class Inventory {
     this.bluePotions = state.bluePotions;
     this.armorValue = state.armorValue;
     this.keys.length = 0;
-    this.keys.push(...state.keys);
+    this.items.length = 0;
+    this.items.push(...(state.items ?? []).map((s) => ({ ...s })));
+    // Saves from before the crystals had their power kept them among the keys.
+    const crystal = (id: string): boolean => /^(fire|ice|lightning)_crystal$/.test(id);
+    for (const k of state.keys) {
+      if (!crystal(k.id)) this.keys.push(k);
+      else if (!this.items.some((s) => s.id === k.id)) this.items.push({ id: k.id, kind: 'crystal', label: k.label, count: 5 });
+    }
+    this.selectedArrows = state.selectedArrows ?? this.items.find((s) => s.kind === 'arrows')?.id ?? null;
+    this.selectedItem = state.selectedItem ?? this.items.find((s) => s.kind !== 'arrows')?.id ?? null;
+    this.chargesUsed = { ...(state.chargesUsed ?? {}) };
     this.weaponDamage = { ...(state.weaponDamage ?? {}) };
     this.weaponWear = { ...(state.weaponWear ?? {}) };
     this.emitChanged();
@@ -167,7 +260,7 @@ export class Inventory {
    */
   wearEquipped(points = 1): string | null {
     const id = this.equippedWeaponId;
-    const start = id ? this.weaponsBalance[id]?.durability?.value : undefined;
+    const start = id ? this.weaponsBalance[id]?.durability?.value ?? this.bows.get(id) : undefined;
     if (!id || typeof start !== 'number' || start <= 0) {
       return null;
     }
@@ -181,6 +274,7 @@ export class Inventory {
     this.ownedWeapons.splice(this.ownedWeapons.indexOf(id), 1);
     let best: string | null = null;
     for (const other of this.ownedWeapons) {
+      if (this.isBow(other)) continue;
       if (best === null || this.resolveWeapon(other).damage > this.resolveWeapon(best).damage) best = other;
     }
     this.equippedWeaponId = best;
@@ -191,7 +285,7 @@ export class Inventory {
 
   /** Durability points left of a weapon, or null when it never wears out. */
   getWeaponWear(weaponId: string): number | null {
-    const start = this.weaponsBalance[weaponId]?.durability?.value;
+    const start = this.weaponsBalance[weaponId]?.durability?.value ?? this.bows.get(weaponId);
     return typeof start === 'number' && start > 0 ? this.weaponWear[weaponId] ?? start : null;
   }
 
@@ -380,14 +474,20 @@ export class Inventory {
       });
     }
 
+    for (const s of this.items) slots.push({ kind: s.kind, id: s.id, label: s.label, count: s.count, equipped: s.id === this.selectedArrows || s.id === this.selectedItem });
+    const arrows = this.equippedWeaponId && this.isBow(this.equippedWeaponId) ? this.getSelected(true) : null;
+
     return {
       equippedWeaponId: this.equippedWeaponId,
-      equippedWeaponLabel: equipped.displayName,
+      equippedWeaponLabel: arrows ? `${equipped.displayName} · ${arrows.label} ${arrows.count}` : equipped.displayName,
       ownedWeapons: this.ownedWeapons.slice(),
       redPotions: this.redPotions,
       bluePotions: this.bluePotions,
       armorValue: this.armorValue,
       keys: this.keys.slice(),
+      items: this.items.map((s) => ({ ...s })),
+      selectedArrows: this.selectedArrows,
+      selectedItem: this.selectedItem,
       slots,
     };
   }

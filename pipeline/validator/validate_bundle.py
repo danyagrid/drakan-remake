@@ -25,10 +25,11 @@ ENTITY_PARAMS = {
     "enemy_spider": ("hp", "aggroRadius", "patrolRadius"), "enemy_scavenger": ("hp", "aggroRadius", "patrolRadius"),
     "enemy_wartok": ("hp", "maxHp", "aggroRadius", "friendlyFire", "variant"), "pickup_weapon": ("weaponId",),
     "pickup_potion": ("healAmount",), "pickup_key": ("keyId",), "pickup_armor": ("armorValue",),
+    "pickup_item": ("itemId", "itemKind", "quantity"),
     "lever": ("targetId", "requiresKey"), "door": ("locked", "requiresKey", "openOffset"), "trigger": ("radius", "event"),
     "prop_static": ("collidable",), "prop_destructible": ("hp", "drops"),
     "light_torch": ("color", "intensity", "distance", "flicker"),
-    "mount_arokh": (), "enemy_ballista": (), "enemy_dragon": (), "zone_portal": (), "checkpoint": ()}
+    "mount_arokh": (), "enemy_ballista": (), "enemy_dragon": (), "enemy_boss": ("hp", "neck", "head", "mouth", "weapons"), "zone_portal": (), "checkpoint": ()}
 BALANCE = {
     "player": "maxHp walkSpeed runSpeed swimSpeed oxygenSeconds dodgeSpeed dodgeCooldown jumpVelocity gravity".split(),
     "flight": "cruiseSpeed boostSpeed turnRateDeg hoverClimbSpeed breathDamage breathCooldown".split()}
@@ -181,6 +182,10 @@ class Validator:
             self.path(rel, "manifest.files")
         self.need(len(doc["files"]) == len(set(doc["files"])), "manifest: duplicate files")
         for key, rel in (doc.get("extras") or {}).items():
+            if key == "itemModels":  # weapon id -> model file
+                for item, model in rel.items() if self.need(isinstance(rel, dict), "manifest.extras.itemModels: not a table") else ():
+                    self.path(model, "manifest.extras.itemModels." + item, ".glb")
+                continue
             self.path(rel, "manifest.extras." + key, ".json")
             extra = self.load(rel)
             check = {"music": self.check_music, "menu": self.check_menu}.get(key)
@@ -323,7 +328,8 @@ class Validator:
         if p.get("requiresKey") is not None:
             self.need(p["requiresKey"] in keys, "%s: key %s is not placed" % (at, p["requiresKey"]))
         if e["type"] == "lever":
-            self.need(p["targetId"] in ids, "%s: target %s does not exist" % (at, p["targetId"]))
+            # null: it moves something without an entity; its messages run through logic.json.
+            self.need(p["targetId"] is None or p["targetId"] in ids, "%s: target %s does not exist" % (at, p["targetId"]))
         for t in p.get("targets", ()):
             self.need(t in ids, "%s: target %s does not exist" % (at, t))
 

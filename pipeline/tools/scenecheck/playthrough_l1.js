@@ -135,7 +135,7 @@
     };
     const nearestOf = (type, n = 1) => {
       const f = feet();
-      return ents().filter((x) => x.def.type === type && (!type.startsWith('enemy') || (enemy(x.def.id) && enemy(x.def.id).hp > 0)))
+      return ents().filter((x) => x.def.type === type && (type.startsWith("enemy") || x.root.visible) && (!type.startsWith('enemy') || (enemy(x.def.id) && enemy(x.def.id).hp > 0)))
         .sort((a, b) => Math.hypot(a.def.position[0] - f.x, a.def.position[2] - f.z) - Math.hypot(b.def.position[0] - f.x, b.def.position[2] - f.z))
         .slice(0, n);
     };

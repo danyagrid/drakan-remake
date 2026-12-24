@@ -118,7 +118,7 @@ for Gemini to decide. The owner gives the go-ahead (hub and spoke); Gemini's vie
 - **Dark ground:** a lamp bake (COLOR_0 from the 100 static lamps, class 0x84, plus night ambient) is shelved in
   `pipeline/tmp/lamp_bake_shelved_v2.diff` (not in git). Next try: same camera spot in both bundles, plus a screenshot
   of the original at night. Lighting itself is Gemini's area.
-- Rynn's flip: a somersault with the mouse while crouching (check the original's keys and clip).
+- (done 23 Dec 2026, `engine/src/modes/onfoot/Moves.ts`) Rynn's flips, cartwheels and special attacks, as in the original.
 - Rynn's item animations: drinking a potion, drawing and putting away a sword (check the original's clips).
 - Dark Souls-style respawn: a short animation at the last checkpoint instead of an instant reset.
 - Body physics in combat: hit reactions (knockback, stagger, pushing), ragdoll-like falls.
@@ -392,12 +392,14 @@ way in the data; floating riders, flyers and Tuiri (a floating spirit) are expec
 - **Start music:** Level Properties "Initial Music ID" (Ruined Village 8, Wartok Canyons 1) plays when the level
   loads; zones change it from there. Checked in both levels, through the level change.
 - **River currents:** each "river current" object is a box (class model "Trigger Detector", a unit cube, scaled:
-  e.g. 12 x 2.4 x 56 m). Inside it the water carries Rynn along its local -z (the long axis; downhill in 9 of 12
-  neighbour pairs) at its Speed (1-3 lu/s = 4-12 m/s), on top of her swimming; overlaps: the nearest centre acts.
+  e.g. 12 x 2.4 x 56 m). Inside it the water carries Rynn along its local -z at its Speed (1-3 lu/s = 4-12 m/s),
+  on top of her swimming. Corrected 24 Dec 2026 from the binary: rotations are Rx Ry Rz (we read YXZ), of several
+  boxes the last one that is not her "home" acts (not the nearest), and her pull changes over 0.8 s. The death zones
+  at the falls were off because "hidden" was read as "off"; both rivers of Level 1 can kill her now, as in the original.
   Checked: 4 m/s carries her 8.06 m in 2 s; all 51 Wartok currents answer at their centres; playthrough 26/26.
   The terrain atmosphere byte ("Water, Slow N" ... with Level Properties Slow/Med/Fast 0.25/0/0.5 lu/s) is "Water,
   Still" on every Level 1 water vertex, so it moves nothing here (read now: `Layer.atmos`).
-- **Open:** Usage (0 everywhere; enum "Underwater,Anywhere" is likely) applied as "while swimming"; can Rynn swim
+- **Open:** (Usage 0 = only while swimming: confirmed at 0x100741a0) can Rynn swim
   against a 4 m/s current (her swim speed 3.4 m/s is an estimate)? "Initial State" of music zones (all 0) not used;
   MAX_ACTIVE_LOOPS 12 picks by list order, not distance; Water Droplet x13 (Type 0, Period 2 s, Deviation 6 s) left
   out (falling-drop behaviour not confirmed); Soul Lightning / Flare / Blow Up Dragon Generator effects.
@@ -602,7 +604,7 @@ pieces lower after the crystal and a sixth is only shown (logic data); a firebal
 recharges at 10/s.
 
 ## Wave 6 TODOs from the owner's retest (22 Dec 2026)
-- **Backward flips** (owner: "add backside flips to our TODOs"): Rynn's `flip_back` and `flip_forward` clips are
+- **Backward flips** (done 23 Dec 2026, `Moves.ts`; owner: "add backside flips to our TODOs"): Rynn's `flip_back` and `flip_forward` clips are
   exported (79265cd, class fields Flip Back / Flip Forward). Missing: the input and the move itself (Claude,
   `modes/onfoot`), and the named-clip call to play them (Gemini, C3 in `AnimationSystem.ts`). Check in the original
   how a flip is triggered and how far it travels (clip root travel, same as the roll) before wiring it.
@@ -880,3 +882,18 @@ The whole way with numbers: `debug/2026-12-23_animation_combat_hud/PROCESS.txt`.
 - New: health sphere top left; clip "pocket" (not triggered yet); `art_kit/` for the owner's drawings.
 - Open: inventory (design with the owner first); other keys; blade through the leg if she reaches into the pocket armed;
   outhouse door without a prompt from 24 of 30 spots; six weapons without an original icon (texture 0x1022 is empty).
+
+## Wave 6, original scripts and moves (23 to 24 Dec 2026)
+
+Whole way, findings and dead ends: `debug/2026-12-23_original_scripts/PROCESS.txt`. Rules of the original with addresses:
+`pipeline/ORIGINAL_SCRIPTS_REFERENCE.md`.
+
+- **Done:** ways out of every level (the real detectors and timers), effects (generators, flames, gas, lightning, tornados), sky, fog,
+  rain, birds and fish, ships, ropes, turrets, bows and arrows, crystals, potions, Arokh's breath powers, Quickening, special powers of the enemies,
+  enemy dragons, Navaros, credits, Rynn's missing moves, configurable keys (Options).
+- **Fixed on the way:** deadly zones and flames placed "hidden" were off; currents and sound zones turned the wrong way; boulders had a made-up damage
+  limit and could not break; packs of a release left out 207 effect models; zero damage made her flinch.
+- **Not tested in play yet:** magic blade (G), invulnerability potion, breath powers in the saddle, a turret against Arokh, arrows and blade on
+  Navaros by hand, saving in the boss fight, map window, rain and fog by eye, enemy poses by eye, ladder in the Grotto, enemies led into traps.
+- **Not built:** "Chance Of Causing Heavy Hit (%)" with her ...H reactions, sparkle 0x86, flame 0x14, small visuals 0x51, 0x43, 0x3C, 0x63, way point 1184,
+  prompt of the outhouse door, phone buttons for items, breath powers, crouch and special attacks.

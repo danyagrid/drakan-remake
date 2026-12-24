@@ -4,8 +4,10 @@ Also holds Shared, the part of a bundle that all exported levels use together: f
 """
 import hashlib
 import json
+import math
 import re
 
+import effects
 import srsc
 from characters import Character, read_clip, read_skeleton
 from gltf_writer import Glb
@@ -45,6 +47,7 @@ class Shared:
         self.model_files, self.images, self.characters, self.triangles = {}, {}, {}, {}
         self.sounds, self.sound_info, self.sound_paths = {}, {}, set()
         self.class_keys, self.classes, self.todo = {}, {}, []
+        self.item_models = {}  # weapon class id -> model file, when it is not models/<id>.glb
         self.actors, self.actor_names, self.rests, self.channel_joints = {}, set(), {}, {}
         # texture digest -> surface name, and surface name -> its material class fields (fx.surfaces writes them out)
         self.surfaces, self.surface_classes = {}, {}
@@ -222,11 +225,45 @@ def mover(ex, f, linked):
     return doc
 
 
+def sends(ex, item):
+    """The messages (original numbers) an object can send along its links, from its class fields; None: a "taken" message
+    of its own (pickups) or not known."""
+    _, cls, f, _, _ = item
+    kind = KINDS.get(cls.rfl)
+    names = {"detector": ("Trigger Message",), "timer": ("Trigger Message",), "counter": ("Message To Send",), "lock": ("Trigger To Send",),
+             "switch": ("Message to send when on", "Message to send when off"), "waypoint": ("Message to send",),
+             "pressure_plate": ("Message To Send At Bottom", "Message To Send At Top")}.get(kind, ())
+    if kind and kind.startswith("enemy"):
+        names = ("Message To Send",)
+    return {f.get(n) for n in names}
+
+
+def is_scripted_break(ex, item):
+    """A building the scripts destroy (message 5: Grimstone Mines' plugged walls and supports) or that starts scripts when
+    it breaks (its "Message To Send" goes to its links). Class 0x11, confirmed in dragon.rfl 0x1002b0a0 / 0x1002ab90."""
+    o, cls, f, _, model = item
+    if cls.rfl != 0x11 or model is None or model.skinned or not model.polys or f.get("Push Over Mode"):
+        return False
+    if any(5 in sends(ex, ex.by_index[i]) for i in ex.incoming[o.index] if i in ex.by_index):
+        return True
+    aims = [i for i in o.links if i in ex.by_index and i != o.index and KINDS.get(ex.by_index[i][1].rfl) != "object_group"]
+    return f.get("Initial Health", 0) > 0 and any(KINDS.get(ex.by_index[i][1].rfl) != "building" for i in aims)
+
+
 def is_machine(ex, item):
     """Placed parts that move or collapse. They are exported as entities of their own instead of baked scenery."""
     o, cls, f, _, model = item
     if model is None or model.skinned or not model.polys:
         return False
+    if cls.rfl == 0x4A:
+        return True  # a force field: scripts raise and drop it
+    if cls.rfl in (0x39, 0x8A):
+        # A dragon power-up Arokh flies into. Those linked from Arokh are what he already has as the level starts.
+        return not any(ex.by_index[i][1].rfl == 0x1C for i in ex.incoming[o.index] if i in ex.by_index)
+    if cls.rfl == 0x49:
+        return bool(o.flags & srsc.OBJ_VISIBLE)  # a rope: it swings, changes its length or drops what hangs on it
+    if cls.rfl == 0x11 and any(ex.by_index[i][1].rfl == 0x49 for i in ex.incoming[o.index] if i in ex.by_index):
+        return True  # hangs on a rope and moves with it (platforms, counterweights, pulleys)
     if not o.flags & srsc.OBJ_VISIBLE:
         # Hidden until a script shows it (the temple stairs the Soul Crystal reveals and lowers): scripted movers, and
         # plain buildings a visibility toggler shows ("Platform Stair 01", the stairs' top piece, was dropped before).
@@ -267,6 +304,28 @@ def machine_params(ex, item):
             "whenPushed": f.get("Message To Send When Pushed", 0) if f.get("Send Message When Pushed?", 1) else None,
             "afterPushed": f.get("Message to Send After Pushed", 0) if f.get("Send Message After Pushed?", 1) else None,
             "hitGroundSound": ex.shared.sound(db, snd) if snd and snd[0] else None}}
+    if cls.rfl in (0x39, 0x8A):
+        db = ex.dbs[o.cls[1]]
+        p = {"collidable": False, "dragonPowerUp": {
+            "class": ex.class_key(item), "spin": round(f.get("Rotation Speed (rps)", 0), 4),
+            "health": f.get("Health Boost", 0) if cls.rfl == 0x8A else 0,
+            "sound": ex.shared.sound(db, f["Activation Sound"]) if f.get("Activation Sound", (0, 0))[0] else None}}
+        if not o.flags & srsc.OBJ_VISIBLE:
+            p["hidden"] = True
+        return p
+    if cls.rfl == 0x49:
+        return {"collidable": False, "rope": True}  # its fields are in logic.json
+    if cls.rfl == 0x4A:
+        # A force field: solid while it is up. Colours, fade-out and collision sound are its own class fields.
+        db = ex.dbs[o.cls[1]]
+        snd = f.get("Collision Sound")
+        p = {"collidable": True, "forceField": {
+            "color": ex.shared.value(db, f.get("Active Color *DIM*")), "hitColor": ex.shared.value(db, f.get("Collision Color *BRIGHT*")),
+            "fadeOut": round(f.get("Fade-out Time", 0), 3), "sound": ex.shared.sound(db, snd) if snd and snd[0] else None,
+            "flowSpeed": round(f.get("Flow Speed (0-10)", 0), 3), "flowDirection": round(f.get("Flow Direction (0-360)", 0), 3)}}
+        if not o.flags & srsc.OBJ_VISIBLE:
+            p["hidden"] = True
+        return p
     if cls.rfl == 0x11:
         p = {"collidable": not NOT_SOLID.search(cls.name)}
         if not o.flags & srsc.OBJ_VISIBLE:
@@ -281,6 +340,19 @@ def machine_params(ex, item):
 
 
 # -- level documents ---------------------------------------------------------------------------------------------------------
+
+def perches(ex, item, fields):
+    """Tops of the trees ("Bird Habitat Objects") a flock can reach: three times its scan range round its marker."""
+    names = {ref[0] for ref in fields.get("Bird Habitat Objects") or [] if isinstance(ref, tuple)}
+    db = ex.dbs[item[0].cls[1]]
+    names = {(c.name, c.rfl) for c in (db.classes().get(i) for i in names) if c}
+    reach, out = 3 * fields.get("Bird Scan Range (lu)", 7), []
+    for i in ex.items:
+        o, cls, model = i[0], i[1], i[4]
+        if (cls.name, cls.rfl) in names and model is not None and math.dist(o.pos, item[0].pos) <= reach:
+            out.append([ex.m(o.pos[0]), round(ex.m(o.pos[1]) + max(v[1] for v in model.verts) * 4, 3), ex.m(o.pos[2])])
+    return out
+
 
 def logic(ex, ids):
     nodes = []
@@ -299,18 +371,35 @@ def logic(ex, ids):
             n["entity"] = ids[o.index]
         elif cls.rfl in (0x23, 0x2C, 0x11, 0x10, 0x1D) and model and not model.skinned and "hidden" in n:
             n["model"] = ex.model_file(cls, mdb, model)[0]  # can be shown later by a toggler or a cutscene
+        elif model and any(k.rfl == effects.QUICKENING for p, k, *_ in ex.items if o.index in p.links):
+            n["model"] = ex.model_file(cls, mdb, model)[0]  # the ball into which Rynn's body turns
         links = [i for i in o.links if i in ex.by_index]
         if links:
             n["links"] = links
+        if cls.rfl == 0x41 and f.get("Behavior Type") == 2:
+            n["perches"] = perches(ex, item, f)
         own = ex.shared.fields(ex.dbs[o.cls[1]], o.fields)
         if own:
             n["fields"] = own
+        if cls.rfl == effects.MORPH:
+            moves = effects.terrain_morph(ex, cls, f)
+            if moves:
+                n["terrain"] = moves
+        if cls.rfl == effects.MORPHING:
+            shape = effects.morphing_object(ex, item)
+            if shape:
+                n["shape"] = shape
         if cls.rfl == 0x23:
             n["mover"] = mover(ex, f, bool(ex.incoming[o.index]))
         if cls.rfl == 0x2B and (f.get("Damage (hp/s)") or 0) > 0 and model and model.verts:
             # A damaging "fire" (the death triggers) hurts inside its model's box: local, scaled, in metres.
             n["box"] = {"min": [ex.m(min(v[a] for v in model.verts) * o.scale[a]) for a in range(3)],
                         "max": [ex.m(max(v[a] for v in model.verts) * o.scale[a]) for a in range(3)]}
+        if cls.rfl == 0x8F and model and model.verts:  # the box in which the fog and the sky change along its z axis
+            n["box"] = {"min": [ex.m(min(v[a] for v in model.verts) * o.scale[a]) for a in range(3)],
+                        "max": [ex.m(max(v[a] for v in model.verts) * o.scale[a]) for a in range(3)]}
+        if cls.rfl == 0x1A and model and model.verts:
+            n["model"] = ex.model_file(cls, mdb, model, name="sky_" + slug(n["class"].replace(".", "_")))[0]
         nodes.append(n)
     return {"note": "Placed objects with behaviour. 'links' are the ids that receive this node's messages. 'fields' override classes.json.",
             "nodes": nodes}

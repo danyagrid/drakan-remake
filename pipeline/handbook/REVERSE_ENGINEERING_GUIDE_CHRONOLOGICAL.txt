@@ -2952,3 +2952,7 @@ G28. 2026-12-22 01:56 UTC
 G29. 2026-12-22 01:56 UTC
       This is a different class (Rynn's setup, where fields 42/43 are sounds). The reads near `0x1005db99` and `0x1005ea3d` look like the creature AI region. Reading the first:
 
+CONTINUED (23 to 24 Dec 2026)
+      The later work is written up by topic, not as a transcript: pipeline/ORIGINAL_SCRIPTS_REFERENCE.md (rules and addresses),
+      debug/2026-12-23_animation_combat_hud/PROCESS.txt, debug/2026-12-23_original_scripts/PROCESS.txt (the way there, with dead ends),
+      debug/messages/ (my messages by time).

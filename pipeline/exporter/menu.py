@@ -81,6 +81,13 @@ def export(shared, scale):
             models[name] = rel
     texts = {"0x%04x" % e.id: decrypt(rrc.body(e).d) for e in rrc.of_type(0x0400)}
     shared.write_json("menu/texts.json", {"texts": texts})
+    # The credits page (dragon.rfl 0x10136450): a 640 x 480 frame; two logos side by side, the makers' text, a third logo, the
+    # publisher's text; it starts 500 px down, climbs 15 px/s and starts again when all of it has gone by.
+    rolls = [bytes(rrc.body(e).d).decode("cp1252", "replace").rstrip("\0").replace("\r\n", "\n")
+             for i in (0x2264, 0x2265) for e in rrc.of_type(0x0401) if e.id == i]
+    if len(rolls) == 2:
+        shared.write_json("menu/credits.json", {"frame": [640, 480], "start": 500, "speed": 15, "parts": [
+            {"pictures": [files["0x2267"], files["0x2268"]]}, {"text": rolls[0]}, {"pictures": [files["0x2266"]]}, {"text": rolls[1]}]})
     sounds = {slug(k): shared.sound(db, v) for k, v in f.items() if isinstance(v, srsc.Ref) and v.kind == "sound"}
     shared.write_json("menu/menu.json", {
         "picture": "menu/main_menu.png", "size": [512, 512], "backdrop": {"color": "#000000", "alpha": 0.5},
@@ -89,6 +96,7 @@ def export(shared, scale):
         "buttons": [{"id": i, "label": label, "center": [x, y], "diameter": d, "crystal": models["Crystal " + at],
                      "hoverSemitones": f["Crystal %s Note Offset" % at]} for i, label, at, d, x, y in BUTTONS],
         "sounds": sounds, "music": f["Background Music ID"], "creditsMusic": f["Credits Music ID"],
+        "credits": "menu/credits.json" if len(rolls) == 2 else None,
         "difficultyPercent": {"easy": f["Easy Scale (%)"], "normal": 100, "hard": f["Hard Scale (%)"]},
         "introLevel": slug(f["Intro Level Filename"].split("\\")[-1][:-4]), "firstLevel": slug(f["First Level Filename"].split("\\")[-1][:-4]),
         "maps": maps, "textures": files, "models": models, "texts": "menu/texts.json"})

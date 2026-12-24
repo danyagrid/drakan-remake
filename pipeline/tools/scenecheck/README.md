@@ -41,3 +41,11 @@ Other tools here (same loading: copy into the bundle folder, `eval` the fetched 
 - `posejumps.js`: Rynn's and enemies' movements with real key input (`await __poseJumps({})`): bones that jump in one frame,
   poses shown under 0.1 s, enemies standing still for single frames. `reach.js` also has `__leverSides()`: levers usable
   from the wrong side of a wall.
+
+Hazards and moves (24 Dec 2026). Each steps only the systems it needs and restores the level afterwards:
+- `traps.js` (`__traps()`): moving traps: do they move, whole damage, the longest safe moment. `hazards.js` (`__hz()`): every deadly zone, and boulders
+  on Rynn and an enemy. `boulders.js` (`__boulders()`): bounce, health, breaking, loading. `shooters.js` (`__shooters()`): every generator whose shots hurt.
+- `river.js` (`__river()`; set `window.__cur` to the `currents` of `atmosphere.json` first): where each current carries her.
+- `moves.js`, `moves_more.js` (`__mv()`, `__sa()` ...): Rynn's moves on a private clock. `moves_arokh.js` (`__ar()`): Arokh's.
+- `playthrough_l2_l3.js` (`__playthroughL2()`, `__playthroughL3()`), `navaros.js` (`__navaros()`): the way through, by the real scripts.
+- `journey.js` (`__journey([[from, detector, to], ...])`): from level to level through the real exits.

@@ -11,11 +11,12 @@ import type {
 import type { AnimationSystem } from '../render/AnimationSystem';
 import type { CapsuleResolution, CollisionWorld } from '../world/CollisionWorld';
 import type { SpawnedEntity, WorldManager } from '../world/WorldManager';
+import type { EnemyKind, EnemyPowers, PowerActor } from './EnemyPowers';
 
 /** Floating 3D health bars over enemies (not in the original; off). */
 const SHOW_FLOATING_HP_BARS = false;
 
-export type EnemyState = 'idle' | 'chase' | 'attack' | 'stagger' | 'flee' | 'dead';
+export type EnemyState = 'idle' | 'chase' | 'attack' | 'stagger' | 'flee' | 'special' | 'dead';
 
 export interface EnemyActor {
   readonly id: string;
@@ -55,6 +56,16 @@ function readEvents(raw: unknown): Map<number, PathEvent> | null {
 }
 
 interface EnemyInternal extends EnemyActor {
+  velocity: THREE.Vector3;
+  /** Its class's own rules (guns, spells, taunts...), or null in bundles without them. */
+  kind: EnemyKind | null;
+  act: PowerActor['act'];
+  powerWait: number;
+  body: PowerActor['body'];
+  /** Seconds left of running from Arokh. */
+  scaredFor: number;
+  /** A blow struck on the run: it goes on running while its arms swing. */
+  runningStrike: { left: number; at: number } | null;
   /** Ducking (class "Defense %", "Defense Speed", "Defense Attack %", "Defend Radius"); 0 chance: never ducks. */
   defenseChance: number;
   defenseSpeed: number;
@@ -63,7 +74,6 @@ interface EnemyInternal extends EnemyActor {
   duckTimer: number;
   root: THREE.Group;
   spawnPos: THREE.Vector3;
-  velocity: THREE.Vector3;
   moveSpeed: number;
   /** m/s²: how fast it gets up to moveSpeed (the class's "Acceleration (lu/s^2)"). */
   acceleration: number;
@@ -207,6 +217,10 @@ const ARCHETYPE_DEFAULTS: Record<string, EnemyArchetypeDefaults> = {
   },
 };
 
+/** Bodies of the later creatures, measured on their models (radius, height, metres); the others keep the Wartok's. */
+const SPECIES_SIZE: ReadonlyArray<readonly [RegExp, number, number]> = [
+  [/goblin/, 0.38, 1.05], [/primitive_giant/, 1.3, 4.8], [/giant/, 1.7, 6.8], [/knight/, 0.5, 1.9], [/mage|delon/, 0.42, 1.5]];
+
 const ENEMY_GRAVITY = 20.0;
 /** An enemy closes in to this share of its attack radius and stops there (estimate). */
 const HOLD_FRACTION = 0.85;
@@ -217,6 +231,7 @@ const WAYPOINT_REACHED = 0.7;
 /** The original's detector message "Move to WayPoint" (its message list: Off, On, Lock, Unlock, Play Sequence,
  * Blow Up, Triggered, Move to WayPoint, ...). */
 const MSG_MOVE_TO_WAYPOINT = 7;
+const MSG_DESTROY = 5;
 const MSG_GIB = 9;
 /** Patrol pace as a share of its chase speed when walking its waypoints. */
 const PATROL_WALK_SHARE = 0.42;
@@ -267,6 +282,18 @@ export class EnemyManager {
     side: THREE.DoubleSide,
     depthTest: true,
   });
+
+  private powers: EnemyPowers | null = null;
+  /** The class rules of the walking enemies (EnemyPowers). */
+  setPowers(powers: EnemyPowers): void {
+    this.powers = powers;
+  }
+
+  private rynnHealth: () => number = () => 1;
+  /** Rynn's health as a share of the whole: it counts in how bold they are. */
+  setRynnHealth(fn: () => number): void {
+    this.rynnHealth = fn;
+  }
 
   private sleepDistSq = 45 * 45;
   private cullDistSq = 75 * 75;
@@ -370,6 +397,11 @@ export class EnemyManager {
 
   /** Dormant enemies appear when the player enters a trigger that lists them in params.targets. */
   private wakeTargets(triggerId: string): void {
+    if (this.scripted) return; // the level's scripts send the message themselves
+    this.wakeTargetsNow(triggerId);
+  }
+
+  private wakeTargetsNow(triggerId: string): void {
     const ids = this.triggerTargets.get(triggerId) ?? [];
     this.wake(ids);
     if (this.triggerMessages.get(triggerId) === MSG_MOVE_TO_WAYPOINT) {
@@ -380,15 +412,80 @@ export class EnemyManager {
   /** A level message reached this enemy (a pickup, timer or waypoint links to it): it wakes; "Move to WayPoint"
    * sends it along its message path. */
   receiveMessage(id: string, msg: number): void {
-    if (this.dormant.has(id)) this.wokenByMessage.add(id);
-    this.wake([id]);
+    const asleep = this.dormant.get(id);
+    if (asleep) {
+      // Confirmed in dragon.rfl 0x100f5a90 / 0x101164a0: On (1), Triggered (6), I'm Dead (8) and "taken" (0x1004) make a
+      // hidden creature appear. "Move to WayPoint" only tells it where to go once it does; 5 and 9 end it unseen.
+      if (msg === MSG_MOVE_TO_WAYPOINT) {
+        this.moveOnWaking.add(id);
+        return;
+      }
+      if (msg === MSG_DESTROY || msg === MSG_GIB) {
+        this.dormant.delete(id);
+        this.diedUnseen.add(id);
+        this.eventBus.emit('enemy:killed', { entityId: id, enemyType: asleep.def.type, killerId: 'script' });
+        return;
+      }
+      if (msg === 0 || msg === 2 || msg === 3) return;
+      this.wokenByMessage.add(id);
+      this.wake([id]);
+      if (this.moveOnWaking.delete(id)) this.takeMessagePath(id);
+      return;
+    }
     if (msg === MSG_MOVE_TO_WAYPOINT) this.takeMessagePath(id);
     // Original message 9 "Gib" (8 "I'm Dead"): the script kills it outright, as the falling push tree does the
     // sitting Wartok it lands on. The burst into pieces is not drawn yet; it plays its death.
-    if (msg === MSG_GIB) {
+    if (msg === MSG_GIB || msg === MSG_DESTROY) {
       const e = this.enemiesById.get(id);
       if (e && e.state !== 'dead') this.applyDamage(id, e.hp / Math.max(0.01, e.armorMultiplier) + 1, 'script', 0, 0);
     }
+  }
+
+  /** The level has scripts: they wake enemies, not the triggers' target lists (those are for old bundles). */
+  setScripted(scripted: boolean): void {
+    this.scripted = scripted;
+  }
+
+  private scripted = false;
+  private readonly moveOnWaking = new Set<string>();
+  private readonly diedUnseen = new Set<string>();
+
+  /** A scene or a visibility toggler shows a hidden creature, where the scene leaves it. */
+  appear(id: string, position: readonly number[] | null = null, yaw: number | null = null): boolean {
+    const asleep = this.dormant.get(id);
+    if (!asleep) return false;
+    if (position) asleep.root.position.set(position[0], position[1], position[2]);
+    if (yaw !== null) asleep.root.rotation.set(0, yaw, 0);
+    this.wokenByMessage.add(id);
+    this.wake([id]);
+    if (this.moveOnWaking.delete(id)) this.takeMessagePath(id);
+    return true;
+  }
+
+  /** A scene took this creature away for good (it is hidden, its mind off, at the scene's end): no death, no loot. */
+  vanish(id: string): boolean {
+    const enemy = this.enemiesById.get(id);
+    if (!enemy || enemy.state === 'dead') return false;
+    enemy.hp = 0;
+    enemy.state = 'dead';
+    enemy.velocity.set(0, 0, 0);
+    enemy.hpBarGroup.visible = false;
+    enemy.root.visible = false;
+    return true;
+  }
+
+  private readonly frozen = new Map<string, number>();
+
+  /** The original's Freeze effect (class 0x20): the creature stands still for this long. */
+  freeze(id: string, seconds: number): void {
+    const enemy = this.enemiesById.get(id);
+    if (!enemy || enemy.state === 'dead') return;
+    this.frozen.set(id, Math.max(seconds, this.frozen.get(id) ?? 0));
+    this.animationSystem.setFrozen(id, true);
+  }
+
+  isFrozen(id: string): boolean {
+    return this.frozen.has(id);
   }
 
   /** Enemies woken by level messages, for the save. */
@@ -452,8 +549,15 @@ export class EnemyManager {
         continue;
       }
 
-      const defaults = ARCHETYPE_DEFAULTS[def.type];
-      const bal = enemiesBalance[def.type];
+      const species = typeof def.params.species === 'string' ? def.params.species : '';
+      const size = def.type === 'enemy_wartok' ? SPECIES_SIZE.find(([name]) => name.test(species)) : undefined;
+      const defaults = size
+        ? { ...ARCHETYPE_DEFAULTS[def.type], capsuleRadius: size[1], capsuleHeight: size[2], hitRadius: size[1] * 1.3, hitHeight: size[2] * 1.05, hpBarY: size[2] + 0.35 }
+        : ARCHETYPE_DEFAULTS[def.type];
+      // Each kind has its own speed, reach and health ("enemy_<species>"); older bundles know only the Wartok's.
+      const bal = enemiesBalance[`enemy_${species}`]
+        ?? enemiesBalance[def.type === 'enemy_wartok' && !species ? `enemy_wartok_${String(def.params.variant)}` : def.type] ?? enemiesBalance[def.type];
+      const kind = this.powers?.kindOf(def.id, spawned.root) ?? null;
       const variant: EnemyVariant = def.params.variant === 'plate' ? 'plate' : 'leather';
       const isPlateWartok = def.type === 'enemy_wartok' && variant === 'plate';
 
@@ -465,7 +569,7 @@ export class EnemyManager {
           ? Math.round(baseMaxHp * 1.25)
           : baseMaxHp;
 
-      const damage = bal ? bal.damage.value : defaults.damage;
+      const damage = kind ? kind.damage : bal ? bal.damage.value : defaults.damage;
       const baseSpeed = bal ? bal.moveSpeed.value : defaults.moveSpeed;
       // Both Wartok classes have the same "Max Speed (lu/s)"; the slower plate Wartok is kept only for bundles
       // without balance data.
@@ -576,6 +680,12 @@ export class EnemyManager {
         hitHeight: defaults.hitHeight,
 
         root: spawned.root,
+        kind,
+        act: null,
+        powerWait: 0,
+        body: null,
+        scaredFor: 0,
+        runningStrike: null,
         spawnPos: pos.clone(),
         velocity: zeroVel,
         moveSpeed,
@@ -644,7 +754,7 @@ export class EnemyManager {
    */
   onPlayerSwing(playerPos: THREE.Vector3, playerForward: THREE.Vector3): void {
     for (const enemy of this.enemies) {
-      if (enemy.defenseChance <= 0 || enemy.duckTimer > 0 || (enemy.state !== 'chase' && enemy.state !== 'idle')) continue;
+      if (enemy.defenseChance <= 0 || enemy.duckTimer > 0 || (enemy.state !== 'chase' && enemy.state !== 'idle' && !(enemy.state === 'attack' && enemy.kind && !enemy.attackDidStrike))) continue;
       const dx = enemy.position.x - playerPos.x;
       const dz = enemy.position.z - playerPos.z;
       const distSq = dx * dx + dz * dz;
@@ -654,8 +764,11 @@ export class EnemyManager {
       const sees = (Math.sin(enemy.facingYaw) * dx + Math.cos(enemy.facingYaw) * dz) / dist >= enemy.viewCos;
       if (!aimed || !sees || Math.random() >= enemy.defenseChance) continue;
       const clip = this.animationSystem.getClipDuration(enemy.id, 'block');
-      if (!clip || clip < 0.1) continue;
-      enemy.duckTimer = clip / enemy.defenseSpeed;
+      const away = this.powers?.phaseOut(enemy) ?? null;
+      if (away === null && (!clip || clip < 0.1)) continue;
+      enemy.duckTimer = away ?? (clip ?? 0) / enemy.defenseSpeed;
+      if (enemy.state === 'attack') enemy.state = 'chase'; // 0x10118c30: it breaks off its own swing to duck
+      this.powers?.sound(enemy, 'Defense Sounds');
       enemy.velocity.x = 0;
       enemy.velocity.z = 0;
       this.animationSystem.setGuarding(enemy.id, true);
@@ -680,12 +793,22 @@ export class EnemyManager {
       return false;
     }
 
+    let fromBehind = false;
     enemy.ignoringPlayer = false; // "Ignore Damage?" is 0 for every waypoint we ship: a hit ends the hold
     if (enemy.duckTimer > 0) {
       enemy.duckTimer = 0; // struck anyway (from behind, or by another): the duck ends
       this.animationSystem.setGuarding(enemy.id, false);
     }
-    const scaled = Math.max(1, Math.round(amount * enemy.armorMultiplier));
+    // 0x101148e0: struck from behind by someone it has not noticed, it takes the class's "Back Stab %" on top.
+    let dealt = amount;
+    if (enemy.kind && this.powers) {
+      const len = Math.hypot(knockDirX, knockDirZ);
+      const behind = len > 1e-4 && (-Math.sin(enemy.facingYaw) * knockDirX - Math.cos(enemy.facingYaw) * knockDirZ) / len > 0;
+      if (behind && enemy.state === 'idle') dealt *= 1 + enemy.kind.backStab;
+      dealt *= this.powers.curlUp(enemy.kind);
+      fromBehind = behind;
+    }
+    const scaled = Math.max(1, Math.round(dealt * enemy.armorMultiplier));
     enemy.hp = Math.max(0, enemy.hp - scaled);
     enemy.root.visible = true;
 
@@ -699,11 +822,20 @@ export class EnemyManager {
     const kz = kLen > 1e-4 ? knockDirZ / kLen : 0;
 
     if (enemy.hp <= 0) {
+      if (this.frozen.delete(enemyId)) this.animationSystem.setFrozen(enemyId, false);
       enemy.state = 'dead';
       enemy.stateTimer = 0;
       enemy.velocity.set(0, 0, 0);
       enemy.hpBarGroup.visible = false;
-      this.animationSystem.playAction(enemy.id, 'death', 0.65);
+      this.powers?.end(enemy);
+      if (enemy.kind && this.powers) {
+        // 0x10118100: struck from behind it falls forwards, if its class has a clip for that; every clip at its own pace.
+        const fall = fromBehind && this.animationSystem.getClipDuration(enemy.id, 'slump_fwd') ? 'slump_fwd' : 'death';
+        this.animationSystem.playAction(enemy.id, 'death', this.animationSystem.getClipDuration(enemy.id, fall) ?? 0.65, fall);
+        this.powers.sound(enemy, 'Death Sounds');
+      } else {
+        this.animationSystem.playAction(enemy.id, 'death', 0.65);
+      }
       this.eventBus.emit('enemy:killed', {
         entityId: enemy.id,
         enemyType: enemy.type,
@@ -714,7 +846,20 @@ export class EnemyManager {
 
     // The original flinch plays whole at its recorded speed, and the enemy stays staggered for it; a hit during a
     // flinch does not restart it (Wave 6 timing pass).
-    const flinch = this.animationSystem.getClipDuration(enemy.id, 'hit');
+    let flinchClip: string = 'hit';
+    if (enemy.kind && this.powers) {
+      this.powers.hurtSound(enemy, scaled);
+      const striking = enemy.state === 'attack' && Math.abs(enemy.stateTimer - enemy.attackWindup) < 0.12;
+      const clip = striking || enemy.act?.name === 'teleport' ? null : this.powers.flinchClip(enemy.kind, scaled);
+      if (!clip) {
+        if (enemy.state === 'idle') { enemy.state = 'chase'; enemy.stateTimer = 0; } // it felt it all the same
+        return true;
+      }
+      if (this.animationSystem.getClipDuration(enemy.id, clip)) flinchClip = clip;
+      this.powers.end(enemy);
+      enemy.runningStrike = null;
+    }
+    const flinch = this.animationSystem.getClipDuration(enemy.id, flinchClip);
     if (flinch && flinch > 0.1) enemy.staggerDuration = flinch;
     const restart = enemy.state !== 'stagger';
     enemy.state = 'stagger';
@@ -723,7 +868,7 @@ export class EnemyManager {
     const knockPower = enemy.type === 'enemy_wartok' ? 2.4 : 4.2;
     enemy.velocity.x = kx * knockPower;
     enemy.velocity.z = kz * knockPower;
-    if (restart) this.animationSystem.playAction(enemy.id, 'hit', enemy.staggerDuration);
+    if (restart) this.animationSystem.playAction(enemy.id, 'hit', enemy.staggerDuration, flinchClip);
     return true;
   }
 
@@ -766,6 +911,18 @@ export class EnemyManager {
       }
       enemy.root.visible = true;
 
+      const ice = this.frozen.get(enemy.id);
+      if (ice !== undefined) {
+        enemy.velocity.x = 0;
+        enemy.velocity.z = 0;
+        if (ice > dt) {
+          this.frozen.set(enemy.id, ice - dt);
+          continue;
+        }
+        this.frozen.delete(enemy.id);
+        this.animationSystem.setFrozen(enemy.id, false);
+      }
+
       if (enemy.state === 'idle' && distSq > this.sleepDistSq) {
         continue;
       }
@@ -773,6 +930,7 @@ export class EnemyManager {
       if (enemy.attackCooldownTimer > 0) {
         enemy.attackCooldownTimer = Math.max(0, enemy.attackCooldownTimer - dt);
       }
+      this.powers?.tick(enemy, dt, playerPos, enemy.state === 'attack' && enemy.attackDidStrike);
       if (enemy.duckTimer > 0) {
         enemy.duckTimer = Math.max(0, enemy.duckTimer - dt);
         enemy.velocity.x = 0;
@@ -782,11 +940,16 @@ export class EnemyManager {
           continue; // crouched: no turning, walking or swinging until the duck ends
         }
         this.animationSystem.setGuarding(enemy.id, false);
-        if (Math.random() < enemy.defenseAttackChance) enemy.attackCooldownTimer = 0; // strikes back at once
+        if (Math.random() < enemy.defenseAttackChance) {
+          enemy.attackCooldownTimer = 0; // strikes back at once
+          const clip = enemy.kind ? this.animationSystem.getClipDuration(enemy.id, 'riposte') : null;
+          if (clip && playerAlive && distSq <= enemy.attackRange * enemy.attackRange) this.strikeWith(enemy, 'riposte', clip); // "Defense Attack Animation"
+        }
       }
       if (enemy.losCheckTimer > 0) {
         enemy.losCheckTimer -= dt;
       }
+      if (enemy.powerWait > 0) enemy.powerWait -= dt;
       enemy.stateTimer += dt;
 
       const dist = Math.sqrt(Math.max(1e-5, distSq));
@@ -803,6 +966,8 @@ export class EnemyManager {
           } else {
             enemy.state = this.wantsToFlee(enemy) ? (dist < FLEE_AGAIN ? 'flee' : 'idle') : 'chase';
             enemy.stateTimer = 0;
+            if (enemy.state === 'chase') this.powers?.sound(enemy, 'I See You Snd');
+            this.scare(enemy);
           }
         }
         if (enemy.losCheckTimer <= 0) {
@@ -857,7 +1022,15 @@ export class EnemyManager {
           enemy.stateTimer = 0;
           enemy.velocity.x = 0;
           enemy.velocity.z = 0;
-        } else if (dist <= enemy.attackRange * 0.92 && Math.abs(playerPos.y - enemy.position.y) < 2.2 && enemy.attackCooldownTimer <= 0) {
+          // 0x1011a860: it has beaten her.
+          if (!playerAlive && this.rynnHealth() <= 0 && this.powers?.begin(enemy, 'cheer')) enemy.state = 'special';
+        } else if (this.scare(enemy)) {
+          // it runs from Arokh
+        } else if (this.powers && enemy.kind && this.powers.consider(enemy, playerPos, dist, Math.sqrt(enemy.aggroRadiusSq), () => this.hasLineOfSight(enemy, playerPos))) {
+          enemy.state = 'special';
+          enemy.runningStrike = null;
+          enemy.stateTimer = 0;
+        } else if ((!enemy.kind || enemy.kind.hasMelee) && !enemy.runningStrike && dist <= enemy.attackRange * 0.92 && Math.abs(playerPos.y - enemy.position.y) < 2.2 && enemy.attackCooldownTimer <= 0) {
           enemy.state = 'attack';
           enemy.stateTimer = 0;
           enemy.attackDidStrike = false;
@@ -867,6 +1040,7 @@ export class EnemyManager {
           // per swing (picked at random, estimate), each timed by its own clip. Old bundles: attack_1 only.
           const pick = this.pickAttackClip(enemy);
           const anim = pick ?? (enemy.type === 'enemy_wartok' ? 'attack_1' : 'lunge');
+          this.powers?.attackSound(enemy);
           // Timed by the original attack clip (Wartok "attackLow" 0.93 s): it plays at its own length, the strike
           // lands at the same share of it as before (estimate), and the next swing may follow when it ends. The
           // class "Attack Speed" (0.8) is not applied: what it scales in the original is not known.
@@ -874,8 +1048,10 @@ export class EnemyManager {
           // "jumpattack"), so all three kinds are timed by attack_1.
           const clipLength = this.animationSystem.getClipDuration(enemy.id, pick ?? 'attack_1');
           if (clipLength && clipLength > 0.1) {
-            enemy.attackWindup = clipLength * (enemy.attackWindup / Math.max(0.1, enemy.attackDuration));
-            enemy.attackDuration = clipLength;
+            // 0x10118640: the clip runs at the class's "Attack Speed", a little faster or slower each time.
+            const seconds = enemy.kind && this.powers ? this.powers.attackSeconds(enemy.kind, clipLength) : clipLength;
+            enemy.attackWindup = seconds * (enemy.attackWindup / Math.max(0.1, enemy.attackDuration));
+            enemy.attackDuration = seconds;
             enemy.attackCooldown = 0;
             enemy.clipTimed = true;
           }
@@ -898,6 +1074,7 @@ export class EnemyManager {
           } else {
             this.accelerateTo(enemy, this._moveDir.x * enemy.moveSpeed, this._moveDir.z * enemy.moveSpeed, dt);
           }
+          this.stepRunningStrike(enemy, dist, playerPos, dt, onAttack);
 
           const targetYaw = Math.atan2(-this._toPlayer.x, -this._toPlayer.z);
           this.turnToward(enemy, targetYaw, 9.0, dt);
@@ -912,12 +1089,30 @@ export class EnemyManager {
         if (!enemy.attackDidStrike && enemy.stateTimer >= enemy.attackWindup) {
           enemy.attackDidStrike = true;
           onAttack(enemy);
+          this.powers?.blow(enemy, enemy.attackDuration, playerPos);
         }
         if (enemy.stateTimer >= enemy.attackDuration) {
           // A2: the class's perturbation spreads the delay between swings (inferred use; the delay itself is an estimate).
           enemy.attackCooldownTimer = enemy.attackCooldown * (1 + (Math.random() * 2 - 1) * enemy.attackCooldownJitter);
           enemy.state = playerAlive ? 'chase' : 'idle';
           enemy.stateTimer = 0;
+          if (!playerAlive && this.rynnHealth() <= 0 && this.powers?.begin(enemy, 'cheer')) enemy.state = 'special';
+          else if (playerAlive && this.powers?.wantsTaunt(enemy, dist) && this.powers.begin(enemy, 'taunt')) enemy.state = 'special';
+        }
+      } else if (enemy.state === 'special') {
+        const powers = this.powers as EnemyPowers;
+        const pace = powers.step(enemy, dt, playerPos, (rate) => this.turnToward(enemy, Math.atan2(-this._toPlayer.x, -this._toPlayer.z), rate, dt));
+        if (pace === null) {
+          enemy.state = playerAlive ? 'chase' : 'idle';
+          enemy.stateTimer = 0;
+        } else {
+          movingSpeed = pace;
+        }
+        if (enemy.act?.name === 'teleport') {
+          enemy.root.position.copy(enemy.position);
+          enemy.root.rotation.set(0, enemy.facingYaw + (Number(enemy.root.userData.spin) || 0), 0);
+          this.animationSystem.setLocomotion(enemy.id, 'idle', 0);
+          continue; // it passes through walls on its way
         }
       } else if (enemy.state === 'stagger') {
         const damp = Math.max(0, 1 - dt * 9.0);
@@ -973,13 +1168,13 @@ export class EnemyManager {
 
   /** Ids of defeated enemies, for a saved game. */
   getDefeatedIds(): string[] {
-    return this.enemies.filter((e) => e.state === 'dead').map((e) => e.id);
+    return [...this.enemies.filter((e) => e.state === 'dead').map((e) => e.id), ...this.diedUnseen];
   }
 
   /** For a loaded game: wake what these triggers and messages woke, then take out the enemies already defeated. */
   applyState(firedTriggers: readonly string[], defeated: readonly string[], woken: readonly string[] = []): void {
     for (const id of firedTriggers) {
-      this.wakeTargets(id);
+      if (!this.scripted || !woken.length) this.wakeTargetsNow(id); // older saves kept only the triggers
     }
     for (const id of woken) {
       this.wake([id]);
@@ -988,6 +1183,7 @@ export class EnemyManager {
       const sleeping = this.dormant.get(id);
       if (sleeping) {
         this.dormant.delete(id);
+        this.diedUnseen.add(id);
         continue;
       }
       const enemy = this.enemiesById.get(id);
@@ -1026,6 +1222,8 @@ export class EnemyManager {
     this.triggerTargets.clear();
     this.triggerMessages.clear();
     this.wokenByMessage.clear();
+    this.moveOnWaking.clear();
+    this.diedUnseen.clear();
     for (let i = 0; i < this.enemies.length; i += 1) {
       const enemy = this.enemies[i];
       this.animationSystem.unregisterActor(enemy.id);
@@ -1096,7 +1294,68 @@ export class EnemyManager {
       return typeof d === 'number' && d > 0.1;
     });
     if (keys.length < 2) return null;
+    if (enemy.kind && this.powers) return keys[this.powers.pickAttack(enemy.kind, keys.length, enemy.hp / Math.max(1, enemy.maxHp), this.rynnHealth())];
     return keys[Math.floor(Math.random() * keys.length)];
+  }
+
+  /** Rynn comes on Arokh: orcs and trolls run (0x1010f070). */
+  private scare(enemy: EnemyInternal): boolean {
+    if (!this.arokhComes || !this.powers || !this.powers.fearsArokh(enemy.kind) || !enemy.kind) return false;
+    enemy.state = 'flee';
+    enemy.stateTimer = 0;
+    enemy.scaredFor = this.powers.fleeSeconds(enemy.kind);
+    enemy.runningStrike = null;
+    this.powers.sound(enemy, 'Flee Sound');
+    return true;
+  }
+
+  private arokhComes = false;
+  /** The one they hunt is riding Arokh. */
+  setRiding(riding: boolean): void {
+    this.arokhComes = riding;
+  }
+
+  /** Starts one swing with this clip, timed by it. */
+  private strikeWith(enemy: EnemyInternal, clip: string, length: number): void {
+    const seconds = enemy.kind && this.powers ? this.powers.attackSeconds(enemy.kind, length) : length;
+    enemy.state = 'attack';
+    enemy.stateTimer = 0;
+    enemy.attackDidStrike = false;
+    enemy.attackWindup = seconds * (enemy.attackWindup / Math.max(0.1, enemy.attackDuration));
+    enemy.attackDuration = seconds;
+    enemy.attackCooldown = 0;
+    enemy.clipTimed = true;
+    this.powers?.attackSound(enemy);
+    this.animationSystem.playAction(enemy.id, 'attack_1', seconds, clip);
+  }
+
+  /**
+   * 0x10118640: too far for a standing blow it swings on the run, legs running, arms striking ("Upper Body Attacks",
+   * "Upper Body Channel"), if it will be in reach by then.
+   */
+  private stepRunningStrike(enemy: EnemyInternal, dist: number, playerPos: THREE.Vector3, dt: number, onAttack: EnemyAttackCallback): void {
+    const k = enemy.kind;
+    if (!k?.upperJoint || !this.powers) return;
+    const run = enemy.runningStrike;
+    if (run) {
+      const before = run.left;
+      run.left -= dt;
+      if (before > run.at && run.left <= run.at && dist <= enemy.attackRange) onAttack(enemy);
+      if (run.left <= 0) {
+        enemy.runningStrike = null;
+        enemy.attackCooldownTimer = Math.max(enemy.attackCooldownTimer, 0.3);
+      }
+      return;
+    }
+    const speed = Math.hypot(enemy.velocity.x, enemy.velocity.z);
+    if (speed < enemy.moveSpeed * 0.6 || dist <= enemy.attackRange || dist > enemy.attackRange + k.runningReach + speed * 0.4
+      || Math.abs(playerPos.y - enemy.position.y) > 2.2 || enemy.attackCooldownTimer > 0) return;
+    const clip = this.animationSystem.getClipDuration(enemy.id, 'ub_strike');
+    if (!clip) return;
+    const seconds = this.powers.attackSeconds(k, clip);
+    enemy.runningStrike = { left: seconds, at: seconds * (1 - enemy.attackWindup / Math.max(0.1, enemy.attackDuration)) };
+    this.powers.attackSound(enemy);
+    this.animationSystem.playUpperBody(enemy.id, 'ub_strike', seconds, k.upperJoint);
   }
 
   private wantsToFlee(enemy: EnemyInternal): boolean {
@@ -1166,6 +1425,17 @@ export class EnemyManager {
 
   /** Runs straight away from Rynn until she is FLEE_SAFE away; then it stands, watching her. */
   private stepFlee(enemy: EnemyInternal, selfIndex: number, dist: number, dt: number): number {
+    if (enemy.scaredFor > 0) {
+      enemy.scaredFor -= dt;
+      if (enemy.scaredFor <= 0 || dist >= FLEE_SAFE) {
+        enemy.scaredFor = 0;
+        enemy.path = null;
+        // Out of breath ("Flee Time Limit") or far enough (0x1010f3e0): it crouches and trembles for its "Cower Time Limit".
+        enemy.state = this.powers?.begin(enemy, 'cringe') ? 'special' : 'idle';
+        enemy.stateTimer = 0;
+        return 0;
+      }
+    }
     if (dist >= FLEE_SAFE) {
       enemy.state = 'idle';
       enemy.stateTimer = 0;

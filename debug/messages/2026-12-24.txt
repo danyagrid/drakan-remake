@@ -1,0 +1,261 @@
+Assistant messages of 2026-12-24, in order.
+
+[00:00:43] This is the scene where Rynn's own body breaks into its triangles, takes the ball's shape and comes back. I need the start times, sparks and flares to rebuild it faithfully.
+
+[00:01:43] Everything needed is now known. Checking how a picture sheet reaches our effects, then I'll write it.
+
+[00:02:22] Enough is known now. Writing the quickening as its own module, plus the particle trails in the effect system and the two exporter additions (spark picture, ball shape).
+
+[00:03:15] You've hit your 5-hour limit · resets 12:50am (Europe/Berlin)
+
+[00:51:42] Continuing with the particle trails, the exporter part and the wiring.
+
+[00:52:09] I caught a made-up factor of mine: the original multiplies the distance per frame by the frame time, so the trail speed scale is 1/900 at 30 pictures a second. Correcting that and wiring everything.
+
+[00:52:34] Type check is clean. Exporting two levels at the same time to look at it.
+
+[00:53:11] Running the quickening scene and photographing it at the key moments (triangles leaving, ball, circling, rebuilt), with time sped up by stepping it myself.
+
+[00:53:48] The numbers run as designed, but the picture shows the camera is on Arokh, not Rynn. If "class 9" is Rynn herself, the code takes *her dragon*; checking.
+
+[00:53:56] Rynn is class 9, so the code takes her dragon: it is Arokh who breaks into triangles and is rebuilt, with Rynn on his back hidden meanwhile. That fits the camera. Fixing.
+
+[00:54:50] The edit script stopped at a wording mismatch, so that was still the old code. Making wording changes optional and the code ones strict.
+
+[00:56:40] Each power gives a main and an alternative breath weapon. Reading the weapon classes and the pickup and switching code.
+
+[00:57:15] The pickup sends message 0x1005 with the main and alternative weapon. Now the receiving side in Arokh, and how weapons are switched.
+
+[00:57:23] He keeps a list of weapon pairs, a current one, and an energy pool. Reading the firing and switching functions that use those.
+
+[00:58:13] Now building it: the breath weapons with their original values, including ice, lightning, magma and gas missiles, bouncing gas balls, followers, attached generators, switching, display, and saving.
+
+[00:59:11] The only type errors are the missing save fields. I'll add those, stop the V key from also switching Rynn's weapon while she's riding, and reset his powers on a new game.
+
+[00:59:28] Starting the Volcano test world, which has all five powers, while I check the remaining exporter item.
+
+[00:59:40] `pickOne` should mean "random" (0), not "every object" (2). Correcting that, then running the breath test.
+
+[01:00:53] Teaching the powers works. The V key didn't act because Rynn was still in the mounting step, so I need to see what holds that up.
+
+[01:00:58] The level's opening scene was still playing, so this was a test problem. I'll skip the scene first and test save/load at the end.
+
+[01:02:31] Still "mounting", so something is stopping the flight steps. Checking what the game thinks is going on.
+
+[01:02:39] Arokh is fine; the test machine was still loading, so mounting took longer. The hint text gets cut off, so I'll shorten it. Rerunning now that he's ready.
+
+[01:03:27] All five powers fire with the right costs, and choosing and saving work. Next, whether every weapon hurts an enemy, plus pictures of each shot in flight.
+
+[01:04:50] Every weapon hurts enemies, and ice freezes them. One number looks high: the alternative magma shot took 234 health in one go. I'm checking that against the data.
+
+[01:05:17] Crystals and waypoints are already covered. Next: which levels use the save and no-fly zones, and what the handler does with them.
+
+[01:05:39] All 54 are there (2 MB). I'll make a small tool that copies them into the project under date-and-time names, so I can run it again after every task.
+
+[01:06:35] Messages are now saved too, with private details removed (checked). Back to the no-fly zones: I need how the crossing side is worked out.
+
+[01:06:49] The side is updated for as long as he touches the zone, so what counts is the side he *leaves* on: behind it, flying is forbidden; in front, it's allowed again. Building that.
+
+[01:07:26] The data tells exactly what each enemy can do. Before planning the additions, I'm reading how our enemies fight now.
+
+[01:07:50] The export already has a separate entry per species. Checking whether the engine reads it, and opening the original decision code shared by all ground enemies.
+
+[01:08:23] The name matched a building with the same name. I'll select by class number, then read only the combat states.
+
+[01:08:34] The code uses its own field numbers, not the file order. The number is probably in the upper bits of the type; checking.
+
+[01:08:44] The file order isn't the code order. The game library has the real table, so I'll read it from there.
+
+[01:09:03] The numbering is fine after all: these functions belong to the *flying* enemies. I'll follow the goblin's handler to the ground-enemy code instead.
+
+[01:09:18] Now it lines up. These are the shared fighting functions of all ground enemies: choosing an attack, defending, damage and hits.
+
+[01:09:30] Very useful: that's the original's fight logic, including attack, defend, taunt, step back, and running attacks. Next is the "brain" that weighs aggression and caution, plus how hits are received.
+
+[01:10:16] The pipeline can take more clips easily. Reading the special abilities of each kind now, keeping to the lines with rules.
+
+[01:10:59] The dev server isn't needed while I'm coding, so I'm stopping it. Then I'll look at our enemy code next to these rules.
+
+[01:11:10] Stopping the test server while I code, and listing the ability fields each enemy kind actually has.
+
+[01:13:13] Now the giant's knock-down, how hit reactions are chosen (0x1011a160), and the special attacks' reach.
+
+[01:15:53] Everything needed is known. Writing the exporter part first: more clips per enemy, including the mages' first spell, which was being overwritten by its namesake.
+
+[01:17:16] Rynn has heavy hit reactions in the archive ("hitrxn_FSH" and others), so I'm using those for giants' blows. Now I'm writing the enemies' own rules into the engine.
+
+[01:20:59] Type check is clean and both test levels are exported. Now a fast in-game test: each enemy kind meets Rynn at set distances, and the script notes what it does and how much it hurts.
+
+[01:21:59] Goblin guns, their club, the knight's fight and the giant's grab-and-throw work. The islands' cliffs disturb the test, so I'll let the script find flat ground and rerun all kinds there.
+
+[01:24:31] The grenade throw in the original has its own arc calculation, so I'm reading how missiles speed up and fall before I match it.
+
+[01:24:56] I found a mismatch: the goblin aims with the missile's top speed, but in our engine the grenade only reaches half of it. I'm checking how the original uses the acceleration values.
+
+[01:25:14] The engine's launch matches the original: 10 lu/s² for 0.2 s, starting from rest. What's left is which field the goblin's aim reads.
+
+[01:25:47] Three abilities are still missing: the knights' summoned blades and phasing, the giants' shaking footsteps with the goblins' sidestep, and the crawlers' cling. I'm reading the code for each.
+
+[01:26:59] Neither crawler has a "Jump" clip, so the retail game never uses their cling and I won't add it. The next check is whether any level places a spider on the ceiling.
+
+[01:27:16] Footfalls are clear now: every foot a giant puts down starts a 0.5 s tremor that fades with the square of the remaining time. One more read for the ebon knight's phase-out.
+
+[01:27:52] I now have every rule I need. I'm adding the summoned blades, the phase-out, the tremors from footfalls and the goblins' sidestep, and correcting the knock-down distance.
+
+[01:29:13] Blades, sidestep, shake and knock-down work. My test loop doesn't advance animations, so footfalls couldn't trigger. I'll add that, and check why the crimson knight never defends.
+
+[01:30:09] Phase-out, lightning spear and the mage all work. Wartoks run from Arokh but stop without cowering at the end of the way, so I'm fixing that.
+
+[01:30:56] Every enemy kind now behaves by its own class. Next come the small leftovers: blade hits on Navaros, seeking shots at the boss, and the credits.
+
+[01:31:16] The original ends with a "Roll Credits" trigger in Riftworld. I'm checking what our engine does with it and where the original keeps the credits.
+
+[01:31:32] The credits are plain text in `dragon.rrc`. I'll look at the resource and its format.
+
+[01:31:40] The credits are 63 lines of text, resource 0x2264, sitting ready in the archive. I'm looking up how the original rolls them, so the page scrolls the same way.
+
+[01:31:55] The ending scene does send "Roll Credits" at 31.99 s. The page is a logo, the Surreal names, a second logo, then the Psygnosis names, looping. I only need the scroll speed and line spacing now.
+
+[01:34:37] The ending now rolls the real credits with song 7. I'll fix the name column's tab width, then go straight on to the sheathe, pocket and draw test on this running server.
+
+[01:35:40] The sheathe goes over her shoulder as in the original, and her hand is empty before it goes to the pocket. Next, the configurable keys through the real menu.
+
+[01:35:58] The menu side works, including swapping two keys and Escape to cancel. In the game, though, "I" still opened the pocket after Inventory had moved to E, so I'm checking how presses are translated.
+
+[01:36:02] That's intended: only real key presses are translated, while scripted events and touch buttons send the standard codes. I'll repeat the in-game half with real presses.
+
+[01:36:13] Keys work with real presses: E opens the pocket, I interacts, W is free, and ↑ walks forward. While the full export runs, I'm writing up all the enemy findings in detail.
+
+[01:37:01] Rynn's model already holds 108 of the original clips, but many are never played. I'm getting the exact list of unused ones while the export finishes.
+
+[01:37:23] This is the key part: jumping while strafing gives a cartwheel, a separate key flips forward, and special attacks come from key combinations pressed within 350 ms. I'm reading the exact conditions.
+
+[01:37:55] v15 is valid: 2,766 files, 0 errors. The command ids match a text table in the game, which should name each key.
+
+[01:38:19] Good news: on desktop our controls already strafe and back up like the original, so its rules map over directly. Each move travels as far as its own clip does, so I'm measuring that.
+
+[01:38:28] The clips are exported in place, so each move's travel has to come along as data. I'm measuring it, and running the build, music and collision checks alongside.
+
+[01:38:47] Build passes, music passes, and collision is 38 of 38. Next: the remaining move handlers (landing choice, crouch, ladder, slide, bump, turn) and the original key layout.
+
+[01:38:59] C is still free on foot, and the original shares one command for "Crouch/Down", so crouching can go on that key. Now the crouch, ladder, slide, turn, bump and swimming code.
+
+[01:42:20] Got it: the moves are what I'm building right now, both Rynn's and Arokh's. The exporter comes first, so every arc and turn is carried over exactly.
+
+[01:43:06] The arcs export cleanly. Now the original rules for Arokh's three clips, next to our flight code.
+
+[01:45:09] Everything needed is known, so I'm writing it now: a small move module, the on-foot changes, then combat, animation, flight and wiring.
+
+[01:48:01] Type check is clean. Now a scripted test of every move in a level that has ladders and water. I'll reuse the stepping approach from the enemy tests so it runs faster than real time.
+
+[01:51:13] The original uses a simple height rule: get off when her middle passes 700 units below the strip's top. I'll use exactly that, and export only the turns the engine should apply.
+
+[01:53:20] Arokh passes everything, and Rynn's ground and water moves do too. The ladder's top is the last fault, so I'm tracing it step by step.
+
+[01:53:42] Found it. The climb onto the ledge is a clean arc, but my code dropped the "finished" step after its first tick, so she was put back on the rungs. It's a one-line fix.
+
+[01:55:47] Drowning in the original has its own clip and sound (fields 54 and 55), but we play the ordinary death. I'll wire that and update the key help.
+
+[01:56:07] Now the findings go into the guides while the export finishes.
+
+[01:57:26] Export v16 is valid, and the build, music and collision tests pass. Next: restart the server on the new export and play level 1.
+
+[01:57:36] All three levels run at the same time in separate tabs. Each script checks its own frame rate, so a slow run would show up.
+
+[01:59:17] Level 2 passes 21 of 21. Level 3 has one failure, the lever for the spike traps. I'll rerun it alone, to see if the load of three tabs caused it.
+
+[02:00:43] Level 1 passes 26 of 26. Level 3 passes 15 of 15 on its own, so the lever miss came with three games running at once; I'll run it once more later to be sure. Next: every other level's exit.
+
+[02:00:53] I'm checking both traps now: what the original data says, and what ours do.
+
+[02:01:11] Correction to my earlier answer: the real spike traps are in Wartok Canyons, Rift Crystal, Islands and Volcano. The hurting mover in the Mines is a wrecking ball. Now the original's contact rule.
+
+[02:01:24] The mine spikes that lever 3 lowers have damage 0 in the original: they are a barrier, not a trap. I need the exact nesting and the rest of the rule for the ones that do hurt.
+
+[02:01:32] Next, the brace nesting in the raw text, since it decides whether the direction rule applies to every trap, plus the caller, which sets how often a trap can hit.
+
+[02:02:02] That settles the formula: damage × min(speed, max) ÷ max, plus a rounding constant. I'm storing your testing-guide permission in the project memory, then reading how Rynn takes repeated hits.
+
+[02:02:09] The first call decides whether a hit counts at all, so that is where a repeat limit would sit.
+
+[02:03:13] The type check is clean. The test covers every trap in every level: does it move, does touching its blade cost exactly the original damage, and is there a safe moment to pass?
+
+[02:04:48] That question is the right one, so I'm checking those cases now. First the fix, then a list of every kind of hazard and mechanism the levels hold, compared with what the engine handles.
+
+[02:05:20] The level data already points to a gap: Level 1 has a "boulder_for_orc", but our boulders can only hurt Rynn. I'm reading the original function.
+
+[02:05:29] Both leads, one after the other: the river's current, and which function deals boulder damage.
+
+[02:05:37] The river currents are in: 61 boxes, wired into swimming. Whether they carry her to her death is a matter of running it. First the boulder's touch rule, then both tests together.
+
+[02:05:45] The rolling damage must sit in the physics part; two functions there send damage messages.
+
+[02:06:46] Class 0x6F. I'll take its handler from the class table and read it.
+
+[02:06:57] Two readers, and one of them (`0x10064530`) is Rynn's own contact routine.
+
+[02:07:02] She stores the current she is in (field 0x290) and the previous one (0x292). Next: who applies it to her speed, and in which state.
+
+[02:09:04] The numbers say a touch gives 5,000 damage, so she should have died at that waterfall. I'll follow one drift frame by frame against the zone's box, and run the second half of the currents.
+
+[02:10:06] Same class, same settings, sometimes "shown" and sometimes "hidden", in five levels. The original's fire code has to decide this. Reading its start-up, tick, contact and message parts.
+
+[02:10:53] The creator is `0x00429640`, and `0x004161b0` sets an object's flags from its record.
+
+[02:10:58] That was the drawable model, not the object. Its caller works on the object itself.
+
+[02:11:40] The toggler changes only bit 1, so for flames "visible" means nothing at all. Same check for the other three emitter classes.
+
+[02:11:49] Not one of them asks for visibility. A last trap: bit 4 (instead of 8) could mean "only runs when drawn". Checking where the engine uses it.
+
+[02:11:59] Proven: the engine adds an object to the run list *before* testing the visible bit. Invisible flames burn and invisible zones kill. Fixing the emitters too.
+
+[02:12:17] I had read the wrong handler: `0x1002a530` belongs to buildings. The boulder is `0x10043380`, and its contact code is `0x10044b40`.
+
+[02:13:49] `position`, not `root.position`; the type check had already caught it. (The test also needs the camera's three.js name.)
+
+[02:15:50] The code looks right for both. My test simply never placed her *under* the block or at the *tip* of a tooth. Adding spots along the direction of movement.
+
+[02:19:52] As expected: this way out is only for Arokh, and my test sent her on foot. So she'll fly through it.
+
+[02:20:42] My helper asked for the level id through the wrong property, so it never waited. Which one is right?
+
+[02:22:14] The boss test catches his "killed" messages itself, so the counter stays at 4. For the real ending I'll send the four deaths through the game's own hook and wait for the scene and the credits.
+
+[02:23:01] The deaths had already gone through, and the end scene is playing on its own: Rynn with the red Runeblade over the rift. I'll skip it as a player could and look at the credits.
+
+[02:23:56] No text after 20 seconds. Either the animation stands still in a hidden tab, or the text really is off screen.
+
+[02:24:05] The tab was in the background, so the browser gave it no frames at all; not a game bug. I'll bring it to the front. The bare button is real, though: how do the menu's other pages draw their "Back"?
+
+[02:24:29] The credits climb correctly, with the original logo and tab spacing. I'll give the bare button the look the menu's own list pages already have, so nothing new is invented.
+
+[02:24:35] Level 3: 15/15. Styling the button, then the remaining hazard type: do the shooters (darts, lightning, falling rocks, lava balls, arrows, tornado) really hit her?
+
+[02:27:53] Build and both test series pass. But the boulder is released and stays where it is: the test has found a real gap. What does the original do with this message?
+
+[02:28:24] The boulder sits half over a ledge, so a small hop is enough to send it down the slope. But my probe also shows it never moved at all, so I'll follow it step by step.
+
+[02:29:40] In the running game it now hops, rolls 40 m and, after loading mid-roll, continues exactly where it was. Hazard audit complete. Building the release in the background while I write the documentation.
+
+[02:35:00] 980 is cleared up: the level's own list for it holds no damage. But the thrown barrel (888) should explode and doesn't.
+
+[02:35:05] The barrel flies and ends after 1.0 s, but nothing follows. What happens at the end of a flying body?
+
+[02:35:12] The remake has a rule missing here: a pushable whose time runs out must release its "Explosion Generator". I'm reading the original's ending code before I add it.
+
+[02:35:19] The explosion hangs on health reaching 0, and this barrel is "immortal", so I shouldn't assume the lifetime triggers it. Checking where the lifetime is handled.
+
+[02:36:00] Damage = |vector| × "Damage (per lu/s)". What matters is which vector goes in on a ground hit: the full velocity, or only the part into the ground.
+
+[02:36:19] On a ground hit the engine itself supplies the vector (contact record +0x10). I need to see what `drakan.exe` writes there.
+
+[02:37:13] The wall and ground hit comes from table slot +4, the engine's "move with collision".
+
+[02:38:20] A hit on a creature costs the boulder ⅛ of the damage it deals. That's everything needed, so I'm building it now.
+
+[02:43:30] Both playthroughs are running in the page. Meanwhile I'm writing up the remaining docs, advancing the task list to that step.
+
+[02:44:07] The Mines playthrough made it through to the Grotto. Level 1 is still running, so I'm writing the full process log for this task now.
+
+[02:45:26] Level 1 again passes 26 of 26. Next I look at the restyled Back button, then close the game and run the final build, both automatic test series and the release.

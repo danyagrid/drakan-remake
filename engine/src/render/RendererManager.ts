@@ -609,6 +609,14 @@ export class RendererManager {
     }
   }
 
+  private fogTint: THREE.Color | null = null;
+
+  /** A level's own fog zones change its colour (SkySystem); null: the level's fog. */
+  setFogTint(color: THREE.Color | null): void {
+    this.fogTint = color ? (this.fogTint ?? new THREE.Color()).copy(color) : null;
+    if (!this.underwater) this.fog.color.copy(this.fogTint ?? this.baseFogColor);
+  }
+
   private syncFogAndBackground(): void {
     if (this.underwater) {
       this.fog.color.copy(this.underwaterFogColor);
@@ -618,7 +626,7 @@ export class RendererManager {
       return;
     }
 
-    this.fog.color.copy(this.baseFogColor);
+    this.fog.color.copy(this.fogTint ?? this.baseFogColor);
     this.fog.near = this.currentLighting.fogNear * this.currentQuality.fogNearScale;
     this.fog.far = this.currentLighting.fogFar * this.currentQuality.fogFarScale;
     // Nothing is visible behind the fog, so do not draw it either.

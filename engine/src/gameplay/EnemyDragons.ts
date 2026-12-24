@@ -4,6 +4,7 @@ import type { EnemyBalance, RaycastHit } from '../core/types';
 import { ClipPlayer } from '../modes/flight/ClipPlayer';
 import type { CollisionWorld } from '../world/CollisionWorld';
 import type { SpawnedEntity } from '../world/WorldManager';
+import type { Navaros } from './Navaros';
 
 interface Flyer {
   id: string;
@@ -20,6 +21,9 @@ interface Flyer {
   cooldown: number;
   radius: number;
   dead: boolean;
+  /** Hidden until a script message, a scene or (old bundles) a trigger shows it. */
+  dormant: boolean;
+  startedDormant: boolean;
   /** Seconds a one-shot clip still runs; time since death once dead. */
   busy: number;
 }
@@ -37,22 +41,102 @@ export class EnemyDragons {
   private readonly _dir = new THREE.Vector3();
   private readonly _hit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
 
+  /** The last enemy is hit, aimed at and woken by the same ways as the flyers. */
+  boss: Navaros | null = null;
+
   constructor(
     private readonly collision: CollisionWorld,
     private readonly eventBus: EventBus,
   ) {
     eventBus.on('trigger:entered', ({ triggerId }) => {
-      for (const id of this.wakes.get(triggerId) ?? []) {
-        const flyer = this.flyers.find((f) => f.id === id);
-        if (flyer && !flyer.dead) {
-          flyer.root.visible = true;
-        }
-      }
+      if (this.scripted) return; // the level's scripts send the message themselves
+      for (const id of this.wakes.get(triggerId) ?? []) this.appear(id);
     });
+  }
+
+  private scripted = false;
+
+  /** The level has scripts: they wake flyers, not the triggers' target lists (those are for old bundles). */
+  setScripted(scripted: boolean): void {
+    this.scripted = scripted;
+  }
+
+  has(id: string): boolean {
+    return this.flyers.some((f) => f.id === id) || this.boss?.has(id) === true;
+  }
+
+  /** Show a hidden one, where a scene leaves it. False when it is unknown, dead or already there. */
+  appear(id: string, position: readonly number[] | null = null, yaw: number | null = null): boolean {
+    const f = this.flyers.find((x) => x.id === id);
+    if (!f || f.dead || !f.dormant) return false;
+    f.dormant = false;
+    f.root.visible = true;
+    if (position) {
+      f.root.position.set(position[0], position[1], position[2]);
+      f.home.copy(f.root.position);
+    }
+    if (yaw !== null) f.root.rotation.y = yaw;
+    return true;
+  }
+
+  /** A scene took it away: hidden again until something shows it. */
+  vanish(id: string): boolean {
+    const f = this.flyers.find((x) => x.id === id);
+    if (!f || f.dead) return false;
+    f.dormant = true;
+    f.startedDormant = true;
+    f.root.visible = false;
+    this.gone.add(id);
+    return true;
+  }
+
+  /** Taken away by a scene, for the save. */
+  getGoneIds(): string[] {
+    return [...this.gone].filter((id) => this.flyers.some((f) => f.id === id && f.dormant && !f.dead));
+  }
+
+  private readonly gone = new Set<string>();
+
+  /** A script message, by the rules all creatures share (dragon.rfl 0x100f5a90 / 0x101164a0). */
+  receiveMessage(id: string, msg: number): void {
+    this.boss?.receiveMessage(id, msg);
+    const f = this.flyers.find((x) => x.id === id);
+    if (!f || f.dead) return;
+    if (msg === 5 || msg === 9) {
+      if (f.dormant) {
+        f.dead = true; // ends unseen
+        this.eventBus.emit('enemy:killed', { entityId: f.id, enemyType: 'enemy_dragon', killerId: 'script' });
+      } else {
+        this.hurt(f, Infinity, 'script');
+      }
+    } else if (msg === 1 || msg === 6 || msg === 8 || msg === 0x1004) {
+      this.appear(id);
+    }
+  }
+
+  getDefeatedIds(): string[] {
+    return [...this.flyers.filter((f) => f.dead).map((f) => f.id), ...(this.boss?.getDefeatedIds() ?? [])];
+  }
+
+  getWokenIds(): string[] {
+    return [...this.flyers.filter((f) => !f.dormant && f.startedDormant).map((f) => f.id), ...(this.boss?.getWokenIds() ?? [])];
+  }
+
+  /** For a loaded game: who had come out, and who is dead. */
+  applyState(defeated: readonly string[], woken: readonly string[], gone: readonly string[] = []): void {
+    this.boss?.applyState(defeated, woken);
+    for (const id of gone) this.vanish(id);
+    for (const id of woken) this.appear(id);
+    for (const f of this.flyers) {
+      if (!defeated.includes(f.id)) continue;
+      f.dead = true;
+      f.root.visible = false;
+    }
   }
 
   spawn(entities: readonly SpawnedEntity[], balance: Record<string, EnemyBalance>): void {
     this.clear();
+    this.boss?.spawn(entities);
     for (const { def, root, bodyPivot, clips } of entities) {
       if (def.type === 'trigger' && Array.isArray(def.params.targets)) {
         this.wakes.set(def.id, def.params.targets.map(String));
@@ -81,6 +165,8 @@ export class EnemyDragons {
         cooldown: 2 + (this.flyers.length % 5) * 0.6,
         radius: THREE.MathUtils.clamp(height * 0.6, 1.2, 4),
         dead: false,
+        dormant: def.params.dormant === true,
+        startedDormant: def.params.dormant === true,
         busy: 0,
       });
     }
@@ -175,6 +261,7 @@ export class EnemyDragons {
   }
 
   forEachTarget(visit: (position: THREE.Vector3, velocity: THREE.Vector3) => void): void {
+    this.boss?.forEachTarget(visit);
     for (const f of this.flyers) {
       if (!f.dead && f.root.visible) {
         visit(f.root.position, f.velocity);
@@ -183,32 +270,57 @@ export class EnemyDragons {
   }
 
   touches(point: THREE.Vector3): boolean {
-    return this.flyers.some((f) => !f.dead && f.root.visible && f.root.position.distanceToSquared(point) < f.radius * f.radius);
+    return this.boss?.at(point, 0.3) != null || this.flyers.some((f) => !f.dead && f.root.visible && f.root.position.distanceToSquared(point) < f.radius * f.radius);
   }
 
   damageAround(point: THREE.Vector3, radius: number, damage: number): void {
+    this.boss?.damageAround(point, radius, damage);
     for (const f of this.flyers) {
       if (f.dead || !f.root.visible || f.root.position.distanceTo(point) > radius + f.radius) {
         continue;
       }
-      f.hp -= damage;
-      f.busy = 0.5;
-      f.anim.play('hit', 0.1, true);
-      if (f.hp <= 0) {
-        f.dead = true;
-        f.busy = 0;
-        f.velocity.multiplyScalar(0.4);
-        f.anim.play('fall', 0.2);
-        this.eventBus.emit('enemy:killed', { entityId: f.id, enemyType: 'enemy_dragon', killerId: 'player' });
-      }
+      this.hurt(f, damage, 'player');
+    }
+  }
+
+  /** Rynn's blade: the same reach, height and arc as against enemies on the ground. Counts each only once per swing. */
+  strike(at: THREE.Vector3, forward: THREE.Vector3, range: number, cosArc: number, minY: number, maxY: number, damage: number, struck: Set<string>): number {
+    let hits = 0;
+    for (const f of this.flyers) {
+      if (f.dead || !f.root.visible || struck.has(f.id)) continue;
+      const p = f.root.position;
+      if (p.y + f.radius < minY || p.y - f.radius > maxY) continue;
+      const dx = p.x - at.x;
+      const dz = p.z - at.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > range + f.radius || (dist > 0.35 && (dx * forward.x + dz * forward.z) / dist < cosArc)) continue;
+      struck.add(f.id);
+      this.hurt(f, damage, 'player');
+      hits += 1;
+    }
+    return hits;
+  }
+
+  private hurt(f: Flyer, damage: number, killerId: string): void {
+    f.hp -= damage;
+    f.busy = 0.5;
+    f.anim.play('hit', 0.1, true);
+    if (f.hp <= 0) {
+      f.dead = true;
+      f.busy = 0;
+      f.velocity.multiplyScalar(0.4);
+      f.anim.play('fall', 0.2);
+      this.eventBus.emit('enemy:killed', { entityId: f.id, enemyType: 'enemy_dragon', killerId });
     }
   }
 
   clear(): void {
+    this.boss?.clear();
     for (const f of this.flyers) {
       f.anim.dispose();
     }
     this.flyers.length = 0;
+    this.gone.clear();
     this.wakes.clear();
   }
 }

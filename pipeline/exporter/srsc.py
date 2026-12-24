@@ -92,9 +92,16 @@ def _ref(pair, base):
 
 
 def _decode_fields(data, defs):
-    """defs: [(dword slot, type, name)] -> {name: value}. Arrays decode to lists of raw dwords."""
+    """defs: [(dword slot, type, name)] or [(dword slot, type, name, class field index)] -> {name: value}. Arrays decode
+    to lists of raw dwords. The Switch class has two fields called "Switch Type": index 0 (used once or again and again)
+    is kept as "Switch Use", index 10 (turned, slid or cranked) keeps the name. The mages' class has two spells with the
+    same three field names: the first spell's are kept as "Missile 1", "Summon 1" and "Summon Snd 1"."""
     out = {}
-    for slot, ftype, name in defs:
+    for slot, ftype, name, *index in defs:
+        if name == "Switch Type" and (index or [slot])[0] == 0:
+            name = "Switch Use"
+        if name in ("Missile", "Summon", "Summon Snd") and name in out:
+            out[name + " 1"] = out[name]
         base, raw = ftype & 0xFF, data[4 * slot:4 * slot + 4]
         if len(raw) < 4:
             continue
@@ -190,8 +197,8 @@ def _parse_objects(srsc):
         scale = r.get("3f") if flags & OBJ_SCALED else (1.0, 1.0, 1.0)
         n_dwords, n_fields = r.get("II")
         data = r.raw(4 * n_dwords)
-        r.get("%dH" % n_fields)  # class field indices; names below identify the fields as well
-        defs = [(k, r.one("I"), r.text()) for k in range(n_fields)]
+        index = r.get("%dH" % n_fields)  # class field indices; names below identify the fields as well
+        defs = [(k, r.one("I"), r.text(), index[k]) for k in range(n_fields)]
         out.append(LevelObject(i, oid, (cid, cdb), pos, flags, links, rot, scale, _decode_fields(data, defs)))
     if r.p != len(r.d):
         raise ValueError("object record not fully consumed (%d of %d bytes)" % (r.p, len(r.d)))

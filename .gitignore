@@ -48,3 +48,6 @@ drakan-refs/
 
 # Pictures of the debug logs stay on this PC; only the text is in git (owner, 23 Dec 2026)
 /debug/**/images/
+
+# What the commands printed while working: may hold paths and game data, stays on this PC (owner, 24 Dec 2026)
+/debug/outputs/

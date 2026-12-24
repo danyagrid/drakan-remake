@@ -261,3 +261,10 @@ OWNER'S DESIGN DECISIONS OF 23 DEC 2026 (they differ from the original on purpos
 - The inventory holds everything, sorted by category, without category titles. The owner draws its pictures and the touch
   buttons (art_kit/FORMAT.txt, on the owner's PC only). Look, key and a drawn weapon: to be discussed. Do not improvise.
 - Steps sound when a foot lands, at the recorded pitch.
+
+OWNER'S DECISIONS AND ORIGINAL RULES TAKEN OVER ON 24 DEC 2026
+- With a weapon in her hand she puts it away, reaches into the pocket, then draws it again (owner).
+- Keys: WASD, E to interact, I for the inventory; all can be changed under Options (owner).
+- Everything that can hurt her in the original does so here with the original amount: traps, currents into the falls, death zones, boulders, shooters.
+- Boulders and snowballs bounce and break as in the original. Level scripts are the original's until the owner changes them.
+- Rules with numbers and addresses: pipeline/ORIGINAL_SCRIPTS_REFERENCE.md.
