@@ -266,6 +266,8 @@
 }
 
 /* The original's credits: a frame of 640 x 480 in which the page climbs. */
+/* Nothing of the game shines through the credits. */
+.main-menu:has(.menu-credits) { background: #000; }
 .menu-credits {
   position: relative;
   height: min(92vh, 92vw * var(--h) / var(--w));

@@ -259,3 +259,11 @@ Assistant messages of 2026-12-24, in order.
 [02:44:07] The Mines playthrough made it through to the Grotto. Level 1 is still running, so I'm writing the full process log for this task now.
 
 [02:45:26] Level 1 again passes 26 of 26. Next I look at the restyled Back button, then close the game and run the final build, both automatic test series and the release.
+
+[02:47:39] Staging is clean: no game files, pictures or private data. I'll add notes to the picture index from my messages of the same time, and take one more look at that button.
+
+[02:47:47] The pane can't show a release opened from disk (real Edge just did in the sound test), so I'll start the test server briefly for the button. Commit and push run alongside.
+
+[02:48:31] Pushed. The Back button looks right, but the picture shows a small flaw: the health sphere and hints shine faintly through the credits page. I'm fixing that too.
+
+[02:48:58] The credits page is clean now. I'm closing the game, putting this last change into release b8, and sending the final push.
