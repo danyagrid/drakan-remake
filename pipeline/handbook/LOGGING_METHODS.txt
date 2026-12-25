@@ -56,3 +56,23 @@ L7. Tools and setup are logged like findings
   - Every tool: where it came from (official source), version, checksum, where it lives in the project, how it is
     started (launcher) and what was verified about it (for example that nothing was written outside the project).
   - Every approval by the owner that a step relied on is logged with its date.
+
+L8. Only add, never take away (owner, 25 Dec 2026)
+  - "don't remove any existing data, only extend it so we have more information". Nothing is deleted, shortened or rewritten in guides, logs and notes. A line that
+    turned out wrong stays and gets a dated correction below it, with what disproved it.
+  - The owner's prompts are quoted word for word and stay for good: they are the reason for what follows them.
+
+L9. Nothing is made up (owner, 25 Dec 2026)
+  - "Be sure to not make things up". What was not looked up, measured or seen is written as "not checked", "not found" (with where it was searched) or "estimate".
+  - A cause is a cause only when a test or a log shows it. Until then it is a guess and is called one. Case: the plain health sphere of 25 Dec was called a failed
+    download; the pictures were there in every export, the log said nothing about them, and the claim had to be taken back.
+  - What was not tested is listed in every report, with the reason.
+
+L10. Logs for a later rewrite (owner, 25 Dec 2026: "complete logs to consider future rewrite in rust")
+  - For every rule of the game four things are kept together: what it does (numbers and units), where it comes from (original with address or field, the
+    owner's decision with date and words, or our own fix), where it lives in the code, and the check that proves it. Place: handbook/REWRITE_HANDBOOK.txt.
+  - Also kept: the order in which things happen in one game step, the state that is saved, the formats, and faults that came back once (they will come back again).
+  - A rule without a check is marked "no check yet": in a rewrite it can break without anybody noticing.
+
+L11. Without being asked (owner, 25 Dec 2026)
+  - "do automatically extend guides and logs": when a finding is settled, its line is written in the same step. The owner should never have to ask for it.

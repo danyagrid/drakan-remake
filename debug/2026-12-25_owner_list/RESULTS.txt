@@ -1,0 +1,12 @@
+CLOSING RUN, 25 DEC 2026 (export v21, code of release b11 unless noted)
+Offline:   collision course 38 of 38; music timing all passed; engine build 0 errors.
+Playthrough scripts (Rynn is placed next to each target, the deaths a level needs are dealt by the test):
+           Level 1 26/26 (before the memory change), Level 2 21/21, Level 3 15/15, Level 4 10/10, finale to the credits.
+Moves:     ground 31/31, special attacks 10/10, guard 16/16, stairs 2/2, reactions 10/10, owner_bugs 10/10.
+World:     levers usable: Canyons 6, Mines 14, Alwarren 6, Islands 13, Volcano 6, Ruined Village 4. Traps: every group hits where it should.
+Saves:     autosave.js 10/10.
+Endurance: 11 levels, 12 places of 5 s each with random keys: no throws, no numbers out of range, no errors.
+Memory:    level files 85 to 113 MB over 11 level changes (before: growing to 433 MB).
+Still named by a check: corpses.js, wartok_plate_07 in Ruined Village: from one of four sides she gets 3.1 m instead of 6.6 m. Cause not found.
+Release:   logos, title scene, menu, new game, first scenes, map over http. No console errors.
+Not done:  a phone, the Android app started, sounds by ear, any level played by hand.

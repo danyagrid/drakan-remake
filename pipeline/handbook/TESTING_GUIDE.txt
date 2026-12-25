@@ -924,3 +924,51 @@ PART 10. KNOWN TRAPS (each cost a run once)
 20eee. A test may be older than the rule (25 Dec 2026): when a step fails after a change that follows the original, check the test's own idea of the right
      answer against the data before changing the game back.
 20fff. Dragons' detectors ("Detect Which?" 1 or 3) want Arokh: fly through them with the toolkit's T.fly.
+20ggg. Write the rule when the check is written (owner, 25 Dec 2026), universal: guide line and README line in the same step as the script, never "at the end".
+20hhh. Play against the walls, not only along the way (25 Dec 2026), universal. The owner climbed trees and houses that every playthrough passed by.
+     - climb.js tries to get up everything steep near many places; slopeways.js compares what can be reached before and after a change of the slope rule, so
+       that a stricter rule does not close a needed way. Both are needed: one finds what is too open, the other what is too shut.
+20iii. Every pair of moves, not every move (25 Dec 2026), universal. Block, attack and jump each worked alone; together they broke. guard.js goes through the
+     pairs with the original's rule for each, mash.js presses random keys for hundreds of rounds (`must`: a key that is always held) with every weapon.
+     - "The game crashed" can be the browser: Ctrl+D, Ctrl+W and others are its own shortcuts. Test real key presses in a page too, not only a faked keyboard.
+20jjj. Joints as well as feet (25 Dec 2026), universal. Julian's arms jumped by up to 150 degrees while his feet stood still, so every height check was green.
+     limbs.js measures how far each joint turns in one frame. Look first at the ends of looping clips: our own closing key was the fault.
+20kkk. Heights in every scene of every level after a change to the scene player (25 Dec 2026): heights.js. A hop came back in Islands Night with a rule that
+     was made for scene 1.1.
+20lll. Large bodies need a large test (25 Dec 2026), universal. Dragons kept away from rock with one feeler line and flew through it at the side of it.
+     flywalls.js asks every step how deep the body is in the rock, and for how long, also in the first seconds after arriving in a level.
+20mmm. "It looks too low in resolution" is answered with numbers (25 Dec 2026): texcheck.py compares every model picture with the original's, size and pixels.
+20nnn. Ways of moving are filmed, not only measured (25 Dec 2026), universal. film.js makes rows of pictures for held keys (forward, diagonal, back, stairs) from
+     the side and the front. The speed was right and the diagonal run still looked wrong: the wrong clip played. Compare the clip's own travel with her speed.
+20ooo. A moving thing is tested while it moves (owner, 25 Dec 2026), universal. Doors were solid shut and passed doors.js, and had no body at all while they
+     swung. doorhits.js puts Rynn in the way of every door and gate, standing, walking, running and jumping, at random moments: it must open again on contact,
+     never stand in her, never carry her along, and the open leaf must not close the doorway.
+20ppp. Cut the line on purpose (25 Dec 2026), universal. What does the game do when a file does not come? Three questions: does it try again, does it stop
+     trying (count the requests), and what does the player see meanwhile. Also: a cause is only a guess until the log or a test shows it; say so to the owner.
+20qqq. Walk off every edge (25 Dec 2026), universal. In the Mines and in Alwarren there is no floor under some edges, and she fell without end. Every fall must end.
+20rrr. Long checks run by themselves in the page (`window.__job`), several levels in a row (goto.js), while the next work goes on (owner, 25 Dec 2026). Edits to
+     the engine reload the page: prepare them as a script and apply them between two checks.
+20sss. Come back where the ground has moved (owner, 25 Dec 2026: "she falls under textures ... while loading saves/respawning"). I had only tested loads on fixed ground.
+     For every lift, bridge and floor: stand on it, let it move on, die and load (safespot.js). A remembered place must be checked when it is used, not when it is stored.
+20ttt. Bodies on slopes (25 Dec 2026): a box that is low on level ground is a wall from downhill. Test every new solid thing from four sides on a hillside (corpses.js).
+20uuu. Test water where water is: volumes reach below the sea floor and end at the edge of the map. A check has to find open water itself (swimlook.js).
+20vvv. Stairs are not slopes (owner, 25 Dec 2026: "going upstairs make rynn look like she's flying"). I had measured slopes only. Run real steps up and down (stairs.js): pictures in the
+     air, clip changes and speed upward must all be 0. Look for steps by their profile (several rises of 0.1 to 0.5 m), not by object names.
+20www. "Not found" needs a list of where was looked. The start-up logos were "not found" because I searched pictures and program text, not the levels' object names. Before writing it: search the
+     names in ALL databases of the game, and look at everything already exported but never opened (scenes no code plays, levels no exit leads to).
+20xxx. Ask the data what we ignore: run unused_fields.py after each export and go through the list. An unread field is a missing feature or a value we made up.
+20yyy. A picture in a release must be fetched, not linked: from file:// and in the app a direct link shows nothing (the map sign was missing for that reason). Open the release itself and look
+     for every picture of the HUD and the menu.
+20zzz. Rising, falling, sitting down: log the height of the hips. It may only go one way; up and down again looks like a jump although every single picture looks fine.
+20aaaa. Test the way INTO the game too (opening.js): logos, title, menu, New Game, each played and each skipped, and nothing of the level visible behind the menu.
+20bbbb. "Fell out" near a door can be a cliff: look for ground under the place before calling it a hole (Mines, Alwarren and Rift Crystal have gates at the edge of a chasm).
+20cccc. Endurance (soak.js): the whole game step with random keys beside creatures, levers, doors and triggers, in every level. A check that steps faster than real time must wait for things that
+     run in real time (rising from the dead, scenes), or it reports controls that "stay off".
+20dddd. Arrive as the player does: from the level before, on foot and flying, not only by loading the level (playthrough 3, then 4, in the same page).
+20eeee. Far creatures are not drawn: "visible" says nothing about whether they are there. Silent results of a check (0 sounds) are a question to the check first.
+20ffff. Saves between levels (25 Dec 2026), universal. Go through a passage, then ask each slot: which level is in it, does it load at the same place, with the same bag? Then restart, and die before the first
+     checkpoint. Until then only the first level loaded wrote an autosave and nobody noticed, because no test ever read the slot (autosave.js).
+20gggg. Numbers that cannot be (25 Dec 2026), universal. A count that differs from the data file (19 levers where the level has 6) is followed to its cause even when every line says ok.
+20hhhh. A test helper takes the same way as the player. One that calls an inner function passes by the locks around it and makes faults no player can have; wait for running loads first (goto.js).
+20iiii. The whole set in one go after every change of walking, loading or fighting: regress.js.
+20jjjj. Memory over many levels (25 Dec 2026), universal. One level never shows a leak. Go through nine levels in one page and look at the caches and the graphics card (memory.js); numbers that only grow are a fault.

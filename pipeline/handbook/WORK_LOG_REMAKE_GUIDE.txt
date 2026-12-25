@@ -575,3 +575,17 @@ Scenes           blending, standing on moving things, scenes without a camera: S
 Fights           flinches, heavy hits, wear, special powers, last boss: CombatSystem.ts, EnemyPowers.ts, Navaros.ts
 Tests            playthroughs of Levels 1 to 4, useall.js for every level, finale.js, riftcrystal.js, arrowpuzzle.js
 Own additions    CREATIVE_ADDITIONS.md
+
+
+21. STEP 17 - THE OWNER'S LIST OF 25 DEC 2026
+-----------------------------------------------------------------------
+By time in REVERSE_ENGINEERING_GUIDE_CHRONOLOGICAL.txt, sections 4.38 to 4.61.
+Rynn             guard, roll back, diagonal running, slopes, stairs, swimming by the look: OnFootMode.ts, CollisionWorld.ts
+Death            rising again: SoulReturn.ts; places to stand after a load or a respawn: Engine.ts placeToStand
+Doors, bodies    solid leaves that open again: InteractableSystem.ts; lying bodies, bursting: EnemyAI.ts layDown
+Creatures        their sounds: CreatureVoices.ts; extra idles: EnemyAI.ts; armour piercing: EnemyAI.ts, CombatSystem.ts
+Arokh, dragons   greeting, call: FlightMode.ts; dragons kept out of the rock: EnemyDragons.ts
+Start of game    logos: ui/OpeningLogos.ts; title scene with a guest: render/TitleGuest.ts, Engine.playOpening
+Saves            chapter save at every level start, restart and early death: Engine.ts loadActiveLevel, restartLevel
+For a rewrite    REWRITE_HANDBOOK.txt (rules, faults that came back), REWRITE_INVENTORY.txt (generated)
+Tests            regress.js runs the whole set; autosave.js, corpses.js, guard.js, doorhits.js, soak.js

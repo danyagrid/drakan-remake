@@ -128,8 +128,11 @@ def export(ex, db, rid, ids, used):
                 rel = ex.shared.sound(db, v[:2])
                 if rel:
                     end = max(end, t + v[2])
-                    entry["sounds"].append({"time": round(t, 3), "file": rel, "duration": round(v[2], 3),
-                                            "volume": round(v[3] / 10000, 3)})
+                    # Volume: hundredths of a dB below full are (value - 10000), added to the sound's own (exe 0x0042ce90).
+                    heard = {"time": round(t, 3), "file": rel, "duration": round(v[2], 3), "volume": round(v[3] / 10000, 4)}
+                    if v[4] & 0x10:
+                        heard["everywhere"] = True  # no distance to the camera
+                    entry["sounds"].append(heard)
             else:
                 data = {4: lambda: dict({"attachTo": v[0], "channel": v[1]}, **ex.shared.attach_joint(it, v[1])), 5: lambda: {"ai": bool(v[0])}, 6: lambda: {"visible": bool(v[0])},
                         7: lambda: {"message": v[0]}, 8: lambda: {"music": v[0], "fadeIn": round(v[2], 2), "fadeOut": round(v[3], 2)}}

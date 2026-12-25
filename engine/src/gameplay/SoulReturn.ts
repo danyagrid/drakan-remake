@@ -4,13 +4,13 @@ import * as THREE from 'three';
  * Our own addition, wished for by the owner (24 Dec 2026) and OFF unless chosen under Options: instead of the menu after
  * Rynn's death, a sequence like that of the Souls games, made of Drakan's own things. She falls as always; the lights
  * of the soul crystals (classes "Soul Flare 01/02") leave her body; the picture darkens; at the last checkpoint they
- * come back to her and she gets up (her death clip, backwards), ending in the potions' "Health FX Starburst".
+ * come back to her: she lies there, stirs, gets to her knees and slowly stands up (owner, 25 Dec 2026), ending in the potions' "Health FX Starburst".
  * FIRST DRAFT: every time, size and number here is ours, for the owner to change. Listed in pipeline/CREATIVE_ADDITIONS.md.
  */
 export interface SoulReturnHooks {
   /** A light drawn along its way. */
   streak(cls: string, at: THREE.Vector3, width: number, length: number, life: number, color: THREE.Color, velocity: THREE.Vector3): void;
-  sound(file: string, volume: number): void;
+  sound(file: string): void;
   /** Rynn's feet. */
   feet(out: THREE.Vector3): THREE.Vector3;
   /** Covers the picture in `seconds`, keeps it so for `hold` and clears it again in `clear`. */
@@ -18,9 +18,13 @@ export interface SoulReturnHooks {
   words(which: 'fallen' | 'rising' | 'none', seconds: number): void;
   /** Puts her at the checkpoint, alive; false when the level has to start anew instead. */
   goBack(): boolean;
-  /** Plays her death backwards in `seconds`; `locked` keeps keys and wounds away from her. */
-  rise(seconds: number): void;
+  /** Her pose at this second of the death clip while she gets up. */
+  pose(clipSecond: number): void;
+  /** From there to her usual stand. */
+  upright(seconds: number): void;
   locked(on: boolean): void;
+  /** The camera looks at her lying (1) or standing (0). */
+  lookDown(share: number): void;
 }
 
 type Phase = 'none' | 'falling' | 'leaving' | 'dark' | 'rising';
@@ -29,7 +33,32 @@ const LEAVING = 3.6;
 /** The lights are alone for so long before the word covers the middle of the picture. */
 const WORD_AFTER = 1.3;
 const DARK = 0.7;
-const RISING = 2.6;
+/**
+ * Getting up: the original's own death clip backwards and slowly, [second, second of the clip]. It goes from lying on her back over sitting
+ * and a crouch to standing, so every pose is the original's and she never leaves the floor (the owner, 25 Dec 2026: "she jumps out of the
+ * floor"; blending from lying to a kneeling pose lifted her hips to 0.75 m and down again). The pace is ours: heavy, slowest while she sits up, with a short rest in the crouch.
+ */
+const GETTING_UP: ReadonlyArray<[number, number]> = [
+  [0, 2.1], [0.8, 2.0], [1.7, 1.45], [2.3, 0.7], [2.8, 0.46], [4.3, 0.3], [4.9, 0.25], [5.5, 0.21], [6.8, 0.09], [7.6, 0],
+];
+const ON_FEET = 7.6;
+/** From the clip's first pose to her usual stand. */
+const UPRIGHT = 0.7;
+const RISING = ON_FEET + UPRIGHT;
+/** The pace changes softly over this long, s. */
+const PACE_SOFT = 0.5;
+
+function clipSecond(t: number): number {
+  const at = (x: number): number => {
+    let k = 1;
+    while (k < GETTING_UP.length - 1 && GETTING_UP[k][0] < x) k += 1;
+    const [a, u] = GETTING_UP[k - 1], [b, v] = GETTING_UP[k];
+    return u + (v - u) * Math.min(1, Math.max(0, (x - a) / (b - a)));
+  };
+  let sum = 0;
+  for (let i = -4; i <= 4; i += 1) sum += at(t + (i / 8) * PACE_SOFT);
+  return sum / 9;
+}
 const FLARES = ['soul_flare_01', 'soul_flare_02'] as const;
 
 export class SoulReturn {
@@ -69,6 +98,7 @@ export class SoulReturn {
     this.phase = 'none';
     this.hooks.words('none', 0);
     if (rising) this.hooks.locked(false);
+    this.hooks.lookDown(0);
   }
 
   update(dt: number): void {
@@ -78,7 +108,7 @@ export class SoulReturn {
       case 'falling':
         if (this.t >= this.fall) {
           this.next('leaving');
-          this.hooks.sound('audio/original/crystalup_2.wav', 0.6);
+          this.hooks.sound('audio/original/crystalup_2.wav');
         }
         break;
       case 'leaving':
@@ -97,15 +127,17 @@ export class SoulReturn {
             this.hooks.words('none', 0);
             return;
           }
-          this.next('rising');
-          this.hooks.locked(true);
-          this.hooks.rise(RISING);
-          this.hooks.words('rising', RISING);
-          this.hooks.sound('audio/original/crystalup_4.wav', 0.6);
+          this.riseNow();
         }
         break;
       case 'rising':
-        this.lights(dt, this.t < RISING * 0.75 ? 34 : 0, true);
+        if (this.t < ON_FEET) this.hooks.pose(clipSecond(this.t));
+        else if (this.t - dt < ON_FEET) this.hooks.upright(UPRIGHT);
+        {
+          const u = Math.min(1, Math.max(0, (this.t - 1.3) / (RISING - 1.3)));
+          this.hooks.lookDown(1 - u * u * (3 - 2 * u));
+        }
+        this.lights(dt, this.t < RISING * 0.7 ? 26 : 0, true);
         if (this.t >= RISING) {
           this.hooks.feet(this.body);
           for (let i = 0; i < 14; i += 1) {
@@ -117,6 +149,16 @@ export class SoulReturn {
         }
         break;
     }
+  }
+
+  /** She lies there and gets up; also after the level had to start anew. */
+  riseNow(): void {
+    this.next('rising');
+    this.hooks.locked(true);
+    this.hooks.lookDown(1);
+    this.hooks.pose(clipSecond(0));
+    this.hooks.words('rising', RISING);
+    this.hooks.sound('audio/original/crystalup_4.wav');
   }
 
   private next(phase: Phase): void {

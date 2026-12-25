@@ -382,6 +382,7 @@ rad as "points at her" [estimate]. No level script links to any turret [data]. R
 | 180 Turn | 0x10061a20 |
 | Roll Left / Right Attack, OneHand RL / TwoHand RL while crouched | 0x1005d990, 0x1005ec90 |
 | Crouched Block (field 161) | reader not found |
+| Crouched Block (field 161), later | 0x1005d990, 0x1005ec90 (25 Dec 2026; corrects the line above) |
 | Special attacks (fields 148-153) | 0x1005d990, chosen by the taps stored at 0x10073560 (see 13a) |
 | Damage factors of the 180 and jump special attacks | 0x1005d990 |
 | Bump Into Wall, Balancing, "Huh?" | never played in the retail game |
@@ -781,3 +782,18 @@ Wartok (28 of 29; 1903 throws its rocks past the place the test stood), Alwarren
 at 31.988 s. The page is code 0x10136450: frame 640 x 480; pictures 0x2267 and 0x2268 side by side, text resource 0x2264 (type 0x401, 63
 lines), picture 0x2266, text 0x2265; starts 500 px down, climbs 15 px/s (constant 0x1016c790), starts over at its end, a click pauses. Song 7
 ("Credits Music ID"). Exported as `menu/credits.json`, also behind the menu's Credits gem. Line height (font height - 5) is estimated as 15 px.
+
+## Added 25 Dec 2026
+
+| What | Where |
+|---|---|
+| Ground clip chooser, diagonal | 0x10069500 |
+| Slope limits | 0x100826f0 (land), 0x100089c0 (objects), slide 0x1005b310 |
+| Damage to a creature (back stab, armour, piercing, bleeding) | 0x101148e0 |
+| Damage to Rynn (piercing) | 0x10082db0 |
+| Death, bursting | 0x10118100, 0x10087f20 |
+| Sounds of creatures | 0x10110810, 0x100f6590 |
+| Extra idles | 0x1011a530 |
+| Rynn and Arokh meet again | 0x1006be70 |
+| Hard landing | 0x1005ce40 |
+| Fader with a model | 0x10093200 |

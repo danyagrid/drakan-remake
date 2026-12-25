@@ -40,6 +40,7 @@
       }
       return null;
     };
+    const steep = (p) => { if (opts.slopes === false || !CW.footing) return false; const f = CW.footing(p.x, p.y, p.z, 0.3, 0.3); return !!f && f.steep; };
     const DOWN = new V(0, -1, 0), bankFrom = new V(), bank = { hit: false, point: new V(), normal: new V(), distance: 0 };
     // Drops: she may step off a ledge and fall as long as she lands slower than her fall damage speed (opts.maxFall,
     // default Rynn's "Fall Start Dmg Speed"), with the level's own gravity (original Level Properties).
@@ -105,6 +106,9 @@
           grounded = res.grounded;
         }
         if (!settle(q)) ok = false;
+        // Too steep to stand on (CollisionWorld.footing, 25 Dec 2026): up to it is a wall, down it she slides and only goes lower.
+        q.slide = ok && !q.swim && steep(q);
+        if (ok && ((q.slide && q.y > p.y - 0.02) || (p.slide && q.y > p.y - 0.02 && !q.swim && q.slide))) { dbg('steep', p, q); continue; }
         if (!ok) { edge = true; dbg('nosettle', p, q); continue; }
         // Headroom: the capsule can be pushed into a wedge lower than Rynn (a slope under a ceiling); she cannot stand there.
         up.hit = false; CW.raycast(headAt.set(q.x, q.y + 0.1, q.z), UP, H - 0.1, up);
@@ -124,12 +128,12 @@
         if (Math.hypot(q.x - p.x, q.z - p.z) < step * 0.5) { blockedDirs.push([dx, dz]); dbg('blocked', p, q); continue; } // blocked
         if (q.x < box[0][0] || q.x > box[1][0] || q.z < box[0][2] || q.z > box[1][2] || q.y < box[0][1] || q.y > box[1][1]) { dbg('box', p, q); continue; }
         const k = key(q);
-        if (!seen.has(k)) { const c = q.clone(); c.swim = q.swim; seen.set(k, c); parent.set(k, key(p)); queue.push(c); }
+        if (!seen.has(k)) { const c = q.clone(); c.swim = q.swim; c.slide = q.slide; seen.set(k, c); parent.set(k, key(p)); queue.push(c); }
       }
       // Running jumps from a ledge edge (opts.jumps !== false): take-off speed and gravity as the game's own values
       // (balance jumpVelocity, the level's gravity), run speed forward, the capsule each frame; a landing counts when
       // she lands below her fall damage speed and stands there with headroom.
-      if ((edge || blockedDirs.length) && !p.swim && opts.jumps !== false) {
+      if ((edge || blockedDirs.length) && !p.swim && !p.slide && opts.jumps !== false) {
         for (const [dx, dz] of edge ? DIRS : blockedDirs) {
           const q = p.clone(), v = new V(dx * RUN, JUMP, dz * RUN);
           let landed = false, fast = false;
@@ -141,13 +145,14 @@
             if (res.grounded && vyBefore < 0 && i > 3) { landed = true; fast = -vyBefore > maxFall; break; }
             if (q.y < p.y - 30) break;
           }
+          if (landed && steep(q)) { q.slide = true; if (q.y > p.y - 0.3) continue; }
           if (!landed || fast) { dbg(fast ? 'jumpfast' : 'jumpnoland', p, q); continue; }
           if (Math.hypot(q.x - p.x, q.z - p.z) < 1.2 && Math.abs(q.y - p.y) < 0.3) continue; // landed back on the same ledge
           up.hit = false; CW.raycast(headAt.set(q.x, q.y + 0.1, q.z), UP, H - 0.1, up);
           if (up.hit) { dbg('jumphead', p, q); continue; }
           if (q.x < box[0][0] || q.x > box[1][0] || q.z < box[0][2] || q.z > box[1][2] || q.y < box[0][1] || q.y > box[1][1]) continue;
           const k = key(q);
-          if (!seen.has(k)) { const c = q.clone(); c.swim = false; c.jump = true; seen.set(k, c); parent.set(k, key(p)); queue.push(c); }
+          if (!seen.has(k)) { const c = q.clone(); c.swim = false; c.jump = true; c.slide = q.slide; seen.set(k, c); parent.set(k, key(p)); queue.push(c); }
         }
       }
       if (++n % 400 === 0) window.__reachWalkProgress = n;

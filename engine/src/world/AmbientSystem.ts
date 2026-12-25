@@ -74,8 +74,8 @@ interface Drip {
 }
 
 export interface AmbientHooks {
-  playAt(file: string, distance: number): void;
-  loopSound(file: string): () => void;
+  playAt(file: string, at: THREE.Vector3): void;
+  loopSound(file: string, at: THREE.Vector3): () => void;
   drop(at: THREE.Vector3): void;
 }
 
@@ -241,7 +241,7 @@ export class AmbientSystem {
     }
     if (f.playMode === 0) {
       // Continuous: only near enough to be heard, never too many at once.
-      if (!f.stopSound && away < 30 && this.flocks.filter((x) => x.stopSound).length < MAX_LOOPS) f.stopSound = this.hooks.loopSound(f.sounds[0]);
+      if (!f.stopSound && away < 30 && this.flocks.filter((x) => x.stopSound).length < MAX_LOOPS) f.stopSound = this.hooks.loopSound(f.sounds[0], f.centre);
       else if (f.stopSound && away > 40) {
         f.stopSound();
         f.stopSound = null;
@@ -251,7 +251,7 @@ export class AmbientSystem {
     f.soundIn -= dt;
     if (f.soundIn > 0) return;
     f.soundIn = f.quiet[0] + Math.random() * Math.max(0, f.quiet[1] - f.quiet[0]);
-    this.hooks.playAt(f.sounds[Math.floor(Math.random() * f.sounds.length)], away);
+    this.hooks.playAt(f.sounds[Math.floor(Math.random() * f.sounds.length)], f.centre);
   }
 
   /** Where the flock as a whole is going (0x1008aa50). */

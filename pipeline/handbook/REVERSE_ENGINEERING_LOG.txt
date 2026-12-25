@@ -803,6 +803,111 @@ ORIGINAL_SCRIPTS_REFERENCE.md and ORIGINAL_ENGINE_NOTES.md. More detail on each 
   either, and rope and load tremble before the fall, up to 0.01 lu per step and axis. The tremble was missing and was added.
   State: all levels run by script to their exits, release b10, commit e3dfa11. Not played by hand after the Mines.
 
+4.38 25 Dec: block, jump and roll (owner: "block, attack and jump. The animation is weird")
+     Block uses clip fields 160 and 161 at 1.5 times speed, is held after 0.3 s (0.45 s crouched) and runs out from second 1.0 when let go (0x1005d990,
+     0x1005ec90). It does not exist in the air. Block + back + jump is the flip backwards, block + crouch + back the roll backwards. A jump, a crouch or a
+     roll ends a swing and the guard (0x1005f960). Ours let clips run into each other; now one ends the other. Check: guard.js.
+4.39 25 Dec: slopes (owner: "you can still climb trees, houses")
+     Land is walkable up to the square root of 0.7 (0.83666, about 33 degrees; 0x100826f0), objects up to 0.7 (about 45 degrees; 0x100089c0). Steeper ground is
+     a slide of its own (0x1005b310, ends in 0x1005ce40): it keeps 0.7 of the speed, has friction 0.6, allows a jump only from normals of 0.47 and more, and
+     kills after 8 m on more than 62 degrees. Ours had one limit for everything. Check: climb.js, and slopeways.js for what must stay reachable.
+4.40 25 Dec: arms that jump (owner: "julians arms jump weirdly in the cutscene")
+     Not in the original's data: our exporter added a closing key to looping clips. Where first and last pose differ much (50 to 150 degrees) the arm swung
+     back within one frame. close_loop() now holds the last pose if a joint would turn more than 30 degrees. Check: limbs.js.
+4.42 25 Dec: pictures (owner: "are the textures original? They look too low res")
+     Yes. 5,878 pictures in the game's files, none larger than 256 x 256; all 2,209 model pictures of ours are the same pixel for pixel (texcheck.py).
+4.43 25 Dec: running diagonally (owner: "while pressing w and d ... rynn runs unnatural")
+     The ground clip chooser (0x10069500) takes the sidestep clip whenever left or right is held, with forward or back too. Forward then aims at 1448.15 world
+     units/s (2.83 m/s, 4 times the cosine of 45 degrees). Sideways she moves by the clip itself (3.83 m/s) less 599.85 units/s (1.17 m/s). Backwards she
+     runs with "Run Backwards" (2.56 m/s by the clip). Ours kept the straight run and slid sideways at 2.0. The six stair clips (fields 99 to 104) are read
+     nowhere in the retail game: on stairs she walks and runs. Check: film.js.
+4.44 25 Dec: doors (owner: "doors have no collision while being opened or closed")
+     In the original a hinged door is pushed by her body (contact 0x10065450 case 0x13, swing 0x100467e0) and a moving door is left out of that contact. It has
+     no rule for a door that closes on somebody. The owner set one: it opens again. The leaf is now solid wherever it stands. Check: doorhits.js, all
+     levels with doors. It also found places without any floor (Mines, Alwarren) where she fell without end; such a fall now kills.
+
+4.45 25 Dec: the dead (owner: "dead warlocks ... should have collision while they are already dead and then turn into meat pieces")
+  - Read 0x101148e0 (a blow lands on a creature) and 0x10118100 (its death) in the decompiled dragon.rfl. [binary] Creatures that are dying or dead still take blows: health goes on falling
+    from 0, each blow bleeds (0x10088390), and at or below the class's "Gib Cutoff" (0x10087f20) the body bursts. Wartoks -30, scavengers -25, trolls -60 to -140, giants -200 and -400.
+  - Not found: whether a lying body stops anybody in the original. Ours is solid by the owner's decision.
+  - First try: a flat box. Wrong: on slopes it closed the way from downhill. Then a mound that lies with the ground. What the check still calls closed are places on cliffs where she
+    slides or falls with and without the body; that was seen in the coordinates, not proven one by one.
+4.46 25 Dec: swimming by her look (owner: "make swimming controls more like Arokh flight vibes")
+  - Read 0x1007a5e0 again. [binary] It turns and tilts her by the look, smooths the lean of her body at 3 per second, and holds two limits of 1.0472 (60 degrees) with opposite signs.
+    [inferred] They are the limits of the tilt: they are compared with it later in the function.
+  - Built: way = look, limits 60 degrees, turning and leaning with the numbers of our own FlightMode. Measured in open water of the Islands: 16 of 16 cases within 1 degree, 4.63 m/s.
+4.47 25 Dec: falling after a load or a respawn (owner)
+  - Fixed ground: 600 places in Ruined Village, no fall. Eight real loads: no fall. Then the lift: stored at 26.1 m, the lift gone down, she came back in the air and fell to 12.7 m. [measured]
+  - Cause: the checkpoint kept a place without asking whether its ground moves. Fix: a trail of up to 16 places, each checked at the moment it is used.
+
+4.48 25 Dec: how the original starts (owner: "if the logos are animated or have fade in/away, try to overtake it")
+  - CORRECTION. I had written that logos at the start were not found, because the two pictures 0x2266 to 0x2268 are only drawn by the credits page. The search was too narrow: pictures only.
+  - False lead: "SplashScreen" and "SplashAudio" in Drakan.exe belong to the Aureal A3D sound driver; the game switches its splash off (0x004319e0). [binary]
+  - Found: "Mountain World/Intro Level". Its database names Psygnosis Monolith, Owl Face, Face Ring, Presents, Surreal Logo, Production. We had exported its scenes long ago without looking. [data]
+      Intro 1 (450, 14.5 s): the owl's face tumbles in from 57.9 m to 16.6 m until 3.85 s, the card fades in from 4.07 s (4 s), the ring goes (2.5 s), "presents" at 8.62 s (1 s),
+              a sparkle at 10.01 s, the camera flies into the face 11.92 to 13.99 s, face gone at 14.23 s.
+      Intro 2 (451, 10.5 s): big soft pieces of the name drift; "a" and "Production" slide in 2.32 to 3.79 s; the logo (a morphing object) from 3.8 s; black from 7.75 s in 2 s.
+      Intro 3 (452, 19.4 s): the owl on its branch, camera going back until 6.82 s, music 4 (the menu's) from 0.18 s, the letters D R A K A N from 7.48 s (fade 2.5 s), smashed by Arokh at 9.84 s.
+  - Fader with a model [binary 0x10093200]: the code asks whether the object has a model (+0x74). Without one it covers the screen, with one it fades that model. We always covered the screen,
+    so Intro 1 went white. Only the Intro Level has faders with a model (checked in all levels).
+  - A scene figure that a fader brings in is there before its first movement key (the letters: seen at 7.48 s, first key 9.84 s). [inferred from the scene]
+  - Built: our three logos with these times (ui/OpeningLogos.ts), then the real Intro 3, then the menu (Engine.playOpening).
+4.49 25 Dec: stairs (owner: "going upstairs make rynn look like she's flying")
+  - Clips for stairs exist (stairsup, stairsdown and their idles) and belong to Rynn's class; no use of them was found in dragon.rfl.
+  - Measured on the temple steps of Ruined Village (546, 38, 314): 24 of 108 pictures in the air, feet 0.3 m over the steps, speed upward up to 1.7 m/s, clip changing between run and idle. [measured]
+  - Cause: the round bottom of our capsule on a step's edge turned running speed into speed upward. Slopes were right (checked first, wrong trail).
+  - Rule now: who walks rises no faster than the ground under the feet does (CollisionWorld.resolveCapsuleNow). After: 0 pictures in the air up and down, 4.0 and 4.4 m/s.
+4.50 25 Dec: rising after death (owner: "she jumps out of the floor")
+  - Blending from lying to the kneeling pose of scene 1_1 lifted her hips to 0.75 m and down to 0.51 m again: that was the jump. [measured]
+  - Now her own death clip runs backwards along a table of times: hips 0.10 m lying, then steadily up to 0.98 m. Every pose is the original's, the pace is ours.
+4.51 25 Dec: fields nobody reads (pipeline/tools/re/unused_fields.py)
+  - Compares every field of classes.json with the names used in engine and exporter. List of 25 Dec: pipeline/UNUSED_FIELDS_2026-12-25.txt. It is a list of questions: some fields are read
+    under a name put together in code, and a field being there does not prove that the original uses it.
+  - Used now: "Air Replenishment Rate" 50 %/s (we had a made-up rate, about 15 %/s) and "Dragon Call Sound" (Rynn calls, then Arokh answers; the pause of 1.5 s is an estimate).
+  - Looked at and left: creature fields 82 to 86 (ambient sounds). The numbers in the code do not match the order in our list for creatures (they do not for Rynn either), so the reader was not found.
+4.52 25 Dec: her neck while running (owner: "rynns head has weird angle now", "maybe she doesn't turn her head back after the cutscene")
+  - The clip "run" has no data for the neck and the left collar bone. Whatever those joints had when the body was set up would have stayed. [data]
+  - Tried to provoke it: after the opening, after a respawn, 379 random runs of moves with six weapons: the neck was straight every time. [measured] So the owner's case was not reproduced.
+  - Closed anyway: a body goes back to its rest pose when it is given to the game or to a scene (AnimationSystem.atRest). Not proven to be the cause.
+
+4.53 25 Dec: field numbers solved (corrects the last lines of 4.51, which stay as they were)
+  - Why the numbers in the code never matched our list: classes.json leaves out empty fields, so its places are shifted. Fixed points: creatures "Into Cower" 0x70, "Cower" 0x71,
+    "Cower Time Limit" 0x72 (0x1010f3e0); Rynn "Air Consumption Rate" 0xc2, which is place 182 in our list plus 12. [binary + data]
+  - The decompiler drops the numbers of many of these calls, so searching the C text finds only part. pipeline/tools/re/field_readers.py looks at the program bytes instead.
+  - Mistake on the way: I first searched Game/Dragon.rfl, which is another build; the hits were by chance. The analysed file is the retail one named in retrokit.json. The tool now says
+    "WRONG BUILD?" when function starts do not look like code (3324 of 3679 for the right file, 682 for a wrong one).
+4.54 25 Dec: what creatures sound like (0x10110810 sets it up, 0x100f6590 plays it, called at the start of every step of a creature)
+  - Creature fields: 0x66 Sound Probability, 0x67 Ambient Sounds, 0x68 Type, 0x69 Period, 0x6a deviation. [binary; 0x67 is stored as a number and read through it]
+  - Type 0: one sound of the list in a loop while Rynn is within its range. Other types: after period plus or minus deviation a roll against the probability; then one of the list, if she is
+    within its range plus 1024 wu (2 m). [binary]
+  - Built: gameplay/CreatureVoices.ts for walking creatures; the same rule for flying ones is assumed. Measured beside creatures: 33 sounds in 12 minutes in Ruined Village.
+4.55 25 Dec: extra idles (0x1011a530): base idle 0x5d, list 0x5f "Spontaneous Idle Anims". The roll is "random number < 0.1 * length of the step", then the base idle again. [binary]
+  - Read here as once in ten seconds; the flag of the running clip around that roll was not followed. [inferred]
+4.56 25 Dec: Rynn's lines
+  - "Hard Landing Sound" 0xcf: every fall that costs health (0x1005ce40). Built.
+  - "Separated Sounds" 0 and their chance 1 (0x1006be70): time spent more than 16000 wu (31.25 m) apart is added up; closer than 4000 wu (7.8 m) after 180 s one roll of 1 to 100 is held against
+    both chances (Arokh 60, Rynn 45); if both would speak, a coin decides. Built (FlightMode.meetAgain).
+  - "Can't Reach" 0xd1 (end of 0x1006c190), "Can't Use" 0xd2 (0x1006c190, 0x1006d330, 0x1006d560), "Inventory Full" 0xd4 (0x1007a1a0), "Push Object" 0xd7 (0x1006f200, 0x1006fc70): places found,
+    conditions depend on picking with the pointer and on room in the bag, which this game does not have in that form. Not built.
+4.58 25 Dec: armour (0x101148e0 for creatures, 0x10082db0 for Rynn)
+  - "Armor Piercing" is field 0x13 of weapons (kind 9) and 0x1f of missiles (kind 8). If it is not 0, the victim's armour does not count at all. Same rule for Rynn's armour. [binary]
+  - Until now armour always counted here: 15 weapon classes did too little against plate Wartoks (40 %), chain trolls (50 %), plate trolls and Crimson Knights (75 %). Built and measured:
+    10 damage against a plate Wartok gives 10 instead of 6.
+  - Creature fields on the way: 0x33 Armor %, 0x34 Back Stab %, 0x4a Defense Reduction % (0 for every creature we ship, not built).
+4.60 25 Dec: saves at the start of a level (remake, not the original)
+  - Seen by chance: after "go to the Canyons" 19 levers were there instead of 6. The 13 others were the Islands': my test helper started a level load while a passage was still loading one.
+    First belief: a player could do that with F9. Wrong: every way a player has is locked while a level loads. Only the very first load was not; it is now.
+  - Reading that lock showed a real fault: saveGame refuses while the lock is on, and the autosave at the start of a level is written while it is on. Only the first level ever got one. [measured]
+    And the title scene of the same day could write itself into the autosave.
+  - Next question, who else goes back to the start of a level: "Restart level" and a death before the first checkpoint (in the saddle after arriving). Both loaded the level with an empty bag. [measured]
+  - Built: the chapter save is written straight, not for title and book; restart and early death go back to the state she arrived with. Check: autosave.js, 10 of 10 (14 of 14 before that with four levels).
+  - Bodies on hillsides: the mound of a body tilted with a hill counted as too steep to stand on; it now has the limit of 0.47. The check still names two places in Ruined Village.
+
+4.61 25 Dec: memory (remake)
+  - The endurance test prints the number of pictures on the graphics card: 250 in the first level, about 1,900 after eleven. Nothing was ever freed. [measured]
+  - After nine levels: 433 MB of pictures of level files, 120 MB of shared models, 68 MB of sounds. Now only this level and the one before stay (IAssetProvider.keepLevels): 85 to 113 MB of level files.
+    Shared models and sounds still stay for good; they grow slowly. Check: memory.js. Not measured on a phone.
+
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------
 Each line: when, the mistake or question that taught it, the rule kept (TESTING_GUIDE.txt numbers where they exist).

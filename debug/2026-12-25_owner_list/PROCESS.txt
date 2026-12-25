@@ -1,0 +1,45 @@
+THE OWNER'S LIST OF 25 DEC 2026
+===============================
+The whole way in order, for a person or an AI without context. Addresses are dragon.rfl (retail) unless named otherwise ("exe" = drakan.exe).
+Export v21, release b11. Images: images/ and debug/screenshots/images/ (this PC only). Checks: pipeline/tools/scenecheck/. Full detail of each point: guide sections 4.38 to 4.61
+(pipeline/handbook/REVERSE_ENGINEERING_GUIDE_CHRONOLOGICAL.txt). Rules in short: end of pipeline/ORIGINAL_ENGINE_NOTES.md. "Measured" = by a script, "read" = in the program.
+
+1. RYNN MOVES WRONGLY
+   Block, attack, jump: clips ran into each other. Read how the original ends one with the other; now the same. Guard + back + jump flips, guard + crouch + back rolls. guard.js, 16 of 16.
+   Climbing trees and houses: one slope limit for everything. Read two: land 33 degrees, objects 45. climb.js; slopeways.js checks that no way was closed by it.
+   W + D: straight run sliding sideways. Read: the sidestep clip with its own speeds.
+   Stairs: 24 of 108 pictures in the air. First trail (slopes) was wrong; the cause was the round bottom of her body on the step's edge. Now 0.
+   Head: never reproduced in 379 random runs. The clip "run" has no data for the neck; a safeguard sets the body to rest first. Not proven to be the cause.
+   Swimming by the look, 60 degrees up and down: owner's idea, with the flight's own numbers. swimlook.js, 16 of 16.
+
+2. THINGS WITHOUT A BODY
+   Doors were empty while moving. Now solid, and one that closes on her opens again (owner's rule; the original has none). doorhits.js in every level with doors.
+   The dead are solid, still take blows and burst at the class's limit (read). A flat box closed hillsides; a mound does not. The last fault, steep hills, was found in the closing test.
+   Dragons flew through rock: one feeler line in front only. Now a ball. flywalls.js: 117 s inside rock before, none in flight after.
+
+3. SCENES AND THE START
+   Julian's arms: our own exporter had added a closing key. limbs.js.
+   Logos: I had said the original has none at the start. Wrong; they are a level of their own ("Intro Level"). Their times were taken over for the owner's three logos, then the original title scene,
+   with the owner's rabbit instead of the owl. Can be changed in the options.
+   Textures are the original's: 2,209 of 2,209 the same pixel for pixel, none over 256 x 256.
+
+4. DEATH AND RETURN
+   "She jumps out of the floor": blending lifted her hips and let them down again (measured). Now her own death clip runs backwards, slowly. Not a copy of another game.
+   Falling after a load: a stored place on a lift that had gone. Now every place is checked when it is used.
+
+5. MISSING FROM THE ORIGINAL (from a list of class fields that nothing of ours reads)
+   Creature sounds, extra idles, greeting after three minutes apart, hard landing, air coming back at 50 % a second, the call to Arokh, armour piercing, pieces of a broken weapon.
+   What was read but not built, and why: guide 4.56.
+
+6. FOUND BY THE CLOSING TESTS
+   Autosave: only the first level ever wrote one; and the title scene could write itself into it. Found because a test showed 19 levers in a level with 6. autosave.js.
+   "Restart level" and an early death in the saddle emptied her bag. Now both go back to the state she arrived with.
+   Arriving in the Grotto high over the chasm, Arokh stood in the air. Now he arrives flying.
+   Faults of my own tests on the way: two loads at once (goto.js), a start point behind a closed door (stairs.js), a check that only knew one sword (owner_bugs.js).
+
+7. IMAGES, in the order of the work
+   01 guard and roll, 02 dragon beside the rock, 03 running diagonally, 04 her death clip, 05 the jump out of the floor (old), 06 rising now, 07 logos, 08 title scene,
+   09 the guest too small, 10 the guest fits, 11 options, 12 the armed guest, 13 after a sword broke.
+
+8. RESULTS OF THE CLOSING RUN
+   See RESULTS.txt.

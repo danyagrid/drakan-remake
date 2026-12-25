@@ -342,3 +342,9 @@ keyed height.
 - Rynn: `swimBackSpeed` (m/s). Goblins: clips `hop_off`, `hop_down`, `shoot`.
 - Effect classes: `reach` (half size per axis, metres), `pictures` (their own texture sheets).
 - `prop_destructible`: `bounds` [[min], [max]] in metres for one without a visible model (it can still be shot); `burst` and `blast` now also on scripted ones.
+
+## Optional additions, 25 Dec 2026 (export v21)
+
+- Animations of creatures: `extra_1` to `extra_5`, their "Spontaneous Idle Anims". Without them they only use `idle`.
+- Looping clips whose first and last pose differ by more than 30 degrees in a joint end on their last pose, without a closing key back to the first.
+- `sounds[]` of a scene: `everywhere: true` for a sound of the scene that has no distance to the camera.

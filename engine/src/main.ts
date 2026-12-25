@@ -44,7 +44,10 @@ async function start(canvas: HTMLCanvasElement, hudRoot: HTMLElement, cutsceneRo
   if (!touch) {
     window.addEventListener('touchstart', () => engine.enableTouch(), { once: true, passive: true });
   }
-  window.addEventListener('beforeunload', () => engine.dispose(), { once: true });
+  window.addEventListener('beforeunload', (e) => {
+    if (engine.keepsPageOpen()) e.preventDefault();
+  });
+  window.addEventListener('pagehide', () => engine.dispose(), { once: true });
   if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__engine = engine;
   await engine.boot();
   startScreen?.remove();

@@ -1,3 +1,4 @@
+import type { FadeSpec } from '../cutscene/ScreenFader';
 import * as THREE from 'three';
 import type { CollisionWorld } from './CollisionWorld';
 import type { SpawnedEntity } from './WorldManager';
@@ -305,7 +306,7 @@ export interface LogicHooks {
   moveDragon?(position: readonly [number, number, number], yaw: number): void;
   /** A switch hanging on a rope moves with it. */
   placeSwitch?(entityId: string, position: THREE.Vector3, quaternion: THREE.Quaternion): void;
-  loopSound?(file: string): () => void;
+  loopSound?(file: string, at: THREE.Vector3): () => void;
   /** The detector's own message (task 8). */
   showMessage?(text: string): void;
   hurtPlayer(amount: number, source: string): void;
@@ -317,10 +318,10 @@ export interface LogicHooks {
   carryPlayer(delta: THREE.Vector3): void;
   hasKeyForLock(lockCode: number): string | null;
   toast(message: string): void;
-  playSound(file: string): void;
+  playSound(file: string, at?: THREE.Vector3): void;
   /** A Triggered Sound object (Sound Effect class) got a message: play one of its files. `distance` is from Rynn to
    *  the object (Location 0, at the effect site), or null for Location 1/2 (at the player / camera). */
-  playSoundObject?(file: string, distance: number | null): void;
+  playSoundObject?(file: string, at: THREE.Vector3 | null): void;
   /** A torch entity was shown or hidden: its light follows its flame. */
   setTorchLit?(entityId: string, lit: boolean): void;
   /** A message reached an enemy (from a pickup, timer, waypoint...): it wakes, and "Move to WayPoint" moves it. */
@@ -1191,8 +1192,7 @@ export class LevelLogicSystem {
         const file = files[Math.floor(Math.random() * files.length)];
         const at = this.num(node, 'Location', 0) === 0;
         const p = node.position;
-        const dist = at ? Math.hypot(p[0] - this.lastPlayer.x, p[1] - this.lastPlayer.y, p[2] - this.lastPlayer.z) : null;
-        this.hooks.playSoundObject?.(file, dist);
+        this.hooks.playSoundObject?.(file, at ? new THREE.Vector3(p[0], p[1], p[2]) : null);
         break;
       }
       default:
@@ -1516,7 +1516,7 @@ export class LevelLogicSystem {
       if (tr.t >= TREE_FALL_S) {
         tr.ent.root.updateMatrixWorld(true);
         if (tr.ent.def.params.collidable === true) this.collisionWorld.addChunk(`prop_${tr.ent.def.id}`, tr.ent.root);
-        if (tr.sound) this.hooks.playSound(tr.sound);
+        if (tr.sound) this.hooks.playSound(tr.sound, tr.ent.root.position);
         if (tr.node && tr.afterPushed !== null) this.sendLinks(tr.node, tr.afterPushed, 0);
       }
     }
@@ -2012,7 +2012,7 @@ export class LevelLogicSystem {
         if (Array.isArray(list) && list.length) {
           const file = (list[Math.floor(Math.random() * list.length)] as { sound?: string } | null)?.sound;
           const at = r.parts[0]?.ent.root.position ?? r.basePos;
-          if (file) this.hooks.playSoundObject?.(file, this.lastPlayer.distanceTo(at));
+          if (file) this.hooks.playSoundObject?.(file, at);
         }
       }
     }
@@ -2051,7 +2051,7 @@ export class LevelLogicSystem {
 
   private ropeSound(r: Rope, field: string): string | null {
     const file = (this.field(r.node, field) as { sound?: string } | null | undefined)?.sound ?? null;
-    if (file && field !== 'Looped Change Length Sound') this.hooks.playSoundObject?.(file, this.lastPlayer.distanceTo(r.basePos));
+    if (file && field !== 'Looped Change Length Sound') this.hooks.playSoundObject?.(file, r.basePos);
     return file;
   }
 
@@ -2071,7 +2071,7 @@ export class LevelLogicSystem {
         r.changing = true;
         this.ropeSound(r, 'Start Change Length Sound');
         const loop = this.ropeSound(r, 'Looped Change Length Sound');
-        if (loop) r.stopLoop = this.hooks.loopSound?.(loop) ?? null;
+        if (loop) r.stopLoop = this.hooks.loopSound?.(loop, r.basePos) ?? null;
       } else {
         this.changeRope(r, this.stepSeconds); // a crank: a little further with each of its messages
       }
@@ -2186,7 +2186,7 @@ export class LevelLogicSystem {
           f.flash = FIELD_FLASH_S;
           if (f.sound && f.soundLeft <= 0) {
             f.soundLeft = FIELD_SOUND_S;
-            this.hooks.playSound(f.sound);
+            this.hooks.playSound(f.sound, f.ent.root.position);
           }
         }
       }
@@ -2215,7 +2215,7 @@ export class LevelLogicSystem {
       if (at.distanceTo(p.center) > radius + p.radius) continue;
       if (p.node) this.done.add(p.node.id);
       this.setVisible(p.ent.def.id, false);
-      if (p.sound) this.hooks.playSound(p.sound);
+      if (p.sound) this.hooks.playSound(p.sound, p.center);
       this.hooks.dragonPowerUp?.(p.classKey, p.health);
       if (p.node) this.sendLinks(p.node, MSG_TAKEN, 0);
     }
@@ -2268,22 +2268,25 @@ export class LevelLogicSystem {
    * Fader (confirmed in dragon.rfl 0x10093180): the first message starts its cycle, the next lets one held "until
    * triggered" clear (the backstory's second fader: on, then off 1.3 s later); after that it is gone. Fields and defaults from the class (fade in 2 s, held -1, fade out 2 s).
    */
-  private startFader(node: LogicNode): void {
+  private startFader(node: LogicNode, model = false): FadeSpec | 'release' | undefined {
     const state = this.faderState.get(node.id) ?? 0;
     if (state > 0) {
-      if (state === 1 && this.num(node, 'Faded Time (-1.0s = trigger)', -1) === -1) this.hooks.fade?.('release');
+      const held = state === 1 && this.num(node, 'Faded Time (-1.0s = trigger)', -1) === -1;
+      if (held && !model) this.hooks.fade?.('release');
       this.faderState.set(node.id, 2);
-      return;
+      return held ? 'release' : undefined;
     }
     this.faderState.set(node.id, 1);
     const c = this.field(node, 'Color');
     const color = typeof c === 'string' ? c : typeof c === 'number' ? `#${c.toString(16).padStart(6, '0')}` : '#000000';
-    this.hooks.fade?.({
+    const spec: FadeSpec = {
       color,
       fadeIn: Math.max(0, this.num(node, 'Fade In Time (s)', 2)),
       hold: this.num(node, 'Faded Time (-1.0s = trigger)', -1),
       fadeOut: Math.max(0, this.num(node, 'Fade Out Time (s)', 2)),
-    });
+    };
+    if (!model) this.hooks.fade?.(spec);
+    return spec;
   }
 
   /**
@@ -2291,14 +2294,13 @@ export class LevelLogicSystem {
    * object gets them as its On / Off, like a link message (Ruined Village: "Book 1A" ends by hiding the temple floor
    * through toggler 1834; "Entrance Stomp" starts timer 1835, whose fader brings the picture back from black).
    */
-  sceneMessage(id: number, msg: number): void {
+  sceneMessage(id: number, msg: number, model = false): FadeSpec | 'release' | undefined {
     const node = this.nodes.get(id);
-    if (!node) return;
-    if (node.kind === 'fader') {
-      this.startFader(node);
-      return;
-    }
+    if (!node) return undefined;
+    // A fader with a model fades that model, one without covers the screen (dragon.rfl 0x10093200): the scene fades its own copy.
+    if (node.kind === 'fader') return this.startFader(node, model);
     this.receive(id, msg === 4097 ? MSG_ON : msg === 4098 ? MSG_OFF : msg, 0);
+    return undefined;
   }
 
   /** Faders with Start Mode 0 run as the level starts (the opening fade from black). */
@@ -2315,6 +2317,6 @@ export class LevelLogicSystem {
 
   private playClassSound(node: LogicNode, name: string): void {
     const v = this.field(node, name) as { sound?: string } | undefined;
-    if (v?.sound) this.hooks.playSound(v.sound);
+    if (v?.sound) this.hooks.playSound(v.sound, new THREE.Vector3(...(node.position as [number, number, number])));
   }
 }

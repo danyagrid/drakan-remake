@@ -128,7 +128,10 @@ const LOCOMOTION_BLEND = 0.2;
 /** Rynn's whole block clip (block02, 0.64 s) and the part of it at which the blade is up in front of her. */
 const PARRY_CLIP = 'parry';
 const BARE_GUARD_CLIP = 'crouch_defend';
-const PARRY_HOLD = 0.5;
+/** The original's guard (0x1005d990, 0x1005ec90): raised 1.5 times faster, held after 0.3 s of the clip (0.45 s crouched). */
+const PARRY_HOLD_S = 0.3;
+const LOW_GUARD_HOLD_S = 0.45;
+const GUARD_RAISE_RATE = 1.5;
 /** Standing still for less than this between two moves (combo swings, an enemy between steps) does not show. */
 const IDLE_DELAY = 0.06;
 
@@ -228,6 +231,21 @@ export function travelAt(way: ReadonlyArray<readonly [number, number, number]>, 
   return [a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
 }
 
+/**
+ * Puts every joint back to how the model came. Clips leave out joints that stay as they are ("run" has no neck and no left collar bone), and
+ * the mixer then keeps whatever angle they have when it is made: from a scene, a fall, another clip.
+ */
+export function atRest(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    if (!(o as THREE.Bone).isBone) return;
+    const rest = o.userData.rest as number[] | undefined;
+    if (rest) {
+      o.position.fromArray(rest);
+      o.quaternion.fromArray(rest, 3);
+    } else o.userData.rest = [...o.position.toArray(), ...o.quaternion.toArray()];
+  });
+}
+
 export class AnimationSystem {
   private readonly actors = new Map<string, ActorAnimEntry>();
   private readonly actorList: ActorAnimEntry[] = [];
@@ -239,6 +257,7 @@ export class AnimationSystem {
     rig?: ProceduralRigParts,
   ): void {
     this.unregisterActor(id);
+    atRest(root);
 
     const hasClips = Boolean(clips && clips.length > 0);
     const mixer = hasClips ? new THREE.AnimationMixer(root) : null;
@@ -369,6 +388,7 @@ export class AnimationSystem {
         action.setLoop(THREE.LoopOnce, 1);
         action.clampWhenFinished = true;
         entry.clipActions.block = action;
+        if (entry.activeClipState === 'block') entry.guardAgain = true;
       }
     }
     entry.guarding = guarding;
@@ -481,12 +501,13 @@ export class AnimationSystem {
    * pose stays for `tail` seconds, so the next step of a chain (a ladder) follows without a frame of something else.
    * Returns false when the model has no such clip.
    */
-  playMove(id: string, clip: string, seconds?: number, reverse = false, tail = 0.05): boolean {
+  playMove(id: string, clip: string, seconds?: number, reverse = false, tail = 0.05, blend = 0): boolean {
     const entry = this.actors.get(id);
     const source = entry?.mixer && !entry.dead ? this.resolveSourceClip(entry, clip) : null;
     if (!entry || !source) return false;
     const length = seconds ?? source.duration;
     this.playAction(id, 'dodge', length, clip);
+    if (blend > 0 && entry.blend?.pending) entry.blend.seconds = blend; // a slow change of pose
     const action = entry.activeMixerAction;
     if (action) {
       action.timeScale = (source.duration / Math.max(0.05, length)) * (reverse ? -1 : 1);
@@ -494,6 +515,29 @@ export class AnimationSystem {
     }
     entry.actionDuration = length + tail;
     return true;
+  }
+
+  /** Holds a one-off move at this second of its clip; call it every picture to lead the clip by hand. */
+  holdMove(id: string, clip: string, second: number): boolean {
+    const entry = this.actors.get(id);
+    const source = entry?.mixer && !entry.dead ? this.resolveSourceClip(entry, clip) : null;
+    if (!entry || !source) return false;
+    if (entry.action !== 'dodge' || entry.activeMixerAction?.getClip() !== source) {
+      if (!this.playMove(id, clip, 600, false, 0.05, 0.05)) return false;
+    }
+    const action = entry.activeMixerAction;
+    if (!action) return false;
+    action.timeScale = 0;
+    action.time = Math.max(0, Math.min(source.duration - 1e-3, second));
+    return true;
+  }
+
+  /** Ends a swing early, whole-body or arms only. */
+  endSwing(id: string): void {
+    const entry = this.actors.get(id);
+    if (!entry || entry.dead) return;
+    entry.action = null;
+    this.clearUpperBody(entry);
   }
 
   /** Ends a one-off move early. */
@@ -629,7 +673,8 @@ export class AnimationSystem {
         entry.guardAgain = false;
         if (effectiveState === 'block' && entry.parry && entry.activeMixerAction) {
           const block = entry.activeMixerAction;
-          block.timeScale = entry.guarding && block.time >= block.getClip().duration * PARRY_HOLD ? 0 : 1;
+          const hold = block.getClip().name === PARRY_CLIP ? PARRY_HOLD_S : LOW_GUARD_HOLD_S;
+          block.timeScale = !entry.guarding ? 1 : block.time >= hold ? 0 : GUARD_RAISE_RATE;
         }
         this.updateUpperBody(entry, dt);
         this.updateMixer(entry, dt);

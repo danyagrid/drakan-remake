@@ -1,5 +1,6 @@
 import type { IAssetProvider } from '../assets/IAssetProvider';
 import type { EventBus } from '../core/EventBus';
+import { loudness, type SoundRecord } from './loudness';
 
 export type SfxId =
   | 'sword_swing'
@@ -15,20 +16,16 @@ export type SfxId =
   | 'death'
   | 'locked';
 
-const SFX_CANDIDATES: Record<SfxId, readonly string[]> = {
-  sword_swing: ['audio/sword_swing.wav', 'audio/sword_swing.ogg'],
-  hit: ['audio/hit.wav', 'audio/hit.ogg'],
-  pickup: ['audio/pickup.wav', 'audio/pickup.ogg'],
-  door_open: ['audio/door_open.wav', 'audio/door_open.ogg'],
-  barrel_break: ['audio/barrel_break.wav', 'audio/barrel_break.ogg'],
-  splash: ['audio/splash.wav', 'audio/splash.ogg'],
-  block: ['audio/block.wav', 'audio/block.ogg'],
-  lever: ['audio/lever.wav', 'audio/lever.ogg'],
-  potion: ['audio/potion.wav', 'audio/potion.ogg'],
-  player_hurt: ['audio/player_hurt.wav', 'audio/player_hurt.ogg'],
-  death: ['audio/death.wav', 'audio/death.ogg'],
-  locked: ['audio/locked.wav', 'audio/locked.ogg'],
+/** The original sound behind each short name; older bundles only have the short-named copies. */
+const SFX_ORIGINAL: Record<SfxId, string> = {
+  sword_swing: 'whoosh1', hit: 'flesh01', pickup: 'swordup_5', door_open: 'bigdooro_5', barrel_break: 'barrel_explode', splash: 'dive_into_water',
+  block: 'sword01', lever: 'switchverb_1', potion: 'drink_5', player_hurt: 'hurt1', death: 'death_1', locked: 'its_locked_2',
 };
+
+type Place = Readonly<{ x: number; y: number; z: number }>;
+
+/** A sound that is playing somewhere: its loudness follows its way to the listener. */
+interface Placed { gain: GainNode; path: string; at: Place; extra: number; loop: boolean }
 
 /** Time constant of every change of volume, and how a loop starts and ends (s). */
 const VOLUME_GLIDE_S = 0.12;
@@ -43,9 +40,9 @@ export class AudioManager {
   private muted = false;
   private disposed = false;
 
-  private readonly buffers = new Map<SfxId, AudioBuffer | null>();
-  private readonly inflight = new Map<SfxId, Promise<AudioBuffer | null>>();
-  private readonly warnedMissing = new Set<SfxId>();
+  private records: Record<string, SoundRecord> = {};
+  private readonly ear = { x: 0, y: 0, z: 0 };
+  private readonly placed = new Set<Placed>();
 
   private readonly onUnlockBound: () => void;
 
@@ -93,33 +90,32 @@ export class AudioManager {
     return this.disposed ? null : this.ensureContext();
   }
 
-  play(id: SfxId, volume = 0.8, pitchJitter = 0.06): void {
-    if (this.disposed || this.muted) {
-      return;
-    }
-    const ctx = this.ensureContext();
-    if (!ctx || !this.masterGain) {
-      return;
-    }
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {
-        // Autoplay restriction; will resume on next user interaction.
-      });
-    }
+  /** Volume and range of every original sound (audio/original.json). */
+  setRecords(records: Record<string, SoundRecord>): void {
+    this.records = records;
+  }
 
-    if (this.buffers.has(id)) {
-      const cached = this.buffers.get(id);
-      if (cached) {
-        this.triggerBuffer(ctx, cached, volume, pitchJitter);
-      }
-      return;
-    }
+  /** The listener (the camera), every frame: sounds that have a place get louder and quieter with the way to it. */
+  listen(ear: Place): void {
+    this.ear.x = ear.x;
+    this.ear.y = ear.y;
+    this.ear.z = ear.z;
+    if (!this.ctx) return;
+    for (const p of this.placed) p.gain.gain.setTargetAtTime(this.levelOf(p.path, p.at, p.extra), this.ctx.currentTime, p.loop ? LOOP_FADE_S / 3 : 0.01);
+  }
 
-    void this.loadSfx(id, ctx).then((buffer) => {
-      if (buffer && !this.disposed && !this.muted && this.ctx === ctx) {
-        this.triggerBuffer(ctx, buffer, volume, pitchJitter);
-      }
-    });
+  /** How far away this sound can be heard (m; 0 = everywhere). */
+  range(path: string): number {
+    return (this.records[path]?.dropoff ?? 0) * 4; // level units
+  }
+
+  private levelOf(path: string, at: Place | null, extra: number): number {
+    return loudness(this.records[path], at ? Math.hypot(at.x - this.ear.x, at.y - this.ear.y, at.z - this.ear.z) : 0, extra);
+  }
+
+  play(id: SfxId, at: Place | null = null): void {
+    const path = `audio/original/${SFX_ORIGINAL[id]}.wav`;
+    this.playFile(this.records[path] ? path : `audio/${id}.wav`, at);
   }
 
   dispose(): void {
@@ -130,9 +126,7 @@ export class AudioManager {
     window.removeEventListener('pointerdown', this.onUnlockBound);
     window.removeEventListener('keydown', this.onUnlockBound);
     document.removeEventListener('visibilitychange', this.onVisibilityBound);
-    this.buffers.clear();
-    this.inflight.clear();
-    this.warnedMissing.clear();
+    this.placed.clear();
     this.masterGain = null;
     if (this.ctx) {
       const ctx = this.ctx;
@@ -146,14 +140,28 @@ export class AudioManager {
   /** Phones keep playing sound from a hidden app unless the context is suspended. */
   private readonly onVisibilityBound = (): void => {
     if (this.ctx) {
-      const change = document.hidden ? this.ctx.suspend() : this.ctx.resume();
+      const change = document.hidden || this.held ? this.ctx.suspend() : this.ctx.resume();
       void change.catch(() => undefined);
     }
   };
 
+  private held = false;
+
+  isHeld(): boolean {
+    return this.held;
+  }
+
+  /** The menu is open: every sound stops where it is and goes on from there afterwards. */
+  hold(on: boolean): void {
+    if (this.held === on) return;
+    this.held = on;
+    if (!this.ctx) return;
+    void (on ? this.ctx.suspend() : this.ctx.resume()).catch(() => undefined);
+  }
+
   private handleUserGesture(): void {
     const ctx = this.ensureContext();
-    if (ctx && ctx.state === 'suspended') {
+    if (ctx && ctx.state === 'suspended' && !this.held) {
       void ctx.resume().catch(() => {
         // Ignore resume rejection.
       });
@@ -187,100 +195,26 @@ export class AudioManager {
 
   private readonly files = new Map<string, Promise<AudioBuffer | null>>();
 
-  /** Play any sound of the bundle by its path. */
-  playFile(path: string, volume = 0.8, rate = 1): void {
-    const ctx = this.disposed || this.muted ? null : this.ensureContext();
-    if (!ctx) {
-      return;
-    }
-    let loading = this.files.get(path);
-    if (!loading) {
-      loading = this.assetProvider.loadAudioBuffer(path, ctx).catch(() => null);
-      this.files.set(path, loading);
-    }
-    void loading.then((buffer) => {
-      if (buffer && !this.disposed && !this.muted && this.ctx === ctx) {
-        this.triggerBuffer(ctx, buffer, volume, 0, rate); // as recorded: no random pitch
-      }
-    });
+  /** Play any sound of the bundle once, as loud as the original does: at a place, or right here (null). `extra`: see loudness.ts. */
+  playFile(path: string, at: Place | null = null, rate = 1, extra = 0): void {
+    this.start(path, at && { x: at.x, y: at.y, z: at.z }, false, rate, extra);
   }
 
-  private loadSfx(id: SfxId, ctx: AudioContext): Promise<AudioBuffer | null> {
-    const existing = this.inflight.get(id);
-    if (existing) {
-      return existing;
-    }
-
-    const candidates = SFX_CANDIDATES[id];
-    const promise = (async (): Promise<AudioBuffer | null> => {
-      for (let i = 0; i < candidates.length; i += 1) {
-        const path = candidates[i];
-        const url = await this.assetProvider.resolveUrl(path);
-        if (!url) {
-          continue;
-        }
-        const buffer = await this.assetProvider.loadAudioBuffer(path, ctx);
-        if (buffer) {
-          this.buffers.set(id, buffer);
-          this.inflight.delete(id);
-          return buffer;
-        }
-      }
-
-      this.buffers.set(id, null);
-      this.inflight.delete(id);
-      if (!this.warnedMissing.has(id)) {
-        this.warnedMissing.add(id);
-        console.warn(`[Audio] Optional SFX "${id}" missing (.wav/.ogg); using silent fallback.`);
-      }
-      return null;
-    })();
-
-    this.inflight.set(id, promise);
-    return promise;
+  /** Loop a sound until the returned function is called. A place given as an object may move on: the sound goes with it. */
+  playLoop(path: string, at: Place | null = null, rate = 1): () => void {
+    return this.start(path, at, true, rate, 0);
   }
 
-  private triggerBuffer(
-    ctx: AudioContext,
-    buffer: AudioBuffer,
-    volume: number,
-    pitchJitter: number,
-    rate = 1,
-  ): void {
-    if (!this.masterGain) {
-      return;
-    }
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.playbackRate.value = rate;
-    if (pitchJitter > 0) {
-      source.playbackRate.value = 1 + (Math.random() * 2 - 1) * pitchJitter;
-    }
-
-    const gain = ctx.createGain();
-    gain.gain.value = Math.max(0, Math.min(1.5, volume));
-
-    source.connect(gain);
-    gain.connect(this.masterGain);
-    source.start();
-    this.lastSource = source;
-    this.lastGain = gain;
+  /** Like playFile, but the returned function stops the sound (voice lines of a skipped scene), and it goes along with `at`. */
+  playVoice(path: string, at: Place | null = null, extra = 0): () => void {
+    return this.start(path, at, false, 1, extra);
   }
 
-  private lastSource: AudioBufferSourceNode | null = null;
-  private lastGain: GainNode | null = null;
-
-  /** A looping file (the under-water loop); the returned function stops it. */
-  playLoop(path: string, volume = 0.8, rate = 1): () => void {
-    const stop = this.playVoice(path, volume, true, rate);
-    return stop;
-  }
-
-  /** Like playFile, but the returned function stops the sound (used for voice lines of a skipped scene). */
-  playVoice(path: string, volume = 1, loop = false, rate = 1): () => void {
+  private start(path: string, at: Place | null, loop: boolean, rate: number, extra: number): () => void {
     let stopped = false;
     let node: AudioBufferSourceNode | null = null;
     let gain: GainNode | null = null;
+    let placed: Placed | null = null;
     // A loop also starts while the sound is off: it is there when the sound comes back.
     const ctx = this.disposed || (this.muted && !loop) ? null : this.ensureContext();
     if (ctx) {
@@ -290,20 +224,30 @@ export class AudioManager {
         this.files.set(path, loading);
       }
       void loading.then((buffer) => {
-        if (buffer && !stopped && !this.disposed && (loop || !this.muted) && this.ctx === ctx) {
-          this.triggerBuffer(ctx, buffer, volume, 0, rate);
-          node = this.lastSource;
-          gain = this.lastGain;
-          if (node && loop) {
-            node.loop = true;
-            gain?.gain.setValueAtTime(0, ctx.currentTime);
-            gain?.gain.linearRampToValueAtTime(Math.min(1.5, volume), ctx.currentTime + LOOP_FADE_S);
-          }
+        if (!buffer || stopped || this.disposed || (this.muted && !loop) || this.ctx !== ctx || !this.masterGain) return;
+        const level = this.levelOf(path, at, extra);
+        if (level <= 0 && !loop && !at) return;
+        node = ctx.createBufferSource();
+        node.buffer = buffer;
+        node.playbackRate.value = rate;
+        node.loop = loop;
+        gain = ctx.createGain();
+        gain.gain.value = loop ? 0 : level;
+        if (loop) gain.gain.setTargetAtTime(level, ctx.currentTime, LOOP_FADE_S / 3);
+        node.connect(gain);
+        gain.connect(this.masterGain);
+        if (at) {
+          const p: Placed = { gain, path, at, extra, loop };
+          placed = p;
+          this.placed.add(p);
+          node.onended = () => this.placed.delete(p);
         }
+        node.start();
       });
     }
     return () => {
       stopped = true;
+      if (placed) this.placed.delete(placed);
       try {
         if (loop && node && gain && this.ctx) {
           const t = this.ctx.currentTime;

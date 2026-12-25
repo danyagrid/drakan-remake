@@ -12,6 +12,15 @@ const PICTURES: ReadonlyArray<[variable: string, path: string]> = [
  * the original HUD pictures. Pictures become blob URLs, so this also works in builds that carry the bundle inside the page.
  */
 export async function applyRetroHud(assets: IAssetProvider): Promise<boolean> {
+  // One failed request must not leave the plain red ball for the whole game (owner, 25 Dec 2026: "looks downgraded").
+  for (const wait of [0, 500, 1500, 4500, 17000]) {
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    if (await loadPictures(assets)) return true;
+  }
+  return false;
+}
+
+async function loadPictures(assets: IAssetProvider): Promise<boolean> {
   const urls: Array<[string, string]> = [];
   for (const [variable, path] of PICTURES) {
     const url = await assets.resolveUrl(path);

@@ -1,3 +1,4 @@
+import { atRest } from '../../render/AnimationSystem';
 import * as THREE from 'three';
 import { applySkin } from '../../render/Skins';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -12,6 +13,11 @@ import type { IControlMode } from '../ControlModeManager';
 import { createFlightHud, type FlightHudHandle } from '../../ui/FlightHud';
 import '../../ui/dragon.css';
 import { ClipPlayer } from './ClipPlayer';
+
+const HER_CALL = 'Dragon Call Sound';
+/** Her calls last 0.8 to 1.6 s; when the original's answer comes is not traced (estimate). */
+const ANSWER_AFTER = 1.5;
+const APART_FROM = 31.25, TOGETHER_UNDER = 7.8125, APART_SECONDS = 180;
 
 type State = 'waiting' | 'called' | 'mounting' | 'ground' | 'air' | 'landing' | 'dismounting' | 'falling' | 'led';
 
@@ -244,6 +250,7 @@ export class FlightMode implements IControlMode {
     root.visible = this.known;
     this.hp = this.stat('maxHp', 200);
     this.energy = this.stat('energyMax', 100);
+    this.apart = 0;
     this.state = 'waiting';
     if (Object.keys(this.sounds).length === 0) {
       await this.loadSounds(assets);
@@ -254,7 +261,7 @@ export class FlightMode implements IControlMode {
     const doc = await assets.loadJson<{ classes: Record<string, { fields: Record<string, unknown> }> }>('classes.json');
     this.flameCfg = readFlameBreath(doc?.classes);
     this.classes = doc?.classes ?? this.classes;
-    for (const [key, value] of Object.entries(doc?.classes.dragon?.fields ?? {})) {
+    for (const [key, value] of [...Object.entries(doc?.classes.dragon?.fields ?? {}), [HER_CALL, doc?.classes.rynn?.fields[HER_CALL]] as const]) {
       const list = (Array.isArray(value) ? value : [value]) as Array<{ sound?: string } | null>;
       const files = list.map((v) => v?.sound).filter((v): v is string => typeof v === 'string');
       if (files.length > 0) {
@@ -340,11 +347,55 @@ export class FlightMode implements IControlMode {
     out.y += BODY_Y;
   }
 
-  private say(field: string, volume = 1, chance = 1): void {
+  private say(field: string, chance = 1): void {
     const list = this.sounds[field];
     if (list && Math.random() < chance) {
-      this.audio.playFile(list[Math.floor(Math.random() * list.length)], volume);
+      this.audio.playFile(list[Math.floor(Math.random() * list.length)], this.pos);
     }
+  }
+
+  /** Rynn calls or whistles (her field "Dragon Call Sound"); he answers once she has finished. */
+  private herCall(): void {
+    const list = this.sounds[HER_CALL];
+    if (list) this.audio.playFile(list[Math.floor(Math.random() * list.length)]);
+  }
+
+  /** What Rynn says when they meet again, and how likely each of the two speaks (%, "Separated Sound Chance"). */
+  greetings: { rynn: string[]; rynnPct: number; arokhPct: number } = { rynn: [], rynnPct: 0, arokhPct: 0 };
+  private apart = 0;
+
+  /**
+   * After a long time apart one of them greets the other (0x1006be70): the time further than 31.25 m from each other counts, and when she comes closer
+   * than 7.8 m after three minutes of it, both roll; if both would speak, a coin decides.
+   */
+  meetAgain(dt: number, her: THREE.Vector3): void {
+    if (!this.root || !this.known || !this.root.visible || this.active) return;
+    const away = her.distanceTo(this.pos);
+    if (away > APART_FROM) this.apart += dt;
+    if (away >= TOGETHER_UNDER || this.apart === 0) return;
+    const long = this.apart >= APART_SECONDS;
+    this.apart = 0;
+    if (!long) return;
+    const roll = 1 + Math.floor(Math.random() * 100), him = roll <= this.greetings.arokhPct, she = roll <= this.greetings.rynnPct;
+    if (she && (!him || Math.random() < 0.5)) {
+      const list = this.greetings.rynn;
+      if (list.length) this.audio.playFile(list[Math.floor(Math.random() * list.length)]);
+    } else if (him) this.say('Separated Sounds');
+  }
+
+  /** What he still has to answer; counted in game time, so nothing sounds during a pause. */
+  private pendingAnswer: { field: string; wait: number; at: THREE.Object3D } | null = null;
+
+  private answer(field: string): void {
+    if (this.sounds[HER_CALL] && this.root) this.pendingAnswer = { field, wait: ANSWER_AFTER, at: this.root };
+    else this.say(field);
+  }
+
+  private stepAnswer(dt: number): void {
+    const p = this.pendingAnswer;
+    if (!p || (p.wait -= dt) > 0) return;
+    this.pendingAnswer = null;
+    if (p.at === this.root) this.say(p.field); // not after a level change
   }
 
   // -- while Rynn walks: prompt, mount, call --------------------------------
@@ -358,13 +409,14 @@ export class FlightMode implements IControlMode {
     if (!this.root || this.active || this.state === 'called') {
       return;
     }
+    this.herCall();
     if (this.known && playerPos.distanceTo(this.pos) < MOUNT_RANGE + 3) {
-      this.say("I'm Close Enough Sounds");
+      this.answer("I'm Close Enough Sounds");
       return;
     }
     const place = this.landingPlace(playerPos, playerYaw);
     if (!place) {
-      this.say("Can't Land Sounds");
+      this.answer("Can't Land Sounds");
       this.hooks.toast('Arokh cannot land here. Look for open sky.');
       return;
     }
@@ -391,7 +443,7 @@ export class FlightMode implements IControlMode {
     this.state = 'called';
     this.timer = 0;
     this.yaw = this.prevYaw = Math.atan2(-(place.x - this.callFrom.x), -(place.z - this.callFrom.z));
-    this.say('Call Response Sounds');
+    this.answer('Call Response Sounds');
     this.hooks.toast('Arokh is coming');
   }
 
@@ -436,6 +488,7 @@ export class FlightMode implements IControlMode {
 
   /** Runs in every mode: Arokh's animation and his arrival. */
   updateAlways(dt: number): void {
+    this.stepAnswer(dt);
     if (!this.root || !this.anim) {
       return;
     }
@@ -471,7 +524,7 @@ export class FlightMode implements IControlMode {
     this.flapTimer -= dt;
     if (this.flapTimer <= 0) {
       this.flapTimer = this.anim?.current === 'hover' ? 0.75 : 1;
-      this.say('Wing Flap Sounds', 0.5);
+      this.say('Wing Flap Sounds');
     }
   }
 
@@ -496,6 +549,7 @@ export class FlightMode implements IControlMode {
     this.riderAnim = null;
     if (rider) {
       const body = SkeletonUtils.clone(rider.body);
+      atRest(body);
       body.position.set(0, this.riderOffsetY, 0);
       body.traverse((o) => {
         o.frustumCulled = false;
@@ -553,13 +607,13 @@ export class FlightMode implements IControlMode {
       return;
     }
     this.hp = Math.max(0, this.hp - amount);
-    this.say('Got Hit Sounds', 0.9);
+    this.say('Got Hit Sounds');
     if (this.hp <= 0) {
       this.state = 'falling';
       this.timer = 0;
       if (!this.anim?.play('fall_start', 0.2, true)) this.anim?.play('fall_loop', 0.3);
     } else if (this.hp < this.stat('maxHp', 200) * 0.25) {
-      this.say('Health Low Sounds', 1, 0.3);
+      this.say('Health Low Sounds', 0.3);
     }
   }
 
@@ -660,12 +714,12 @@ export class FlightMode implements IControlMode {
         this.sit();
         this.state = 'ground';
         this.anim.play('idle', 0.3);
-        this.say('Done Mounting Sounds', 1, 0.6);
+        this.say('Done Mounting Sounds', 0.6);
         this.hooks.toast(this.input.isTouchMode() ? 'Up: take off · Use: dismount' : 'Space: take off · E: dismount');
       }
     } else if (this.state === 'dismounting') {
       if (this.timer >= 0.9) {
-        this.say('Done Dismounting Sounds', 1, 0.4);
+        this.say('Done Dismounting Sounds', 0.4);
         this.hooks.dismounted();
         return;
       }
@@ -754,7 +808,7 @@ export class FlightMode implements IControlMode {
         this.state = 'air';
         this.climb = 9;
         this.timer = 0;
-        this.say('Take Off Sounds', 1, 0.25);
+        this.say('Take Off Sounds', 0.25);
         this.anim?.play('fly', 0.2);
       }
     } else if (this.input.wasKeyPressed('KeyE')) {
@@ -809,7 +863,7 @@ export class FlightMode implements IControlMode {
     // Scraping along a rock is fine; losing most of the speed against one is a crash.
     if (this._solve.hitWall && before > 11 && after < before * 0.6 && this.timer > 0) {
       this.throttle *= 0.25;
-      this.say('Crash Sounds', 0.9);
+      this.say('Crash Sounds');
       this.anim?.play('crash', 0.1, true);
       this.timer = -0.6; // let the crash clip play
     }
@@ -959,7 +1013,7 @@ export class FlightMode implements IControlMode {
     if (!this.flaming) {
       this.flameSoundTimer = 0;
       if (cfg.startSound) {
-        this.audio.playFile(cfg.startSound, 0.6);
+        this.audio.playFile(cfg.startSound, this.pos);
       }
     }
     this.flaming = true;
@@ -967,7 +1021,7 @@ export class FlightMode implements IControlMode {
     this.flameSoundTimer -= dt;
     if (this.flameSoundTimer <= 0 && cfg.loopSound) {
       this.flameSoundTimer = FLAME_LOOP_EVERY;
-      this.audio.playFile(cfg.loopSound, 0.5);
+      this.audio.playFile(cfg.loopSound, this.pos);
     }
     const from = this._a;
     if (this.jaw) {

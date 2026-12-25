@@ -20,6 +20,7 @@ import { QuestTracker } from '../gameplay/QuestTracker';
 import { ControlModeManager } from '../modes/ControlModeManager';
 import { AmbientSystem } from '../world/AmbientSystem';
 import { ItemPowers } from '../gameplay/ItemPowers';
+import { CreatureVoices, type Voice } from '../gameplay/CreatureVoices';
 import { Navaros } from '../gameplay/Navaros';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { Quickening } from '../world/Quickening';
@@ -46,6 +47,8 @@ import { ScreenFader } from '../cutscene/ScreenFader';
 import { actionKeyName, onKeysChanged, standardCode } from './KeyBindings';
 import { createRespawnOverlay } from '../ui/RespawnOverlay';
 import { SoulReturn } from '../gameplay/SoulReturn';
+import { playOpeningLogos, showTitleWords } from '../ui/OpeningLogos';
+import { createArmedRabbit, createTitleRabbit, type TitleGuest } from '../render/TitleGuest';
 import { KeyLegendOverlay } from '../ui/KeyLegend';
 import { parseLadders } from '../gameplay/Ladders';
 import { CHEAT_KEYS, Cheats, cheatsAllowed } from '../dev/Cheats';
@@ -54,6 +57,7 @@ import type { EntityDef, RaycastHit, SpawnTransform } from './types';
 import { EventBus } from './EventBus';
 import { LevelLogicSystem, type LogicState } from '../world/LevelLogicSystem';
 import { FixedLoop } from './FixedLoop';
+import { sceneLoudness, type SoundRecord } from '../audio/loudness';
 import { StepSmoother } from './StepSmoother';
 import { createAtmospherePlayer, type AtmospherePlayerHandle } from '../audio/AtmospherePlayer';
 import { createMusicPlayer, type MusicPlayerHandle } from '../audio/MusicPlayer';
@@ -68,6 +72,17 @@ import type {
   QualityPreset,
 } from './types';
 
+/** A place she can come back to, and how many are kept. */
+interface SafePlace {
+  position: [number, number, number];
+  rotationY: number;
+}
+const SAFE_PLACES = 16;
+/** Where the owl's feet hold the branch in the title scene, and the way it faces. */
+const RABBIT_SEAT: readonly [number, number, number] = [445.6, 403.8, 378.42];
+/** The owl is one and a half metres tall there, so is he. */
+const RABBIT_SCALE = 2.6;
+const RABBIT_YAW = Math.PI;
 /** The scene in which Arokh wakes up and joins Rynn (Ruined Village); after it she can call him. */
 const AROKH_AWAKENING_SCENE = '201_arokh_awakening';
 /** Arokh's body for touching power-ups, m around his middle (estimate from his model's chest and shoulders). */
@@ -178,6 +193,7 @@ export class Engine {
   private readonly qualityManager: QualityManager;
   private readonly rendererManager: RendererManager;
   private readonly animationSystem: AnimationSystem;
+  private readonly menuAudio: AudioManager;
   private readonly audioManager: AudioManager;
   private readonly collisionWorld: CollisionWorld;
   private readonly worldManager: WorldManager;
@@ -216,6 +232,9 @@ export class Engine {
   private readonly quickening: Quickening;
   private readonly turrets: Turrets;
   private readonly navaros: Navaros;
+  private readonly voices: CreatureVoices;
+  private readonly voiceList: Voice[] = [];
+  private fireballPierces = false;
   private readonly ambient: AmbientSystem;
   private readonly powers: ItemPowers;
   /** Weapons whose model file has another name (several bows share one). */
@@ -248,6 +267,7 @@ export class Engine {
   private touch: TouchControls | null = null;
   private readonly loop: FixedLoop;
   private readonly stepSmoother = new StepSmoother();
+  private readonly pieceSmoother = new StepSmoother();
 
   private activeBalance: BalanceData = DEFAULT_BALANCE;
   private activeLevelId = '';
@@ -266,6 +286,7 @@ export class Engine {
   // Pooled structs & vectors for zero-allocation hot paths.
   private readonly _renderStats: RenderStats = { drawCalls: 0, triangles: 0, dpr: 1 };
   private readonly _pushDir = new THREE.Vector3();
+  private readonly _bodies: THREE.Vector3[] = [];
   private readonly _playerPos = new THREE.Vector3();
   private readonly _playerForward = new THREE.Vector3();
   private readonly _blast = new THREE.Vector3();
@@ -295,9 +316,11 @@ export class Engine {
     this.rendererManager = new RendererManager(this.canvas, this.qualityManager.getConfig());
     this.animationSystem = new AnimationSystem();
     this.audioManager = new AudioManager(this.assetProvider, this.eventBus);
-    this.music = createMusicPlayer(this.assetProvider, { getContext: () => this.audioManager.getContext(), muted: this.audioManager.isMuted() });
+    // The menu and the music have a sound output of their own: the game's is held while the menu is open.
+    this.menuAudio = new AudioManager(this.assetProvider, this.eventBus);
+    this.music = createMusicPlayer(this.assetProvider, { getContext: () => this.menuAudio.getContext(), muted: this.audioManager.isMuted() });
     this.atmosphere = createAtmospherePlayer(this.assetProvider, {
-      getContext: () => this.audioManager.getContext(), musicPlayer: this.music, muted: this.audioManager.isMuted(),
+      getContext: () => this.audioManager.getContext(), isHeld: () => this.audioManager.isHeld(), musicPlayer: this.music, muted: this.audioManager.isMuted(),
     });
     this.collisionWorld = new CollisionWorld();
     this.worldManager = new WorldManager(
@@ -339,14 +362,10 @@ export class Engine {
         return key ? key.label : null;
       },
       toast: (message) => this.hud.showToast(message, 2.5),
-      playSound: (file) => this.audioManager.playVoice(file, 0.8),
-      // Script-triggered sound objects: Rynn's spoken hints, rock slides, rope creaks. At the object: fades with distance
-      // (our estimate: full to 3 m, silent past 32 m; the original's 3D falloff is not traced).
+      playSound: (file, at) => this.audioManager.playFile(file, at ?? null),
+      // Script-triggered sound objects: Rynn's spoken hints, rock slides, rope creaks.
       setTorchLit: (id, lit) => this.rendererManager.setTorchEnabled(id, lit),
-      playSoundObject: (file, distance) => {
-        const v = distance === null ? 1 : distance <= 3 ? 0.9 : distance >= 32 ? 0 : 0.9 * (3 / distance);
-        if (v > 0.02) this.audioManager.playFile(file, v);
-      },
+      playSoundObject: (file, at) => this.audioManager.playFile(file, at),
       enemyMessage: (id, msg) =>
         this.enemyDragons.has(id) ? this.enemyDragons.receiveMessage(id, msg) : this.enemyManager.receiveMessage(id, msg),
       showEnemy: (id, visible) => {
@@ -365,14 +384,14 @@ export class Engine {
       moveDragon: (position, yaw) => this.flightMode.moveTo(position, yaw),
       setNoFly: (on) => { this.flightMode.noFly = on; },
       placeSwitch: (id, position, quaternion) => this.interactableSystem.placeLever(id, position, quaternion),
-      loopSound: (file) => this.audioManager.playVoice(file, 0.6, true),
+      loopSound: (file, at) => this.audioManager.playLoop(file, at),
       showMessage: (text) => this.hud.showToast(text, 6),
       launchScreen: (which) => {
         if (which === 1) this.map.toggle();
         else void this.launchMenu(which === 2);
       },
       mapUpdated: (sound) => {
-        if (sound) this.audioManager.playFile(sound, 0.8);
+        if (sound) this.audioManager.playFile(sound);
         void this.blinkMapPicture();
         if (this.map.isOpen()) this.refreshMap();
       },
@@ -389,11 +408,8 @@ export class Engine {
     this.sky = new SkySystem(this.rendererManager.scene, (color) => this.rendererManager.setFogTint(color));
     this.effects = new EffectSystem(this.rendererManager.scene, this.collisionWorld, {
       hurtPlayer: (amount, source) => this.combatSystem.hurt(amount, source),
-      playAt: (file, distance) => {
-        const v = distance <= 3 ? 0.9 : distance >= 32 ? 0 : 0.9 * (3 / distance);
-        if (v > 0.02) this.audioManager.playFile(file, v);
-      },
-      loopSound: (file) => this.audioManager.playVoice(file, 0.4, true),
+      playAt: (file, at) => this.audioManager.playFile(file, at),
+      loopSound: (file, at) => this.audioManager.playLoop(file, at),
       flash: (color, alpha, seconds) => {
         const c = new THREE.Color(color).getStyle().replace('rgb(', 'rgba(').replace(')', `,${alpha.toFixed(3)})`);
         this.flashFader.start({ color: c, fadeIn: 0, hold: 0, fadeOut: seconds });
@@ -430,6 +446,11 @@ export class Engine {
       return true;
     });
     this.interactableSystem.setReach((height) => this.onFootMode.reachFor(height));
+    this.interactableSystem.setBodies(() => {
+      this._bodies.length = 0;
+      for (const e of this.enemyManager.getEnemies()) if (e.state !== 'dead') this._bodies.push(e.position);
+      return this._bodies;
+    });
     this.gore = new Gore(this.effects);
     this.enemyManager.bleeds = (enemy, healthLeft, dirX, dirZ, blade) => {
       const cls = this.enemyManager.classOf(enemy.id);
@@ -437,11 +458,7 @@ export class Engine {
     };
     this.effects.setDensity(this.qualityManager.getPreset() === 'potato' ? 0.35 : 1);
     this.enemyPowers = new EnemyPowers(this.effects, this.collisionWorld, this.animationSystem, {
-      playAt: (file, position) => {
-        const distance = this._playerPos.distanceTo(position);
-        const v = distance <= 3 ? 0.9 : distance >= 32 ? 0 : 0.9 * (3 / distance);
-        if (v > 0.02) this.audioManager.playFile(file, v);
-      },
+      playAt: (file, at) => this.audioManager.playFile(file, at),
       shake: (metres) => { this.enemyShake = Math.max(this.enemyShake, metres); },
       knockDown: () => this.combatSystem.heavyHit(),
       hold: (at) => this.onFootMode.hold(at),
@@ -451,6 +468,11 @@ export class Engine {
       rynnVelocity: (out) => out.copy(this.onFootMode.getVelocity()),
     });
     this.enemyManager.setPowers(this.enemyPowers);
+    this.voices = new CreatureVoices({
+      play: (file, at) => this.audioManager.playFile(file, at),
+      loop: (file, at) => this.audioManager.playLoop(file, at),
+      range: (file) => this.audioManager.range(file),
+    });
     this.enemyManager.setRynnHealth(() => this.combatSystem.getHp() / Math.max(1, this.combatSystem.getMaxHp()));
     this.interactableSystem.setTriggerGate((id) => this.levelLogic.isTriggerEnabled(id));
     this.interactableSystem.setTriggerRule((id) => this.levelLogic.detectorRule(id));
@@ -514,11 +536,8 @@ export class Engine {
       DEFAULT_BALANCE.player,
     );
     this.ambient = new AmbientSystem(this.rendererManager.scene, this.collisionWorld, {
-      playAt: (file, distance) => {
-        const v = distance >= 32 ? 0 : 0.6 * Math.min(1, 3 / distance);
-        if (v > 0.02) this.audioManager.playFile(file, v);
-      },
-      loopSound: (file) => this.audioManager.playVoice(file, 0.3, true),
+      playAt: (file, at) => this.audioManager.playFile(file, at),
+      loopSound: (file, at) => this.audioManager.playLoop(file, at),
       drop: (at) => this.effects.drop(at),
     });
     this.quickening = new Quickening(this.rendererManager.scene, {
@@ -534,11 +553,7 @@ export class Engine {
         return Math.max(0, Math.hypot(p.x - c.x, Math.max(0, Math.abs(p.y - c.y) - 0.55), p.z - c.z) - 0.35);
       },
       hurt: (amount) => (this.flightMode.isActive() ? this.flightMode.damage(amount) : this.combatSystem.hurt(amount, 'enemy_boss')),
-      // He is 55 m long and roars across the whole rift: full to 40 m, gone at 260 m (estimate).
-      play: (file, at) => {
-        const d = this.rendererManager.camera.position.distanceTo(at);
-        if (d < 260) this.audioManager.playFile(file, 0.9 * Math.min(1, 40 / d));
-      },
+      play: (file, at) => this.audioManager.playFile(file, at),
       shots: (visit) => {
         this.fireballs.forEachOwn(visit);
         this.effects.forEachOwn(visit);
@@ -553,12 +568,12 @@ export class Engine {
       this.input, this.onFootMode, this.inventory, this.combatSystem, this.enemyManager, this.enemyDragons, this.turrets,
       this.interactableSystem, this.effects, this.collisionWorld, this.animationSystem,
       {
-        play: (file, volume = 0.8) => this.audioManager.playFile(file, volume),
-        loop: (file) => this.audioManager.playVoice(file, 0.5, true),
+        play: (file) => this.audioManager.playFile(file),
+        loop: (file) => this.audioManager.playLoop(file),
         toast: (text) => this.hud.showToast(text, 1.6),
         model: async (id) => (await this.assetProvider.loadGltf(this.itemModels[id] ?? `models/${id}.glb`))?.scene.clone() ?? null,
         burn: (id, seconds, dps, sound) => {
-          if (sound && !this.burning.has(id)) this.audioManager.playFile(sound, 0.35);
+          if (sound && !this.burning.has(id)) this.audioManager.playFile(sound, this.enemyManager.getEnemies().find((e) => e.id === id)?.position ?? null);
           this.burning.set(id, { left: seconds, tick: 1, dps, flame: sound ? 0 : Infinity });
         },
         camera: () => this.rendererManager.camera,
@@ -639,9 +654,11 @@ export class Engine {
     this.sceneNpcs.name = 'scene-npcs';
     this.rendererManager.scene.add(this.sceneNpcs);
     this.loadingScreen = new LoadingScreen(this.assetProvider);
-    this.menu = new MainMenu(this.assetProvider, this.audioManager, this.saves);
+    this.menu = new MainMenu(this.assetProvider, this.menuAudio, this.saves);
     this.menu.onMusic = (song) => {
       const before = this.music.currentSongId;
+      this.menuSong = !this.menuSong && this.audioManager.isHeld();
+      if (this.audioManager.isHeld()) this.music.setMuted(!this.menuSong || this.audioManager.isMuted());
       if (song > 0) void this.music.playSong(song, 0, 1);
       else this.music.stop(1);
       return before;
@@ -662,7 +679,7 @@ export class Engine {
     this.eventUnsubs.push(() => words.dispose());
     this.soulReturn = new SoulReturn({
       streak: (cls, at, width, length, life, color, velocity) => this.effects.streak(cls, at, width, length, life, color, velocity),
-      sound: (file, volume) => this.audioManager.playFile(file, volume),
+      sound: (file) => this.audioManager.playFile(file),
       feet: (out) => out.copy(this._playerPos),
       darken: (seconds, hold, clear) => this.flashFader.start({ color: '#000000', fadeIn: seconds, hold, fadeOut: clear }),
       words: (which, seconds) => {
@@ -671,14 +688,24 @@ export class Engine {
         else words.hide();
       },
       goBack: () => {
-        const again = this.checkpoint.valid;
-        this.continueFromCheckpoint();
-        return again;
+        if (this.checkpoint.valid) {
+          this.continueFromCheckpoint();
+          return true;
+        }
+        // No checkpoint yet: the level starts anew, and she gets up there (unless a scene opens it).
+        void this.restartLevel().then(() => {
+          if (this.controlModes.getActiveModeId() === 'on_foot' && !this.cutscenePlayer.isPlaying() && this.sceneDepth === 0) this.soulReturn.riseNow();
+        });
+        return false;
       },
-      rise: (seconds) => {
+      pose: (second) => {
         // (in the saddle she only sits up again)
-        if (this.controlModes.getActiveModeId() === 'on_foot') this.animationSystem.playMove('player', 'death', seconds, true);
+        if (this.controlModes.getActiveModeId() === 'on_foot') this.animationSystem.holdMove('player', 'death', second);
       },
+      upright: (seconds) => {
+        if (this.controlModes.getActiveModeId() === 'on_foot') this.animationSystem.playMove('player', 'idle', undefined, false, 0.05, seconds);
+      },
+      lookDown: (share) => { this.onFootMode.lookDown = share; },
       locked: (on) => {
         this.combatSystem.rising = on;
         // (a scene that began meanwhile keeps the keys until it ends)
@@ -703,6 +730,7 @@ export class Engine {
     this.onFootMode.onWaterfall = () => this.combatSystem.dieInWaterfall();
     this.eventUnsubs.push(onSettings((s) => {
       this.audioManager.setVolume(s.sound / 100);
+      this.menuAudio.setVolume(s.sound / 100);
       this.atmosphere.setVolume(ATMOSPHERE_FULL * (s.sound / 100));
       this.rendererManager.setGamma(s.gamma / 100);
       this.music.setVolume(MUSIC_FULL * (s.music / 100));
@@ -723,13 +751,18 @@ export class Engine {
     window.addEventListener('keydown', this.onHotkeyBound);
   }
 
+  /** Ctrl+W in the middle of a fight: the browser asks before it closes the game. */
+  keepsPageOpen(): boolean {
+    return this.input.ctrlJustUsed() && !this.menu.isOpen();
+  }
+
   async boot(): Promise<void> {
     this.loadingScreen.show('ruined_village', 'Drakan');
     this.loadingScreen.setProgress(10, 'Initializing assets...');
     await this.assetProvider.init();
     this.loadingScreen.setProgress(25, 'Loading manifest & audio...');
-    void this.fireballs.load(this.assetProvider, this.rendererManager.camera, (path, volume, rate) =>
-      this.audioManager.playFile(path, volume, rate),
+    void this.fireballs.load(this.assetProvider, this.rendererManager.camera, (path, at, rate) =>
+      this.audioManager.playFile(path, at, rate),
     );
     this.classesReady = this.loadOriginalSounds();
     void applyRetroHud(this.assetProvider);
@@ -770,6 +803,15 @@ export class Engine {
     let choice: MenuChoice = null;
     if (!first && hasMenu) {
       this.loadingScreen.hide();
+      document.body.classList.add('at-title'); // no health sphere behind the first menu
+      if (!new URLSearchParams(window.location.search).has('nologo')) {
+        this.restarting = true; // F9 during the opening would load a second level into the first
+        try {
+          await this.playOpening();
+        } finally {
+          this.restarting = false;
+        }
+      }
       // The original menu's own song ("Background Music ID", song 4); browsers let it sound after the first click or key.
       const menuData = await this.assetProvider.loadJson<{ music?: number }>('menu/menu.json');
       if (menuData?.music) void this.music.playSong(menuData.music, 0, 0);
@@ -786,8 +828,39 @@ export class Engine {
       this.arokhAwakened = false;
       this.flightMode.forgetPowers();
     }
-    await this.loadActiveLevel(first ?? manifest.defaultLevel, true);
+    this.restarting = true;
+    try {
+      await this.loadActiveLevel(first ?? manifest.defaultLevel, true);
+    } finally {
+      this.restarting = false;
+    }
     this.loop.start();
+  }
+
+  /**
+   * How the original starts: its Intro Level plays the makers' logos ("Intro 1" and "Intro 2", ours are in OpeningLogos.ts), then "Intro 3", in which
+   * Arokh smashes the title, and the menu opens over it. The level loads while the logos are on.
+   */
+  private async playOpening(): Promise<void> {
+    const level = 'intro', title = `levels/${level}/cutscenes/452_intro_3.json`;
+    const ready = this.levelIds.includes(level)
+      ? this.loadActiveLevel(level, false).then(() => true, (error) => {
+          console.warn('[Engine] The title scene could not be loaded', error);
+          return false;
+        })
+      : Promise.resolve(false);
+    if (getSettings().openingLogos) await playOpeningLogos();
+    if (!(await ready) || this.disposed) return;
+    this.controlModes.setEnabled(false);
+    this.loop.start();
+    const words = showTitleWords(getSettings().titleWords);
+    try {
+      await this.playSceneChain(title);
+    } finally {
+      words();
+    }
+    this.controlModes.setEnabled(false);
+    this.loop.stop();
   }
 
   /** Footsteps per surface, attack grunts and weapon swooshes of the retail game, when the bundle has them. */
@@ -804,12 +877,9 @@ export class Engine {
     }
     // Each sound's own volume from the sound record (hundredths of a dB below full: "Dirt Step1" -1795 = -17.95 dB),
     // as the original plays it; the steps had played at a made-up 0.45 with a made-up random pitch.
-    const table = await this.assetProvider.loadJson<{ sounds?: Record<string, { volume?: number }> }>('audio/original.json');
-    const gains: Record<string, number> = {};
-    for (const [file, info] of Object.entries(table?.sounds ?? {})) {
-      if (typeof info?.volume === 'number') gains[file] = Math.pow(10, info.volume / 2000);
-    }
-    this.onFootMode.setFootstepSounds(steps, gains);
+    const table = await this.assetProvider.loadJson<{ sounds?: Record<string, SoundRecord> }>('audio/original.json');
+    this.audioManager.setRecords(table?.sounds ?? {});
+    this.onFootMode.setFootstepSounds(steps);
     const doc = await this.assetProvider.loadJson<{ classes: Record<string, { fields: Record<string, Sounds> }> }>('classes.json');
     const classes = doc?.classes ?? {};
     const swooshes: Record<string, string[]> = {};
@@ -829,10 +899,15 @@ export class Engine {
       return [name, typeof factor === 'number' ? factor : 1];
     })));
     this.combatSystem.reactionSounds = REACTIONS.map((r) => files(rynn[`HitRxn ${r}`]));
+    this.combatSystem.piercing = new Set(Object.entries(classes).filter(([, cls]) => !!(cls.fields as Record<string, unknown>)['Armor Piercing']).map(([id]) => id));
+    this.fireballPierces = !!classes.fire_ball?.fields['Armor Piercing'];
     this.combatSystem.setHealthSteal(Object.fromEntries(Object.entries(classes).map(([id, cls]) =>
       [id, Number((cls.fields as Record<string, unknown>)['Health given to wielder (% damage inflicted)']) || 0])));
     this.onFootMode.slideSound = files(rynn['Slide Sound (looped)'])[0] ?? null;
     this.combatSystem.drownSound = files(rynn['Drown Sound'])[0] ?? null;
+    this.combatSystem.landingSound = files(rynn['Hard Landing Sound'])[0] ?? null;
+    const share = (f: Record<string, unknown> | undefined): number => Number(f?.['Separated Sound Chance (0-100)']) || 0;
+    this.flightMode.greetings = { rynn: files(rynn['Separated Sounds']), rynnPct: share(rynn), arokhPct: share(classes.dragon?.fields) };
     this.levelLogic.setClasses(classes as Record<string, { fields?: Record<string, unknown> }>);
     this.powers.setClasses(classes as Record<string, { rfl?: number; fields?: Record<string, unknown> }>);
     // No red flash when she is hurt (owner, 24 Dec 2026): neither ours nor the original's faint one.
@@ -856,6 +931,29 @@ export class Engine {
   /** The last place Rynn stood on firm ground, every step: what a save made in mid-air or on Arokh falls back to. */
   private readonly _lastGround = { valid: false, position: [0, 0, 0] as [number, number, number], rotationY: 0 };
   private checkpointTimer = 0;
+  /** Where she stood safely before, oldest first: the ground of the newest can be gone by the time she needs it. */
+  private readonly safePlaces: SafePlace[] = [];
+
+  private rememberPlace(position: readonly number[], rotationY: number): void {
+    const last = this.safePlaces[this.safePlaces.length - 1];
+    if (last && Math.hypot(last.position[0] - position[0], last.position[1] - position[1], last.position[2] - position[2]) < 4) return;
+    this.safePlaces.push({ position: [position[0], position[1], position[2]], rotationY });
+    if (this.safePlaces.length > SAFE_PLACES) this.safePlaces.shift();
+  }
+
+  /** The wanted place if she can stand there now, else the newest earlier one, else the level's start. */
+  private placeToStand(wanted: SafePlace): SafePlace {
+    if (this.onFootMode.canStandAt(wanted.position)) return wanted;
+    for (let i = this.safePlaces.length - 1; i >= 0; i -= 1) {
+      if (this.onFootMode.canStandAt(this.safePlaces[i].position)) {
+        console.info(`[place] no ground at ${wanted.position.map((v) => v.toFixed(1)).join(', ')}: ${this.safePlaces.length - i} place(s) back`);
+        return this.safePlaces[i];
+      }
+    }
+    const spawn = this.worldManager.getLevel()?.spawns.player;
+    console.warn(`[place] no ground at ${wanted.position.map((v) => v.toFixed(1)).join(', ')} and no earlier place: the level's start`);
+    return spawn ? { position: [spawn.position[0], spawn.position[1], spawn.position[2]], rotationY: spawn.rotationY } : wanted;
+  }
 
   /**
    * Keys of one class can each open another lock: the level gives the single key its own "Lock Code" (Alwarren's six Barrier
@@ -894,6 +992,7 @@ export class Engine {
     this.checkpoint.position[1] = p.y + 0.05;
     this.checkpoint.position[2] = p.z;
     this.checkpoint.rotationY = this.onFootMode.getFacingYaw();
+    this.rememberPlace(this.checkpoint.position, this.checkpoint.rotationY);
   }
 
   /** After death: go on at the last checkpoint and keep weapons, keys, open doors and defeated enemies. */
@@ -906,11 +1005,12 @@ export class Engine {
       return;
     }
     this.combatSystem.reset();
-    this.onFootMode.placeAtSpawn(this.checkpoint);
+    const place = this.placeToStand(this.checkpoint);
+    this.onFootMode.placeAtSpawn(place);
     if (this.flightMode.isFallen()) {
       // He died with her: he is well again too, and comes to where she goes on.
       this.flightMode.heal();
-      this.flightMode.call(new THREE.Vector3(...this.checkpoint.position), this.checkpoint.rotationY);
+      this.flightMode.call(new THREE.Vector3(...place.position), place.rotationY);
     }
     this.deathOverlayTimer = -1;
     this.hud.setDead(false);
@@ -943,6 +1043,12 @@ export class Engine {
   }
 
   private readonly placeLight = new PlaceLight((v) => this.rendererManager.setPlaceLight(v.ambient, v.light, v.dir), setPlaceTable);
+
+  /** The game at the start of the running level, or as it was loaded: what "Restart level" and a death without a checkpoint go back to. */
+  private chapterStart: SaveGame | null = null;
+
+  /** The levels whose files are kept in memory: this one and the one before. */
+  private heldLevels: string[] = [];
 
   /** False while a level loads, until Rynn stands where she starts. */
   private levelPlaced = false;
@@ -982,7 +1088,7 @@ export class Engine {
     lead: (entity, position, rotation) => this.levelLogic.leadObject(entity, position, rotation),
     leadArokh: (position, yaw, clip) => this.flightMode.lead(position, yaw, clip, this.arokhMiddle),
     message: (object, msg) => this.levelLogic.sceneMessage(object, msg),
-    playSound: (file, volume) => this.audioManager.playFile(file, volume),
+    playSound: (file, volume, at) => this.audioManager.playFile(file, at, 1, sceneLoudness(volume)),
   });
   /** Scenes playing now (a chain counts once); input stays off while it is above 0. */
   private sceneDepth = 0;
@@ -1089,7 +1195,7 @@ export class Engine {
           // A scene without a camera of its own is not shown yet, but what it does to the level still happens
           // (Ruined Village's "Entrance Stomp", 0 s: starts the timer whose fader brings the picture back).
           if (data && Array.isArray(data.actors)) {
-            for (const m of ScenePlayer.pendingMessages(data)) this.levelLogic.sceneMessage(m.object, m.message);
+            for (const m of ScenePlayer.pendingMessages(data)) this.levelLogic.sceneMessage(m.object, m.message, m.model);
           }
           break;
         }
@@ -1113,17 +1219,19 @@ export class Engine {
         const actors = new ScenePlayer(
           this.rendererManager.scene,
           this.cutscenePlayer.caption,
-          (file, volume) => this.audioManager.playVoice(file, volume),
+          (file, volume, at) => this.audioManager.playVoice(file, at, sceneLoudness(volume)),
           last ? this.sceneNpcs : null,
           (x, y, z) => {
             groundFrom.set(x, y, z);
             this.collisionWorld.raycast(groundFrom, DOWN, 15, groundHit);
             return groundHit.hit ? groundHit.point.y : null;
           },
-          (objectId, msg) => {
+          (objectId, msg, model) => {
             if (this.quickening.has(objectId)) {
               if (this.cutscenePlayer.isPlaying()) this.quickening.start(objectId, actors.figureOf(/^dragon$/i), actors.figureOf(/^rynn$/i));
-            } else this.levelLogic.sceneMessage(objectId, msg);
+              return undefined;
+            }
+            return this.levelLogic.sceneMessage(objectId, msg, model);
           },
           // The scene's own music action (1.1 starts song 6 at 11.5 s, 1.3 fades the music out at 4.6 s).
           (song, fadeIn, fadeOut) => {
@@ -1136,6 +1244,7 @@ export class Engine {
           actors.dispose();
           break;
         }
+        const guest = this.activeLevelId === 'intro' && getSettings().titleGuest !== 'owl' ? this.seatRabbit(actors) : null;
         // A scene actor is the level object itself in the original (its door, its club, the Scavenger): the level's
         // copy is hidden while the scene shows it, so it is never there twice, and comes back when the scene ends.
         const linked = new Set(data.actors.map((a) => a.entity).filter((id): id is string => typeof id === 'string'));
@@ -1152,6 +1261,7 @@ export class Engine {
             }, resolve),
           );
         } finally {
+          guest?.dispose();
           for (const ent of hidden) ent.root.visible = true;
         }
         if (load !== this.loadSerial) break;
@@ -1182,6 +1292,20 @@ export class Engine {
     return rynn;
   }
 
+  /** Geralt takes the owl's place on the branch (Options, "On the Branch"): where the owl's feet are, facing where the owl faces. */
+  private seatRabbit(actors: ScenePlayer): TitleGuest | null {
+    const owl = actors.figureOf(/^owl$/i);
+    if (!owl) return null;
+    owl.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).layers.disableAll(); });
+    const clock = (): number => this.cutscenePlayer.getTime();
+    const rabbit = getSettings().titleGuest === 'geralt_swords' ? createArmedRabbit(clock) : createTitleRabbit(clock);
+    rabbit.root.position.set(...RABBIT_SEAT);
+    rabbit.root.rotation.y = RABBIT_YAW;
+    rabbit.root.scale.setScalar(RABBIT_SCALE);
+    this.rendererManager.scene.add(rabbit.root);
+    return rabbit;
+  }
+
   /** True when the level `target` only plays its opening and leaves back to the level Rynn is in (the book). */
   private levelReturnsHere(target: string): boolean {
     return this.activeLevelId === 'ruined_village' && target === 'ruined_village_book';
@@ -1205,13 +1329,25 @@ export class Engine {
     await this.openMenu(ending);
   }
 
+  /** The credits' song plays although the game's sounds are held. */
+  private menuSong = false;
+
+  /** Menu open: the game falls silent, its sounds go on where they stopped when it closes. */
+  private holdSounds(on: boolean): void {
+    this.menuSong = false;
+    this.audioManager.hold(on);
+    this.music.setMuted(on || this.audioManager.isMuted());
+  }
+
   private async openMenu(ending = false): Promise<void> {
     if (this.menu.isOpen() || this.restarting || this.cutscenePlayer.isPlaying()) {
       return;
     }
     this.setPaused(true);
+    this.holdSounds(!ending);
     this.input.setPointerLockEnabled(false);
     const choice = await this.menu.open(ending ? null : (slot) => this.saveGame(slot), ending);
+    this.holdSounds(false);
     if (choice && 'level' in choice) {
       await this.startNewGame(choice.level);
     } else if (choice && 'load' in choice) {
@@ -1269,6 +1405,7 @@ export class Engine {
         rotationY: standing || !feet.valid ? this.onFootMode.getFacingYaw() : feet.rotationY,
         hp: this.combatSystem.getHp(),
         bodyModel: this.bodyModel,
+        places: this.safePlaces.map((p) => ({ position: [...p.position], rotationY: p.rotationY })),
         mode: flying && arokh?.riding ? 'flight' : 'on_foot',
       },
       ...(arokh ? { arokh } : {}),
@@ -1329,18 +1466,18 @@ export class Engine {
     }
     for (const id of game.world.livePeople ?? []) if (this.liveSceneIds.has(id)) void this.startLiveScene(id, 0, true);
     for (const [id, t] of game.world.liveScenes ?? []) if (this.liveSceneIds.has(id)) void this.startLiveScene(id, t);
-    this.onFootMode.placeAtSpawn({
-      position: game.player.position,
-      rotationY: Number.isFinite(game.player.rotationY) ? game.player.rotationY : 0,
-    });
+    this.safePlaces.length = 0;
+    for (const p of game.player.places ?? []) if (Array.isArray(p?.position) && p.position.length === 3) this.safePlaces.push({ position: [...p.position], rotationY: p.rotationY || 0 });
+    const place = this.placeToStand({ position: game.player.position, rotationY: Number.isFinite(game.player.rotationY) ? game.player.rotationY : 0 });
+    this.onFootMode.placeAtSpawn(place);
     this._lastGround.valid = false;
     // The loaded place is where a death goes on from until a newer checkpoint is taken (it was none: dying in the
     // first seconds after a load restarted the level and lost what the save restored). Saves hold firm ground.
     this.checkpoint.valid = true;
-    this.checkpoint.position[0] = game.player.position[0];
-    this.checkpoint.position[1] = game.player.position[1] + 0.05;
-    this.checkpoint.position[2] = game.player.position[2];
-    this.checkpoint.rotationY = Number.isFinite(game.player.rotationY) ? game.player.rotationY : 0;
+    this.checkpoint.position[0] = place.position[0];
+    this.checkpoint.position[1] = place.position[1] + 0.05;
+    this.checkpoint.position[2] = place.position[2];
+    this.checkpoint.rotationY = place.rotationY;
     this.checkpointTimer = 0;
     this.arokhAwakened = game.story?.arokhAwakened === true;
     if (game.arokh && this.flightMode.hasArokh()) {
@@ -1372,7 +1509,9 @@ export class Engine {
     }
     this.restarting = true;
     try {
-      await this.loadActiveLevel(this.activeLevelId, false);
+      // As she arrived, with what she carried then (or as the game was loaded): a plain load would empty her bag.
+      const start = this.chapterStart?.levelId === this.activeLevelId ? structuredClone(this.chapterStart) : null;
+      await this.loadActiveLevel(this.activeLevelId, false, false, start);
       this.eventBus.emit('player:respawned', { levelId: this.activeLevelId });
       this.hud.showToast('Level restarted');
     } finally {
@@ -1439,6 +1578,7 @@ export class Engine {
     this.worldManager.dispose();
     this.animationSystem.dispose();
     this.audioManager.dispose();
+    this.menuAudio.dispose();
     this.collisionWorld.clear();
     this.rendererManager.dispose();
     this.assetProvider.dispose();
@@ -1464,6 +1604,10 @@ export class Engine {
         }
       }),
       this.eventBus.on('weapon:broken', ({ label, weaponId }) => {
+        // Its "Destruction Obj Generator" throws the pieces (a blade, a hilt...).
+        const gen = (this.effectClasses[weaponId]?.fields?.['Destruction Obj Generator'] as { class?: string } | undefined)?.class;
+        const at = new THREE.Vector3(), turn = new THREE.Quaternion();
+        if (gen && this.onFootMode.weaponPlace(at, turn)) this.effects.spawn(gen, at, new THREE.Vector3(), turn);
         this.onFootMode.breakWeapon(weaponId);
         this.hud.showToast(`${label} broke`);
       }),
@@ -1509,13 +1653,14 @@ export class Engine {
         const def = this.worldManager.getSpawnedEntities().find((s) => s.def.id === doorId)?.def;
         const lines = def?.params.lockedSounds;
         if (Array.isArray(lines) && lines.length) {
-          this.audioManager.playVoice(String(lines[Math.floor(Math.random() * lines.length)]), 1);
+          this.audioManager.playVoice(String(lines[Math.floor(Math.random() * lines.length)]));
         }
       }),
       this.eventBus.on('audio:muted', ({ muted }) => {
         this.hud.setMuted(muted);
         this.atmosphere.setMuted(muted);
-        this.music.setMuted(muted);
+        this.music.setMuted(muted || (this.audioManager.isHeld() && !this.menuSong));
+        this.menuAudio.setMuted(muted);
       }),
       this.eventBus.on('quest:updated', () => {
         this.hud.setObjectives(this.questTracker.getObjectives());
@@ -1634,10 +1779,13 @@ export class Engine {
   }
 
   private async loadActiveLevel(levelId: string, playIntro: boolean, keepInventory = false, save: SaveGame | null = null): Promise<void> {
+    const loaded = save; // (below, `save` may also become the memory of a level left for a short visit)
     this.loadSerial += 1;
     this.cutscenePlayer.abort(); // a scene of the level she leaves (F9 or a new game while it plays)
     this.controlModes.setEnabled(false);
-    this.loadingScreen.show(levelId);
+    if (levelId === 'intro') this.loadingScreen.show('ruined_village', 'Drakan'); // it has no map picture of its own
+    else this.loadingScreen.show(levelId);
+    document.body.classList.toggle('at-title', levelId === 'intro');
     this.loadingScreen.setProgress(15, 'Loading world chunks...');
     this.activeLevelId = levelId;
     this.levelPlaced = false;
@@ -1650,6 +1798,7 @@ export class Engine {
     this.scenesSeen.clear();
     this.sceneNpcs.clear();
     this.checkpoint.valid = false;
+    this.safePlaces.length = 0;
     this._lastGround.valid = false;
     this.deathOverlayTimer = -1;
     this.soulReturn.cancel();
@@ -1663,6 +1812,8 @@ export class Engine {
     this.ambient.clear();
     this.flashFader.clear();
     this.enemyManager.clear();
+    this.voices.clear();
+    this.voiceList.length = 0;
     this.animationSystem.clear();
     if (this.controlModes.getActiveModeId() === 'flight') {
       this.controlModes.setMode('on_foot');
@@ -1682,6 +1833,9 @@ export class Engine {
     let initialMode: ControlModeId;
     try {
       world = await this.worldManager.loadLevel(levelId);
+      // The level before stays too: a short visit (the book, an exit she comes back through) does not load it twice.
+      if (this.heldLevels[0] !== levelId) this.heldLevels = [levelId, ...this.heldLevels.slice(0, 1)];
+      this.assetProvider.keepLevels(this.heldLevels);
       this.loadingScreen.setTitle(world.level.displayName);
       this.loadingScreen.setProgress(60, 'Spawning entities & lighting...');
       this.rendererManager.applyLevelLighting(world.level.lighting);
@@ -1763,7 +1917,7 @@ export class Engine {
       this.onFootMode.setLadders(parseLadders(world.level.extras?.ladders));
       this.onFootMode.setEquippedWeaponVisual(this.inventory.getSnapshot().equippedWeaponId);
       this.levelStartedAt = this.elapsedSec;
-      this.saves.markReached(levelId);
+      if (levelId !== 'intro') this.saves.markReached(levelId); // the title is no chapter
       if (save) {
         this.applySave(save);
         playIntro = false;
@@ -1801,9 +1955,15 @@ export class Engine {
       this.eventBus.emit('engine:ready', { levelId: world.level.id, source });
       this.loadingScreen.setProgress(100, 'Ready');
       this.menu.close();
-      if (!save && world.level.spawns.player) {
-        this.saveGame('auto'); // the start of every level, as a chapter save
-      }
+      // The start of every level, as a chapter save. Written straight, because saveGame refuses while a level loads: until 25 Dec 2026
+      // that kept every autosave but the first from being written. Not in the title or the book (scenes only: nobody could go on from
+      // there), and not on a restart, whose empty bag would replace the good save.
+      const sceneOnly = levelId === 'intro' || world.level.entities.some((e) => e.type === 'zone_portal' && e.params.afterIntro === true);
+      if (!save && !sceneOnly && (playIntro || keepInventory) && world.level.spawns.player) {
+        const chapter = this.snapshotGame();
+        if (chapter) this.saves.write('auto', chapter);
+        this.chapterStart = chapter;
+      } else if (loaded) this.chapterStart = loaded;
     } finally {
       this.loadingScreen.hide();
     }
@@ -1907,6 +2067,26 @@ export class Engine {
     return { offset, yaw: yaw - portalYaw, riding: !!arokh };
   }
 
+  /** Mumbling, breathing, humming: every creature of the level, near or far (the module knows how far each sound carries). */
+  private stepVoices(dt: number): void {
+    const list = this.voiceList, foes = this.enemyManager.getEnemies(), flyers = this.enemyDragons.getFlyers();
+    if (list.length !== foes.length + flyers.length) {
+      list.length = 0;
+      for (const e of foes) list.push({ id: e.id, position: e.position, silent: false, fields: this.enemyPowers.fieldsFor(e.id) ?? {} });
+      for (const f of flyers) list.push({ id: f.id, position: f.root.position, silent: false, fields: this.enemyPowers.fieldsFor(f.id) ?? {} });
+    }
+    for (let i = 0; i < foes.length; i += 1) list[i].silent = foes[i].state === 'dead'; // (far ones are only not drawn)
+    for (let i = 0; i < flyers.length; i += 1) list[foes.length + i].silent = flyers[i].dead || flyers[i].dormant || !flyers[i].root.visible;
+    this.voices.step(dt, list, this._playerPos);
+  }
+
+  /** Is there ground within `depth` metres under this place? */
+  private groundBelow(at: THREE.Vector3, depth: number): boolean {
+    const hit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
+    this.collisionWorld.raycast(at.clone().setY(at.y + 1), new THREE.Vector3(0, -1, 0), depth + 1, hit);
+    return hit.hit;
+  }
+
   /** The new level's transition back to the level she left: she (or Arokh with her) is placed relative to it. */
   private placeAtMatchingPortal(
     entities: readonly { type: string; position: readonly number[]; rotation?: readonly number[]; params: Record<string, unknown> }[],
@@ -1923,9 +2103,11 @@ export class Engine {
     const yaw = keep.yaw + portalYaw;
     if (arokh) {
       // Before flight mode starts: he is placed there and the next enter() seats her at once, on the ground.
+      // He arrives flying when he flew out: without ground right under him he would stand in the air and drop first.
       const st = this.flightMode.getSaveState();
-      if (st) this.flightMode.applySaveState({ ...st, position: [at.x, at.y, at.z], yaw, riding: 'ground' });
-    } else {
+      const riding = this.groundBelow(at, 2) ? 'ground' : 'air';
+      if (st) this.flightMode.applySaveState({ ...st, position: [at.x, at.y, at.z], yaw, riding });
+    } else if (this.groundBelow(at, 12)) { // else she stays at the level's own start: never set down over a drop
       this.onFootMode.placeAtSpawn({ position: [at.x, at.y, at.z], rotationY: yaw });
     }
   }
@@ -1937,6 +2119,8 @@ export class Engine {
     this.elapsedSec += dt;
     this.stepSmoother.track(this.worldManager.getSpawnedEntities());
     this.stepSmoother.beginStep();
+    this.pieceSmoother.track(this.effects.flying());
+    this.pieceSmoother.beginStep();
     {
       // Level machinery runs during scenes too (the temple floor opens while the book scene plays).
       const onFoot = this.controlModes.isEnabled() && this.controlModes.getActiveModeId() === 'on_foot' && !this.combatSystem.isDead();
@@ -2016,6 +2200,8 @@ export class Engine {
       const found = !this.combatSystem.isDead() && !this.powers.isInvisible();
       this.enemyDragons.fixedUpdate(dt, this._playerPos, found, this.enemyShotBound);
       this.navaros.fixedUpdate(dt, this.bodyCentre(), found);
+      this.stepVoices(dt);
+      if (isOnFoot) this.flightMode.meetAgain(dt, this._playerPos);
       this.powers.fixedUpdate(dt, isOnFoot);
       this.turrets.fixedUpdate(dt, this._rider.copy(this._playerPos).setY(this._playerPos.y + (isOnFoot ? 0.9 : 0)), found);
     }
@@ -2107,7 +2293,7 @@ export class Engine {
       if (burn && e.hp > 0 && !this.burning.has(e.id)) {
         this.burning.set(e.id, { left: burn.seconds, tick: 1, dps: burn.damagePerSecond, flame: 0 });
         if (burn.sound) {
-          this.audioManager.playFile(burn.sound, 0.35);
+          this.audioManager.playFile(burn.sound, e.position);
         }
       }
     }
@@ -2198,8 +2384,7 @@ export class Engine {
   }
 
   private fireballExplodes(point: THREE.Vector3, owner: FireballOwner, damage: number): void {
-    const far = this.rendererManager.camera.position.distanceTo(point);
-    this.audioManager.playFile('audio/original/fire_ball_explosion.wav', Math.max(0.1, 0.9 - far / 120));
+    this.audioManager.playFile('audio/original/fire_ball_explosion.wav', point);
     if (owner === 'enemy') {
       if (this.fireballTouches(point, owner)) {
         if (this.flightMode.isActive()) {
@@ -2219,12 +2404,12 @@ export class Engine {
       const dx = e.position.x - point.x;
       const dz = e.position.z - point.z;
       if (Math.hypot(dx, e.position.y + e.hitHeight * 0.5 - point.y, dz) < blast + e.hitRadius) {
-        this.enemyManager.applyDamage(e.id, damage, 'player', dx, dz);
+        this.enemyManager.applyDamage(e.id, damage, 'player', dx, dz, false, this.fireballPierces);
         // The retail breath sets what it hits on fire ("Small Fire Effect").
         if (burn && e.state !== 'dead') {
           this.burning.set(e.id, { left: burn.seconds, tick: 1, dps: burn.damagePerSecond, flame: 0 });
           if (burn.sound) {
-            this.audioManager.playFile(burn.sound, 0.35);
+            this.audioManager.playFile(burn.sound, e.position);
           }
         }
       }
@@ -2239,6 +2424,7 @@ export class Engine {
   private render(alpha: number, frameDt: number): void {
     if (!this.loop.isPaused()) {
       this.stepSmoother.apply(alpha);
+      this.pieceSmoother.apply(alpha);
       this.flightMode.updateAlways(frameDt);
       this.screenFader.update(frameDt);
       this.flashFader.update(frameDt);
@@ -2247,6 +2433,7 @@ export class Engine {
         this.mapPicture.style.visibility = this.mapPictureLeft > 0 && this.mapPictureLeft % 1 > 0.5 ? 'visible' : 'hidden';
       }
       this.animationSystem.update(frameDt);
+      this.onFootMode.keepOnFloor(this.combatSystem.rising, frameDt);
       this.gore.apply();
       this.soulReturn.update(frameDt);
       if (this.deathOverlayTimer > 0) {
@@ -2265,9 +2452,13 @@ export class Engine {
       this.cutscenePlayer.update(frameDt);
     } else {
       this.controlModes.updateCamera(this.rendererManager.camera, alpha, frameDt);
+      if (this.combatSystem.rising && this.controlModes.getActiveModeId() === 'on_foot') {
+        this.onFootMode.updateCamera(this.rendererManager.camera, 1, frameDt); // she cannot move yet, but the camera is with her
+      }
     }
 
     const cam = this.rendererManager.camera;
+    this.audioManager.listen(cam.position);
     cam.getWorldDirection(this._listenerFwd);
     // Zones test Rynn's body centre (feet + half her 1.65 m capsule), the listener is the camera.
     this._zonePos.copy(this._playerPos).y += 0.825;
@@ -2287,17 +2478,17 @@ export class Engine {
     const under = this.rendererManager.isUnderwaterEffect();
     if (under && !this.stopUnderwaterLoop) {
       const loop = this.atmosphere.water?.loopSound;
-      this.stopUnderwaterLoop = loop ? this.audioManager.playLoop(loop, 0.8) : () => undefined;
+      this.stopUnderwaterLoop = loop ? this.audioManager.playLoop(loop) : () => undefined;
     } else if (!under && this.stopUnderwaterLoop) {
       this.stopUnderwaterLoop();
       this.stopUnderwaterLoop = null;
     }
     if (!this.loop.isPaused()) this.quickening.update(frameDt);
-    this.effects.render(cam.position);
+    this.effects.render(cam.position, this.loop.isPaused() ? 1 : alpha);
     this.sky.update(cam.position, cam.far, this.rendererManager.isUnderwaterEffect());
     this._shakeFrom.copy(cam.position);
     const shake = Math.max(this.cameraShake, this.enemyShake);
-    this.enemyShake = this.enemyShake > 0.003 ? this.enemyShake * 0.88 : 0;
+    this.enemyShake = this.enemyShake > 0.003 ? this.enemyShake * Math.pow(0.88, frameDt * 60) : 0; // the same at every frame rate
     if (shake > 0 && !this.loop.isPaused()) {
       cam.position.x += (Math.random() * 2 - 1) * shake;
       cam.position.y += (Math.random() * 2 - 1) * shake;
@@ -2357,12 +2548,16 @@ export class Engine {
   /** The original's sign that the map has something new: its parchment picture (0x17) blinks for 5.5 s, half a second each. */
   private async blinkMapPicture(): Promise<void> {
     if (!this.mapPicture) {
+      // Fetched, not linked: a packed release has its pictures only inside its data, and the sign never showed there.
       const url = await this.assetProvider.resolveUrl('menu/misc/0017.png');
-      if (!url || this.mapPicture) return;
+      const answer = url ? await fetch(url).catch(() => null) : null;
+      if (!answer?.ok || this.mapPicture) return;
+      const blob = await answer.blob();
       const img = document.createElement('img');
       img.alt = '';
-      Object.assign(img.style, { position: 'absolute', left: '118px', top: '14px', width: '64px', height: '64px', pointerEvents: 'none', visibility: 'hidden' } satisfies Partial<CSSStyleDeclaration>);
-      img.src = url;
+      img.className = 'hud-map-sign';
+      Object.assign(img.style, { position: 'absolute', left: 'var(--map-sign-left, 200px)', top: '14px', width: '64px', height: '64px', pointerEvents: 'none', visibility: 'hidden' } satisfies Partial<CSSStyleDeclaration>);
+      img.src = URL.createObjectURL(blob.type ? blob : new Blob([blob], { type: 'image/png' }));
       this.hudRoot.appendChild(img);
       this.mapPicture = img;
     }
@@ -2392,6 +2587,7 @@ export class Engine {
     if (this.cutscenePlayer.isPlaying() && (code === 'Escape' || code === 'Space')) {
       e.preventDefault();
       this.cutscenePlayer.skip();
+      this.music.hurry(0.6); // the music is where the scene's end would have left it
       return;
     }
 

@@ -42,7 +42,7 @@ window.__ownerBugs = async () => {
   const bow = [...e.inventory.bows.keys()][0]; e.inventory.addWeapon('long_sword'); e.inventory.addWeapon(bow); e.inventory.equippedWeaponId = bow; e.inventory.emitChanged(); await sl(2200);
   const had = P.heldWeaponId; e.animationSystem.playUpperBody('player', 'bow', 2); await sl(200); e.inventory.wearEquipped(99999); await sl(60);
   const gone = P.heldWeaponId !== bow; await sl(400); const upper = e.animationSystem.actors.get('player').upperBodyAction; await sl(2500);
-  ok('a breaking bow leaves nothing odd', had === bow && gone && P.heldWeaponId === 'long_sword' && (!upper || !/bow|archer/i.test(upper.getClip().name)), `${had} > ${P.heldWeaponId}`);
+  ok('a breaking bow leaves nothing odd', had === bow && gone && e.inventory.ownedWeapons.includes(P.heldWeaponId) && P.heldWeaponId !== bow && (!upper || !/bow|archer/i.test(upper.getClip().name)), `${had} > ${P.heldWeaponId}`);
   // Weapon keys, and the sound of drawing.
   const heard = []; const pf = e.audioManager.playFile; e.audioManager.playFile = function (f, ...a) { heard.push(f); return pf.call(this, f, ...a); };
   e.inventory.addWeapon('mace'); const own = e.inventory.ownedWeapons; const got = [];

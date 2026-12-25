@@ -13,7 +13,7 @@ window.__doors = async () => {
       const far = d.closedPos.clone().addScaledVector(nrm, 6); step(far, 900);
       if (worst > 0.12) bad.push([d.id, 'jump ' + worst.toFixed(2)]);
       if (d.animProgress !== (d.open ? 1 : 0) || d.spin !== 0) bad.push([d.id, 'not settled ' + d.animProgress]);
-      if (d.open === d.collisionActive) bad.push([d.id, 'open ' + d.open + ' solid ' + d.collisionActive]);
+      if (!d.collisionActive || Math.abs(d.solidAt - d.animProgress) > 1e-6) bad.push([d.id, 'open ' + d.open + ' solid at ' + d.solidAt]); // the leaf is solid wherever it stands
       if (d.openBlocker && d.openCollisionActive !== d.open) bad.push([d.id, 'open leaf solid ' + d.openCollisionActive]);
       if (d.stopLoop) bad.push([d.id, 'sound still runs']);
       if (d.open) { s.executeInteraction('door', i); step(far, 900); }

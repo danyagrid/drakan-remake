@@ -47,6 +47,8 @@ ENEMY_CLIPS = {
     "slump_2": ("Death", 1), "slump_3": ("Death", 2), "slump_asleep": "Sleep Death", "slump_still": "Idle Death", "taunt_2": ("Taunt Animation", 1),
     "riposte": "Defense Attack Animation", "ub_strike": "Upper Body Attacks", "cheer": "Victory Dance", "backstep": "Walk Backwards",
     "cringe": "Cower", "to_cringe": "Into Cower",
+    # Now and then while it stands about; one name per place in the list, so that a clip listed three times comes three times as often.
+    **{f"extra_{i + 1}": ("Spontaneous Idle Anims", i) for i in range(5)},
     "shoot": "Fire", "hop_off": "Start Jump", "hop_down": "End Jump",  # goblins
     "spear_call": " Summon Spear", "spear_aim": "Aim Spear", "hurl": "Throw", "blades_call": "Summon Weapon", "spell": "Animation",  # knights
     "spell_1": "Summon 1", "spell_2": "Summon",  # mages: two spells, two pairs of fields with the same names
@@ -247,6 +249,16 @@ def _travels(k_first, k_last):
 LOOP_GAP_MAX = 0.07  # s: the one-frame gap (0.033-0.067 s) a looping clip's tracks end before the clip
 
 
+LOOP_TURN_MAX = 30  # degrees a joint may turn in that gap; the fastest real moves in Julian's clips turn 30 in a frame
+
+
+def _turn(k0, k1):
+    """Degrees between the rotations of two source keys (3x3 matrices, not normalised)."""
+    a, b = k0[:9], k1[:9]
+    norm = math.sqrt(sum(x * x for x in a) * sum(x * x for x in b)) or 1
+    return math.degrees(math.acos(max(-1, min(1, (3 * sum(x * y for x, y in zip(a, b)) / norm - 1) / 2))))
+
+
 def close_loop(track, duration, root):
     """Source keys of one joint of a looping clip -> the same keys plus one at the clip's end.
 
@@ -268,6 +280,10 @@ def close_loop(track, duration, root):
         # 145 degrees): interpolating back to the first key over the last frame lifted her 1.4 m into the air in
         # "Book 1B" at each repeat (owner: "rynn is jumping randomly and flying in the church cutscene"). Its repeat
         # starts with a cut: the last pose holds to the end of the clip.
+        return track + [(duration, k_last)]
+    if not root and _turn(track[0][1], k_last) > LOOP_TURN_MAX:
+        # No cycle: the limb ends far from where it starts (Julian's "1_3z2" ends with his hand turned 150 degrees), and
+        # each scene goes on with another clip there. Closed, the arm snapped back within the last frame (owner, 25 Dec 2026).
         return track + [(duration, k_last)]
     k = list(track[0][1])
     if root and len(track) > 1:

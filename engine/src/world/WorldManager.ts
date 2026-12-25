@@ -161,7 +161,7 @@ export class WorldManager {
         this.rootGroup.add(chunkRoot);
         this.loadedRoots.push(chunkRoot);
         if (chunk.collision) {
-          this.collisionWorld.addChunk(chunk.id, chunkRoot);
+          this.collisionWorld.addChunk(chunk.id, chunkRoot, false, true);
         }
       } else if (!usedProceduralFallback) {
         usedProceduralFallback = true;

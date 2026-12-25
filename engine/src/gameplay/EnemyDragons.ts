@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { EventBus } from '../core/EventBus';
 import type { EnemyBalance, RaycastHit } from '../core/types';
 import { ClipPlayer } from '../modes/flight/ClipPlayer';
-import type { CollisionWorld } from '../world/CollisionWorld';
+import type { CapsuleResolution, CollisionWorld } from '../world/CollisionWorld';
 import type { SpawnedEntity } from '../world/WorldManager';
 import type { Navaros } from './Navaros';
 
@@ -20,6 +20,9 @@ interface Flyer {
   damage: number;
   cooldown: number;
   radius: number;
+  /** Half its width in the air: this much stays clear of the walls. */
+  room: number;
+  wide: number;
   dead: boolean;
   /** Hidden until a script message, a scene or (old bundles) a trigger shows it. */
   dormant: boolean;
@@ -41,6 +44,8 @@ export class EnemyDragons {
   private readonly _dir = new THREE.Vector3();
   private readonly _hit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
 
+  private readonly _solve: CapsuleResolution = { grounded: false, hitWall: false, hitCeiling: false, groundNormal: new THREE.Vector3(0, 1, 0) };
+
   /** The last enemy is hit, aimed at and woken by the same ways as the flyers. */
   boss: Navaros | null = null;
 
@@ -55,6 +60,11 @@ export class EnemyDragons {
   }
 
   private scripted = false;
+
+  /** Who may make a sound here (gameplay/CreatureVoices.ts). */
+  getFlyers(): ReadonlyArray<{ readonly id: string; readonly root: THREE.Object3D; readonly dead: boolean; readonly dormant: boolean }> {
+    return this.flyers;
+  }
 
   /** The level has scripts: they wake flyers, not the triggers' target lists (those are for old bundles). */
   setScripted(scripted: boolean): void {
@@ -145,7 +155,9 @@ export class EnemyDragons {
         continue;
       }
       const stats = balance[`enemy_${String(def.params.species)}`];
-      const height = new THREE.Box3().setFromObject(root).getSize(this._to).y;
+      const size = new THREE.Box3().setFromObject(root).getSize(this._to);
+      const height = size.y;
+      const span = Math.max(size.x, size.z);
       const anim = new ClipPlayer(bodyPivot, clips);
       anim.play('idle', 0);
       root.rotation.order = 'YXZ';
@@ -164,6 +176,8 @@ export class EnemyDragons {
         damage: Math.max(3, num(def.params.damage, 5)),
         cooldown: 2 + (this.flyers.length % 5) * 0.6,
         radius: THREE.MathUtils.clamp(height * 0.6, 1.2, 4),
+        room: this.roomAt(root.position, THREE.MathUtils.clamp(span * 0.4, 1.2, 4.5)),
+        wide: THREE.MathUtils.clamp(span * 0.4, 1.2, 4.5),
         dead: false,
         dormant: def.params.dormant === true,
         startedDormant: def.params.dormant === true,
@@ -219,6 +233,7 @@ export class EnemyDragons {
           speed = f.velocity.length();
         }
         pos.addScaledVector(f.velocity, dt);
+        this.keepOut(f, dt);
       }
 
       const look = hunting && dist < f.orbit * 2 ? this._to : f.velocity;
@@ -245,6 +260,29 @@ export class EnemyDragons {
         }
       }
     }
+  }
+
+  /** Body and wings stay out of the rock: one feeler from the middle let them sink in to the spine (owner, 25 Dec 2026). */
+  private keepOut(f: Flyer, dt: number): void {
+    const pos = f.root.position;
+    // One that waited on the ground or by a wall spreads out as it gets away.
+    if (f.room < f.wide && pos.distanceToSquared(f.home) > 9) f.room = Math.min(f.wide, f.room + dt);
+    pos.y -= f.room;
+    this.collision.resolveCapsule(pos, f.velocity, f.room, f.room * 2, 0, false, this._solve);
+    pos.y += f.room;
+    if (this._solve.hitWall) f.angle += dt * 2; // on around the circle
+  }
+
+  /** Its size, or what fits where it waits: some rest close to a wall. */
+  private roomAt(at: THREE.Vector3, size: number): number {
+    let room = size;
+    for (let i = 0; i < 26; i += 1) {
+      const k = i < 13 ? i : i + 1; // all 26 ways around, without the middle one
+      this._dir.set((k % 3) - 1, (Math.floor(k / 3) % 3) - 1, Math.floor(k / 9) - 1).normalize();
+      this.collision.raycast(at, this._dir, size, this._hit);
+      if (this._hit.hit) room = Math.min(room, this._hit.distance);
+    }
+    return Math.max(0.8, room);
   }
 
   private fall(f: Flyer, dt: number): void {

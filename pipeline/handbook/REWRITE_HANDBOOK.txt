@@ -1,0 +1,88 @@
+REWRITE HANDBOOK - what a rewrite (for example in Rust) must keep so that nothing gets worse
+Begun 25 Dec 2026 at the owner's wish: "we'll need complete logs to consider future rewrite in rust. While rewriting, we'll need to understand the whole
+context so that none of regressions will be introduced". Only extended, never shortened (LOGGING_METHODS.txt L8 to L11). Nothing here is guessed: what was not
+looked up says so.
+
+HOW TO USE IT
+  1. This file: order of a step, saves, the rules with their origin and their check, faults that came back.
+  2. REWRITE_INVENTORY.txt: every named constant with value, comment, line and origin, made from the code by pipeline/tools/re/build_rewrite_inventory.py. Run it
+     again before a rewrite starts. "source not named" (368 of 513 on 25 Dec 2026) means: look it up first, it may be a guess.
+  3. The original: REVERSE_ENGINEERING_GUIDE_CHRONOLOGICAL.txt (how each thing was found), ../ORIGINAL_ENGINE_NOTES.md, ../ORIGINAL_SCRIPTS_REFERENCE.md, ../FORMAT_NOTES.md.
+  4. Differences on purpose: ../CREATIVE_ADDITIONS.md. What is on neither list and differs from the original is a bug.
+  5. Files between exporter and engine: ../../contracts/ASSET_CONTRACT.md. A rewrite can keep the exporter and its files as they are.
+  6. Checks: TESTING_GUIDE.txt and ../tools/scenecheck/README.md. They run inside the page and read the TypeScript objects, so a rewrite needs the same checks
+     again on its own side. Record their results on the old engine first: they are the numbers to compare with.
+
+R1. TIME
+  - The game steps 60 times a second (core/FixedLoop.ts: 1/60 s, at most 5 steps and 0.1 s per picture); pictures come at any rate. After a hidden page or a pause the
+    owed time is dropped, not caught up.
+  - What moves in steps is drawn between the last two steps: Rynn and Arokh by their own code, spawned things and flying pieces by core/StepSmoother.ts, sparks in
+    EffectSystem.render. A move of more than 1.5 m in one step is shown at once. Without this everything judders at 144 Hz (check: posejumps.js, stutter.js).
+  - Animation runs per picture, not per step. Nothing may count pictures: use seconds. Known faults of that kind: the ribbon of a spell, blending of clips, the
+    camera shake after a heavy hit (multiplied by 0.88 per picture until 25 Dec 2026).
+
+R2. ORDER OF ONE STEP (core/Engine.ts, fixedUpdate)
+  live scenes and their people > level logic (movers, plates, ropes, boulders) > ambient creatures > effects > world, torches > the active mode (walking or flying) >
+  fireballs > burning > on foot: weapon wheel, last ground, checkpoint, combat, things to use, mounting, enemies > enemy dragons > Navaros > item powers > turrets >
+  pressed keys are forgotten.
+  - Level machinery also runs during scenes (the temple floor opens while the book scene plays).
+  - Platforms move before she does and carry her along; the other way round she slides on them.
+  - Key presses last until a step has seen them: read them in the step, never in the picture.
+
+R3. ORDER OF ONE PICTURE (Engine.render)
+  smoothing > Arokh > faders > animation > torn limbs > death and return > scene camera, or the mode's camera > sound > effects > sky > shake > draw > the shake taken back > HUD.
+
+R4. LOADING (Engine.loadActiveLevel)
+  old level cleared > ground > movable things > level logic > effect classes > effects and movable terrain (waited for: they carry collision) > creatures > models > her place >
+  the save on top > the mode > opening scene.
+  - She is put down only after all ground is solid.
+  - A remembered place is a wish, not a fact. Before it is used: ground 0.6 m above to 1.2 m below, not too steep, her body fits, or water. Else the newest of up to 16
+    earlier places, else the level's start. Case (owner, 25 Dec 2026): saved on the lift of the first level, the lift went down, she came back in the air and fell 13 m.
+    Check: safespot.js.
+
+R5. SAVES (gameplay/SaveSystem.ts, Engine.snapshotGame / applySave)
+  - Saved: her place, health, body, inventory, quests, song, Arokh, and of the world: used things, creatures dead, woken and gone, scenes seen and running, level logic (movers with
+    way and direction, counters, timers, ropes, plates, broken floors, pushed blocks, boulders, felled trees), effects, turrets, powers. `places` since 25 Dec 2026.
+  - Every field added later is optional, so that older saves still load. A rewrite must read the old saves or say clearly that it does not.
+  - Not saved: dead bodies lying around. Defeated creatures are gone after loading.
+
+R6. RULES THAT ARE EASY TO LOSE (rule | from | where | check)
+  - Uneven ground: steep land cannot be climbed, stairs and fallen trunks can | owner's bug list, limits in CollisionWorld | world/CollisionWorld.ts | climb.js, slopeways.js
+  - W with A or D: the sidestep clip, 2.83 m/s ahead share, not the run clip turned | original 0x10069500 | modes/onfoot/OnFootMode.ts | film.js
+  - Damage of a fall grows from its start height to its deadly one | original 0x1005ce40 | OnFootMode.ts | moves.js
+  - A fall with no ground below ends in death after 40 m | own fix, no such rule found in the original | OnFootMode.ts | doorhits.js in the Mines
+  - Swimming: speed by the stroke, 0.625 of the top speed on average | original 0x1007a5e0 | OnFootMode.ts | reactions.js
+  - Swimming in the direction she looks, at most 60 degrees up or down | look and 60 degrees: original 0x1007a5e0; lean and turn like Arokh: owner | OnFootMode.ts | swimlook.js
+  - Doors are solid in every position and open again when they hit her | owner; the original opens them by her body, 0x100467e0 | gameplay/InteractableSystem.ts | doors.js, doorhits.js
+  - The dead can be struck on, bleed and burst at "Gib Cutoff" | original 0x101148e0, 0x10087f20 | gameplay/EnemyAI.ts strikeBody | corpses.js
+  - A lying body is solid but low, so that it closes no way | solid: owner; in the original not found; its size: made to fit | EnemyAI.ts layDown | corpses.js
+  - Flying dragons keep a distance to rock | own fix | gameplay/EnemyDragons.ts | flywalls.js
+  - Sounds of the level: loudness by the original's rule, some are heard everywhere (flag 0x10) | original | audio/loudness.ts | testing guide 20ggg and later
+  - While dead: no moving, no turning | owner | OnFootMode.setDead | soulfilm.js
+  - Stairs: who walks rises no faster than the ground under the feet | own fix, no rule found in the original | world/CollisionWorld.ts resolveCapsuleNow | stairs.js
+  - A fader with a model fades that model, one without covers the screen | original 0x10093200 | cutscene/ScenePlayer.ts, world/LevelLogicSystem.ts | opening.js
+  - The start: logos, original scene "Intro 3" (452), menu; each can be skipped; the level behind the menu shows no HUD | order: owner; scene: original | core/Engine.ts playOpening | opening.js
+  - Joints a clip has no data for go to the rest pose when a body is set up | own safeguard | render/AnimationSystem.ts atRest | neck.js
+  - Breath comes back at 50 % a second | original field "Air Replenishment Rate" | OnFootMode.ts | not run in the game yet
+  - Rynn calls first, then Arokh answers | original field "Dragon Call Sound"; the pause is an estimate | modes/flight/FlightMode.ts | playthrough_l1.js (stage E calls him)
+  - Armour does not count against weapons and missiles with "Armor Piercing", on either side | original 0x101148e0, 0x10082db0 | EnemyAI.ts applyDamage, CombatSystem.ts | regress.js
+  - Creatures' own sounds: type 0 loops, others roll every period | original 0x100f6590 | gameplay/CreatureVoices.ts | guide 4.54
+  - Extra idles, once in ten seconds on average | original 0x1011a530, the rate partly inferred | EnemyAI.ts stepExtraIdle | guide 4.55
+  - Greeting after three minutes apart | original 0x1006be70 | FlightMode.ts meetAgain | guide 4.56
+  - A damaging fall sounds as "Hard Landing Sound" | original 0x1005ce40 | CombatSystem.ts | guide 4.56
+  - The start of every level is saved, on arrival, with what she carries; not in the title or the book. Restart and a death without a checkpoint go back to it | remake | Engine.ts loadActiveLevel, chapterStart | autosave.js
+  - Only one level loads at a time | remake | Engine.ts restarting | goto.js, regress.js
+  - A broken weapon throws its pieces | original data "Destruction Obj Generator" | Engine.ts weapon:broken | guide 4.59
+  - Files of a level are freed two levels later; shared models stay | remake | assets/LayeredAssetProvider.ts keepLevels | memory.js
+
+R7. FAULTS THAT CAME BACK (test them first after any rewrite)
+  - Rynn hops or floats in scenes (reported again and again from 23 to 25 Dec 2026): heights.js, everyone_all.js.
+  - Clips that start over or blend from the wrong pose: transitions.js, limbs.js.
+  - Things blink or stay invisible at some view angles: geoparity.js, look.js.
+  - Doors break when E is pressed quickly: doors.js. Keys pressed together: mash.js, guard.js.
+  - Music missing in a packed release although it plays on the test server: the release must be tested as a release (release_sound.mjs).
+  - A creature hurts her through a wall: walls.js. A lever can be used from outside its room: levers.js.
+
+R8. OUTSIDE THE GAME ITSELF
+  - It runs from a folder without a server (file://), on a phone as an app, and in a browser. Sound starts only after a key or a touch.
+  - No picture, sound, model or build of the original goes to GitHub (owner). The exporter makes them on the player's machine.

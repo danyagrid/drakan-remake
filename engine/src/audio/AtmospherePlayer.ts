@@ -92,6 +92,8 @@ export interface ActiveMusicZone {
 export interface AtmospherePlayerOptions {
   /** Optional shared AudioContext provider (e.g. `() => audioManager.getContext()`). */
   getContext?: () => AudioContext | null;
+  /** The game's sounds are held (menu open): a click must not wake them. */
+  isHeld?: () => boolean;
   /** Optional MusicPlayer instance notified when entering a music zone. */
   musicPlayer?: MusicPlayerHandle | null;
   /** Optional callback fired whenever the active music zone changes. */
@@ -877,7 +879,7 @@ export function createAtmospherePlayer(
       return;
     }
     const ctx = ensureAudioGraph();
-    if (ctx && ctx.state === 'suspended') {
+    if (ctx && ctx.state === 'suspended' && !options.isHeld?.()) {
       void ctx.resume().catch(() => undefined);
     }
   };

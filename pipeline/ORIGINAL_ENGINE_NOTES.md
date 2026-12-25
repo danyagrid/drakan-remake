@@ -145,6 +145,8 @@ Confirmed in binary (class library, read-only).
 
 ## Blocking (A5)
 Confirmed in binary.
+
+*Correction, 25 Dec 2026: the guard is also read for melee, see "Guard, slopes, running" at the end of this file. The lines below stay as they were written.*
 - The only read of Rynn's "Block" clip field is in the bow code: pressing Block while aiming the bow plays the Block
   clip (blend 0.3) and drops the aim. That aiming state is set by code that reads the Archer Medium / Low and GunCam
   fields.
@@ -271,3 +273,25 @@ that gives way stands still. We take 30 pictures per second as reference, becaus
   shows him: only this rule brings him into scene `177_10_1a`. Without it Riftworld could not be finished.
 - A scene without a camera of its own does not stop the game: Arokh flies ahead by himself in the Grotto (`58_grotto_fly_through_1`).
   Engine: `engine/src/cutscene/LiveScenes.ts`.
+
+## Guard, slopes, running (25 Dec 2026)
+
+- [binary 0x1005d990, 0x1005ec90, 0x1005f960] Guard: clip fields 160 (standing) and 161 (crouched), speed 1.5, held after 0.3 s (0.45 s crouched), runs out from second 1.0 when let go.
+  Not in the air. Guard + back + jump = flip back; guard + crouch + back = roll back. Jump, crouch and roll end a swing and the guard.
+- [binary 0x100826f0, 0x100089c0] Slopes she can stand on: land up to normal y 0.83666 (33 degrees), objects up to 0.7 (45 degrees). Steeper: slide (0x1005b310), 0.7 of the speed kept,
+  friction 0.6, jump only from 0.47 and more, deadly after 8 m on more than 62 degrees.
+- [binary 0x10069500] Left or right held, alone or with forward or back: the sidestep clip. Forward then 2.83 m/s; sideways the clip's own speed less 1.17 m/s.
+- [binary 0x1007a5e0] Swimming: turned and tilted by the look, lean smoothed at 3 per second. The limits of 60 degrees are inferred as limits of the tilt.
+- Stairs clips (six): in the class, read nowhere.
+
+## Doors, bodies, armour, voices (25 Dec 2026)
+
+- [binary 0x10065450 case 0x13, 0x100467e0] Hinged doors are pushed by her body; a moving door is left out of that contact. No rule for a door that closes on somebody (reopening is the owner's).
+- [binary 0x101148e0, 0x10118100, 0x10087f20] Dead creatures still take blows; at or below "Gib Cutoff" they burst. Whether a lying body stops anybody: not found.
+- [binary 0x101148e0, 0x10082db0] "Armor Piercing" (weapon field 0x13, missile field 0x1f) not 0: the victim's armour does not count, on either side.
+- [binary 0x10110810, 0x100f6590] Creature sounds: type 0 loops while Rynn is in range; others roll "Sound Probability" every period plus or minus deviation, range plus 2 m.
+- [binary 0x1011a530] Extra idles: roll 0.1 x step length. [inferred] about once in ten seconds.
+- [binary 0x1006be70] Greeting: more than 31.25 m apart for 180 s in all, then closer than 7.8 m: one roll against Arokh's 60 and Rynn's 45; both = a coin.
+- [binary 0x1005ce40] A fall that costs health plays "Hard Landing Sound".
+- [binary 0x10093200] A fader object with a model fades that model, without one it covers the screen.
+- [data] "Air Replenishment Rate" 50 % per second.

@@ -144,7 +144,7 @@ export class Fireballs {
   private lightPower = 60;
   private camera: THREE.Camera | null = null;
   private streamGap = 0;
-  private playSound: ((path: string, volume: number, rate: number) => void) | null = null;
+  private playSound: ((path: string, at: THREE.Vector3, rate: number) => void) | null = null;
 
   constructor(
     scene: THREE.Scene,
@@ -169,7 +169,7 @@ export class Fireballs {
   }
 
   /** Reads fx/fx.json and its sheets. Safe to call more than once; keeps the plain glow when the files are missing. */
-  async load(assets: IAssetProvider, camera: THREE.Camera, playSound: (path: string, volume: number, rate: number) => void): Promise<void> {
+  async load(assets: IAssetProvider, camera: THREE.Camera, playSound: (path: string, at: THREE.Vector3, rate: number) => void): Promise<void> {
     this.camera = camera;
     this.playSound = playSound;
     if (this.fx || this.puffs.length > 0) {
@@ -320,7 +320,7 @@ export class Fireballs {
       const notes = this.fx?.launchPitchNotes?.value ?? 0;
       const rate = 2 ** (((Math.random() * 2 - 1) * notes) / 12);
       const sound = this.fx?.sounds?.launch ?? 'audio/original/newfireball_8.wav';
-      this.playSound(sound, owner === 'player' ? 0.7 : 0.35, rate);
+      this.playSound(sound, ball.sprite.position, rate);
     }
   }
 

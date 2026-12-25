@@ -44,8 +44,8 @@ export interface EffectNode {
 
 export interface EffectHooks {
   hurtPlayer(amount: number, source: string): void;
-  playAt(file: string, distance: number): void;
-  loopSound(file: string): () => void;
+  playAt(file: string, at: THREE.Vector3): void;
+  loopSound(file: string, at: THREE.Vector3 | null): () => void;
   /** The picture turns this colour for a moment (class Flash). */
   flash(color: string, alpha: number, seconds: number): void;
   /** Largest camera offset in metres while something shakes the ground; 0 stops it. */
@@ -184,6 +184,8 @@ interface Sprite {
   goal: THREE.Vector3 | null; pull: number; pullSpeed: number;
   /** Trails: the height at which it comes to rest, and how long it lies there before it melts. */
   floor?: number; melt?: number;
+  /** Where it was one game step ago: drawn in between at high frame rates. */
+  px?: number; py?: number; pz?: number;
 }
 
 interface Solid {
@@ -651,7 +653,7 @@ export class EffectSystem {
   }
 
   private playFrom(file: string | undefined, at: THREE.Vector3): void {
-    if (file) this.hooks.playAt(file, this.eye.distanceTo(at));
+    if (file) this.hooks.playAt(file, at);
   }
 
   private stepEmitter(e: Emitter, dt: number): void {
@@ -909,7 +911,7 @@ export class EffectSystem {
         w.fire = { cls, rate: this.num(f, 'Max Particles per sec'), length: this.num(f, 'Length (lu)') * LU, from: this.num(f, 'Offset % (0.0 - 1.0)'),
           fade: this.num(f, 'Fade Out Time (s)', 0.1), both: this.num(f, 'Double Ended?') !== 0, due: 0 };
         const loop = this.sounds(f['Looped Sound'])[0];
-        if (loop) w.stopSound = this.hooks.loopSound(loop);
+        if (loop) w.stopSound = this.hooks.loopSound(loop, null);
       }
       this.worn.push(w);
     }
@@ -1566,7 +1568,7 @@ export class EffectSystem {
     const loop = this.sounds(f['Looped Sound'])[0];
     if (loop) {
       const close = e.position.distanceToSquared(this.eye) < 28 * 28;
-      if (close && !e.stopSound) e.stopSound = this.hooks.loopSound(loop);
+      if (close && !e.stopSound) e.stopSound = this.hooks.loopSound(loop, e.position);
       else if (!close && e.stopSound) {
         e.stopSound();
         e.stopSound = null;
@@ -1749,7 +1751,7 @@ export class EffectSystem {
   private stepGas(e: Emitter, dt: number): void {
     const f = e.fields;
     const loop = this.sounds(f['Looped Sound'])[0];
-    if (loop && !e.stopSound) e.stopSound = this.hooks.loopSound(loop);
+    if (loop && !e.stopSound) e.stopSound = this.hooks.loopSound(loop, e.position);
     const reach = this.num(f, 'Max Particle Size') * WU;
     e.owed += this.num(f, 'Spawn Rate (particles/sec)') * dt;
     for (; e.owed >= 1; e.owed -= 1) {
@@ -1780,6 +1782,9 @@ export class EffectSystem {
     let kept = 0;
     for (let i = 0; i < this.sprites.length; i += 1) {
       const s = this.sprites[i];
+      s.px = s.x;
+      s.py = s.y;
+      s.pz = s.z;
       s.age += dt;
       let alive = s.age < s.life;
       if (s.state === 4) {
@@ -1855,7 +1860,7 @@ export class EffectSystem {
     w.on = true;
     w.amount = 1;
     const loop = this.sounds(w.fields['Looped Ambient Sound'])[0];
-    if (loop && !w.stopSound) w.stopSound = this.hooks.loopSound(loop);
+    if (loop && !w.stopSound) w.stopSound = this.hooks.loopSound(loop, null);
   }
 
   private stepWeather(w: Weather, dt: number): void {
@@ -2076,7 +2081,7 @@ export class EffectSystem {
         s.running = true;
         const loop = this.sounds(s.fields['Morph Sound (looped)'] ?? s.fields.Sound);
         if (loop[0]) {
-          if (s.terrain || this.num(s.fields, 'Sound Loops')) s.stopSound = this.hooks.loopSound(loop[0]);
+          if (s.terrain || this.num(s.fields, 'Sound Loops')) s.stopSound = this.hooks.loopSound(loop[0], s.terrain ? null : s.group.position);
           else this.playFrom(loop[0], s.group.position);
         }
       }
@@ -2200,8 +2205,14 @@ export class EffectSystem {
     }
   }
 
-  /** Hand all sprites to the graphics card, once per drawn frame. */
-  render(eye: THREE.Vector3): void {
+  /** Broken pieces, boulders and shots in flight. */
+  flying(): readonly { root: THREE.Object3D }[] {
+    return this.solids;
+  }
+
+  /** Hand all sprites to the graphics card, once per drawn frame; `alpha`: how far from the last game step to the next. */
+  render(eye: THREE.Vector3, alpha = 1): void {
+    const back = 1 - alpha;
     this.eye.copy(eye);
     for (const s of this.ready.values()) s.batch.begin();
     for (const s of this.sprites) {
@@ -2211,11 +2222,14 @@ export class EffectSystem {
       const r = s.r + (s.r2 - s.r) * u;
       const g = s.g + (s.g2 - s.g) * u;
       const b = s.b + (s.b2 - s.b) * u;
+      const x = s.px === undefined ? s.x : s.x + (s.px - s.x) * back;
+      const y = s.py === undefined ? s.y : s.y + (s.py - s.y) * back;
+      const z = s.pz === undefined ? s.z : s.z + (s.pz - s.z) * back;
       if (s.mode === 1) {
         const len = Math.max(0.01, s.head - s.tail);
-        s.sheet.batch.add(s.x + s.ax * s.tail, s.y + s.ay * s.tail, s.z + s.az * s.tail, s.width, 1, 0, frame, r, g, b, a, 1, s.ax * len, s.ay * len, s.az * len);
+        s.sheet.batch.add(x + s.ax * s.tail, y + s.ay * s.tail, z + s.az * s.tail, s.width, 1, 0, frame, r, g, b, a, 1, s.ax * len, s.ay * len, s.az * len);
       } else {
-        s.sheet.batch.add(s.x, s.y, s.z, s.width * s.scale, s.height * s.scale, s.turn, frame, r, g, b, a, s.mode);
+        s.sheet.batch.add(x, y, z, s.width * s.scale, s.height * s.scale, s.turn, frame, r, g, b, a, s.mode);
       }
     }
     for (const b of this.bolts) {

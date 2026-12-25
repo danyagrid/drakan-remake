@@ -1,0 +1,733 @@
+
+[player] 52 never named
+   Camera Collision Tilt Factor (0-1)  x1  0.8
+   Camera Tilt Factor (0-1)  x1  0.6
+   Can't Reach Sound  x1  [{"sound": "audio/original/can_t_reach_t
+   Can't Use Sound  x1  [{"sound": "audio/original/i_can_t_use_t
+   Combat Idle TwoHand  x1  {"clip": "ncidle"}
+   Combat To Crouch  x1  {"clip": "noncombat2crouch"}
+   Death SA  x1  {"clip": "spellcast02"}
+   Foot Sphere  x1  15
+   Get the point Snd Chance (0-100)  x1  0
+   Get-the-point Sounds  x1  [{"sound": "audio/original/i_get_the_poi
+   GunCam Horz Distance  x1  500.0
+   GunCam Vert Distance  x1  400.0
+   Hair1 Channel  x1  6
+   HitRxn FSH  x1  [{"sound": "audio/original/hurt1.wav"}, 
+   HitRxn FSL  x1  [{"sound": "audio/original/hurt9.wav"}, 
+   HitRxn HSH  x1  [{"sound": "audio/original/hurt3.wav"}, 
+   HitRxn HSL  x1  [{"sound": "audio/original/hurt1.wav"}, 
+   HitRxn OSH  x1  [{"sound": "audio/original/hurt7.wav"}, 
+   HitRxn OSL  x1  [{"sound": "audio/original/hurt5.wav"}, 
+   Ice SA  x1  {"clip": "spellcast02"}
+   Inventory Full Sound  x1  {"sound": "audio/original/i_don_t_have_a
+   Left Leg Chans  x1  [28, 29, 30]
+   Lightning SA  x1  {"clip": "spellcast02"}
+   Lower Body chan  x1  20
+   Lrg. Gib Chan's  x1  [0]
+   Max Proximity (0-1)  x1  0.25
+   Multiplayer Speed Scaling  x1  1.2
+   Neck Channel  x1  4
+   Push Object Sounds  x1  [{"sound": "audio/original/shortpush_1.w
+   Push Slidable  x1  {"clip": "pushrollable"}
+   Re-attack Window (s)  x1  0.06
+   Reload Gun  x1  {"clip": "reloadgun"}
+   Right Arm chan  x1  14
+   Right Leg Chans  x1  [22, 23, 24]
+   Run Combat  x1  {"clip": "run1h"}
+   SA Jump Damage Multiplier  x1  2.75
+   SA Left Damage Multiplier  x1  2.0
+   SA Right Damage Multiplier  x1  2.75
+   SA Spin Damage Multiplier  x1  1.75
+   SA Swing 180 Damage Multiplier  x1  1.75
+   SA Thrust Damage Multiplier  x1  1.0
+   Shoot Gun  x1  {"clip": "shootgun"}
+   Solve To Chans  x1  [2, 15, 16, 18]
+   Stairs Down  x1  {"clip": "stairsdown"}
+   Stairs Down Idle L  x1  {"clip": "stairsdownidleL"}
+   Stairs Down Idle R  x1  {"clip": "stairsdownidleR"}
+   Stairs Up  x1  {"clip": "stairsup"}
+   Stairs Up Idle L  x1  {"clip": "stairsupidlel"}
+   Stairs Up Idle R  x1  {"clip": "stairsupidleR"}
+   Torso chan  x1  2
+   Walk Combat  x1  {"clip": "walk"}
+   Walk OneHanded  x1  {"clip": "walk"}
+
+[enemy_orc] 33 never named
+   Approach Radius (lu)  x12  0.5 | 1.5
+   Being burnt sound  x6  [{"sound": "audio/original/wk_gothitroar | [{"sound": "audio/original/wk_tauntroar.
+   Bleeding Damage (hp/s)  x12  10.0 | 5.0
+   Chopped off limb sound  x6  [{"sound": "audio/original/wk_02whatstha | [{"sound": "audio/original/wk_03whatstha
+   Combat Ready  x9  {"clip": "ready"}
+   Cower Percentage(0-100)  x12  0.0 | 20.0 | 5.0
+   Creature Avoidance Factor  x12  0.0 | 0.85
+   Defense Reduction %(0-100)  x12  0.0
+   Defense Speed Perturbation  x12  0.1
+   Detach Head Object when dead?  x12  0
+   Down Neck Limit  x12  45.0
+   Drop Weapon?  x12  0
+   Flee Percentage(0-100)  x12  0.0 | 30.0 | 5.0
+   Flee Pertubation (lu)  x12  0.0 | 4.0 | 5.0
+   Flee Perturb Period(s)  x12  1.0
+   Foot Sound Trigger Height (wu)  x12  15.0 | 85.0
+   Head attachment object  x3  {"class": "glowin_eyes"}
+   I Hear You Snd  x6  [{"sound": "audio/original/wk_01whatstha | [{"sound": "audio/original/wk_02whatstha | [{"sound": "audio/original/wk_03whatstha
+   Ignore Sounds  x12  0
+   Investigate upon awaking %(0-100)  x12  100.0 | 50.0
+   Lower Body Channel  x12  -1 | 19 | 6
+   Lrg. Gib Chan's  x9  [0]
+   Max Search Nodes  x12  10
+   Min Search Radius  x12  2.0
+   Missile Reaction Dist (lu)  x12  1.5
+   Neck Channel  x12  4 | 5 | 9
+   Out Of Sleep  x2  {"clip": "WPwakeup"}
+   Retaliate (0-1)  x12  0.1 | 0.7 | 0.75
+   Seek Cover Percentage(0-100)  x12  50.0 | 70.0 | 75.0 | 80.0
+   Shield Channel  x12  -1 | 16
+   Shield Object  x6  {"class": "troll_shield"}
+   Side Neck Limit  x12  45.0
+   Up Neck Limit  x12  45.0
+
+[enemy_scavenger] 30 never named
+   Acid-Spit Percentage (0 - 1)  x1  0.0
+   Approach Radius (lu)  x1  1.5
+   Bleeding Damage (hp/s)  x1  1.0
+   Combat Ready  x1  {"clip": "ready"}
+   Creature Avoidance Factor  x1  0.85
+   Defense Reduction %(0-100)  x1  0.0
+   Defense Speed Perturbation  x1  0.0
+   Detach Head Object when dead?  x1  0
+   Down Neck Limit  x1  45.0
+   Feeding  x1  {"clip": "taunt"}
+   Feeding Break(s)  x1  3.0
+   Feeding Radius (lu)  x1  0.5
+   Foot Sound Trigger Height (wu)  x1  15.0
+   Grab Quick Bite Percent (0-100)  x1  10.0
+   I Hear You Snd  x1  [{"sound": "audio/original/scav_ambient_
+   Ignore Sounds  x1  0
+   Into Sleep  x1  {"clip": "WPgotosleep"}
+   Investigate upon awaking %(0-100)  x1  100.0
+   Lower Body Channel  x1  31
+   Lrg. Gib Chan's  x1  [0]
+   Max Search Nodes  x1  10
+   Min Search Radius  x1  2.0
+   Missile Reaction Dist (lu)  x1  1.5
+   Neck Channel  x1  5
+   Out Of Sleep  x1  {"clip": "WPwakeup"}
+   Retaliate (0-1)  x1  0.1
+   Side Neck Limit  x1  45.0
+   Switch Target Percent (0-100)  x1  5.0
+   Up Neck Limit  x1  45.0
+   Waddle Animation  x1  {"clip": "shuffle"}
+
+[enemy_spider] 26 never named
+   Approach Radius (lu)  x2  1.5
+   Bleeding Damage (hp/s)  x2  0.0
+   Cling for? (s)  x2  2.0
+   Combat Ready  x2  {"clip": "idle"}
+   Creature Avoidance Factor  x2  0.45 | 0.85
+   Defense Reduction %(0-100)  x2  0.0
+   Defense Speed Perturbation  x2  0.1
+   Detach Head Object when dead?  x2  0
+   Down Neck Limit  x2  45.0
+   Drop Radius (lu)  x2  1.0
+   Drop Speed (lu/s)  x2  1.0 | 1.5
+   Foot Sound Trigger Height (wu)  x2  15.0
+   Hanging Attack  x1  {"clip": "groundattack"}
+   Head attachment object  x1  {"class": "spider_eyes"}
+   Ignore Sounds  x2  0
+   Investigate upon awaking %(0-100)  x2  100.0
+   Lower Body Channel  x2  -1
+   Lrg. Gib Chan's  x2  [0]
+   Max Search Nodes  x2  10
+   Min Search Radius  x2  2.0
+   Missile Reaction Dist (lu)  x2  1.5
+   Neck Channel  x2  -1
+   Retaliate (0-1)  x2  0.1
+   Side Neck Limit  x2  45.0
+   Up Neck Limit  x2  45.0
+   Web Object  x1  {"class": "web"}
+
+[enemy_knight] 23 never named
+   Amplitude (lu)  x2  0.01
+   Approach Radius (lu)  x2  1.5
+   Bleeding Damage (hp/s)  x2  0.0 | 10.0
+   Combat Ready  x2  {"clip": "idle"} | {"clip": "ready"}
+   Creature Avoidance Factor  x2  0.85
+   Defense Reduction %(0-100)  x2  0.0 | 75.0
+   Defense Speed Perturbation  x2  0.1
+   Detach Head Object when dead?  x2  0
+   Down Neck Limit  x2  15.0 | 45.0
+   Foot Sound Trigger Height (wu)  x2  85.0
+   Ignore Sounds  x2  0
+   Investigate upon awaking %(0-100)  x2  100.0
+   Left Weapon Object  x2  {"class": "ebon_knight_l"} | {"class": "resources.flaming_sword.3091"
+   Lower Body Channel  x2  15
+   Max Search Nodes  x2  10
+   Min Search Radius  x2  2.0
+   Minimum Alpha (0-1)  x2  0.1
+   Missile Reaction Dist (lu)  x2  1.5
+   Neck Channel  x2  4
+   Period (lu)  x2  0.1
+   Retaliate (0-1)  x2  0.0
+   Side Neck Limit  x2  45.0
+   Up Neck Limit  x2  45.0
+
+[enemy_giant] 22 never named
+   Approach Radius (lu)  x3  1.5 | 4.0
+   Bleeding Damage (hp/s)  x3  10.0
+   Combat Ready  x3  {"clip": "ready"}
+   Creature Avoidance Factor  x3  0.85
+   Defense Reduction %(0-100)  x3  0.0
+   Defense Speed Perturbation  x3  0.1
+   Detach Head Object when dead?  x3  0
+   Down Neck Limit  x3  25.0 | 45.0
+   Fist Vertex  x3  -1 | 197
+   Foot Sound Trigger Height (wu)  x3  15.0 | 85.0
+   Ignore Sounds  x3  0
+   Investigate upon awaking %(0-100)  x3  100.0
+   Lower Body Channel  x3  -1
+   Lrg. Gib Chan's  x2  [0]
+   Max Search Nodes  x3  10
+   Min Search Radius  x3  2.0
+   Missile Reaction Dist (lu)  x3  1.5
+   Neck Channel  x3  12 | 3
+   Retaliate (0-1)  x3  0.1
+   Side Neck Limit  x3  25.0 | 45.0
+   Throw Object  x1  {"class": "king_throwing_axe"}
+   Up Neck Limit  x3  25.0 | 45.0
+
+[enemy_goblin] 21 never named
+   Aiming Channels  x2  [15, 16]
+   Approach Radius (lu)  x2  1.5
+   Bleeding Damage (hp/s)  x2  5.0
+   Combat Ready  x2  {"clip": "ready"}
+   Creature Avoidance Factor  x2  0.85
+   Defense Reduction %(0-100)  x2  0.0
+   Defense Speed Perturbation  x2  0.1
+   Detach Head Object when dead?  x2  0
+   Down Neck Limit  x2  45.0
+   Foot Sound Trigger Height (wu)  x2  85.0
+   Ignore Sounds  x2  0
+   Investigate upon awaking %(0-100)  x2  100.0
+   Lower Body Channel  x2  -1
+   Lrg. Gib Chan's  x2  [0, 7] | [7, 0]
+   Max Search Nodes  x2  10
+   Min Search Radius  x2  2.0
+   Missile Reaction Dist (lu)  x2  1.5
+   Neck Channel  x2  9
+   Retaliate (0-1)  x2  0.1 | 0.5
+   Side Neck Limit  x2  45.0
+   Up Neck Limit  x2  45.0
+
+[enemy_succubus] 21 never named
+   Attack Accuracy (0-1)  x1  0.85
+   Attack Others  x1  0
+   Avoidance Distance (lu)  x1  0.75
+   Damage Channel  x1  30
+   Detach Head Object when dead?  x1  0
+   Down Neck Limit  x1  45.0
+   Ground Hit Reaction  x1  {"clip": "hitreactG"}
+   Ground Ranged Attack  x1  {"clip": "groundattack"}
+   Hit Reaction Percent (0-100)  x1  0.0
+   I Hear You Snd  x1  [{"sound": "audio/original/suc_moan2.wav
+   Ignore Sounds  x1  0
+   Landing Range (lu)  x1  2.0
+   Lower Body Channel  x1  -1
+   Neck Channel  x1  4
+   Retaliate (0-1)  x1  0.1
+   Rider Channel  x1  -1
+   Side Neck Limit  x1  45.0
+   Strafe Acceleration (lu/s^2)  x1  4.0
+   Suicide Run % (0-100)  x1  0.0
+   Up Neck Limit  x1  45.0
+   WalkSpeed  x1  0.5
+
+[enemy_queen] 20 never named
+   Attack Accuracy (0-1)  x1  0.9
+   Attack Others  x1  0
+   Avoidance Distance (lu)  x1  2.0
+   Belly Attack  x1  {"clip": "bellycharge"}
+   Butt Attack  x1  {"clip": "buttcrush_drop"}
+   Butt Attack %(0-100)  x1  25.0
+   Detach Head Object when dead?  x1  0
+   Down Neck Limit  x1  45.0
+   End Butt Attack  x1  {"clip": "buttcrush_bounce"}
+   Hit Reaction Percent (0-100)  x1  25.0
+   Ignore Sounds  x1  0
+   Lower Body Channel  x1  -1
+   Neck Channel  x1  27
+   Retaliate (0-1)  x1  0.1
+   Rider Channel  x1  -1
+   Side Neck Limit  x1  45.0
+   Start Butt Attack  x1  {"clip": "buttcrush_spin"}
+   Strafe Acceleration (lu/s^2)  x1  1.5
+   Suicide Run % (0-100)  x1  0.0
+   Up Neck Limit  x1  45.0
+
+[enemy_mage] 19 never named
+   Approach Radius (lu)  x3  1.5
+   Bleeding Damage (hp/s)  x3  10.0
+   Combat Ready  x3  {"clip": "hover"} | {"clip": "ready"}
+   Creature Avoidance Factor  x3  0.85
+   Defense Reduction %(0-100)  x3  0.0
+   Defense Speed Perturbation  x3  0.1
+   Detach Head Object when dead?  x3  0
+   Down Neck Limit  x3  20.0 | 45.0
+   Foot Sound Trigger Height (wu)  x3  15.0
+   Ignore Sounds  x3  0
+   Investigate upon awaking %(0-100)  x3  100.0
+   Lower Body Channel  x3  -1
+   Max Search Nodes  x3  10
+   Min Search Radius  x3  2.0
+   Missile Reaction Dist (lu)  x3  1.5
+   Neck Channel  x3  -1 | 3
+   Retaliate (0-1)  x3  0.1
+   Side Neck Limit  x3  45.0
+   Up Neck Limit  x3  20.0 | 45.0
+
+[enemy_flyer] 17 never named
+   Attack Accuracy (0-1)  x7  0.8 | 0.85 | 0.9
+   Attack Others  x7  0 | 1
+   Avoidance Distance (lu)  x7  1.0 | 1.5 | 2.0 | 2.5
+   Death Sound list  x7  [{"sound": "audio/original/crd_death.wav | [{"sound": "audio/original/crimd_death.w | [{"sound": "audio/original/drone_death.w | [{"sound": "audio/original/ebond_death.w
+   Detach Head Object when dead?  x7  0
+   Down Neck Limit  x7  25.0 | 40.0 | 45.0
+   Hit Reaction Percent (0-100)  x7  0.0 | 0.1 | 10.0 | 25.0
+   Ignore Sounds  x7  0
+   Lower Body Channel  x7  -1
+   Lrg. Gib Chan's  x2  [0]
+   Neck Channel  x7  0 | 14 | 15 | 22
+   Retaliate (0-1)  x7  0.1 | 0.5
+   Rider Channel  x7  -1
+   Side Neck Limit  x7  25.0 | 45.0
+   Strafe Acceleration (lu/s^2)  x7  1.5 | 4.0 | 5.0 | 6.0
+   Suicide Run % (0-100)  x7  0.0 | 50.0 | 74.0
+   Up Neck Limit  x7  20.0 | 25.0 | 45.0
+
+[arokh] 16 never named
+   Camera Collision Tilt Factor (0-1)  x1  0.0
+   Camera Tilt Factor (0-1)  x1  0.0
+   Crash Sound Chance (0-100)  x1  100
+   Done Dismount Snd Chance (1-100)  x1  20
+   Follow Human Distance (lu)  x1  10.0
+   Foot Sphere  x1  30
+   Get Out of My way! Sounds  x1  [{"sound": "audio/original/get_out_of_th
+   Got Hit By Rynn Sounds  x1  [{"sound": "audio/original/aghh_watch_wh
+   Killed Enemy Sounds  x1  [{"sound": "audio/original/asses_to_ashe
+   Max Proximity (0-1)  x1  0.25
+   Meet At Cave Entrance Sounds  x1  [{"sound": "audio/original/ahh_how_nice_
+   Neck 2 Channel  x1  18
+   Neck Channel  x1  15
+   No-Fly Headroom  x1  6000.0
+   Percent Chance of Done Mounting Sound (0-100)  x1  15
+   Take Off Sound Chance (0-100)  x1  4
+
+[rfl_71] 15 never named
+   Armor Piercing  x2  0 | 1
+   Bit Map Number  x2  1
+   Bounce/Ricochet Sound  x2  {"sound": "audio/original/rock01.wav"}
+   Detect Objects  x2  1
+   Droppable?  x2  1
+   Dropped Sound  x2  {"sound": "audio/original/bluntdrop_2.wa
+   Fade Time when dropped (Sec)  x2  60.0
+   Grouped  x2  0
+   Icon Index (1-8)  x2  1
+   Icon Slot Size (1-3)  x2  1
+   Player Slot  x2  1
+   Player Weapon  x2  0
+   Respawn time (into rynn's hand)  x2  2.0 | 6.0
+   Ricochet Or Roll  x2  1
+   Stick To Soft Walls  x2  0
+
+[weapon] 12 never named
+   Armor Piercing  x34  0 | 1
+   Bit Map Number  x34  1 | 2 | 3 | 4
+   Destruction Obj Generator  x11  {"class": "axe_destruction_gen"} | {"class": "ls_destruction_gen"} | {"class": "ss_destruction_gen"}
+   Droppable?  x34  0 | 1
+   Dropped Sound  x31  {"sound": "audio/original/bluntdrop_1.wa | {"sound": "audio/original/bluntdrop_2.wa | {"sound": "audio/original/bluntdrop_3.wa | {"sound": "audio/original/edgediscard_1.
+   Extra Multiplayer Effects  x2  [{"class": "flame_sword_light"}]
+   Fade Time when dropped (Sec)  x34  1.0 | 60.0
+   Grouped  x34  0
+   Icon Index (1-8)  x34  1 | 11 | 12 | 2
+   Icon Slot Size (1-3)  x34  1 | 2 | 3
+   Player Slot  x34  0 | 1
+   Player Weapon  x34  0 | 1
+
+[rfl_6a] 11 never named
+   Align Axis  x34  1 | 2
+   End Animation  x34  0
+   Fade Animation  x34  0
+   Head On Animation  x34  0
+   Head On Threshold(lu)  x34  0.0
+   Middle Animation  x34  0
+   Multiplayer Energy Recharge  x34  10.0
+   Particle Overlap  x34  0.0 | 0.025 | 0.05 | 0.1
+   Splash Generator  x1  {"class": "got_hit_dism_blood_spash"}
+   Start Animation  x34  0
+   Use Landscape Lighting  x34  0 | 1
+
+[bow] 11 never named
+   Accuracy (%)  x4  100
+   Bit Map Number  x4  5
+   Destruction Obj Generator  x1  {"class": "bow_destruction_gen"}
+   Droppable?  x4  1
+   Dropped Sound  x4  {"sound": "audio/original/bowdroppitch_3
+   Fade Time when dropped (Sec)  x4  60.0
+   Grouped  x4  0
+   Icon Index (1-8)  x4  1 | 3
+   Icon Slot Size (1-3)  x4  3
+   Player Slot  x4  2
+   Zoomed FOV  x4  40.0
+
+[npc] 11 never named
+   Activity Period (s)  x1  4.0
+   Detach Head Object when dead?  x1  0
+   Down Neck Limit  x1  45.0
+   Ignore Sounds  x1  0
+   Lower Body Channel  x1  -1
+   Neck Channel  x1  -1
+   Side Neck Limit  x1  45.0
+   Up Neck Limit  x1  45.0
+   Wander Probability (0-1)  x1  0.5
+   Wander Radius (lu)  x1  2.0
+   Wander Speed (lps)  x1  0.5
+
+[boss] 10 never named
+   Head-Ground Collide Channel  x1  10
+   Hit Reaction (light) Animation  x1  {"clip": "hitrxnlight"}
+   Light Damage Reaction Sound  x1  {"sound": "audio/original/navaros_light_
+   Neck Channel  x1  9
+   One-shot Breath Attack Animation  x1  {"clip": "breathattack02"}
+   Rotation range for 2 heads (deg)  x1  270.0
+   Rotation range for 3 heads (deg)  x1  180.0
+   Rotation range for 4 heads (deg)  x1  120.0
+   Vulnerable Channel  x1  10
+   Weapon Scale  x1  1.0
+
+[rfl_5f] 10 never named
+   Armor Piercing  x9  0 | 1
+   Break Sound  x7  {"sound": "audio/original/arrow_break02.
+   Breakage Percent when picking up (0.0 - 100.0)  x9  50.0 | 75.0
+   Broken Piece  x2  {"class": "broken_arrow_object"}
+   Collision Type  x9  0 | 1
+   Damping Time (0 - 100 secs)  x9  0.0
+   Detect Objects  x9  1
+   Multiplayer Energy Recharge  x9  10.0
+   Post-collision FX Lifetime (0.0 = forever)  x9  0.0 | 8.0
+   Spawn Special Effects..  x9  1
+
+[elemental_crystal] 10 never named
+   Bit Map Number  x3  6
+   Discharge On Contact  x3  0
+   Droppable?  x3  1
+   Dropped Sound  x3  {"sound": "audio/original/bluntdrop_3.wa | {"sound": "audio/original/genericdrop_1.
+   Fade Time when dropped (Sec)  x3  60.0
+   Grouped  x3  1
+   Hold Use Button To Charge  x3  0 | 1
+   Icon Index (1-8)  x3  10 | 11 | 9
+   Icon Slot Size (1-3)  x3  1
+   Player Slot  x3  1
+
+[waypoint] 9 never named
+   Chance of idling on way %(0-100)  x43  0.0
+   Choose animation when...  x43  0
+   Ignore Collisions?  x43  0 | 1
+   Play animation X times  x43  0 | 1 | 1000
+   Play animation for X secs  x43  0.0 | 6.0
+   Play time perturbation (secs)  x43  0.0
+   Sleep at Waypoint?  x43  0
+   Stay for X secs after player seen  x43  0.0
+   Stay until player seen?  x43  0
+
+[mover] 9 never named
+   Forward Looped Sound  x29  {"sound": "audio/original/crusherloop_2e | {"sound": "audio/original/crusherloop_3e | {"sound": "audio/original/crusherloop_4. | {"sound": "audio/original/diggerloop_2.w
+   Forward Rotate Sound  x9  {"sound": "audio/original/bladestartnswi | {"sound": "audio/original/chestopen_1.wa | {"sound": "audio/original/crusherloop_3e | {"sound": "audio/original/liftstart_1.wa
+   Forward Slide Sound  x16  {"sound": "audio/original/bigdooro_3.wav | {"sound": "audio/original/crushconvstart | {"sound": "audio/original/diggerstart_1. | {"sound": "audio/original/landmorph_2.wa
+   Loop Sound Delay (s)  x202  0.0
+   Reverse Looped Sound  x25  {"sound": "audio/original/crusherloop_3e | {"sound": "audio/original/crusherloop_4. | {"sound": "audio/original/grimhum_2.wav" | {"sound": "audio/original/liftloop_2.wav
+   Reverse Rotate Sound  x5  {"sound": "audio/original/bladestartnswi | {"sound": "audio/original/crusherloop_3e | {"sound": "audio/original/liftstart_1.wa | {"sound": "audio/original/switch_4.wav"}
+   Reverse Slide Sound  x13  {"sound": "audio/original/crushconvstart | {"sound": "audio/original/landmorph_2.wa | {"sound": "audio/original/liftstart_1.wa | {"sound": "audio/original/pressureplate_
+   Reverse motion Stop Sound  x18  {"sound": "audio/original/bladeimpact_1. | {"sound": "audio/original/crushblockimpa | {"sound": "audio/original/crushconvstop_ | {"sound": "audio/original/liftstop_1.wav
+   Rotate Mesh Instead of Frame?  x202  0 | 1
+
+[rfl_8c] 9 never named
+   Animation Framerate (fps)  x2  100 | 20
+   Growth Rate (wu/sec)  x2  500.0
+   Initial Scale (wu)  x2  25.0 | 250.0
+   Initial Spawn Delay (s)  x2  0.0 | 0.08
+   Life Time (0.0 = unlimited)  x2  0.0
+   Maximum Scale (wu)  x2  250.0 | 75.0
+   Missile's Velocity Proportion (0-1)  x2  0.0 | 0.5
+   Release Rate (part./s)  x2  100 | 2
+   Shrink/Fade Rate (wu/sec)  x2  0.0 | 500.0
+
+[rfl_26] 9 never named
+   Bit Map Number  x2  1
+   Droppable?  x2  1
+   Dropped Sound  x1  {"sound": "audio/original/bowdroppitch_3
+   Fade Time when dropped (Sec)  x2  60.0
+   Grouped  x2  0
+   Icon Index (1-8)  x2  1
+   Icon Slot Size (1-3)  x2  1
+   Player Slot  x2  1
+   Reload Every X Rounds  x2  10 | 15
+
+[key] 8 never named
+   Bit Map Number  x19  7 | 9
+   Droppable?  x19  0 | 1
+   Dropped Sound  x18  {"sound": "audio/original/bookdown_1.wav | {"sound": "audio/original/genericdrop_1. | {"sound": "audio/original/keydrop_2.wav"
+   Fade Time when dropped (Sec)  x19  60.0
+   Grouped  x19  0 | 1
+   Icon Index (1-8)  x19  1 | 10 | 13 | 15
+   Icon Slot Size (1-3)  x19  1
+   Player Slot  x19  1
+
+[arrows] 8 never named
+   Bit Map Number  x7  5
+   Droppable?  x7  1
+   Dropped Sound  x7  {"sound": "audio/original/bowdroppitch_3
+   Fade Time when dropped (Sec)  x7  60.0
+   Grouped  x7  1
+   Icon Index (1-8)  x7  10 | 13 | 14 | 15
+   Icon Slot Size (1-3)  x7  1
+   Player Slot  x7  1
+
+[armor] 8 never named
+   Bit Map Number  x5  10 | 8
+   Droppable?  x5  1
+   Dropped Sound  x5  {"sound": "audio/original/rynnarmordrop.
+   Fade Time when dropped (Sec)  x5  60.0
+   Grouped  x5  0
+   Icon Index (1-8)  x5  1 | 3 | 9
+   Icon Slot Size (1-3)  x5  22
+   Player Slot  x5  4
+
+[crystal] 8 never named
+   Bit Map Number  x4  7 | 9
+   Droppable?  x4  0
+   Dropped Sound  x2  {"sound": "audio/original/genericdrop_1.
+   Fade Time when dropped (Sec)  x4  60.0
+   Grouped  x4  0
+   Icon Index (1-8)  x4  4 | 6 | 8
+   Icon Slot Size (1-3)  x4  1 | 3
+   Player Slot  x4  1
+
+[potion] 8 never named
+   Bit Map Number  x2  9
+   Droppable?  x2  1
+   Dropped Sound  x2  {"sound": "audio/original/metaldrop_3.wa
+   Fade Time when dropped (Sec)  x2  60.0
+   Grouped  x2  1
+   Icon Index (1-8)  x2  3 | 4
+   Icon Slot Size (1-3)  x2  1
+   Player Slot  x2  8
+
+[magic_potion] 8 never named
+   Bit Map Number  x2  6
+   Droppable?  x2  1
+   Dropped Sound  x2  {"sound": "audio/original/metaldrop_3.wa
+   Fade Time when dropped (Sec)  x2  60.0
+   Grouped  x2  0 | 1
+   Icon Index (1-8)  x2  6 | 7
+   Icon Slot Size (1-3)  x2  1
+   Player Slot  x2  1
+
+[rfl_7a] 7 never named
+   Armor Piercing  x37  0 | 1
+   Damping Time (0 - 100 secs)  x37  0.0 | 0.2
+   Detect Objects  x37  0 | 1
+   Do Collision Detection?  x37  0 | 1
+   Initial Delay (s)  x37  0.0
+   Multiplayer Energy Recharge  x37  10.0
+   Oscillate?  x37  0
+
+[sky] 7 never named
+   Ave Lightning Period  x19  1.0 | 5.0
+   Flare Direction (0 - 359)  x19  0
+   Flare Elevation (0 - 90)  x19  0
+   Lightning Height  x19  15 | 30
+   Lightning Wedge Angle  x19  90.0
+   Max Lightning Dist  x19  12 | 20
+   Min Lightning Dist  x19  10 | 8
+
+[flame] 7 never named
+   Blue Light (-255-255)  x3  0
+   Flicker Amount (0-1)  x3  0.5
+   Flicker Rate  x3  6.0
+   Green Light (-255-255)  x3  0
+   Red Light (-255-255)  x3  0
+   Sound Effect Object  x3  {"class": "sconcetwin_a"} | {"class": "torch_1"} | {"class": "torch_2"}
+   Sound Object Scale  x3  0.1
+
+[quickening_effect] 7 never named
+   Flare Particle Model (sparks)  x1  {"model": "magik key flare"}
+   Flare Radius (1)  x1  1200.0
+   Flare Radius (2)  x1  2500.0
+   Flare Size (1)  x1  200.0
+   Flare Size (2)  x1  100.0
+   Flare Speed (1) radians/s  x1  3.0
+   Flare Speed (2) radians/s  x1  12.0
+
+[rfl_6c] 6 never named
+   Armor Piercing  x5  0 | 1
+   Damping Time (0 - 100 secs)  x5  0.0 | 0.2 | 99.0
+   Detect Objects  x5  1
+   Multiplayer Energy Recharge  x5  10.0
+   Particle Spread Speed (wu/s)  x5  200.0 | 900.0
+   Particles?  x5  0 | 1
+
+[rfl_51] 6 never named
+   Horizontal Ribbon Speed  x4  4.0
+   Max Horizontal Ribbon Offset  x4  0.0
+   Max Vertical Ribbon Offset  x4  0.0
+   Square progression Range (0 = linear)  x4  1.5 | 2.0
+   Total Cycles (-1 = forever)  x4  -1
+   Vertical Ribbon Speed  x4  4.0
+
+[pushable] 5 never named
+   Burnable?  x215  0 | 1
+   Gory?  x215  0 | 1
+   Pivot Point  x215  0 | 1
+   Rigid Body  x215  0 | 1
+   Water Effects  x215  1 | 2
+
+[dynamic_light] 5 never named
+   Effect Amplitude  x19  1.0
+   Effect Time (s)  x19  1.0
+   Intensity Effect  x19  0
+   Quality Level Required  x19  0 | 1 | 2
+   Start Effect..  x19  0 | 1
+
+[rfl_30] 5 never named
+   Armor Piercing  x2  0 | 1
+   Damping Time (0 - 100 secs)  x2  0.0
+   Detect Objects  x2  1
+   Multiplayer Energy Recharge  x2  10.0
+   Particles / s  x2  0
+
+[rfl_20] 5 never named
+   Shatter Velocity (wu/s)  x3  -500.0
+   Shattering Sound  x2  {"sound": "audio/original/shatter_cold_e
+   Shrapnel Type  x3  {"class": "ice_shard"}
+   Terminal Velocity (wu/s)  x3  -6000.0
+   Thawing Sound  x2  {"sound": "audio/original/steam.wav"}
+
+[rfl_55] 4 never named
+   Armor Piercing  x1  0
+   Damping Time (0 - 100 secs)  x1  0.2
+   Detect Objects  x1  1
+   Multiplayer Energy Recharge  x1  10.0
+
+[rfl_46] 4 never named
+   Armor Piercing  x1  0
+   Damping Time (0 - 100 secs)  x1  0.0
+   Detect Objects  x1  1
+   Multiplayer Energy Recharge  x1  10.0
+
+[rfl_08] 4 never named
+   Armor Piercing  x44  0 | 1
+   Damping Time (0 - 100 secs)  x44  0.0 | 0.2 | 25.0 | 99.0
+   Detect Objects  x44  0 | 1
+   Multiplayer Energy Recharge  x44  10.0
+
+[particle_effect] 4 never named
+   Additive Alpha?  x10  0 | 1
+   Particle-spawning Offset (%)  x10  0.0 | 1.0 | 10.0 | 25.0
+   Radius Offset? (%)  x10  0 | 1
+   Spawn Inside Offset?  x10  0 | 1
+
+[music_zone] 4 never named
+   Music 1 Fade In Time  x11  2.0 | 3.0
+   Music 1 Fade Out Time  x11  2.0 | 3.0
+   Music 2 Fade In Time  x11  2.0 | 3.0
+   Music 2 Fade Out Time  x11  2.0 | 3.0
+
+[rfl_2a] 4 never named
+   Armor Piercing  x2  1
+   Damping Time (0 - 100 secs)  x2  0.0
+   Detect Objects  x2  1
+   Multiplayer Energy Recharge  x2  10.0
+
+[effect] 3 never named
+   Align Object to Velocity  x136  0 | 1
+   Moved by Another Object?  x136  0 | 1
+   Run Type  x136  0 | 1
+
+[rfl_3a] 3 never named
+   Branch Probability (%)  x29  0.0 | 0.3
+   Limit Air Strikes  x29  0 | 1
+   Multiplayer Energy Recharge  x29  10.0
+
+[rfl_1f] 3 never named
+   Alternate Models  x9  [{"model": "Grimpuddle02"}, {"model": "G | [{"model": "puddle02"}, {"model": "puddl | [{"model": "puddle02_big8"}, {"model": " | [{"model": "puddle04_small"}, {"model": 
+   Geometry-based  x10  0
+   Spherical Mapping  x10  0
+
+[camera] 3 never named
+   Cross-hair Distance (lu)  x1  8.0
+   Rubber Band Strength  x1  25.0
+   Tracking Mode  x1  1
+
+[rfl_5a] 3 never named
+   Max / Min Vertical Offset (+ or -)  x4  0.1 | 0.2
+   Vertical Offset Scale (default 1.7)  x4  0.3 | 1.0 | 1.7
+   Vertical Offset Speed  x4  0.1 | 0.35
+
+[breakable_floor] 2 never named
+   Collective Break Sound  x2  {"sound": "audio/original/floorcollapse_ | {"sound": "audio/original/floorsingle_2.
+   Single Break Sounds  x1  [{"sound": "audio/original/floorsingle_1
+
+[sparkle] 2 never named
+   Direction Axis  x53  1 | 2
+   UV Rotation  x53  0 | 1
+
+[dragon_power_up] 2 never named
+   Object Type  x1  1
+   Respawn Interval (Sec)  x9  10.0
+
+[morphing_object] 2 never named
+   Fadeout frame (0 = don't fade)  x17  0 | 4
+   Use Model Bounds  x17  0 | 1
+
+[rfl_05] 2 never named
+   Growth Inhibitor  x2  1.0
+   Maximum Particles Per Second  x2  200
+
+[weather] 2 never named
+   Horizontal Force (0-1)  x2  0.0 | 0.5
+   Zig-zag offset (wu) [N/A YET]  x2  300.0
+
+[rfl_7c] 2 never named
+   Loop Sounds  x2  [{"sound": "audio/original/riftwind_1_11
+   Too steep to move onto (degrees)  x2  30.0
+
+[detector] 1 never named
+   Dragon Takes Off Upon Teleport?  x46  0 | 1
+
+[rfl_03] 1 never named
+   Damage Owner  x11  0 | 1
+
+[rfl_43] 1 never named
+   Effect Color  x5  0 | 3
+
+[turret] 1 never named
+   Movement Mode  x3  0
+
+[rfl_7d] 1 never named
+   Angular drop-off Exponent (1-10)  x17  2 | 4 | 5
+
+[ambient_creatures] 1 never named
+   Model Or Particle  x6  0
+
+[force_field] 1 never named
+   Spark Generator  x1  {"class": "sparks_gen"}
+
+[rfl_60] 1 never named
+   Used By Knight  x2  0 | 1
+
+[ship] 1 never named
+   Health (0 = immortal)  x1  0
+
+[static_light] 1 never named
+   Quality Level Required  x1  0

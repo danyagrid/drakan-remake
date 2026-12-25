@@ -1,5 +1,8 @@
 import { standardCode } from './KeyBindings';
 
+/** Reload and the developer tools stay the browser's. */
+const BROWSER_CODES = new Set<string>(['KeyR', 'KeyI', 'KeyL', 'KeyT', 'KeyN']);
+
 const PREVENT_DEFAULT_CODES = new Set<string>([
   'Space',
   'Tab',
@@ -186,9 +189,12 @@ export class InputManager {
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
-    if (PREVENT_DEFAULT_CODES.has(e.code)) {
+    // Ctrl is a key of the game: Ctrl+D, Ctrl+S or Ctrl+F in a fight must not open the browser's own windows.
+    const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+    if (PREVENT_DEFAULT_CODES.has(e.code) || (e.ctrlKey && !typing && /^(Key|Digit)/.test(e.code) && !BROWSER_CODES.has(e.code))) {
       e.preventDefault();
     }
+    if (e.ctrlKey) this.ctrlAt = performance.now();
     const code = standardCode(e); // the player's own keys
     if (code !== e.code && code) e.preventDefault();
     if (!code) return;
@@ -196,6 +202,13 @@ export class InputManager {
       this.keysPressed.add(code);
     }
     this.keysDown.add(code);
+  }
+
+  private ctrlAt = -Infinity;
+
+  /** Ctrl+W (roll while running forward) closes the browser tab, and no page can stop that; the browser can only ask first. */
+  ctrlJustUsed(): boolean {
+    return performance.now() - this.ctrlAt < 600;
   }
 
   private handleKeyUp(e: KeyboardEvent): void {

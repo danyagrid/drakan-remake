@@ -1,7 +1,9 @@
+import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { AssetSourceInfo, ManifestData } from '../core/types';
 import type { IAssetProvider } from './IAssetProvider';
 
+const MAX_UNANSWERED = 5;
 const VALID_ASSET_PATH = /^[a-z0-9_/\-.]+$/;
 
 export class LayeredAssetProvider implements IAssetProvider {
@@ -10,6 +12,8 @@ export class LayeredAssetProvider implements IAssetProvider {
   private readonly gltfLoader = new GLTFLoader();
 
   private readonly urlCache = new Map<string, string | null>();
+  /** Files that got no answer: how often so far, and when they may be asked for again. */
+  private readonly unanswered = new Map<string, { times: number; next: number }>();
   private readonly jsonCache = new Map<string, unknown>();
   private readonly gltfCache = new Map<string, Promise<GLTF | null>>();
   private readonly audioCache = new Map<string, Promise<AudioBuffer | null>>();
@@ -81,15 +85,29 @@ export class LayeredAssetProvider implements IAssetProvider {
       return this.urlCache.get(normalized) ?? null;
     }
 
+    const failed = this.unanswered.get(normalized);
+    if (failed && performance.now() < failed.next) return null;
+
+    let unanswered = false;
     for (let i = 0; i < this.layers.length; i += 1) {
       const candidate = `${this.layers[i]}${normalized}`;
-      if (await this.probeUrl(candidate)) {
+      const found = await this.probeUrl(candidate);
+      if (found) {
         this.urlCache.set(normalized, candidate);
         return candidate;
       }
+      if (found === null) unanswered = true;
     }
 
-    this.urlCache.set(normalized, null);
+    // Only a real "not there" is remembered: a request that failed once (a busy or restarting server) is asked again.
+    // Never without end: each time it waits longer, and after five times without an answer the file counts as missing.
+    const times = (failed?.times ?? 0) + 1;
+    if (!unanswered || times >= MAX_UNANSWERED) {
+      this.unanswered.delete(normalized);
+      this.urlCache.set(normalized, null);
+    } else {
+      this.unanswered.set(normalized, { times, next: performance.now() + 250 * 4 ** (times - 1) });
+    }
     return null;
   }
 
@@ -180,6 +198,29 @@ export class LayeredAssetProvider implements IAssetProvider {
     return promise;
   }
 
+  /**
+   * Nothing was ever forgotten: after nine levels 433 MB of pictures lay in memory, and as much again on the graphics card.
+   * Shared models stay (120 MB for all levels). Something freed here that is still drawn is uploaded again by three.js.
+   */
+  keepLevels(ids: readonly string[]): void {
+    for (const [path, file] of this.gltfCache) {
+      const level = /^levels\/([^/]+)\//.exec(path)?.[1];
+      if (!level || ids.includes(level)) continue;
+      this.gltfCache.delete(path);
+      void file.then((gltf) => {
+        gltf?.scene.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.geometry.dispose();
+          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+            for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose();
+            m.dispose();
+          }
+        });
+      });
+    }
+  }
+
   dispose(): void {
     this.urlCache.clear();
     this.jsonCache.clear();
@@ -200,15 +241,17 @@ export class LayeredAssetProvider implements IAssetProvider {
     }
   }
 
-  private async probeUrl(url: string): Promise<boolean> {
+  /** True: it is there; false: it is not; null: no answer. */
+  private async probeUrl(url: string): Promise<boolean | null> {
     try {
       let response = await fetch(url, { method: 'HEAD', cache: 'no-cache' });
       if (response.status === 405) {
         response = await fetch(url, { method: 'GET', cache: 'no-cache' });
       }
+      if (response.status >= 500) return null;
       return response.ok && !this.isHtmlResponse(response);
     } catch {
-      return false;
+      return null;
     }
   }
 

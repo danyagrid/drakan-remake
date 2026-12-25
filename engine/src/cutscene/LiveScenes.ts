@@ -11,7 +11,7 @@ export interface LiveSceneHooks {
   /** Arokh flies the scene's way with this clip; null: he is himself again, where he is. False: Rynn rides him, he stays hers. */
   leadArokh(position: THREE.Vector3 | null, yaw: number, clip: string): boolean;
   message(objectId: number, message: number): void;
-  playSound(file: string, volume: number): void;
+  playSound(file: string, volume: number, at: { x: number; y: number; z: number } | null): void;
 }
 
 interface Running {
@@ -70,7 +70,7 @@ export class LiveScenes {
         for (const s of a.sounds ?? []) {
           if (s.time <= r.t && !r.sent.has(s)) {
             r.sent.add(s);
-            if (s.time > r.t - 0.5) this.hooks.playSound(s.file, s.volume);
+            if (s.time > r.t - 0.5) this.hooks.playSound(s.file, s.volume, s.everywhere ? null : this.placeOf(a, r.t));
           }
         }
         for (const e of a.events ?? []) {
@@ -98,6 +98,17 @@ export class LiveScenes {
     }
     this.hooks.lead(a.entity, this._p, turned ? this._q : null);
     if (over) this.hooks.lead(a.entity, null, null);
+  }
+
+  /** Where an actor is heard: on its way, else where it lies; one without either (the camera) is heard as it is. */
+  private placeOf(a: SceneActor, t: number): THREE.Vector3 | null {
+    const keys = (a.keys ?? []).filter((k) => k.position);
+    if (/camera/i.test(a.class ?? a.name ?? '')) return null;
+    if (keys.length) {
+      this.poseAt(keys, t);
+      return this._p.clone();
+    }
+    return a.place ? new THREE.Vector3(...a.place.position) : null;
   }
 
   /** -> whether the keys turn it at all; the pose is in _p and _q. */

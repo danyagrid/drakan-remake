@@ -920,3 +920,16 @@ Whole way: `debug/2026-12-25_to_the_end/PROCESS.txt`. Release b10, export v19.
   the Android app of b10 (built, not started).
 - **Open:** Tuiri's 6.62 s hop when she dismounts; Hueges' jump at 33.11 s in `1_9_1`; Julian 0.93 m up in 1.2a; prompt of the outhouse door; way point 1184; the light of a
   torch carried by a group (Islands Night 610) may stay behind.
+
+## Wave 6, the owner's list of 25 Dec 2026 (release b11, export v21)
+
+Whole way: guide sections 4.38 to 4.61. Wanted differences: `pipeline/CREATIVE_ADDITIONS.md`.
+
+- **Done:** guard, jump, roll back; slopes (trees and houses); solid doors that open again; solid bodies that burst; smooth pieces; sounds held in the menu; swimming by the look; rising after
+  death; diagonal running; stairs; dragons out of the rock; Julian's arms; opening logos and title scene; creature sounds, extra idles, greetings, hard landing, air, armour piercing, pieces of broken
+  weapons; autosave at every level start; restart and early death keep the bag.
+- **Fields of the original still unused** (list: `pipeline/UNUSED_FIELDS_2026-12-25.txt`; read the code first, build nothing from the name alone): fleeing and cowering shares, "I Hear You Snd",
+  retaliation, seeking cover, reaction to missiles, sleeping creatures (0x60 to 0x63), spiders that cling and drop, "Push Object" sounds.
+- **Open:** Tuiri's hop at 6.62 s, Hueges at 33.11 s in `1_9_1`, Julian 0.93 m up in 1.2a, prompt of the outhouse door, way point 1184, torch 610; the body rises a whole step (0.26 m) in one picture on
+  stairs; `portcullis_07` and `_21` overlap 0.05 to 0.08 m in the Rift Crystal; Rynn's bent neck was never reproduced (safeguard only).
+- **Not tested:** a real phone, sounds by ear, whole levels by hand.

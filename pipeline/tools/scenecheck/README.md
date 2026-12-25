@@ -70,3 +70,26 @@ The way through the whole game and the finds of 24 and 25 Dec 2026:
 - `livescenes.js`: scenes without a camera, which run while the game goes on.
 - `doors.js` (`await __doors()`): every hinged door spammed with E. `pieces.js` (`await __pieces({ max: 12 })`): broken boxes and their pieces.
 - `reactions.js` (`await __reactions()`): flinches, armour, swimming, blood. `blades.js` (`await __blade('long_sword')`): blur and fire. `surfacelight.js`: light.
+
+The owner's finds of 25 Dec 2026 (most need `moves.js`):
+- `climb.js`: tries to climb whatever is steep near many places. `slopeways.js` (`__slopeWays()`): which things stay reachable under the slope rule.
+- `guard.js`: block with every other move. `mash.js` (`await __mash({ rounds: 300, must: 'KeyD' })`): random keys; errors, bad numbers, stuck states.
+- `heights.js`: Rynn's height over the floor in a scene. `limbs.js` (`await __limbs(id, { who, min })`): joints that turn too far in one frame.
+- `flywalls.js` (`await __flyWalls({ secs })`): how deep and how long dragons are inside rock.
+- `film.js` (`await __film([{ name, keys, side, warm, secs, every }], { w, h })`): rows of pictures of a movement, `side` in radians round her.
+- `texcheck.py` (`python -I -X utf8 texcheck.py --bundle <export> --game <game files>`): every model picture against the original's.
+- `doorhits.js` (`await __doorHits({ rounds: 40 })`): every door and gate against her body. `goto.js` (`await __goto('mines')`): next level in the same page.
+- `boot.js` (`await __boot('moves', 'film')`): loads check scripts, waits for the level and skips its scenes. `clipstrip.js` (`await __clipStrip([{ clip, file, from, to, times, side }])`): a clip alone.
+- `soulfilm.js` (`await __soulFilm({ side: 1.57 })`): death and return in pictures, with W held. `corpses.js` (`await __corpses({ max: 12 })`): bodies solid, crossable, bursting.
+- `swimlook.js` (`await __swimLook()`): way through the water against the look, 60 degrees down to 60 degrees up.
+- `safespot.js` (`await __safeSpots()`, `await __safeMovers()`, `await __safeLoads()`): does she fall after a respawn or a load; also with the lift gone from under her place.
+- `stairs.js` (`await __stairs()`): real steps up and down. `rampfeet.js` (`await __rampFeet({ max: 12 })`): feet over slopes; both need `moves.js`, `safespot.js`.
+- `neck.js` (`await __neck({ rounds: 200 })`): joints the running clip has no data for stay straight whatever she did before. `headangle.js` (`await __headAngle()`): where the head points per clip.
+- `opening.js` (`await __opening({ skip: [0, 1, 2, 'title'] })` on a page without `?level=`): logos, title, menu, New Game.
+- `../re/unused_fields.py --export <export>`: fields of the original's classes that no code of ours names.
+- `soak.js` (`__soak(['mines', ...], { places: 40, secs: 6, seed: 1 })`, result in `window.__soakOut`, `__soakDone`; needs `goto.js`): random play with the whole game step.
+- `../re/field_readers.py --rfl <file> --decomp <file> --from 0x55 --to 0x72`: which functions read a class field.
+- `regress.js` (`__regress()`, results in `window.__reg`, `__regDone`; needs `boot.js`): moves, guard, stairs, owner bugs, reactions, levers, walls, pieces, bodies, doors, levels 2 to 4 in one go.
+- `title.js` (`__title(sec)`, `__guest(name, at)`): the title scene at a given second, with the guest on the branch (`geralt_swords`, `geralt`, `owl`).
+- `autosave.js` (`__autosave()`, needs `goto.js`): the autosave of each level start, restart, early death, the book. Puts the browser's autosave back at the end.
+- `memory.js` (`__memory([...levels])`, rows in `window.__mem`; needs `goto.js`): what stays in memory from level to level.

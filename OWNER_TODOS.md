@@ -66,3 +66,13 @@ Sizes, shapes and rules: [FORMAT.txt](art_kit/FORMAT.txt). All templates in one 
 | Block with empty hands uses her crouched block. Do you want another pose? | Right mouse button, unarmed | Open |
 | Death and return in the style of Dark Souls is built, but off (Options). Do you like the word "FALLEN", the colours of the lights, how long it takes, and shall it be on? | Options | Open |
 | The last level is almost black, as in the original's files. Keep it, or brighten that level? | Brightness under Options helps everywhere | Open |
+
+## Open since 25 Dec 2026
+
+| Question | What you may need | Status |
+|---|---|---|
+| Your own health sphere, whenever you like. Until then the original's claw stays | `art_kit/draw_here/health_sphere/` (on your PC only), sizes in `art_kit/FORMAT.txt` | Later, with you |
+| Opening logos (Claudenosis, Vibe Software, Copilotka by Microslop) and Geralt on the branch: do shapes and words suit you? Before anything is published: "Copilotka by Microslop" and the Claude spark play with other companies' names, so decide then whether they stay. Shall the original logo sounds play with them? | Start the game; Options | Open |
+| Swimming where she looks: how far she leans and how steeply you must look down to dive are made to fit | Any deep water | Open |
+
+- 25 Dec 2026: you do your to-dos later; nothing waits for them.

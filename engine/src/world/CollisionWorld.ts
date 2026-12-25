@@ -22,7 +22,15 @@ interface CollisionChunk {
   surfaceOf: Uint8Array | null;
   /** Nobody can stand on it or slide down it, it only stands in the way (trees). */
   noFooting: boolean;
+  /** The level's own ground and rooms, not an object standing in it: another slope limit (see footing). */
+  land: boolean;
+  /** A lying body: its mound may tilt with a hillside without becoming too steep to walk over. */
+  mound: boolean;
 }
+
+/** The original's slope limits for Rynn (normal y): the land (dragon.rfl 0x100827dc, sqrt 0.7: 33 degrees) and objects (0x100089c0: 45 degrees). */
+const LAND_LIMIT = Math.sqrt(0.7);
+const OBJECT_LIMIT = 0.7;
 
 const MAX_SOLVE_ITERATIONS = 3;
 // The original's limit (dragon.rfl, Rynn's ground update near 0x1005b67b: a surface whose normal y is below 0.47 is
@@ -164,7 +172,7 @@ export class CollisionWorld {
     };
   }
 
-  addChunk(chunkId: string, root: THREE.Object3D, noFooting = false): void {
+  addChunk(chunkId: string, root: THREE.Object3D, noFooting = false, land = false, mound = false): void {
     this.removeChunk(chunkId);
     root.updateMatrixWorld(true);
 
@@ -242,7 +250,7 @@ export class CollisionWorld {
     const merged = new THREE.BufferGeometry();
     merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const bvh = new MeshBVH(merged);
-    const chunk: CollisionChunk = { geometry: merged, bvh, surfaceOf: anySurface ? surfaceOf : null, noFooting };
+    const chunk: CollisionChunk = { geometry: merged, bvh, surfaceOf: anySurface ? surfaceOf : null, noFooting, land, mound };
     if (noFooting) merged.computeBoundingBox();
     this.chunks.set(chunkId, chunk);
     this.chunkList.push(chunk);
@@ -283,6 +291,28 @@ export class CollisionWorld {
     this._groundRays = false;
   }
 
+  /**
+   * What lies under Rynn's feet, for the original's slope rule: height, normal and whether it is too steep to stand on.
+   * Null when nothing lies there within `far` below `up` above the point. The result is reused.
+   */
+  footing(x: number, y: number, z: number, up: number, far: number): { y: number; normal: THREE.Vector3; steep: boolean } | null {
+    this._groundRays = true;
+    this._downRay.origin.set(x, y + up, z);
+    this._downRay.direction.set(0, -1, 0);
+    this.raycastInternal(this._downRay, up + far, this._probeHit);
+    this._groundRays = false;
+    if (!this._probeHit.hit) return null;
+    const f = this._footing;
+    f.y = this._probeHit.point.y;
+    f.normal.copy(this._probeHit.normal);
+    f.steep = f.normal.y <= (this._hitMound ? WALKABLE_NORMAL_Y : this._hitLand ? LAND_LIMIT : OBJECT_LIMIT);
+    return f;
+  }
+
+  private readonly _footing = { y: 0, normal: new THREE.Vector3(), steep: false };
+  private _hitLand = false;
+  private _hitMound = false;
+
   private resolveCapsuleNow(
     feetPos: THREE.Vector3,
     velocity: THREE.Vector3,
@@ -306,6 +336,7 @@ export class CollisionWorld {
     const preHorizX = velocity.x;
     const preHorizZ = velocity.z;
     const horizSpeedSq = preHorizX * preHorizX + preHorizZ * preHorizZ;
+    const preY = velocity.y;
 
     this.depenetrateCapsule(feetPos, velocity, radius, height, MAX_SOLVE_ITERATIONS, outResult);
 
@@ -396,6 +427,18 @@ export class CollisionWorld {
           }
         }
       }
+    }
+
+    // Whoever walks rises no faster than the ground under the feet does. The round bottom of the capsule on the edge of a step
+    // turned running speed into speed upward (up to 1.7 m/s): she took off on every step (owner: "going upstairs make rynn look
+    // like she's flying").
+    if (wasGrounded && velocity.y > 0 && velocity.y > preY) {
+      this._downRay.origin.set(feetPos.x, feetPos.y + 0.15, feetPos.z);
+      this._downRay.direction.set(0, -1, 0);
+      this.raycastInternal(this._downRay, maxStepHeight + 0.3, this._downHit);
+      const n = this._downHit.normal;
+      const climbs = this._downHit.hit && n.y >= WALKABLE_NORMAL_Y ? Math.max(0, -(velocity.x * n.x + velocity.z * n.z) / n.y) : this._downHit.hit ? velocity.y : 0;
+      velocity.y = Math.min(velocity.y, Math.max(preY, climbs));
     }
 
     // Snap smoothly down slopes and stair treads without bouncing.
@@ -545,6 +588,8 @@ export class CollisionWorld {
       const hit = this.chunkList[i].bvh.raycastFirst(ray, THREE.DoubleSide, 0, closest);
       if (hit && hit.distance < closest) {
         closest = hit.distance;
+        this._hitLand = this.chunkList[i].land;
+        this._hitMound = this.chunkList[i].mound;
         outHit.hit = true;
         outHit.distance = hit.distance;
         outHit.point.copy(hit.point);

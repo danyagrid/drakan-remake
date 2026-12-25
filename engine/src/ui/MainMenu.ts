@@ -1,4 +1,4 @@
-import { changeSettings, DIFFICULTIES, getSettings } from '../core/GameSettings';
+import { changeSettings, DIFFICULTIES, getSettings, TITLE_WORDS_MAX } from '../core/GameSettings';
 import pkg from '../../package.json';
 import type { IAssetProvider } from '../assets/IAssetProvider';
 import type { AudioManager } from '../audio/AudioManager';
@@ -182,13 +182,13 @@ export class MainMenu {
     this.stopHum?.();
     this.stopHum = null;
     const path = this.data?.sounds.hover_sound_looped;
-    if (semitones !== null && path) this.stopHum = this.audio.playLoop(path, 0.35, 2 ** (semitones / 12));
+    if (semitones !== null && path) this.stopHum = this.audio.playLoop(path, null, 2 ** (semitones / 12));
   }
 
-  private sound(name: string, semitones = 0, volume = 0.7): void {
+  private sound(name: string, semitones = 0): void {
     const path = this.data?.sounds[name];
     if (path) {
-      this.audio.playFile(path, volume, 2 ** (semitones / 12));
+      this.audio.playFile(path, null, 2 ** (semitones / 12));
     }
   }
 
@@ -553,6 +553,16 @@ export class MainMenu {
       label, note, on: set.violence === v, pick: () => changeSettings({ violence: v }) })));
     choices('When Rynn Dies', 'Rising is our own addition', ([[false, 'Menu', 'Choose how to go on'], [true, 'Rise again', 'She rises at the last checkpoint']] as const).map(([v, label, note]) => ({
       label, note, on: set.soulReturn === v, pick: () => changeSettings({ soulReturn: v }) })));
+    choices('Opening Logos', 'Seen at the next start', ([[true, 'On', 'Three logos, then the title'], [false, 'Off', 'Straight to the title']] as const).map(([v, label, note]) => ({
+      label, note, on: set.openingLogos === v, pick: () => changeSettings({ openingLogos: v }) })));
+    choices('On the Branch', 'In the title scene', ([['geralt_swords', 'Geralt, armed', 'With his two swords'], ['geralt', 'Geralt', 'The fluffy white rabbit'], ['owl', 'The owl', 'As in the original']] as const).map(([v, label, note]) => ({
+      label, note, on: set.titleGuest === v, pick: () => changeSettings({ titleGuest: v }) })));
+    this.optionsSectionHeader(list, 'Words in the Title Scene', 'Empty: none');
+    const words = Object.assign(document.createElement('input'), { type: 'text', className: 'options-words', maxLength: TITLE_WORDS_MAX, value: set.titleWords });
+    words.setAttribute('aria-label', 'Words in the title scene');
+    words.addEventListener('input', () => changeSettings({ titleWords: words.value }));
+    words.addEventListener('keydown', (e) => e.stopPropagation()); // letters typed here are no game keys
+    list.appendChild(words);
     this.optionsSectionHeader(list, 'Volume and Brightness', `${actionKeyName('quieter')} / ${actionKeyName('louder')} in game`);
     const volumes = document.createElement('div');
     volumes.className = 'options-volumes';

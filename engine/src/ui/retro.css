@@ -296,6 +296,7 @@ body.retro .arokh-hud .fire s {
 @media (max-width: 1080px) {
   body.retro #hud-root {
     --under-orb: 146px;
+    --map-sign-left: 160px;
   }
 
   body.retro .hud-health-orb {
@@ -311,6 +312,7 @@ body.retro .arokh-hud .fire s {
 @media (max-width: 640px) {
   body.retro #hud-root {
     --under-orb: 108px;
+    --map-sign-left: 118px;
   }
 
   body.retro .hud-health-orb {
@@ -324,6 +326,10 @@ body.retro .arokh-hud .fire s {
 }
 
 /* Keep touch layout dominant even though retro.css loads after touch.css. */
+.touch body.retro #hud-root {
+  --map-sign-left: calc(env(safe-area-inset-left) + 220px);
+}
+
 .touch body.retro .hud-health-orb {
   top: calc(env(safe-area-inset-top) + 6px);
   left: calc(env(safe-area-inset-left) + 8px);
@@ -411,6 +417,7 @@ body.retro .touch-btn.active {
 }
 
 /* A scene shows only its picture and captions, like the original. */
+body.at-title #hud-root,
 body.in-scene #hud-root {
   visibility: hidden;
 }
@@ -487,3 +494,7 @@ body.in-scene #hud-root {
   grid-column: 1 / -1;
   padding: 12px 6px;
 }
+
+/* The title scene's words, and where they are written in Options. */
+.title-words { position: fixed; left: 0; right: 0; bottom: 15%; z-index: 60; padding: 0 6vw; text-align: center; pointer-events: none; font-family: var(--retro-face); font-size: clamp(20px, 5vmin, 54px); letter-spacing: 0.12em; color: #fff3d6; text-shadow: 0 2px 6px #000, 0 0 18px #000; }
+.options-words { width: 100%; box-sizing: border-box; padding: 10px 12px; font: inherit; color: #f3e4bf; background: rgba(0, 0, 0, 0.55); border: 1px solid #8a6a34; border-radius: 4px; }

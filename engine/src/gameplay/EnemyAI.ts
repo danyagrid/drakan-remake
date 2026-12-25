@@ -68,6 +68,12 @@ const CLAW_SIZE = 0.25;
 const CRAWLER_CLASS = 0x28;
 
 interface EnemyInternal extends EnemyActor {
+  /** Dead: seconds since then, how long its fall takes, and whether its body lies there as a solid thing. */
+  deadFor: number;
+  fallSeconds: number;
+  /** Seconds left of an extra idle clip. */
+  extraIdle: number;
+  lies: boolean;
   /** The clip whose way carries it now (attack, flinch, answer to a duck). */
   moveClip: string;
   /** Crawlers: how far each attack clip gets (m), and the joints it wounds with. */
@@ -251,6 +257,11 @@ const WAYPOINT_REACHED = 0.7;
 const MSG_MOVE_TO_WAYPOINT = 7;
 const MSG_DESTROY = 5;
 const MSG_GIB = 9;
+/** A lying body is solid, but never higher than this (m): everybody can step over it, so none can close a way. */
+const CORPSE_TOP = 0.3;
+/** How far the mound goes into the ground (m), and how steep its sides are (rise over run; walkable up to 1). */
+const CORPSE_ROOT = 0.25;
+const CORPSE_SIDE = 0.55;
 /** Patrol pace as a share of its chase speed when walking its waypoints. */
 const PATROL_WALK_SHARE = 0.42;
 
@@ -726,6 +737,10 @@ export class EnemyManager {
         attackCooldownTimer: 0,
         clipTimed: false,
         stateTimer: 0,
+        deadFor: 0,
+        fallSeconds: 0,
+        extraIdle: 0,
+        lies: false,
         losCheckTimer: Math.random() * LOS_CHECK_INTERVAL,
         patrolAngle: Math.random() * Math.PI * 2,
         patrolPauseTimer: 1.0 + Math.random() * 2.0,
@@ -812,6 +827,7 @@ export class EnemyManager {
     knockDirX: number,
     knockDirZ: number,
     blade = false,
+    piercing = false,
   ): boolean {
     const enemy = this.enemiesById.get(enemyId);
     if (!enemy || enemy.state === 'dead') {
@@ -835,7 +851,8 @@ export class EnemyManager {
       fromBehind = behind;
     }
     const mine = sourceId === 'player' ? this.damageFactor : 1;
-    const scaled = Math.max(1, Math.round(dealt * enemy.armorMultiplier * mine));
+    // Weapons and missiles with "Armor Piercing" ignore the class's "Armor %" altogether (0x10114c86).
+    const scaled = Math.max(1, Math.round(dealt * (piercing ? 1 : enemy.armorMultiplier) * mine));
     const healthLeft = enemy.hp - scaled;
     enemy.hp = Math.max(0, healthLeft);
     const torn = this.bleeds?.(enemy, healthLeft, knockDirX, knockDirZ, blade) === true;
@@ -863,7 +880,8 @@ export class EnemyManager {
         const has = (clip: string): boolean => this.animationSystem.getClipDuration(enemy.id, clip) !== null;
         const falls = ['death', 'slump_2', 'slump_3'].filter(has);
         const fall = unaware && has('slump_still') ? 'slump_still' : fromBehind && has('slump_fwd') ? 'slump_fwd' : falls[Math.floor(Math.random() * falls.length)] ?? 'death';
-        this.animationSystem.playAction(enemy.id, 'death', this.animationSystem.getClipDuration(enemy.id, fall) ?? 0.65, fall);
+        enemy.fallSeconds = this.animationSystem.getClipDuration(enemy.id, fall) ?? 0.65;
+        this.animationSystem.playAction(enemy.id, 'death', enemy.fallSeconds, fall);
         this.powers.sound(enemy, 'Death Sounds');
       } else {
         this.animationSystem.playAction(enemy.id, 'death', 0.65);
@@ -933,6 +951,7 @@ export class EnemyManager {
       }
 
       if (enemy.state === 'dead') {
+        this.layDown(enemy, dt, playerPos);
         continue;
       }
 
@@ -1211,7 +1230,30 @@ export class EnemyManager {
       } else {
         this.animationSystem.setLocomotion(enemy.id, 'idle', 0);
       }
+      this.stepExtraIdle(enemy, dt, movingSpeed <= 0.35);
     }
+  }
+
+  /**
+   * Standing about, it scratches itself, looks around, shifts its weight: "Spontaneous Idle Anims", one of the list, then its base idle again.
+   * The original rolls "less than 0.1 times the step's length" (0x1011a530), read here as once in ten seconds on average (the condition around it,
+   * a flag of the running clip, was not followed).
+   */
+  private stepExtraIdle(enemy: EnemyInternal, dt: number, still: boolean): void {
+    const calm = still && enemy.state === 'idle';
+    if (enemy.extraIdle > 0) {
+      enemy.extraIdle -= dt;
+      if (!calm) {
+        enemy.extraIdle = 0;
+        this.animationSystem.endMove(enemy.id);
+      }
+      return;
+    }
+    const list = enemy.kind?.fields['Spontaneous Idle Anims'];
+    if (!calm || !Array.isArray(list) || Math.random() >= dt * 0.1) return;
+    const clip = `extra_${1 + Math.floor(Math.random() * list.length)}`;
+    const length = this.animationSystem.getClipDuration(enemy.id, clip);
+    if (length && this.animationSystem.playMove(enemy.id, clip, undefined, false, 0.05, 0.25)) enemy.extraIdle = length;
   }
 
   /** Ids of defeated enemies, for a saved game. */
@@ -1245,6 +1287,88 @@ export class EnemyManager {
     }
   }
 
+  /** Is a body of it there to be struck (the dead, until they are in pieces)? */
+  isBody(id: string): boolean {
+    const enemy = this.enemiesById.get(id);
+    return enemy !== undefined && enemy.state === 'dead' && enemy.root.visible;
+  }
+
+  /**
+   * The original (0x101148e0): the dead go on taking damage. Every blow draws blood, and once their health is at or below
+   * the class's "Gib Cutoff" nothing but pieces is left. Returns true when the body burst.
+   */
+  strikeBody(id: string, amount: number, dirX: number, dirZ: number, blade: boolean): boolean {
+    const enemy = this.enemiesById.get(id);
+    if (!enemy || !this.isBody(id)) return false;
+    enemy.hp -= Math.max(1, Math.round(amount));
+    if (this.bleeds?.(enemy, enemy.hp, dirX, dirZ, blade) !== true) return false;
+    enemy.root.visible = false;
+    this.takeAway(enemy);
+    return true;
+  }
+
+  /** Fallen, the body becomes solid where it lies, as soon as nobody stands in it. */
+  private layDown(enemy: EnemyInternal, dt: number, playerPos: THREE.Vector3): void {
+    if (enemy.lies) {
+      if (!enemy.root.visible) this.takeAway(enemy);
+      return;
+    }
+    if (!enemy.root.visible) return;
+    enemy.deadFor += dt;
+    if (enemy.deadFor < enemy.fallSeconds + 0.2) return;
+    const turn = this._corpseTurn.setFromAxisAngle(this._corpseUp.set(0, 1, 0), enemy.facingYaw);
+    const back = this._corpseBack.copy(turn).invert();
+    const box = this._corpseBox.makeEmpty();
+    enemy.root.updateMatrixWorld(true);
+    enemy.root.traverse((o) => {
+      if (!/^j_\d+_/.test(o.name) || /weapon|sheath/i.test(o.name)) return;
+      box.expandByPoint(o.getWorldPosition(this._corpseAt).sub(enemy.position).applyQuaternion(back));
+    });
+    if (box.isEmpty()) return;
+    const near = (at: THREE.Vector3, r: number): boolean => {
+      const p = this._corpseAt.copy(at).sub(enemy.position).applyQuaternion(back);
+      return p.x > box.min.x - r && p.x < box.max.x + r && p.z > box.min.z - r && p.z < box.max.z + r && Math.abs(p.y) < 2;
+    };
+    if (near(playerPos, 0.4)) return;
+    for (const e of this.enemies) if (e.state !== 'dead' && near(e.position, e.capsuleRadius + 0.05)) return;
+    const top = Math.min(CORPSE_TOP, Math.max(0.12, box.max.y));
+    const wide = Math.max(0.3, box.max.x - box.min.x);
+    const long = Math.max(0.3, box.max.z - box.min.z);
+    const geo = new THREE.BoxGeometry(wide, top + CORPSE_ROOT, long);
+    // Its sides slope down into the ground like a mound: on a hillside a plain box would be too high a step from below.
+    const at = geo.getAttribute('position');
+    const out = (top + CORPSE_ROOT) / CORPSE_SIDE;
+    for (let k = 0; k < at.count; k += 1) {
+      if (at.getY(k) > 0) continue;
+      at.setX(k, at.getX(k) + Math.sign(at.getX(k)) * out);
+      at.setZ(k, at.getZ(k) + Math.sign(at.getZ(k)) * out);
+    }
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo);
+    mesh.position.set((box.min.x + box.max.x) / 2, (top - CORPSE_ROOT) / 2, (box.min.z + box.max.z) / 2);
+    // It lies with the ground: tilted on a hillside.
+    const ground = this.collisionWorld.footing(enemy.position.x, enemy.position.y, enemy.position.z, 0.5, 1.5);
+    if (ground) turn.premultiply(this._corpseBack.setFromUnitVectors(this._corpseUp.set(0, 1, 0), ground.normal));
+    mesh.position.applyQuaternion(turn).add(enemy.position);
+    if (ground) mesh.position.y += ground.y - enemy.position.y;
+    mesh.quaternion.copy(turn);
+    this.collisionWorld.addChunk(`corpse_${enemy.id}`, mesh, false, false, true);
+    mesh.geometry.dispose();
+    enemy.lies = true;
+  }
+
+  private takeAway(enemy: EnemyInternal): void {
+    if (!enemy.lies) return;
+    enemy.lies = false;
+    this.collisionWorld.removeChunk(`corpse_${enemy.id}`);
+  }
+
+  private readonly _corpseTurn = new THREE.Quaternion();
+  private readonly _corpseBack = new THREE.Quaternion();
+  private readonly _corpseUp = new THREE.Vector3();
+  private readonly _corpseAt = new THREE.Vector3();
+  private readonly _corpseBox = new THREE.Box3();
+
   getEnemies(): readonly EnemyActor[] {
     return this.enemies;
   }
@@ -1275,6 +1399,7 @@ export class EnemyManager {
     for (let i = 0; i < this.enemies.length; i += 1) {
       const enemy = this.enemies[i];
       this.animationSystem.unregisterActor(enemy.id);
+      this.takeAway(enemy);
       enemy.root.remove(enemy.hpBarGroup);
     }
     this.enemies.length = 0;

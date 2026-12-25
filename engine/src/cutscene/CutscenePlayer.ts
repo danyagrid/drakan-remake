@@ -149,6 +149,13 @@ export class CutscenePlayer {
     this.stopInternal(false, false);
   }
 
+  private sceneTime = 0;
+
+  /** The second of the scene that is on. */
+  getTime(): number {
+    return this.sceneTime;
+  }
+
   isPlaying(): boolean {
     return this.activeKind !== 'none';
   }
@@ -222,6 +229,7 @@ export class CutscenePlayer {
     if (track.keyframes.length >= 2) {
       this.evaluateTrack(track, t, dt);
     }
+    this.sceneTime = t;
     this.actors?.update(t, dt, t - lastCut(track, t));
 
     if (this.activeElapsed >= duration) {

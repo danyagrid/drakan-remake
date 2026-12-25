@@ -10,5 +10,7 @@ export interface IAssetProvider {
   loadJson<T>(relativePath: string): Promise<T | null>;
   loadGltf(relativePath: string): Promise<GLTF | null>;
   loadAudioBuffer(relativePath: string, audioContext: AudioContext): Promise<AudioBuffer | null>;
+  /** Forget the files of all levels but these (`levels/<id>/...`), with their pictures and shapes on the graphics card. */
+  keepLevels(ids: readonly string[]): void;
   dispose(): void;
 }

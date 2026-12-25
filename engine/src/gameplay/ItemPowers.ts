@@ -30,7 +30,7 @@ const NEXT_ARROW_SHARE = 0.5;
 const NO_ARROWS_EVERY_S = 2;
 
 export interface PowerHooks {
-  play(file: string, volume?: number): void;
+  play(file: string): void;
   loop(file: string): () => void;
   toast(text: string): void;
   model(classId: string): Promise<THREE.Object3D | null>;
@@ -204,7 +204,7 @@ export class ItemPowers {
     else if (id.startsWith('turret:')) this.turrets.hurt(id.slice(7), amount);
     else if (id.startsWith('thing:')) this.things.damageDestructible(id.slice(6), amount);
     else {
-      this.enemies.applyDamage(id, amount, 'player', dir.x, dir.z);
+      this.enemies.applyDamage(id, amount, 'player', dir.x, dir.z, false, !!this.fields(cls)['Armor Piercing']);
       const effect = this.ref(this.fields(cls)['Damage Effect']);
       if (effect) this.afflict(id, effect);
     }
@@ -224,7 +224,7 @@ export class ItemPowers {
       const d = Math.hypot(e.position.x - at.x, e.position.z - at.z);
       if (d + e.hitRadius < from || d - e.hitRadius > to || at.y > e.position.y + e.hitHeight + height || at.y < e.position.y - height) continue;
       already.add(e.id);
-      this.enemies.applyDamage(e.id, amount, 'player', e.position.x - at.x, e.position.z - at.z);
+      this.enemies.applyDamage(e.id, amount, 'player', e.position.x - at.x, e.position.z - at.z, false, !!this.fields(cls)['Armor Piercing']);
       if (effect) this.afflict(e.id, effect);
     }
     for (const b of this.things.getDestructibles()) {
@@ -253,7 +253,7 @@ export class ItemPowers {
         if (this.enemies.isFrozen(id)) break;
         this.enemies.freeze(id, this.num(f, 'Freezing Time', 1) + this.num(f, 'Time Frozen', 3) + this.num(f, 'Thawing Time', 1));
         const s = this.sound(f['Freezing Sound']);
-        if (s) this.hooks.play(s, 0.7);
+        if (s) this.hooks.play(s);
         break;
       }
       default:
@@ -277,7 +277,7 @@ export class ItemPowers {
     if (!arrow || (charges > 0 && this.inventory.getChargesUsed(bowId) >= charges)) {
       if (this.time - this.complained > NO_ARROWS_EVERY_S && this.noArrows) {
         this.complained = this.time;
-        this.hooks.play(this.noArrows, 0.9);
+        this.hooks.play(this.noArrows);
       }
       return;
     }
@@ -365,11 +365,11 @@ export class ItemPowers {
       const effect = this.ref(f.Effect);
       if (!effect || this.onFoot.isHandBusy()) return;
       const s = this.sound(f['Activate Sound']);
-      if (s) this.hooks.play(s, 0.8);
+      if (s) this.hooks.play(s);
       this.startCast(effect, 'cast');
     } else {
       const s = this.sound(f['Activate Sound']);
-      if (s) this.hooks.play(s, 0.9);
+      if (s) this.hooks.play(s);
       const seconds = this.num(f, 'Duration (sec)', 30);
       const off = this.sound(f['Deactivate Sound']);
       if (this.num(f, 'FX Type') === 1) {
@@ -451,7 +451,7 @@ export class ItemPowers {
     this.charge = null;
     c.stop?.();
     const s = this.sound(f['Discharge Sound']);
-    if (s) this.hooks.play(s, 0.9);
+    if (s) this.hooks.play(s);
     const from = this.onFoot.getBowPosition(new THREE.Vector3());
     const flash = this.ref(f['Discharge Effect']);
     if (flash) this.effects.spawn(flash, from, new THREE.Vector3(), new THREE.Quaternion(), RYNNS_OWN);
@@ -521,11 +521,11 @@ export class ItemPowers {
     this.time += dt;
     if (this.invisible > 0) {
       this.invisible = Math.max(0, this.invisible - dt);
-      if (this.invisible === 0 && this.invisibleOff) this.hooks.play(this.invisibleOff, 0.9);
+      if (this.invisible === 0 && this.invisibleOff) this.hooks.play(this.invisibleOff);
     }
     if (this.invulnerable > 0) {
       this.invulnerable = Math.max(0, this.invulnerable - dt);
-      if (this.invulnerable === 0 && this.invulnerableOff) this.hooks.play(this.invulnerableOff, 0.9);
+      if (this.invulnerable === 0 && this.invulnerableOff) this.hooks.play(this.invulnerableOff);
     }
     this.combat.shielded = this.invulnerable > 0;
     this.updateLook();

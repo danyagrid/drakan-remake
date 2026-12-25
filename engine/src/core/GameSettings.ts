@@ -16,12 +16,17 @@ export interface GameSettings {
   difficulty: Difficulty;
   /** Our own, off by default: Rynn rises at the checkpoint (gameplay/SoulReturn.ts) instead of the menu after her death. */
   soulReturn: boolean;
+  /** The start of the game: our logos before the title, who sits on the branch in it, and the words under him (empty: none). */
+  openingLogos: boolean;
+  titleGuest: 'geralt' | 'geralt_swords' | 'owl';
+  titleWords: string;
 }
 
 /** Phone screens are smaller and used in daylight: brighter there unless the player sets it. */
 const ON_PHONE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 
-export const DEFAULT_SETTINGS: Readonly<GameSettings> = { sound: 100, music: 60, gamma: ON_PHONE ? 160 : 120, violence: 2, difficulty: 'normal', soulReturn: false };
+export const DEFAULT_SETTINGS: Readonly<GameSettings> = { sound: 100, music: 60, gamma: ON_PHONE ? 160 : 120, violence: 2, difficulty: 'normal', soulReturn: false, openingLogos: true, titleGuest: 'geralt_swords', titleWords: 'Geralt Pictures Presents' };
+export const TITLE_WORDS_MAX = 60;
 
 /** What a difficulty changes: how much Rynn's wounds and her blows count. Normal is the original, untouched. */
 export const DIFFICULTIES: Readonly<Record<Difficulty, { label: string; note: string; hurt: number; blows: number }>> = {
@@ -45,6 +50,9 @@ function read(): GameSettings {
     if (raw?.violence === 0 || raw?.violence === 1 || raw?.violence === 2) out.violence = raw.violence;
     if (raw?.difficulty && raw.difficulty in DIFFICULTIES) out.difficulty = raw.difficulty;
     if (raw?.soulReturn === true) out.soulReturn = true;
+    if (raw?.openingLogos === false) out.openingLogos = false;
+    if (raw?.titleGuest === 'owl' || raw?.titleGuest === 'geralt' || raw?.titleGuest === 'geralt_swords') out.titleGuest = raw.titleGuest;
+    if (typeof raw?.titleWords === 'string') out.titleWords = raw.titleWords.slice(0, TITLE_WORDS_MAX);
   } catch {
     // Private windows may refuse: the defaults then.
   }

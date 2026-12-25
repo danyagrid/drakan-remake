@@ -77,6 +77,8 @@ export interface MusicPlayerHandle {
   readonly isPlaying: boolean;
   playSong(songId: number, fadeInSec?: number, fadeOutSec?: number): Promise<boolean>;
   stop(fadeOutSec?: number): void;
+  /** Fades that are still running end within this time (a skipped scene: its slow fade belongs to the pictures nobody saw). */
+  hurry(sec: number): void;
   unloadLevel(): void;
   update(dt: number): void;
   setVolume(volume: number): void;
@@ -580,6 +582,13 @@ export function createMusicPlayer(
       } else {
         clearDeck(decks[i]);
       }
+    }
+  };
+
+  const hurry = (sec: number): void => {
+    if (!boundCtx) return;
+    for (const deck of decks) {
+      if (deck.playing && deck.fadeEnd > boundCtx.currentTime + sec) beginDeckFade(deck, deck.fadeTo, sec, deck.stopWhenFaded);
     }
   };
 
@@ -1095,6 +1104,7 @@ export function createMusicPlayer(
     },
     playSong,
     stop,
+    hurry,
     unloadLevel,
     update,
     setVolume(next: number): void {

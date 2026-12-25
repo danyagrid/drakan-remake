@@ -76,6 +76,8 @@ export interface SaveGame {
     rotationY: number;
     hp: number;
     bodyModel: string | null;
+    /** Earlier safe places, oldest first: used when the ground at `position` has gone. Absent in older saves. */
+    places?: Array<{ position: [number, number, number]; rotationY: number }>;
     /** 'flight' when saved on Arokh. Optional: older saves load on foot. */
     mode?: 'on_foot' | 'flight';
   };

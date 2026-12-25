@@ -25,6 +25,13 @@ const REACH_SLACK = 0.4; // free distance at the object's end of the ray
 const REACH_AIM_UP = 0.4; // aim above the object's origin, clear of the floor it stands on
 const BOX_REACH_TOLERANCE = 0.05; // m: a hit this close to the item's box is its own surface or the floor under it
 const DOOR_SWING_ACCEL = 0.6; // rad/s^2: how fast a hinged door gathers way (dragon.rfl 0x100467e0)
+/** A closing door hits who stands this near its leaf (her body is 0.35 m); an opening one shoves gently and only stops
+ *  when it would squeeze her against something. */
+const DOOR_HIT_GAP = 0.36;
+const DOOR_SQUEEZE_GAP = 0.3;
+const DOOR_FREE_GAP = 0.5;
+const DOOR_BODY_HEIGHT = 1.65;
+const UP = new THREE.Vector3(0, 1, 0);
 const DOOR_SWING_START = 0.35; // rad/s: the push of a hand on it (ours: the original's doors are pushed by her body)
 const GATE_COLLISION_STEP = 0.12; // m a gate moves before its solid box follows
 const LEVER_ANIM_DURATION = 0.35;
@@ -88,6 +95,9 @@ interface DoorRecord {
   openSpeed: number | null;
   closeSpeed: number | null;
   lockAfterClosing: boolean;
+  /** Something was in the way as a script closed it: it opened again and closes once the way is free. */
+  closeAgain: boolean;
+  scriptClosed: boolean;
   sounds: DoorSounds;
   stopLoop: (() => void) | null;
   /** Where the solid box of a sliding gate stands now (0 closed .. 1 open). */
@@ -350,6 +360,8 @@ export class InteractableSystem {
             openSpeed: typeof def.params.openSpeed === 'number' ? Math.max(0.05, def.params.openSpeed) : null,
             closeSpeed: typeof def.params.closeSpeed === 'number' ? Math.max(0.05, def.params.closeSpeed) : null,
             lockAfterClosing: def.params.lockAfterClosing === true,
+            closeAgain: false,
+            scriptClosed: false,
             sounds: (def.params.sounds as DoorSounds | undefined) ?? {},
             stopLoop: null,
             solidAt: 0,
@@ -472,7 +484,13 @@ export class InteractableSystem {
     const way = Math.max(0.01, door.openPos.distanceTo(door.closedPos));
     if (door.animProgress !== target) {
       const step = ((door.open ? door.openSpeed : door.closeSpeed ?? door.openSpeed) as number) * dt / way;
-      door.animProgress = door.open ? Math.min(1, door.animProgress + step) : Math.max(0, door.animProgress - step);
+      const before = door.animProgress;
+      door.animProgress = door.open ? Math.min(1, before + step) : Math.max(0, before - step);
+      if (this.leafHits(door, before, door.animProgress, playerPos)) {
+        door.animProgress = before;
+        if (!door.open) this.reopen(door);
+        return;
+      }
       this.poseDoor(door, door.animProgress);
       if (door.animProgress === target) {
         door.stopLoop?.();
@@ -483,36 +501,103 @@ export class InteractableSystem {
     }
     const moved = Math.abs(door.animProgress - door.solidAt);
     if (moved * way < GATE_COLLISION_STEP && !(moved > 0 && door.animProgress === target)) return;
-    // Never closed into her body: the box waits until she has stepped out of its way.
-    const x = door.closedPos.x + (door.openPos.x - door.closedPos.x) * door.animProgress;
-    const y = door.closedPos.y + (door.openPos.y - door.closedPos.y) * door.animProgress;
-    const z = door.closedPos.z + (door.openPos.z - door.closedPos.z) * door.animProgress;
-    this._gateBox.setFromObject(door.blocker).translate(this._gateMove.set(x - door.closedPos.x, y - door.closedPos.y, z - door.closedPos.z));
-    if (!door.open && playerPos) {
-      const b = this._gateBox;
-      if (playerPos.x > b.min.x - 0.35 && playerPos.x < b.max.x + 0.35 && playerPos.z > b.min.z - 0.35 && playerPos.z < b.max.z + 0.35 &&
-          playerPos.y < b.max.y && playerPos.y + 1.65 > b.min.y) return;
-    }
     door.solidAt = door.animProgress;
-    this.placeGate(door);
+    this.placeLeaf(door);
   }
 
-  private placeGate(door: DoorRecord): void {
-    this._gateMove.copy(door.openPos).sub(door.closedPos).multiplyScalar(door.solidAt);
-    this.collisionWorld.addChunk(door.collisionChunkId, movedCopy(door.blocker, this._gateMove));
+  /** The solid box of a door where it stands now: turned round the hinge, or moved along the gate's way. */
+  private placeLeaf(door: DoorRecord): void {
+    const leaf = door.blocker.clone(true);
+    if (door.swingAngle === null) {
+      leaf.position.add(this._gateMove.copy(door.openPos).sub(door.closedPos).multiplyScalar(door.solidAt));
+    } else {
+      this._leafTurn.setFromAxisAngle(UP, door.swingAngle * door.solidAt);
+      leaf.position.sub(door.closedPos).applyQuaternion(this._leafTurn).add(door.closedPos);
+      leaf.quaternion.premultiply(this._leafTurn);
+    }
+    this.collisionWorld.addChunk(door.collisionChunkId, leaf);
     door.collisionActive = true;
   }
 
-  private readonly _gateBox = new THREE.Box3();
+  /** Would moving the leaf from `from` to `to` run it into her, or into somebody else who is alive? */
+  private leafHits(door: DoorRecord, from: number, to: number, playerPos: THREE.Vector3 | null): boolean {
+    const limit = to < from ? DOOR_HIT_GAP : DOOR_SQUEEZE_GAP;
+    const strikes = (at: THREE.Vector3): boolean => {
+      const gap = this.leafGap(door, to, at);
+      return gap < limit && gap < this.leafGap(door, from, at) - 1e-6;
+    };
+    if (playerPos && strikes(playerPos)) return true;
+    for (const at of this.bodies()) if (at.distanceToSquared(door.closedPos) < 25 && strikes(at)) return true;
+    return false;
+  }
+
+  /** How far somebody standing at `at` is from the leaf at `u` (metres, level); Infinity above or below it. */
+  private leafGap(door: DoorRecord, u: number, at: THREE.Vector3): number {
+    const mesh = door.blocker.children[0] as THREE.Mesh | undefined;
+    if (!mesh) return Infinity;
+    const geo = mesh.geometry;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    const box = geo.boundingBox as THREE.Box3;
+    mesh.updateWorldMatrix(true, false);
+    this._leafInverse.copy(mesh.matrixWorld).invert();
+    const size = mesh.getWorldScale(this._leafSize);
+    // The place seen from the closed leaf: the leaf's motion taken back off it.
+    const p = this._leafPoint.copy(at);
+    if (door.swingAngle === null) p.sub(this._gateMove.copy(door.openPos).sub(door.closedPos).multiplyScalar(u));
+    else p.sub(door.closedPos).applyAxisAngle(UP, -door.swingAngle * u).add(door.closedPos);
+    p.applyMatrix4(this._leafInverse);
+    if (p.y > box.max.y || p.y + DOOR_BODY_HEIGHT / size.y < box.min.y) return Infinity;
+    const dx = Math.max(box.min.x - p.x, 0, p.x - box.max.x) * size.x;
+    const dz = Math.max(box.min.z - p.z, 0, p.z - box.max.z) * size.z;
+    return Math.hypot(dx, dz);
+  }
+
+  /** The owner's rule (25 Dec 2026): a closing door that hits somebody opens again. */
+  private reopen(door: DoorRecord): void {
+    const scripted = door.scriptClosed;
+    this.setDoorOpen(door.id, true, false);
+    door.closeAgain = scripted;
+  }
+
+  /** A door a script wanted closed tries again once it stands open and nobody is near its way. */
+  private closeWhenFree(door: DoorRecord, playerPos: THREE.Vector3 | null): void {
+    if (door.animProgress < 1 || door.spin !== 0) return;
+    for (let u = 0; u <= 1.001; u += 0.1) {
+      if (playerPos && this.leafGap(door, u, playerPos) < DOOR_FREE_GAP) return;
+      for (const at of this.bodies()) if (this.leafGap(door, u, at) < DOOR_FREE_GAP) return;
+    }
+    this.setDoorOpen(door.id, false, true);
+  }
+
+  private bodies: () => Iterable<THREE.Vector3> = () => [];
+
+  /** Where the others stand that a door must not close through. */
+  setBodies(at: () => Iterable<THREE.Vector3>): void {
+    this.bodies = at;
+  }
+
   private readonly _gateMove = new THREE.Vector3();
+  private readonly _leafTurn = new THREE.Quaternion();
+  private readonly _leafInverse = new THREE.Matrix4();
+  private readonly _leafSize = new THREE.Vector3();
+  private readonly _leafPoint = new THREE.Vector3();
 
   /** A hinged door gathers way evenly, strikes its stop and bounces off it up to three times (0x100467e0). */
-  private stepSwing(door: DoorRecord, target: number, dt: number): void {
+  private stepSwing(door: DoorRecord, target: number, dt: number, playerPos: THREE.Vector3 | null): void {
+    const before = door.animProgress;
     const whole = Math.max(0.05, Math.abs(door.swingAngle ?? 1));
     const dir = target === 1 ? 1 : -1;
     door.spin += dir * DOOR_SWING_ACCEL * dt;
     door.animProgress += (door.spin * dt) / whole;
     door.animProgress = dir > 0 ? Math.max(0, door.animProgress) : Math.min(1, door.animProgress);
+    const next = Math.max(0, Math.min(1, door.animProgress));
+    if (next !== before && this.leafHits(door, before, next, playerPos)) {
+      // Closing on somebody it opens again; opening against somebody it stays where it is until they step aside.
+      door.animProgress = before;
+      door.spin = 0;
+      if (!door.open) this.reopen(door);
+      return;
+    }
     if (dir > 0 ? door.animProgress >= 1 : door.animProgress <= 0) {
       door.animProgress = target;
       const speed = Math.abs(door.spin) * door.bounce;
@@ -530,20 +615,19 @@ export class InteractableSystem {
       }
     }
     this.poseDoor(door, door.animProgress);
+    door.solidAt = door.animProgress;
+    this.placeLeaf(door);
   }
 
-  /** One of the door's own sounds, fading with the distance to Rynn; false when it has none. */
+  /** One of the door's own sounds, at the door; false when it has none. */
   private doorSound(door: DoorRecord, which: keyof DoorSounds): boolean {
     const file = door.sounds[which];
     if (!file) return false;
-    const far = this.lastPlayerPos ? this.lastPlayerPos.distanceTo(door.closedPos) : 0;
-    const volume = far <= 6 ? 0.85 : far >= 48 ? 0 : 0.85 * (6 / far);
-    if (volume <= 0.02) return true;
     if (which === 'openLoop' || which === 'closeLoop') {
       door.stopLoop?.();
-      door.stopLoop = this.audioManager.playLoop(file, volume);
+      door.stopLoop = this.audioManager.playLoop(file, door.closedPos);
     } else {
-      this.audioManager.playFile(file, volume);
+      this.audioManager.playFile(file, door.closedPos);
     }
     return true;
   }
@@ -616,7 +700,7 @@ export class InteractableSystem {
     const burst = target.burst !== null && this.burstHook !== null && this.burstHook(target.burst, this._burstAt, this._burstTurn);
     if (!burst && !target.scripted) this.spawnDebrisBurst(target.position.x, target.position.y + 0.45, target.position.z, target.position.y);
     if (target.blast) this.burstHook?.(target.blast, this._burstAt, this._burstTurn);
-    if (burst || !target.scripted) this.audioManager.play('barrel_break', 0.9);
+    if (burst || !target.scripted) this.audioManager.play('barrel_break');
 
     this.eventBus.emit('destructible:broken', {
       entityId: target.id,
@@ -648,7 +732,7 @@ export class InteractableSystem {
     return {
       collected: this.pickups.filter((p) => p.collected).map((p) => p.id),
       broken: this.destructibles.filter((d) => !d.alive).map((d) => d.id),
-      openDoors: this.doors.filter((d) => d.open).map((d) => d.id),
+      openDoors: this.doors.filter((d) => d.open && !d.closeAgain).map((d) => d.id),
       unlockedDoors: this.doors.filter((d) => !d.locked).map((d) => d.id),
       activeLevers: this.levers.filter((l) => l.active).map((l) => l.id),
       firedTriggers: this.triggers.filter((t) => t.fired).map((t) => t.id),
@@ -685,9 +769,10 @@ export class InteractableSystem {
       door.animProgress = door.open ? 1 : 0;
       door.spin = 0;
       this.poseDoor(door, door.open ? 1 : 0);
-      if (door.openSpeed !== null) {
+      door.closeAgain = false;
+      if (door.openSpeed !== null || door.swingAngle !== null) {
         door.solidAt = door.animProgress;
-        this.placeGate(door);
+        this.placeLeaf(door);
       } else if (door.open && door.collisionActive) {
         this.collisionWorld.removeChunk(door.collisionChunkId);
         door.collisionActive = false;
@@ -811,11 +896,16 @@ export class InteractableSystem {
     for (let i = 0; i < this.doors.length; i += 1) {
       const door = this.doors[i];
       const target = door.open ? 1 : 0;
+      if (door.closeAgain) this.closeWhenFree(door, playerPos);
       if (door.openSpeed !== null) {
         this.stepGate(door, target, dt, playerPos);
         continue;
       }
-      if (door.animProgress !== target || door.spin !== 0) this.stepSwing(door, target, dt);
+      if (door.swingAngle !== null) {
+        if (door.animProgress !== target || door.spin !== 0) this.stepSwing(door, target, dt, playerPos);
+        continue;
+      }
+      if (door.animProgress !== target || door.spin !== 0) this.stepSwing(door, target, dt, null);
 
       if (door.openBlocker) {
         const down = door.open && door.animProgress >= 0.95;
@@ -1294,7 +1384,7 @@ export class InteractableSystem {
       }
       p.collected = true;
       this.worldManager.removeDynamicObject(p.root);
-      this.audioManager.play('pickup', 0.85);
+      this.audioManager.play('pickup');
 
       let itemId = p.id;
       let label = p.label;
@@ -1341,7 +1431,7 @@ export class InteractableSystem {
         return;
       }
       if (lever.requiresKey && !this.inventory.hasKey(lever.requiresKey)) {
-        this.audioManager.play('locked', 0.75);
+        this.audioManager.play('locked');
         this.eventBus.emit('door:locked', {
           doorId: lever.targetId ?? lever.id,
           requiresKey: lever.requiresKey,
@@ -1351,8 +1441,8 @@ export class InteractableSystem {
 
       lever.active = lever.motion?.type === 2 ? true : !lever.active;
       const own = lever.sounds[lever.active ? 0 : 1];
-      if (own) this.audioManager.playFile(own, 0.85);
-      else if (!lever.motion) this.audioManager.play('lever', 0.85);
+      if (own) this.audioManager.playFile(own);
+      else if (!lever.motion) this.audioManager.play('lever');
       this.eventBus.emit('lever:toggled', {
         leverId: lever.id,
         targetId: lever.targetId,
@@ -1379,13 +1469,13 @@ export class InteractableSystem {
       }
       if (door.requiresKey) {
         if (!this.inventory.hasKey(door.requiresKey)) {
-          this.audioManager.play('locked', 0.75);
+          this.audioManager.play('locked');
           this.eventBus.emit('door:locked', { doorId: door.id, requiresKey: door.requiresKey });
           return;
         }
         door.locked = false;
       } else if (door.locked) {
-        this.audioManager.play('locked', 0.75);
+        this.audioManager.play('locked');
         this.eventBus.emit('door:locked', { doorId: door.id, requiresKey: null });
         return;
       }
@@ -1431,6 +1521,8 @@ export class InteractableSystem {
       return;
     }
     door.open = open;
+    door.closeAgain = false;
+    door.scriptClosed = !open && unlock;
     door.bounced = 0;
     door.spin = (open ? 1 : -1) * DOOR_SWING_START;
     door.stopLoop?.();
@@ -1439,7 +1531,7 @@ export class InteractableSystem {
     const turned = door.animProgress > 0.001 && door.animProgress < 0.999;
     const began = turned || this.doorSound(door, open ? 'openStart' : 'closeStart');
     const runs = this.doorSound(door, open ? 'openLoop' : 'closeLoop');
-    if (!began && !runs && Object.keys(door.sounds).length === 0) this.audioManager.play('door_open', 0.9);
+    if (!began && !runs && Object.keys(door.sounds).length === 0) this.audioManager.play('door_open');
     // Only a closed door may choose its side: one opened again while it still swings must not jump over to the other.
     if (open && door.swingAngle !== null && this.lastPlayerPos && door.animProgress <= 0.001) {
       // Swing away from Rynn, like a door she pushes open, never towards her (or into the wall behind her).
@@ -1448,7 +1540,7 @@ export class InteractableSystem {
       door.swingAngle = Math.abs(door.swingAngle) * side * door.leafSide;
     }
     if (open) {
-      if (door.collisionActive && door.openSpeed === null) {
+      if (door.collisionActive && door.openSpeed === null && door.swingAngle === null) {
         this.collisionWorld.removeChunk(door.collisionChunkId);
         door.collisionActive = false;
       }

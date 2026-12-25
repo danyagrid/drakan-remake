@@ -9,6 +9,8 @@ import type { EnemyActor, EnemyManager } from './EnemyAI';
 import type { InteractableSystem } from './InteractableSystem';
 import { UNARMED_WEAPON_STATS, type Inventory } from './Inventory';
 
+/** A dead body on the ground reaches this high (m). */
+const BODY_TOP = 0.5;
 const DEG_TO_RAD = Math.PI / 180;
 /** Share of swings with a grunt: an estimate, the original picks per attack animation. */
 const GRUNT_CHANCE = 0.6;
@@ -50,6 +52,7 @@ export class CombatSystem {
 
   private comboStep = 0;
   private swingTimer = 0;
+  private guardLow = false;
   /** Damage factor of the special attack she is in (Rynn's "SA ... Damage Multiplier"), or 0 for a usual swing. */
   private specialFactor = 0;
   /** Pressed late in a roll: the cut follows as she comes out of it. */
@@ -72,12 +75,17 @@ export class CombatSystem {
   private reacting = 0;
 
   /** "Health given to wielder (% damage inflicted)" by weapon. */
+  /** Weapon and missile classes with "Armor Piercing". */
+  piercing: ReadonlySet<string> = new Set();
+
   setHealthSteal(byWeapon: Record<string, number>): void {
     this.healthSteal = byWeapon;
   }
 
   /** Rynn's "Drown Sound" (class field 55), as a sound file. */
   drownSound: string | null = null;
+  /** Rynn's "Hard Landing Sound": every fall that hurts (0x1005ce40), in place of a blow's cry. */
+  landingSound: string | null = null;
 
   private readonly swingHitIds = new Set<string>();
   private readonly _enemyTargetPos = new THREE.Vector3();
@@ -204,7 +212,7 @@ export class CombatSystem {
       if (consumed) {
         const before = this.hp;
         this.hp = Math.min(this.maxHp, this.hp + consumed.healAmount);
-        this.audioManager.play('potion', 0.85);
+        this.audioManager.play('potion');
         this.eventBus.emit('player:healed', {
           amount: this.hp - before,
           hp: this.hp,
@@ -235,6 +243,10 @@ export class CombatSystem {
       this.comboWindowTimer = Math.max(0, this.comboWindowTimer - dt);
     }
 
+    if (this.onFootMode.consumeBreakOff()) {
+      this.swingTimer = 0;
+      this.attackCooldownTimer = 0;
+    }
     const canCombat = !this.onFootMode.isSwimming() && !this.onFootMode.isDodging() && !this.onFootMode.isAcrobatic();
     const pressed = this.input.wasMousePressed(0);
     if (pressed && this.onFootMode.isDodging() && !this.onFootMode.canRollStrike()) this.swingAfterRoll = true;
@@ -242,13 +254,15 @@ export class CombatSystem {
     if (canCombat || this.onFootMode.isSwimming()) this.swingAfterRoll = false;
 
     // Right-click block.
-    const wantBlock = canCombat && this.swingTimer <= 0 && this.input.isMouseDown(2);
+    const wantBlock = canCombat && this.swingTimer <= 0 && !this.onFootMode.isInAir() && this.input.isMouseDown(2);
+    const low = this.onFootMode.isCrouched();
     // Also when on-foot mode dropped it by itself (a dodge): held RMB raises the guard again at once.
-    if (wantBlock !== this.blocking || wantBlock !== this.onFootMode.isBlocking()) {
+    if (wantBlock !== this.blocking || wantBlock !== this.onFootMode.isBlocking() || (wantBlock && low !== this.guardLow)) {
+      this.guardLow = low;
       this.blocking = wantBlock;
       if (wantBlock) this.animationSystem.stopUpperBody('player', 0.1);
       this.onFootMode.setBlocking(this.blocking);
-      this.animationSystem.setGuarding('player', this.blocking, this.inventory.getSnapshot().equippedWeaponId === null);
+      this.animationSystem.setGuarding('player', this.blocking, this.inventory.getSnapshot().equippedWeaponId === null || low);
     }
 
     // A bow in her hand: the button shoots (ItemPowers), no swing.
@@ -310,13 +324,13 @@ export class CombatSystem {
       if (!armed) {
         // nothing: a punch makes no blade sound
       } else if (swooshes?.length) {
-        this.audioManager.playFile(swooshes[Math.floor(Math.random() * swooshes.length)], 0.75, 0.95 + Math.random() * 0.1);
+        this.audioManager.playFile(swooshes[Math.floor(Math.random() * swooshes.length)]);
       } else {
-        this.audioManager.play('sword_swing', 0.85, 0.08);
+        this.audioManager.play('sword_swing');
       }
       const grunts = this.originalSounds.grunts;
       if (grunts.length && Math.random() < GRUNT_CHANCE) {
-        this.audioManager.playFile(grunts[Math.floor(Math.random() * grunts.length)], 0.8);
+        this.audioManager.playFile(grunts[Math.floor(Math.random() * grunts.length)]);
       }
 
     }
@@ -408,12 +422,13 @@ export class CombatSystem {
     const enemies = this.enemyManager.getEnemies();
     for (let i = 0; i < enemies.length; i += 1) {
       const enemy = enemies[i];
-      if (enemy.state === 'dead' || this.swingHitIds.has(enemy.id)) {
+      const body = enemy.state === 'dead';
+      if ((body && !this.enemyManager.isBody(enemy.id)) || this.swingHitIds.has(enemy.id)) {
         continue;
       }
 
       const targetBottomY = enemy.position.y;
-      const targetTopY = enemy.position.y + enemy.hitHeight;
+      const targetTopY = enemy.position.y + (body ? BODY_TOP : enemy.hitHeight);
       if (targetTopY < minReachY || targetBottomY > maxReachY) {
         continue;
       }
@@ -433,24 +448,30 @@ export class CombatSystem {
         }
       }
 
-      if (this.walled(playerPos, 1.0, enemy.position, enemy.hitHeight * 0.6, enemy.hitRadius)) {
+      if (this.walled(playerPos, 1.0, enemy.position, body ? BODY_TOP : enemy.hitHeight * 0.6, enemy.hitRadius)) {
         continue; // a wall between them
+      }
+      if (body) {
+        this.swingHitIds.add(enemy.id);
+        this.enemyManager.strikeBody(enemy.id, damage, dx, dz, weapon.id !== UNARMED_WEAPON_STATS.id);
+        this.audioManager.play('hit');
+        continue;
       }
       if (this.enemyManager.isDucking(enemy.id)) {
         continue; // ducked under it (it ducks only for a swing from in front)
       }
 
       this.swingHitIds.add(enemy.id);
-      this.enemyManager.applyDamage(enemy.id, damage, 'player', dx, dz, weapon.id !== UNARMED_WEAPON_STATS.id);
+      this.enemyManager.applyDamage(enemy.id, damage, 'player', dx, dz, weapon.id !== UNARMED_WEAPON_STATS.id, this.piercing.has(weapon.id));
       this.bladeHit?.(enemy.id);
-      this.audioManager.play('hit', 0.9);
+      this.audioManager.play('hit');
       const share = this.healthSteal[weapon.id] ?? 0;
       if (share > 0 && !this.dead && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + (damage * share) / 100);
     }
 
     // Flying enemies that come within reach of the blade.
     const flyerHits = this.flyerStrike?.(playerPos, playerForward, weapon.range, cosHalfArc - 0.15, minReachY, maxReachY, damage, this.swingHitIds) ?? 0;
-    if (flyerHits > 0) this.audioManager.play('hit', 0.9);
+    if (flyerHits > 0) this.audioManager.play('hit');
 
     // 2. Check destructible props (barrels/crates).
     const destructibles = this.interactables.getDestructibles();
@@ -484,7 +505,7 @@ export class CombatSystem {
       if (this.walled(playerPos, 1.0, prop.position, prop.height * 0.6, prop.hitRadius)) continue;
       this.swingHitIds.add(prop.id);
       this.interactables.damageDestructible(prop.id, damage);
-      this.audioManager.play('hit', 0.72);
+      this.audioManager.play('hit');
     }
 
     if (this.swingHitIds.size > hitsBefore) this.inventory.wearEquipped(this.swingHitIds.size - hitsBefore);
@@ -508,7 +529,8 @@ export class CombatSystem {
         const dot = dist > 0.25 ? (dx * fwdX + dz * fwdZ) / dist : 1;
         if (attacker.byTouch || dot >= cosHalfArc - 0.1) {
           if (!this.onFootMode.isInvulnerable()) {
-            const armorMult = this.inventory.getArmorDamageMultiplier();
+            // A piercing weapon goes through Rynn's armour too (0x10082db0).
+            const armorMult = attacker.kind?.pierces ? 1 : this.inventory.getArmorDamageMultiplier();
             const raw = attacker.damage * armorMult * this.hurtFactor;
             const amount = this.blocking
               ? Math.max(1, Math.round(raw * (1 - this.blockDamageReduction)))
@@ -544,7 +566,7 @@ export class CombatSystem {
         const dot = dist > 0.25 ? (dx * fwdX + dz * fwdZ) / dist : 1;
         if (dot >= cosHalfArc - 0.12) {
           this.enemyManager.applyDamage(other.id, ffDamage, attacker.id, dx, dz);
-          this.audioManager.play('hit', 0.8);
+          this.audioManager.play('hit');
         }
       }
     }
@@ -598,7 +620,7 @@ export class CombatSystem {
   /** Damage from things that are not a melee enemy, such as fireballs. */
   hurt(amount: number, sourceId: string): void {
     if (amount > 0 && !this.dead && !this.onFootMode.isInvulnerable()) {
-      const scaled = amount * this.inventory.getArmorDamageMultiplier() * this.hurtFactor;
+      const scaled = amount * (this.piercing.has(sourceId) ? 1 : this.inventory.getArmorDamageMultiplier()) * this.hurtFactor;
       this.applyDirectDamage(Math.max(1, Math.round(scaled)), sourceId, false, 0, 0);
     }
   }
@@ -626,13 +648,14 @@ export class CombatSystem {
   }
 
   /** 0x1006b790: the flinch that fits the swing which hit her. */
-  private flinch(swing: number, heavy: boolean): void {
+  private flinch(swing: number, heavy: boolean, fell = false): void {
     // None in the water, in the air, in a roll or during another one; crouching never a heavy one.
     const free = this.reacting <= 0 && this.onFootMode.canFlinch();
     const which = 2 * swing + (heavy && free && !this.onFootMode.isCrouched() ? 1 : 0);
     const cries = this.reactionSounds[which];
-    if (cries?.length) this.audioManager.playVoice(cries[Math.floor(Math.random() * cries.length)], 0.9);
-    else this.audioManager.play('player_hurt', 0.9);
+    if (fell && this.landingSound) this.audioManager.playVoice(this.landingSound);
+    else if (cries?.length) this.audioManager.playVoice(cries[Math.floor(Math.random() * cries.length)]);
+    else this.audioManager.play('player_hurt');
     if (!free) return;
     if (which % 2) {
       this.reel(which);
@@ -656,7 +679,7 @@ export class CombatSystem {
     this.shielded = false;
     // She feels his death first: the heavy flinch, bleeding, and then hers.
     this.heavyHit();
-    this.audioManager.play('player_hurt', 0.95);
+    this.audioManager.play('player_hurt');
     this.bleeds?.(1, 0, 0);
     this.bondPain = this.animationSystem.getClipDuration('player', 'reel_big') ?? 0.9;
   }
@@ -696,11 +719,13 @@ export class CombatSystem {
     const torn = wound && this.bleeds?.(healthLeft, knockVx, knockVz) === true;
 
     if (blocked) {
-      this.audioManager.play('block', 0.85);
+      this.audioManager.play('block');
     } else if (this.hp > 0 && amount > 1) {
-      this.flinch(swing, heavy);
+      this.flinch(swing, heavy, sourceId === 'fall');
+    } else if (sourceId === 'fall' && this.landingSound) {
+      this.audioManager.playVoice(this.landingSound);
     } else {
-      this.audioManager.play('player_hurt', 0.9);
+      this.audioManager.play('player_hurt');
     }
     if (wound) this.inventory.wearArmor();
 
@@ -726,8 +751,8 @@ export class CombatSystem {
       const drown = sourceId === 'drowning' ? this.animationSystem.getClipDuration('player', 'drown') : null;
       const deathDur = drown ?? this.animationSystem.getClipDuration('player', 'death') ?? 1.2;
       this.animationSystem.playAction('player', 'death', deathDur, drown !== null ? 'drown' : undefined);
-      if (drown !== null && this.drownSound) this.audioManager.playVoice(this.drownSound, 0.95);
-      else this.audioManager.play('death', 0.95);
+      if (drown !== null && this.drownSound) this.audioManager.playVoice(this.drownSound);
+      else this.audioManager.play('death');
       if (torn) this.onFootMode.hideBody();
       this.eventBus.emit('player:died', { sourceId });
     }

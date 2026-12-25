@@ -204,6 +204,7 @@ export function createMapOverlay(
     loadedLevelId = '';
   };
 
+  /** A picture that could not be loaded is asked for again the next time the map opens. */
   const ensureMapLoaded = async (): Promise<void> => {
     if (disposed || !activeLevelId || loadedLevelId === activeLevelId) {
       return;
@@ -217,7 +218,6 @@ export function createMapOverlay(
         return;
       }
       if (!url) {
-        loadedLevelId = levelToLoad;
         revokeArtwork();
         return;
       }
@@ -226,7 +226,6 @@ export function createMapOverlay(
         return;
       }
       if (!response.ok) {
-        loadedLevelId = levelToLoad;
         revokeArtwork();
         return;
       }
@@ -242,7 +241,6 @@ export function createMapOverlay(
       loadedLevelId = levelToLoad;
     } catch {
       if (!disposed && seq === requestSeq) {
-        loadedLevelId = levelToLoad;
         revokeArtwork();
       }
     }

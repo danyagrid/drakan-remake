@@ -1,3 +1,5 @@
+import type { FadeSpec } from './ScreenFader';
+import { atRest } from '../render/AnimationSystem';
 import * as THREE from 'three';
 import { SeamSmoother } from './SeamSmoother';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -46,6 +48,8 @@ interface SceneSound {
   file: string;
   duration: number;
   volume: number;
+  /** As loud wherever the camera is (flag 0x10 of the original's sound action). */
+  everywhere?: boolean;
 }
 
 interface SceneEvent {
@@ -99,6 +103,8 @@ export interface SceneData {
 }
 
 interface LiveActor {
+  /** A fader with a model fades it: since when, how, and since when it goes away again. */
+  fade?: { spec: FadeSpec; from: number; out: number | null; materials: Array<{ material: THREE.Material; opacity: number }> };
   data: SceneActorData;
   root: THREE.Object3D | null;
   mixer: THREE.AnimationMixer | null;
@@ -146,6 +152,10 @@ interface LiveActor {
   liftFrom?: number;
   /** The key and the clip's lowest point where the standing rule last held (standsAsBefore). */
   stance?: { key: number; low: number | undefined };
+  /** The key on which the floor last held (standing, or down after a fall). */
+  settledKey?: number;
+  /** His clip's lowest point was on the floor by itself. */
+  touched?: boolean;
   /** A prop big enough to stand on (floorAt). */
   deck?: boolean;
   /** Clips that gave way: each frozen in the pose it was last shown in, its share dying away (blendLeft). */
@@ -159,6 +169,10 @@ interface LiveActor {
  * wins on the bones it moves. three.js averages by weight, so the overlay weighs much more than the body.
  */
 const OVERLAY_WEIGHT = 40;
+/** How far (m) a pose may reach under the floor and still be held up on it; more is a fall or a wrong key. */
+const MAX_POSE_LIFT = 0.25;
+/** The least time (s) a song fades when its scene is skipped. */
+const SKIP_FADE = 0.6;
 
 
 
@@ -168,9 +182,32 @@ const STAYS = /julian|villager|slave|tuiri|lady/i;
 // The original shows no subtitles (no subtitle or caption text in its files): scenes have voices only.
 
 /** Plays the actors and voices of a scene; CutscenePlayer moves the camera along its keyframes. */
+/** This copy's own materials, so that a fade leaves other copies of the model alone. */
+function ownMaterials(root: THREE.Object3D): Array<{ material: THREE.Material; opacity: number }> {
+  const out: Array<{ material: THREE.Material; opacity: number }> = [];
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const own = (m: THREE.Material): THREE.Material => {
+      const material = m.clone();
+      out.push({ material, opacity: m.opacity });
+      material.transparent = true;
+      return material;
+    };
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(own) : own(mesh.material);
+  });
+  return out;
+}
+
+function showFade(f: NonNullable<LiveActor['fade']>, t: number): void {
+  const into = f.spec.fadeIn > 0 ? Math.min(1, Math.max(0, (t - f.from) / f.spec.fadeIn)) : 1;
+  const away = f.out === null || t < f.out ? 0 : f.spec.fadeOut > 0 ? Math.min(1, (t - f.out) / f.spec.fadeOut) : 1;
+  for (const { material, opacity } of f.materials) material.opacity = opacity * into * (1 - away);
+}
+
 export class ScenePlayer {
   private readonly actors: LiveActor[] = [];
-  private readonly sounds: { at: number; file: string; volume: number }[] = [];
+  private readonly sounds: { at: number; sound: SceneSound; from: LiveActor | null }[] = [];
   private readonly stops: (() => void)[] = [];
   private nextSound = 0;
   private readonly group = new THREE.Group();
@@ -183,12 +220,12 @@ export class ScenePlayer {
   constructor(
     private readonly scene: THREE.Scene,
     private readonly captionEl: HTMLElement,
-    private readonly playVoice: (file: string, volume: number) => () => void,
+    private readonly playVoice: (file: string, volume: number, at: THREE.Vector3 | null) => () => void,
     private readonly keepIn: THREE.Group | null = null,
     /** Height of the floor below a point (searching down a few metres), or null: keeps people on the ground. */
     private readonly groundAt: ((x: number, y: number, z: number) => number | null) | null = null,
     /** Delivers a scene's message to the level object an actor stands for. */
-    private readonly sendMessage: ((objectId: number, msg: number) => void) | null = null,
+    private readonly sendMessage: ((objectId: number, msg: number, model: boolean) => FadeSpec | 'release' | undefined | void) | null = null,
     /** Plays a scene's music action (song 0: fade out). */
     private readonly playMusic: ((song: number, fadeIn: number, fadeOut: number) => void) | null = null,
   ) {}
@@ -222,6 +259,7 @@ export class ScenePlayer {
         const gltf = await assets.loadGltf(actor.model);
         if (gltf) {
           root = SkeletonUtils.clone(gltf.scene);
+          atRest(root); // the game may just hold this model in a pose
           root.visible = false;
           // Scene keys move the level object as the level scaled it (contract v1.4 optional `scale`).
           if (actor.scale) root.scale.set(...actor.scale);
@@ -267,7 +305,7 @@ export class ScenePlayer {
         deck: root !== null && standFoot === 0 && isDeck(root),
       });
       for (const s of actor.sounds ?? []) {
-        this.sounds.push({ at: s.time, file: s.file, volume: s.volume });
+        this.sounds.push({ at: s.time, sound: s, from: s.everywhere ? null : this.actors[this.actors.length - 1] });
       }
     }
     this.sounds.sort((a, b) => a.at - b.at);
@@ -280,18 +318,33 @@ export class ScenePlayer {
   update(t: number, dt: number, sinceCut = 0): void {
     while (this.nextSound < this.sounds.length && this.sounds[this.nextSound].at <= t) {
       const s = this.sounds[this.nextSound++];
-      this.stops.push(this.playVoice(s.file, s.volume));
+      this.stops.push(this.playVoice(s.sound.file, s.sound.volume, s.from ? this.heardAt(s.from) : null));
     }
     for (const a of this.actors) {
       a.seams?.restore();
       this.updateActor(a, t, dt);
       if (a.deck) a.root?.updateMatrixWorld(true); // whoever stands on it is posed next
+      if (a.root) this.heard.get(a)?.setFromMatrixPosition(a.root.matrixWorld);
       if (!a.root || !a.mixer) continue;
       a.seams ??= new SeamSmoother(a.root);
       a.seams.moves = !a.heldBy;
       const key = a.data.keys?.[a.keyIndex];
       a.seams.apply(dt, a.root.visible, key?.curve === 'cut' && jumpOf(a.data.keys!, a.keyIndex) > FAR_KEY && t - key.time < dt ? 0 : sinceCut, a.actions);
     }
+  }
+
+  private readonly heard = new Map<LiveActor, THREE.Vector3>();
+
+  /** Where an actor's sounds come from; the place goes along with it. The camera and unplaced actors: right here (null). */
+  private heardAt(a: LiveActor): THREE.Vector3 | null {
+    const known = this.heard.get(a);
+    if (known) return known;
+    const place = new THREE.Vector3();
+    if (a.root) a.root.getWorldPosition(place);
+    else if (a.data.place && !/camera/i.test(a.data.class ?? a.data.name)) place.set(...a.data.place.position);
+    else return null;
+    this.heard.set(a, place);
+    return place;
   }
 
   private updateActor(a: LiveActor, t: number, dt: number): void {
@@ -306,13 +359,16 @@ export class ScenePlayer {
       }
       if (typeof e.message === 'number' && typeof a.data.object === 'number' && dt > 0 && !this.sent.has(e)) {
         this.sent.add(e);
-        this.sendMessage?.(a.data.object, e.message); // not while a skipped scene is wound to its end (dt 0)
+        const fade = this.sendMessage?.(a.data.object, e.message, Boolean(a.data.model)); // not while a skipped scene is wound to its end (dt 0)
+        if (a.root && fade === 'release' && a.fade) a.fade.out = t;
+        else if (a.root && fade && fade !== 'release') a.fade = { spec: fade, from: t, out: fade.hold >= 0 ? t + fade.fadeIn + fade.hold : null, materials: ownMaterials(a.root) };
       }
       if (typeof e.music === 'number' && dt > 0 && !this.sent.has(e)) {
         this.sent.add(e);
         this.playMusic?.(e.music, e.fadeIn ?? 0, e.fadeOut ?? 0);
       }
     }
+    if (a.fade) showFade(a.fade, t);
     const keys = a.data.keys ?? [];
     if (!a.root) {
       return;
@@ -324,7 +380,8 @@ export class ScenePlayer {
       return;
     }
     // Before its first key the actor is not placed yet.
-    a.root.visible = a.visible && t >= keys[0].time;
+    // Something a fader brings in is there from then on, also before it first moves (the title's letters: seen from 7.48 s, first key 9.84 s).
+    a.root.visible = a.visible && (t >= keys[0].time || a.fade !== undefined);
     if (!a.root.visible) {
       return;
     }
@@ -397,11 +454,13 @@ export class ScenePlayer {
     // walking creature is not a fallen body. 1.2a Heuge Y4's "1_2c" (2.6 m per 1.1 s loop, 28 s) took 0.1 m of vertical
     // accumulate, counted as fallen, kept its height and walked 3-12 m into the air over the falling ground (owner: "your
     // Wartoks are flying? They aren't magical").
-    const clipTravel = a.drift.x * a.drift.x + a.drift.z * a.drift.z > 0.25 && a.body !== null && a.body.loop !== THREE.LoopOnce;
+    // A clip that repeats on the spot after a lunge (1.1's Rynn crouching after "1handedsl", 0.6 m further on) is no walk: she sank 7 cm.
+    const clipTravel = a.body !== null && a.body.loop !== THREE.LoopOnce &&
+      a.drift.x * a.drift.x + a.drift.z * a.drift.z > (this.cycleTravel(a) > 0.2 ? 0.25 : 4);
     const travel = !(a.body !== null && DOWN.test(a.body.getClip().name)) && (clipTravel ||
       // Walking or running along its keys: the straight line between keys crosses dips and hills, the feet follow the
       // terrain (owner's 1.2a frame: running Wartocks on the ground; Heuge Y3 hung 8.5 m over a dip; Wave 6).
-      (a.fallY === 0 && keyWalk));
+      (!hasFallen(a) && keyWalk));
     let poseDrop = 0;
     if (this.groundAt && a.root && a.standFoot > 0 && !a.heldBy && a.body) {
       const p = a.root.position;
@@ -418,6 +477,7 @@ export class ScenePlayer {
         const clipLow = typeof low === 'number' ? -low * a.root.scale.y : undefined;
         const foot = clipLow === undefined ? a.standFoot
           : KEY_TRAVEL_CLIP.test(a.body.getClip().name) ? clipLow : Math.min(a.standFoot, clipLow);
+        if (keyWalk) a.settledKey = a.keyIndex + 1; // he arrives with his feet on the floor and stays on it
         const feetNow = p.y - foot + (a.liftSet ? a.lift : 0);
         const ground = this.floorAt(p.x, feetNow + TRAVEL_SEARCH_UP, p.z);
         want = ground === null ? a.lift : ground - (p.y - foot);
@@ -426,7 +486,7 @@ export class ScenePlayer {
         // search from the lifted feet climbed it to 17.8 m and left him 16 m over the flat ground beyond (also faster at
         // 60 fps than at 30: A16). Over MAX_KEY_TRAVEL_LIFT the keys decide again, as in the original.
         if (!clipTravel && Math.abs(want) > MAX_KEY_TRAVEL_LIFT) want = 0;
-      } else if (a.fallY !== 0 || DOWN.test(a.body.getClip().name)) {
+      } else if (hasFallen(a) || DOWN.test(a.body.getClip().name)) {
         // Falling, dying or lying (or down after a fall, see fallY): the body's lowest point as posed now rests on the
         // ground, every frame. A clip's single lowest value is not enough: 1.1's Wartoks sank 0.38 m into the floor
         // during "deathrear" (its pose reaches 1.06 m below the origin mid-fall, 0.73 m at its end) and popped up 0.3 m
@@ -438,6 +498,7 @@ export class ScenePlayer {
         // keyed) comes down onto it.
         const ground = this.floorAt(p.x, p.y + 0.3, p.z);
         const low = ground === null ? null : lowestSkinY(a.root);
+        a.settledKey = a.keyIndex;
         if (ground !== null && low !== null) {
           const gap = low - ground;
           if (gap > 0 && gap < MAX_FALL_SETTLE) want = -gap;
@@ -461,7 +522,12 @@ export class ScenePlayer {
             return;
           }
         }
-      } else if (GROUNDED.test(a.body.getClip().name) || this.standsAsBefore(a)) {
+      } else if (GROUNDED.test(a.body.getClip().name) || this.standsAsBefore(a) || this.onFloor(a)) {
+        // Set down on the floor once, she stays down on this key: 1.1's Rynn stood 0.10 m up, right at MIN_DROP_GROUNDED, and rose or sank
+        // by it with every other clip (29.9 and 51.9 s; owner: "still jumps unexpectedly").
+        const settled = this.onFloor(a);
+        a.touched = false;
+        a.settledKey = a.keyIndex;
         a.stance = { key: a.keyIndex, low: a.body.getClip().userData?.lowest as number | undefined };
         const ground = this.floorAt(p.x, p.y + 0.3, p.z);
         const lowest = a.body.getClip().userData?.lowest;
@@ -471,12 +537,21 @@ export class ScenePlayer {
         const foot = typeof lowest === 'number' ? Math.min(a.standFoot, -lowest * a.root.scale.y) : a.standFoot;
         const lift = ground === null ? 0 : ground - (p.y - foot);
         want = lift > 0.03 && lift < MAX_LIFT ? lift : 0;
+        if (want > 0) a.touched = true;
         // Lowered too when keyed a little above the floor, by the clip's own lowest vertex (exported per clip at fixed
         // times as `lowest`): 1.2a Wartock Plate 1/2 hovered 0.6 m over open ground (visible ground = collision there,
         // no prop). Never past that vertex; more than MAX_DROP_GROUNDED is a real height and stays (Wave 6 A7).
         if (want === 0 && ground !== null && typeof lowest === 'number') {
           const gap = p.y + lowest * a.root.scale.y - ground;
-          if (gap > MIN_DROP_GROUNDED && gap < MAX_DROP_GROUNDED) want = -gap;
+          a.touched = gap <= 0.04;
+          if (gap > (settled ? 0 : MIN_DROP_GROUNDED) && gap < MAX_DROP_GROUNDED) want = -gap;
+        }
+        // Nor does she sink into it: a pose reaching a little deeper than she stands (Islands Night 11.1 s: Rynn's "5_6kneel", 10 cm)
+        // is held up as it is posed now, and the next clip has nothing to spring back from (owner: "rynn hops").
+        if (settled && ground !== null && typeof lowest === 'number' && p.y + lowest * a.root.scale.y + want < ground - 0.02) {
+          const live = lowestSkinY(a.root);
+          const under = live === null ? 0 : ground - live;
+          if (under > want && under < MAX_POSE_LIFT) want = under;
         }
       }
       // Gravity inside a clip: a grounded creature's pose never climbs above its own deepest stance in that clip unless
@@ -487,7 +562,7 @@ export class ScenePlayer {
       const clipLowest = a.body.getClip().userData?.lowest;
       // Only for one whose stance reaches the ground: 1.2a's Fvillager1, carried over a Wartok's shoulder on keys of her own (she is
       // not attached), was pulled down up to 0.55 m in every step (owner: "her jumping so weird").
-      const under = typeof clipLowest === 'number' && a.fallY === 0 ? this.floorAt(a.root.position.x, a.root.position.y + 0.3, a.root.position.z) : null;
+      const under = typeof clipLowest === 'number' && !hasFallen(a) ? this.floorAt(a.root.position.x, a.root.position.y + 0.3, a.root.position.z) : null;
       // (one who stood on this very key is not carried: 1.2a's spearman P2 rose 0.42 m in "attacklow" again)
       const carried = under !== null && a.stance?.key !== a.keyIndex && a.root.position.y + (clipLowest as number) * a.root.scale.y + want - under > CARRIED_ABOVE;
       if (typeof clipLowest === 'number' && !carried && !DOWN.test(a.body.getClip().name) && !NO_GRAVITY_CLIP.test(a.body.getClip().name) && a.root.visible) {
@@ -536,6 +611,24 @@ export class ScenePlayer {
     a.liftSet = true;
     if (a.root) a.root.position.y += a.lift - poseDrop;
   }
+
+  /** The floor held him in the last picture, on this key or the one that led here: he stays on it. */
+  private onFloor(a: LiveActor): boolean {
+    return a.liftSet && a.settledKey !== undefined && a.settledKey >= a.keyIndex - 1 && (a.lift < -0.01 || a.touched === true);
+  }
+
+  /** How far one round of the body's clip carries it over the ground (m, unscaled). */
+  private cycleTravel(a: LiveActor): number {
+    if (!a.body || !a.rootBone) return 0;
+    let far = this.cycles.get(a.body);
+    if (far === undefined) {
+      const end = sampleRoot(a.body, a.rootBone, a.body.getClip().duration, new THREE.Vector3());
+      const start = sampleRoot(a.body, a.rootBone, 0, new THREE.Vector3());
+      this.cycles.set(a.body, (far = Math.hypot(end.x - start.x, end.z - start.z)));
+    }
+    return far;
+  }
+  private readonly cycles = new Map<THREE.AnimationAction, number>();
 
   /** The deepest stance of the body's clip, mixed with those that still give way to it. */
   private blendedLowest(a: LiveActor, low: number): number {
@@ -836,14 +929,14 @@ export class ScenePlayer {
    * The scene's messages to level objects that have not gone out yet, in time order: a skipped scene still changes
    * the level as the whole scene would (Ruined Village: skipping "Book 1A" must still open the temple floor).
    */
-  static pendingMessages(data: SceneData, sent?: Set<object>): Array<{ object: number; message: number; time: number }> {
-    const out: Array<{ object: number; message: number; time: number }> = [];
+  static pendingMessages(data: SceneData, sent?: Set<object>): Array<{ object: number; message: number; time: number; model: boolean }> {
+    const out: Array<{ object: number; message: number; time: number; model: boolean }> = [];
     for (const a of data.actors) {
       if (typeof a.object !== 'number') continue;
       for (const e of a.events ?? []) {
         if (typeof e.message === 'number' && e.time <= data.duration + 0.05 && !sent?.has(e)) {
           sent?.add(e);
-          out.push({ object: a.object, message: e.message, time: e.time });
+          out.push({ object: a.object, message: e.message, time: e.time, model: Boolean(a.model) });
         }
       }
     }
@@ -858,7 +951,7 @@ export class ScenePlayer {
   dispose(): void {
     for (const a of this.actors) a.seams?.restore();
     if (this.data && this.sendMessage) {
-      for (const m of ScenePlayer.pendingMessages(this.data, this.sent)) this.sendMessage(m.object, m.message);
+      for (const m of ScenePlayer.pendingMessages(this.data, this.sent)) this.sendMessage(m.object, m.message, m.model);
     }
     // A skipped scene leaves the music as its last music action would have (each action once).
     if (this.data && this.playMusic) {
@@ -870,7 +963,9 @@ export class ScenePlayer {
       }
       if (last && !this.sent.has(last)) {
         this.sent.add(last);
-        this.playMusic(last.music as number, last.fadeIn ?? 0, last.fadeOut ?? 0);
+        // Of its fades only what would still be running after the scene's last picture, and enough not to click.
+        const left = (fade: number): number => Math.min(fade, Math.max(SKIP_FADE, fade - (this.data as SceneData).duration + last.time));
+        this.playMusic(last.music as number, left(last.fadeIn ?? 0), left(last.fadeOut ?? 0));
       }
     }
     if (this.keepIn && this.data) {
@@ -1138,6 +1233,9 @@ const DOWN = /death|die|dead|fall|lie|lying|knock|down|collapse/i;
 const NO_GRAVITY_CLIP = /jump|leap|fly|flight|hover|swim|thrown|launch|magic|spell|cast|levitat|float|teleport|soul|spirit|ride|mount/i;
 /** m: the most a key-walking actor's feet are moved off its keys to follow the ground (inferred, see the travel branch). */
 const MAX_KEY_TRAVEL_LIFT = 4;
+/** m: a clip that ends this much higher or lower only shifted the body (drawing the sword 1 cm, a crouch 4 cm): that is no fall. */
+const FALL_MIN = 0.15;
+const hasFallen = (a: { fallY: number }): boolean => Math.abs(a.fallY) >= FALL_MIN;
 const CARRIED_ABOVE = 0.5; // m: a clip whose lowest point stays this far above the ground is no stance on it (a carried body)
 const POSE_RISE_FREE = 0.04; // m a pose may rise over its clip's deepest stance (a stride's flight phase)
 const _vLow = new THREE.Vector3();

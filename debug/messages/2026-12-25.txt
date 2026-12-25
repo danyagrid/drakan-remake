@@ -49,3 +49,330 @@ Assistant messages of 2026-12-25, in order.
 [03:40:23] Release b10 passes: menu, music in menu, scene and game, no errors. Now the remaining documents; first the exact names of the new data fields.
 
 [03:40:30] Writing the rest: contract, checks list, owner's questions, plans, status, the start page for other developers, and the full process record.
+
+[03:41:36] Checking two cause statements against the code, and looking for private data before the commit.
+
+[03:41:50] Two causes in my record were imprecise (door, ship); the code comments give the exact ones. Correcting, then committing and pushing.
+
+[03:42:16] Your bugs are fixed, and the original details you listed are built in. By test script, the game now runs from the Grotto through to the credits. Nobody has played the levels after the Mines by hand yet. The new version is `pipeline/dist/drakan_remake_v0.1.0-pre-alpha_b10`; the code and notes are on GitHub, while the game and images stay on your PC.
+
+**Your bugs**
+- **Doors:** spamming E no longer breaks them.
+- **Barrels:** broken pieces now tumble and come to rest like real pieces of wood.
+- **First cutscene:** Rynn no longer hops up. The war prisoners' animations blend properly.
+- **Ship cutscene:** the warloks no longer rise from the floor or repeat their animations.
+
+**Original details**
+- **Fights:** heavy hits stagger Rynn, and weapons and armour wear out as in the original. The original has no extra pause between enemy attacks; the swing itself is the pause.
+- **Goblins and effects:** goblins hop closer when they are out of range. Weapon blur and spell ribbons are in.
+- **Light:** every surface now has its own light. Ours was coming from the wrong side.
+- **Values:** swimming speed, blood pools and Arokh's flame energy follow the original.
+
+**What blocked the way to the end**
+- **Alwarren:** the Bell Hammer never appeared.
+- **Volcano:** the arrow puzzle could not be solved.
+- **Riftworld:** Delon never appeared, so the final boss couldn't either.
+- **Too easy:** the Rift Crystal opened at any switch setting, and the Level 1 temple was solved by the statue alone. Both are real puzzles again. In the temple, push the statue onto its plate, then step on plate 3, then plate 1.
+
+**Not tested**
+- The scripts place Rynn next to each target and deal some of the kills themselves.
+- I haven't tested on a real phone, started the new Android app, played full fights on Easy or Hard, or checked the sounds by ear.
+- A few small scene flaws are still open; they are listed in the [plans file](pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md).
+
+The Dark Souls style death and return is built but switched off; you can turn it on under Options (pictures above). Its look and the very dark last level, which is that dark in the original files too, are waiting for you in [OWNER_TODOS.md](OWNER_TODOS.md).
+
+For another developer there is now a [start page](pipeline/START_HERE.md). The full record of this work is in [PROCESS.txt](debug/2026-12-25_to_the_end/PROCESS.txt).
+
+[03:45:00] Not all of them: I updated the reference files, but not the chronological guide. Checking which others I missed and adding them now.
+
+[03:45:17] The rule is clear: the chronological guide gets a new numbered section, and the reverse-engineering log is regenerated from it by script. I skipped both. Seeing where the guide's story stops:
+
+[03:46:11] The log is regenerated with nothing lost; only the ship section stays out, since it's about our engine, not the original. Committing, and noting the full document list so I don't skip it again.
+
+[03:46:32] Not all of them, but they are now. I had updated the reference files, but the chronological guide still stopped at the evening of 23 December. That was my mistake: your logging rules ask for it with every task.
+
+**Added just now, and pushed to GitHub**
+- **[Chronological guide](pipeline/handbook/REVERSE_ENGINEERING_GUIDE_CHRONOLOGICAL.txt):** 16 new sections (4.22 to 4.37) covering 23 to 25 December. They give the questions, the main addresses, wrong turns and corrections, plus the testing lessons learned.
+- **[Reverse-engineering log](pipeline/handbook/REVERSE_ENGINEERING_LOG.txt):** regenerated from the guide. The ship cutscene section is left out there because it is about our engine, not the original.
+- **[Work log](pipeline/handbook/WORK_LOG_REMAKE_GUIDE.txt):** a new chapter on the way to the credits, and its outdated list of open items has a dated update.
+- **[Format notes](pipeline/FORMAT_NOTES.md):** corrected for counters, keys and breakable objects.
+
+**Already updated with the last task**
+- **Original's rules:** engine notes and scripts reference
+- **Testing:** testing guide and list of test scripts
+- **Project state:** game mechanics, our own additions, plans, status, data contract and your OWNER_TODOS
+- **New:** the start page for developers and the detailed record of this task
+
+**Left as they were:** the two reports for Gemini, the first recon, the refactoring notes, the safeguards and the notes on outside projects. I didn't check the Gemini reports for outdated values; they date from 21 and 22 December.
+
+I also saved the full list of documents in my project memory, so the guide gets updated with every task from now on.
+
+[03:51:22] I'm looking at all three in the running game, starting with exactly what you see: a new game, the first cutscene in full, and what stands near Julian afterwards.
+
+[03:51:35] The level data shows three scenes in a row at the start (1.1, 1.2a, 1.3). My earlier check used an even, artificial clock. This time I record a real New Game, every drawn frame, with real timing.
+
+[03:51:53] The scenes have Rynn in view in 1.1 and again at the end of 1.2a and in 1.3. I'm recording her body on every drawn frame through all three, including the handover to play.
+
+[03:52:01] The recording runs for about three minutes. Meanwhile I'm reading how attack, block and jump share her body.
+
+[03:52:32] The pane was hidden, so the game was nearly standing still. Bringing it to the front; the recording then continues at normal speed. Meanwhile, how the scene's actors make their sounds:
+
+[03:52:59] Confirmed: 825 of 944 scene sounds have their own loudness, and the scenes ignore it. I'm reading how the original combines a scene's volume with the sound's own.
+
+[03:54:03] The original's distance rule is visible too; I need three constants from the file. And I must know where our short names (`audio/hit.wav`, `block.wav`, `splash.wav`) come from.
+
+[03:54:56] The listener is the camera, as our placed sounds already assume. One thing left: scene sounds have flags, and one of them makes a sound ignore distance. Checking how the disc data uses it:
+
+[03:55:14] Clear: 822 of 2,388 scene sounds are marked as heard everywhere, the rest fade with distance to the camera. Now building the original's sound rule into the engine and exporter.
+
+[03:56:38] Type check is clean. My edits reloaded the page before the third scene ended; I'll record its end again afterwards. Now the two faults in Rynn's movement, in pictures:
+
+[03:58:09] The rise before the final blow is gone. The one at the sword draw has another cause; tracing that moment.
+
+[03:59:13] Rynn's two 10 cm hops are gone. The finer check finds one bigger case in the same scene: Delon rises 18 cm at 20.2 s. Tracing him, and what is left of Rynn at 41.5 s:
+
+[04:01:02] Both are fixed: Delon stays on the ground, and Rynn's last 7 cm is a smooth change of crouch, not a hop. Now sounds on Escape: seeing what still runs while the menu is open.
+
+[04:04:04] Escape now silences the game, and the Wartoks near Julian come from the level's own data. I'm now reading the original's rules for blocking, jumping and rolling, so I can fix those moves.
+
+[04:06:20] Every combination now works. Next I'm checking them by eye, with a sword in her hand.
+
+[04:07:11] The check confirms your report, and it is worse than trees and houses. She runs up almost any hillside, sometimes 6 m up in just over a second. Reading how the original moves her on steep ground:
+
+[04:10:43] The new slope limit stops the climbing. Now I'm walking a test Rynn through the whole first level under the old and the new rule, to make sure no needed way got blocked.
+
+[04:14:18] I'm chasing your crash (attack + right + Ctrl/Shift) and the plain-looking sphere with the missing map. The walking test of the first level is still running alongside.
+
+[04:22:22] The walking test found no way lost to the new slope limit in the part it covered. Now the music fix goes in, and Julian's arms get measured.
+
+[04:25:26] The dragons now stay clear of the rock, apart from the ones that wait close to a wall. Those get their full clearance as soon as they fly off. Next is Rynn's hop on Islands Night.
+
+[04:28:14] The pictures show what is wrong: with W + D her legs run straight ahead while the whole body slides sideways. I'm now reading how the original picks her clip there.
+
+[04:28:26] That's the cause. In the original, forward + sideways plays her own strafe clip and moves her at an even diagonal; ours keeps the straight run. I'm reading the exact speeds.
+
+[04:29:27] So running diagonally, sideways and backwards all move by her own clips, and ours used other speeds. Putting that in now.
+
+[04:30:11] Diagonal, sideways and backward running now play the matching clips at their own speed, so her feet no longer slide. Next, a real flight of stairs.
+
+[04:31:10] The map and health sphere now ask for their pictures again after a failed load. Next: doors that stay solid while they move and reopen when they hit her.
+
+[04:31:51] The original has no rule for a door closing on someone: its doors are only pushed by her body, and they are skipped for contact while they move. So the reopening is your design. I'm building it now.
+
+[04:36:49] Will do: the long tests run in the browser while I write the next fixes. The door test now goes through the other levels while I start on moving while dead.
+
+[04:37:13] Honestly, I don't know yet. A failed picture load was my assumption from what the plain ball looks like. I'm checking the server's log and the files in the release now.
+
+[04:37:48] You're right: I'll update the methods as I find things, without being asked. I'm saving that as a fixed rule in the project's memory and writing this round's checks into the guide now.
+
+[04:38:16] The guide and tool list have this round's rules now. Next is the endless fall: in the Mines cells and in Alwarren there's no floor under some edges, so Rynn drops forever.
+
+[04:38:49] Applying those edits, and filming her death clip and the kneeling clip to see what the slow rise can be built from.
+
+[04:49:58] Rynn's own class data has what I need: "Pitch Damping" 6 and "Roll Damping" 8. I'm checking what the original does with them, then using them together with Arokh's lean formula instead of my guesses.
+
+[04:50:05] Now the original's swimming function itself: how it turns and tilts her.
+
+[04:50:11] The original already smooths its swimming turns at 3 per second and seems to limit the tilt to 60 degrees. That's real data I can use. I'll read the rest.
+
+[04:50:56] The test spot was bad: that water volume reaches below the sea floor, so she started outside the level. I'm picking real open water instead: ground at least 14 m down and clear in every direction.
+
+[04:51:12] Real water in this level is about 10 m deep, so I'm fitting the test to that: diving starts near the surface, rising starts near the bottom.
+
+[04:53:58] Reproduced: she saves her place on the lift, the lift goes down, she respawns in mid-air and falls 13 m. Now the fix.
+
+[04:54:26] Now a check that accepted places aren't wrongly refused, plus the same lift case again.
+
+[04:55:37] I also spotted another frame-rate fault here: the camera shake after a heavy hit fades per drawn picture, so it ends sooner on fast screens. That goes on the fix list. Checking the level run.
+
+[04:56:21] The inventory is honest and telling: 513 constants, and 368 of them don't say where they come from. In a rewrite those would be the danger spots. Now the hand-written part.
+
+[04:57:41] Every level so far is clean: Canyons 38 moving-ground cases, Grotto 2, Alwarren 30. While the rest runs, I'm preparing the slower rising as a script to apply afterwards.
+
+[05:00:22] Original logos: Psygnosis and Surreal Software, light on black with a soft glow. That's the style for the Claude logo. Now I'm opening the packed release in a second tab.
+
+[05:01:49] It's not hanging: Volcano has 93 moving parts and works through them one by one. Meanwhile I'm stopping the release server and looking at where the opening logos belong.
+
+[05:01:58] The original only uses those pictures on its credits page; I found no use of them at start-up. So the timing of the opening is our own. I'm writing it now.
+
+[05:02:51] Volcano is clean in 123 cases. Two levels are left. While they finish, I'm looking at the CSS so the map sign sits right beside the sphere at every screen size.
+
+[05:04:03] Two levels show something odd: next to chest lids and floating pickups she didn't fall, but she wasn't on firm ground either. I'll look at that one closely after applying the prepared changes.
+
+[05:05:13] No problem, take your time. Nothing waits on your list: everything keeps its present look until your pictures arrive. I'm adding the sphere template there now, for whenever you want it.
+
+[05:06:00] The original picture is 256 px wide and gets doubled on screen, so I'm correcting that. The succubus lair takes several more minutes, so I'll repeat it later and apply everything I've prepared now.
+
+[05:06:22] Both logos run and the menu follows, although my pictures caught them mid-fade. Next: the logos at full brightness and the new slow rising, seen from the side.
+
+[05:06:56] No pictures were drawn this time, and the logos froze mid-fade too, so the page probably isn't in front. Bringing the tab to the front.
+
+[05:07:00] Now it runs at full speed. Filming again, and picturing the logos properly.
+
+[05:07:25] That film only caught the end of a leftover run, but one picture matters: at 1.5 s her body hangs in the air. Filming the whole sequence cleanly, four pictures a second.
+
+[05:08:02] Promising: the original has scene clips of Rynn falling and then sitting on the ground (`1_6fall`, `1_6sitting`), and of her kneeling. Looking at them.
+
+[05:08:07] `times` takes a count, not a list. Again:
+
+[05:10:24] That was a false alarm: she correctly went back to the level's start, which is above water in this level, so she was swimming. Now the doors of the levels not yet covered, in a row.
+
+[05:12:16] The exporter's rest pose has no rotation at all, so while running her neck should be exactly straight. Measuring it in the real game flow: after the opening scene, and after a respawn.
+
+[05:14:48] On slopes her feet are right (within a few centimetres, no floating). So it must be real steps, and those could be separate objects. Searching the levels for them by name.
+
+[05:14:59] The stairs are part of the temple itself, by the inner door and the first lever. I'm running up and down those while measuring her feet.
+
+[05:15:11] Found it: going up the temple steps she counts as "in the air" for 24 frames, and her feet hang 0.3 m over the steps. Checking how steps are climbed.
+
+[05:15:54] Understood: if the original's logos move or fade, ours should do it the same way. I'm looking for how the original shows them, while comparing the slopes before and after.
+
+[05:16:03] Stairs are fixed: 0 frames in the air, up and down (24 before). Now the original's logo code in the program itself.
+
+[05:16:09] The program file has "SplashScreen" and "SplashAudio" entries: possibly the start-up logo. I'm following both, plus the credits function that draws the two logos.
+
+[05:16:22] There is a real start-up splash in the engine. Reading that routine: what it loads and whether it fades.
+
+[05:16:35] False lead: those entries only turn off the splash of the A3D sound driver. Next, the end of the credits routine (where the maker logos come up), the pictures inside the program, and the patch notes.
+
+[05:19:15] Will do: "by Microslop" goes under it. Now the fader fix, the title scene and the start flow.
+
+[05:20:08] No errors. Now the logos with the original's own choreography; I need the remaining fade times first.
+
+[05:24:19] Those are real chasms beside the gates (a ledge, then nothing below), not holes in the floor, so they're fine; in play the deep-fall rule ends them. Last door case: the troll gates.
+
+[05:25:14] Fields 82–86 (creatures mumbling and grunting to themselves) and 79 (spontaneous idle movements) look independent of the fight. Reading how the original uses them:
+
+[05:25:51] Two clear ones go in now: air refills fully in 2 s, and Rynn calls when she calls Arokh. The conditions for the other lines aren't proven, so they go on the list.
+
+[05:26:37] There's already a `GeraltBunny.ts` in the project that I didn't write. Reading that before I build anything.
+
+[05:28:02] Good idea. I'll let you choose in the options: Geralt as in your photo, the existing Geralt with two swords, or the owl. First, how they look on the branch.
+
+[05:29:06] He's there, but far too small (the owl is about 1.5 m tall in this scene) and he's floating. Scaling him up and seating him properly.
+
+[05:29:32] That's clearly Geralt! Three improvements after the photo: longer ears, eyes less buried in fur, a smaller tuft.
+
+[05:29:59] Both Geralts work: the fluffy one is the default, the armed one is a choice. Now the options page, then the big regression run.
+
+[05:30:14] Options look right. While the level 1 playthrough runs, I'm writing up the findings.
+
+[05:30:51] Will do: Geralt with his swords becomes the default. I'll apply it as soon as the running playthrough is done, because code changes reload its page. Documents in the meantime.
+
+[05:31:53] Level 1 ran through to riding Arokh with no failures so far. Next: check its end, set the new default and extend the handbook.
+
+[05:32:04] Level 1: 26 of 26. The changed default goes in now, then breath under water, the call sound and level 2.
+
+[05:32:22] Geralt with his swords is there by default. Now level 2; meanwhile I fix a small flaw I just saw: Arokh's answer runs on a wall clock, so it would also sound during a pause or after a level change.
+
+[05:33:07] Level 2 has gone well so far. For the hunt I'm writing an endurance check: random play in every level, looking for exceptions, broken numbers, freezes, falls and memory growth.
+
+[05:33:25] Level 2: 21 of 21. Applying the answer timer, starting level 3, and writing the endurance check.
+
+[05:34:16] Level 3: 15 of 15. Level 4, then the endurance check through the levels.
+
+[05:35:02] One failed: Rynn doesn't dismount at the Grotto's start. I'll look at that directly on a fresh load.
+
+[05:35:25] On a fresh load it's 10 of 10, so it depends on arriving from the Mines. I'll reproduce exactly that, because players do it that way.
+
+[05:36:44] A real obstacle: arriving from the Mines, Arokh comes to rest at 68.8 m and never lands. Let me see why.
+
+[05:36:54] Arokh is above a cliff there, and landing only works on flat ground. The question is whether the arrival place is right. Comparing with a direct start and the game data:
+
+[05:37:08] A direct start puts them on the ground (49.3 m), the arrival from the Mines 36 m higher over the chasm. How is that place chosen?
+
+[05:38:02] The endurance run moves quickly. Meanwhile: what does the original have that we don't? The list of unread fields, sorted by how many kinds use them:
+
+[05:39:40] A find: in the Volcano the controls stayed off at "lava_rune_01". I'll check that right after reading the creature code.
+
+[05:39:52] That solves the old riddle: our list leaves out empty fields, so the numbers were shifted ("Cower Time Limit" is number 0x72 in the code). With the full list I can find the reader:
+
+[05:40:27] Found the reader: field 0x65 ("Ambient Sounds") is read at 0x10110810.
+
+[05:41:02] The decompiler drops the arguments in many places, so I'll look for the field numbers in the program bytes themselves ("push −1, push number").
+
+[05:41:33] A real find: controls stay off, although no scene is on and Rynn is alive. The state is still live, so I'll look at it now, and widen the byte search too.
+
+[05:41:44] False alarm: in that test the "rise again" option is on, and rising takes 7.6 real seconds while the check raced ahead. I'll correct the check. And the byte search used the wrong base address:
+
+[05:41:49] There it is: 0x10115242 and the lines after it read the numbers 0x65 to 0x6a.
+
+[05:42:00] That function is geometry, not sound. I'll widen the window: the program loads its pointers between number and call.
+
+[05:42:13] The bytes don't match the analysed program: Game's Dragon.rfl is a different build. My search ran on the wrong file. Again with the analysed one:
+
+[05:42:31] Now it fits: 0x66 probability, 0x68 type, 0x69 period, 0x6a deviation, all in one place.
+
+[05:42:35] The creature stores an ambient player: field 0x67, probability, a flag "type is 0", period, deviation. Now who uses it:
+
+[05:42:48] Everything matches now. Field 0x63 is therefore "Spontaneous Idle Anims", read at 0x10119ef0, and "I Hear You" should sit near 0x11:
+
+[05:42:59] I have the complete rule. I'll build it as its own small module that every creature can use. Which systems hold the bosses, drones and dragons?
+
+[05:43:06] Twelve kinds across ten levels, all silent until now: Wartoks mumble, Scavengers snuffle, giants breathe, drones hum, Navaros has his own tone. Building it:
+
+[05:43:21] Navaros already has his tone. For everyone else:
+
+[05:44:00] That's wired up. Next the idle rule: field 0x5e must be "Spontaneous Idle Anims" (0x60 to 0x63 are about sleeping).
+
+[05:45:28] Meanwhile the export runs. Now Rynn's own unused sounds; her numbers are above 0x7f, so I'm extending the search tool:
+
+[05:45:39] The shift for Rynn is 12, confirmed by "Air Consumption Rate" and the fall function. Looking for the readers of "Hard Landing", "Can't Reach" and "Can't Use":
+
+[05:45:46] "Hard Landing" sounds at every damaging fall. Now the lines "I can't reach that", "I can't use that" and "I don't have any room":
+
+[05:46:06] Line 74995 is it: a sound with number 0 plays on Rynn. Reading that and our fall sound:
+
+[05:46:38] Good. While the export finishes: write down these findings (with the correction that the "field numbers don't match" note is now solved).
+
+[05:47:55] Greetings and the fall sound follow the rule, and the new export is valid. Switching the test server to it.
+
+[05:48:11] Two candidates matter for gameplay: "Armor Piercing" and the pieces of a breaking weapon ("Destruction Obj Generator").
+
+[05:48:54] Big effect: plate trolls and the Crimson Knight block 75 percent, so such weapons do four times as much against them in the original. How do arrows stand?
+
+[05:49:24] The sword pieces are in the export; only the call is missing. And 0x10082db0 reads both numbers: that's Rynn's own armour.
+
+[05:49:30] Same rule for her: enemies' piercing weapons and missiles go through Rynn's armour. Adding that and the sword pieces.
+
+[05:50:01] Armour works as it should: 10 instead of 6 against plate (the 11 was a back stab). Now break a sword:
+
+[05:50:12] The sword breaks into its five pieces, which lie there briefly and fade. Now one script for the whole regression suite, so it runs in one go from here on:
+
+[05:51:38] Level 2 is running. One notable result: two bodies stop her when she walks over them from one side. I had fixed that earlier today, so maybe the stairs rule brought it back.
+
+[05:54:10] The traps are fine, but Wartok Canyons and the Islands report almost the same list. Two different levels can't both have that, so I'll check which level was really loaded.
+
+[05:54:47] The very first load doesn't set that lock: pressing F9 while the title scene or the first level loads would start a second load. I'll close that gap and fix the body slope at the same time.
+
+[05:55:17] The scavenger is free now. Before I look at the last case, I need to check something: saving is refused while that lock is set, and I've just extended the lock to the first load.
+
+[05:56:19] All 14 checks pass. Related question: `restartLevel` empties her bag. Can a death shortly after arriving, or in the saddle, end up there?
+
+[05:57:12] Both are fixed and checked. The whole regression suite now runs again on this code while I write the documents.
+
+[05:59:35] Level 2 takes a few minutes. Meanwhile I'll prepare the debug folder with the whole process and pictures.
+
+[06:00:49] Levels 2, 3 and 4 pass in full, and Wartok Canyons has its 6 levers again. That confirms both faults came from my test helper. Now the stairs going down:
+
+[06:01:05] From z 313.4 she runs down without trouble; from 312.9 she's stuck. Something stands in between.
+
+[06:02:13] The opening leaves the autosave alone and the lock is released again. Now the endurance test through all levels, with a new seed:
+
+[06:02:22] Meanwhile I'll write the process file for the debug folder.
+
+[06:06:57] Nine levels without a fault so far. Next are the last two levels, then level 1 and the finale:
+
+[06:07:50] All 11 levels are clean. One number stands out, though: the pictures in graphics memory grow from 250 to about 1,900 over eleven levels. I'll look into that right after level 1.
+
+[06:09:31] Level 1 is 26 of 26. Now I'll measure: what holds how much memory after every level has been visited?
+
+[06:14:21] Release b11 is built. Now the rest of level 4 and the finale:
+
+[06:15:48] Levels 3 and 4 pass. The finale has been sitting at the four heads for almost a minute. I'll check whether that's normal.
+
+[06:16:08] That's by design: the check pauses there and waits for a start signal, so the boss can be looked at.
+
+[06:16:31] The end sequence plays. I'll look at the screen to see whether the credits come up, then stop the test server and test the release.
+
+[06:17:12] The credits run, and the release starts with the logos, Geralt and the title scene. Next: start a new game in the release, skip scenes, open the map.

@@ -65,6 +65,8 @@ export interface EnemyKind {
   hasMelee: boolean;
   /** "Chance Of Causing Heavy Hit (%)" of the weapon it holds (0x100dee50). */
   heavyHitPct: number;
+  /** Its weapon ignores armour ("Armor Piercing"). */
+  pierces: boolean;
 }
 
 export interface PowerActor {
@@ -159,6 +161,13 @@ export class EnemyPowers {
     for (const n of nodes) if (n.entity) this.placed.set(n.entity, { cls: n.class, fields: n.fields ?? {} });
   }
 
+  /** A placed creature's class fields with what the level changes, or null when the bundle has none. */
+  fieldsFor(entityId: string): Record<string, unknown> | null {
+    const p = this.placed.get(entityId);
+    const c = p && this.classes[p.cls];
+    return p && c?.fields ? { ...c.fields, ...p.fields } : null;
+  }
+
   kindOf(entityId: string, root: THREE.Object3D): EnemyKind | null {
     const p = this.placed.get(entityId);
     const c = p && this.classes[p.cls];
@@ -184,6 +193,7 @@ export class EnemyPowers {
       backStab: this.num(fields, 'Back Stab %') / 100,
       runningReach: this.num(fields, 'Running Attack Radius (lu)') * LU,
       upperJoint: joint,
+      pierces: !!(weapon && this.classes[weapon]?.fields?.['Armor Piercing']),
       heavyHitPct: weapon ? this.num(this.classes[weapon]?.fields ?? {}, 'Chance Of Causing Heavy Hit (%)') : 0,
       hasMelee: Array.isArray(fields['Attack Animations']) && fields['Attack Animations'].length > 0,
     };
