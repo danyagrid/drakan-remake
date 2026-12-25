@@ -102,3 +102,8 @@ Foe              EnemyAI.ts foe: the last striker, kept by "Retaliate"; CombatSy
 Ground           EnemyAI.ts overLand: a creature on its rounds follows the ground however steep, objects still stop it
 Not built        seeking cover behind a thing; dropping the weapon with a lost limb
 Tests            hanging.js, nerves.js
+Added 25 Dec 2026, late night (guide 4.72). "Not built" above no longer holds.
+Through things   EnemyRoutes.ts passesThrough, EnemyAI.ts throughThings, CollisionWorld.ts layerHeight
+Weapons          EnemyAI.ts disarm -> Engine.ts onDisarmed -> InteractableSystem.ts dropWeapon, layWeapon; saved as "loose" (restoreLoose), with all other loose items
+Cover            EnemyAI.ts coverAt, stepPanic; level.json covers, params coverVolume
+Tests            dropped.js

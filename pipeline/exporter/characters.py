@@ -171,6 +171,41 @@ def read_skeleton(db, mid, channels=None):
     return out
 
 
+def body_volume(db, mid):
+    """Volume (LU^3) of the body spheres behind the channels of record 0x0208, or None.
+
+    H LODs, then per LOD H count and per sphere H first child, H next sibling, I vertex, f radius, I joint: a tree whose
+    leaves are the body (0x10110810 adds up 4.18879 r^3 of the entries without a child)."""
+    r = db.archive("mod").record(0x0208, mid)
+    try:
+        r.raw(64)
+        lods = r.one("H")
+        for _ in range(lods - 1):
+            r.text()
+        r.raw(36 * r.one("H"))
+        joints = r.one("H")
+        for _ in range(joints):
+            r.raw(60)
+            for _ in range(lods):
+                r.raw(8 * r.one("H"))
+        for _ in range(lods):
+            r.raw(28 * r.one("H"))
+        r.raw(4 * r.one("H"))
+        for _ in range(r.one("H")):
+            r.raw(100)
+            for _ in range(r.one("H")):
+                r.raw(20)
+                r.raw(8 * r.one("H"))
+        if r.one("H") != lods:
+            return None
+        spheres = [r.get("HHIfI") for _ in range(r.one("H"))]
+    except Exception:  # an unexpected layout must never stop the export
+        return None
+    if any(not 0 <= s[3] < 100 or s[4] >= joints for s in spheres):
+        return None
+    return sum(4.18879 * s[3] ** 3 for s in spheres if s[0] == 0) or None
+
+
 def read_channels(r, lods, joint_count):
     """Rest of record 0x0208 after the joints -> joint index per channel (attachment points that scenes and classes
     name by number, such as "Right Weapon Channel"), or [] if the layout is not as expected.

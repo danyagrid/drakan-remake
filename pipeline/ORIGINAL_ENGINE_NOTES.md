@@ -311,3 +311,10 @@ All in the guide, 4.69 to 4.71, with the addresses. In short:
 - [binary 0x10048640, 0x1010ef90] Only dragon breath makes orcs and trolls run, within 6 m.
 - [binary 0x101148e0, 0x101184f0] The last striker becomes the target; "Retaliate" is the chance to stay with it after each blow.
 - [binary 0x1011afc0] Ground is never too steep for a creature: it is set onto its layer's height.
+## Things in the way, fallen weapons, cover (25 Dec 2026, late night)
+
+All in the guide, 4.72, with the addresses. In short:
+- [binary 0x10113390] "Ignore Collisions?" of a way point: on the way there and at it a creature walks through everything and is only held by its layer's height.
+- [binary 0x1010ffb0, 0x100fc2c0, 0x10103110] Orcs, trolls, goblins and knights drop their weapon when they lose a limb or die; it falls, sounds and stays.
+- [binary 0x10070680] Rynn cannot take weapons with "Player Weapon" 0.
+- [binary 0x10113390, 0x1010f8c0] Cover: the first object it bumps into whose box is at least 0.354 of its own body's volume; it goes to the side away from Rynn and cowers.

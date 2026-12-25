@@ -603,3 +603,6 @@ Tests            routes.js, routefilm.js, onfloor.js, overlays.js
 25 DEC 2026, NIGHT: HANGING SPIDERS, NERVE, STEEP GROUND
 ========================================================
 Asked: "do open tasks now". Export v23, release b13. Rules with addresses: guide 4.69 to 4.71. The way there: debug/2026-12-25_hanging_spiders/PROCESS.txt.
+25 DEC 2026, LATE NIGHT: DROPPED WEAPONS, COVER, WALKING THROUGH THINGS
+=======================================================================
+Asked: "fix what's still open. Always do that. Don't stop". Export v24, release b14. Rules with addresses: guide 4.72. The way there: debug/2026-12-25_dropped_weapons/.

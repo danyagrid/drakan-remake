@@ -1,0 +1,13 @@
+CLOSING RUN, 25 DEC 2026, LATE NIGHT (export v24, code of release b14)
+Hidden browsers, two at a time. No page error in any run.
+Export            13 levels, 2825 files, 1017 glb, 0 errors
+Engine build      0 errors
+dropped.js        Village, Mines, Grotto, Volcano, Lair, Canyons: 0 faults (fall, sound, on the ground within 3 cm, what Rynn is offered, saved and loaded)
+covers (Mines)    42 runs, 8 found a cover; the flag comes up in 80.4 % (field: 80)
+wartok_plate_07   way points 1139 to 1144 and back to 1520
+Regression set    same as before b14: 0 failures in every part; levels 2 to 4 and the levers and traps of six levels too
+Endurance         11 levels, about 7650 steps each, no fault
+routes.js         10 levels: four creatures more arrive, nothing new; still named: small leaps, goblin_29 (Islands), ebon_knight_09 (Volcano), troll_leather_16 and _17 (Canyons, original data)
+hanging.js, nerves.js, onfloor.js   as before
+Release b14       opened from file://: menu, music, first scene, Canyons, no errors
+Seen in a picture: one club on the ground in the village. Not seen: a creature hiding, knights' blades on the ground. Not tested: phone, sound by ear, levels by hand.

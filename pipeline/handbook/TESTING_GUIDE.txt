@@ -989,3 +989,6 @@ PART 10. KNOWN TRAPS (each cost a run once)
      knight: a flank too steep to stand on). Probe the ground along the line first, so that a hole in the data is not mistaken for a fault.
 20tttt. Prove it with the real trigger (25 Dec 2026), universal. Send the message to the switch that sends it in the level, not to the creature: gate, timer and noise belong to the scene (troll 109).
 20uuuu. A check that says BAD on its first run may be wrong (25 Dec 2026): a leap in an attack and the fall of a dead spider were first counted as slips; routes.js called a way that leads downhill a fall.
+20vvvv. Compare a new export file by file with the one before (25 Dec 2026), universal. Only what was meant to change may differ. A harmless addition had swapped the names of two classes; nothing in the game showed it, a saved
+     game would have.
+20wwww. Try what you add in a saved game too (25 Dec 2026): save, load, count again. That is how the lost potions and keys were found.

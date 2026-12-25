@@ -356,3 +356,8 @@ keyed height.
 ## Optional additions, 25 Dec 2026 (export v23)
 
 - `params` of spiders that hang from a ceiling at the start: `hangsFrom` (height of the ceiling in metres, +Y up) and `web` (path of the thread's model, `models/web.glb`). Without them they stand on the floor.
+## Optional additions, 25 Dec 2026 (export v24)
+
+- `level.json`, `covers`: things big enough for a creature of the level to hide behind: `at` (middle, metres), `radius`, `box` (12 numbers: a corner, then three edges), `entity` (its id, when it is one).
+- `params.coverVolume` of orcs and trolls: smallest box volume (m^3) that hides them. `params.takeable: false` of a placed weapon: Rynn cannot take it.
+- `extras.itemModels` also lists the weapons that a creature drops and Rynn may take. Without any of these: no hiding, everything can be taken, no model in her hand.

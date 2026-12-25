@@ -273,3 +273,5 @@ counts over all 11 songs and their 11 instrument collections) [M]:
 - **Corpses [M]:** an enemy with `Initial Health <= 0` (Ruined Village: `wartok_plate_22` with -50) is placed dead: `startDead`, `hp` 0, `maxHp` from its class.
 - **Flames [M]:** flame classes have their own models: Torch Flame is drawn 2.5 to 3.0 m above its origin (on top of a pole), SconceFlame 0 to 0.6 m, Hanging Flame 1 to 1.4 m below. All flames used to borrow the torch's, so sconces and hanging flames floated 2.5 to 4 m too high. Burning Flame (Wide) has no model and now borrows the one drawn closest to its origin.
 - **Dark ground [I]:** near Julian (1.3) the textures are normal and there are no vertex colours; the original bakes its static lamps into the level surfaces, which we do not do yet.
+- **Body spheres [M, 25 Dec 2026]:** record 0x0208 goes on after the channels: `u16 LODs`, then for each LOD `u16 n` + n x (`u16 first child, u16 next sibling, u32 vertex, f32 radius, u32 joint`). A tree; entries without a
+  child are the body. The original adds up their volumes (0x10110810). Read by `characters.body_volume`.

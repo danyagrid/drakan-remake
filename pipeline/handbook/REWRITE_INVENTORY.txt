@@ -3,7 +3,7 @@ REWRITE INVENTORY - every named constant of the engine (made by pipeline/tools/r
 Labels: original = the comment names an address in the retail game; owner = the owner's decision; estimate = the comment says so;
 source not named = the comment does not say where it comes from: look it up before relying on it.
 
-Constants: 561. source not named 396, original 77, estimate 61, owner 27
+Constants: 565. source not named 398, original 79, estimate 61, owner 27
 
 == assets/EmbeddedBundle.ts
   EMBEDDED_BASE = 'https://embedded.invalid/'  [source not named] line 8
@@ -253,68 +253,70 @@ Constants: 561. source not named 396, original 77, estimate 61, owner 27
   BEYOND = 2  [source not named] line 27
 
 == gameplay/EnemyAI.ts
-  SHOW_FLOATING_HP_BARS = false  [source not named] line 20
+  SHOW_FLOATING_HP_BARS = false  [source not named] line 21
       Floating 3D health bars over enemies (not in the original; off).
-  RYNN_BODY = 0.35  [estimate] line 71
+  RYNN_BODY = 0.35  [estimate] line 72
       Rynn's own half width, and how big a crawler's claw is round its joint (m; the second is an estimate).
-  CLAW_SIZE = 0.25  [estimate] line 72
+  CLAW_SIZE = 0.25  [estimate] line 73
       Rynn's own half width, and how big a crawler's claw is round its joint (m; the second is an estimate).
-  CRAWLER_CLASS = 0x28  [estimate] line 73
+  CRAWLER_CLASS = 0x28  [estimate] line 74
       Rynn's own half width, and how big a crawler's claw is round its joint (m; the second is an estimate).
-  ORC_CLASS = 0x31  [source not named] line 75
+  ORC_CLASS = 0x31  [source not named] line 76
       Orcs and trolls.
-  SEARCH_S = 15  [original] line 78
+  DROPS_WEAPON = new Set([ORC_CLASS, 0x58, 0x44])  [source not named] line 78
+      Orcs and trolls, goblins, knights.
+  SEARCH_S = 15  [original] line 81
       Looking for what it heard (0x10112560): in all this long, and until it is this close to the place.
-  FOLLOW_S = 10  [original] line 79
+  FOLLOW_S = 10  [original] line 82
       Looking for what it heard (0x10112560): in all this long, and until it is this close to the place.
-  SEARCH_NEAR = 2  [original] line 80
+  SEARCH_NEAR = 2  [original] line 83
       Looking for what it heard (0x10112560): in all this long, and until it is this close to the place.
-  LOOK_AGAIN_S = 3  [original] line 82
+  LOOK_AGAIN_S = 3  [original] line 85
       Without anything to do it looks again for a way point after this long (0x1011a530).
-  UNREACHABLE_S = 2  [estimate] line 84
+  UNREACHABLE_S = 2  [estimate] line 87
       In a chase that gets nowhere for this long, Rynn counts as out of its reach (estimate).
-  ARCHETYPE_DEFAULTS = {  [source not named] line 220
-  SPECIES_SIZE = [  [source not named] line 281
+  ARCHETYPE_DEFAULTS = {  [source not named] line 230
+  SPECIES_SIZE = [  [source not named] line 291
       Bodies of the later creatures, measured on their models (radius, height, metres); the others keep the Wartok's.
-  ENEMY_GRAVITY = 11.7188  [estimate] line 285
+  ENEMY_GRAVITY = 11.7188  [estimate] line 295
       6000 wu/s² as in 21 of the 23 levels' own "Gravity" (was 20, an estimate).
-  DEADLY_FALL_MS = 12  [original] line 287
+  DEADLY_FALL_MS = 12  [original] line 297
       Landing faster than 6144 wu/s costs a creature 100 health (0x1011afc0).
-  DEADLY_FALL_DAMAGE = 100  [original] line 288
+  DEADLY_FALL_DAMAGE = 100  [original] line 298
       Landing faster than 6144 wu/s costs a creature 100 health (0x1011afc0).
-  FLOOR_ABOVE_M = 10  [source not named] line 290
+  FLOOR_ABOVE_M = 10  [source not named] line 300
       How far above a creature placed under its floor that floor is looked for (m; the original has no limit; goblin_12 of the Islands needs 6.7 m).
-  CREATURE_STEP_M = 0.42  [estimate] line 292
+  CREATURE_STEP_M = 0.42  [estimate] line 302
       Highest step a creature gets onto (estimate): a goblin's rounds in the Islands lead over a ledge of 0.40 m.
-  HOLD_FRACTION = 0.85  [estimate] line 294
+  HOLD_FRACTION = 0.85  [estimate] line 304
       An enemy closes in to this share of its attack radius and stops there (estimate).
-  NOISY_SPEED = 3.2  [source not named] line 296
+  NOISY_SPEED = 3.2  [source not named] line 306
       Rynn is heard (inside hearingRadius, from any side) when she moves faster than a walk, or always this close.
-  ALWAYS_NOTICED = 2.2  [source not named] line 297
+  ALWAYS_NOTICED = 2.2  [source not named] line 307
       Rynn is heard (inside hearingRadius, from any side) when she moves faster than a walk, or always this close.
-  WAYPOINT_REACHED = 0.7  [source not named] line 298
+  WAYPOINT_REACHED = 0.7  [source not named] line 308
       Rynn is heard (inside hearingRadius, from any side) when she moves faster than a walk, or always this close.
-  MSG_MOVE_TO_WAYPOINT = 7  [source not named] line 301
+  MSG_MOVE_TO_WAYPOINT = 7  [source not named] line 311
       The original's detector message "Move to WayPoint" (its message list: Off, On, Lock, Unlock, Play Sequence, Blow Up, Triggered, Move to WayPoint, ...).
-  MSG_DESTROY = 5  [source not named] line 302
+  MSG_DESTROY = 5  [source not named] line 312
       The original's detector message "Move to WayPoint" (its message list: Off, On, Lock, Unlock, Play Sequence, Blow Up, Triggered, Move to WayPoint, ...).
-  MSG_GIB = 9  [source not named] line 303
+  MSG_GIB = 9  [source not named] line 313
       The original's detector message "Move to WayPoint" (its message list: Off, On, Lock, Unlock, Play Sequence, Blow Up, Triggered, Move to WayPoint, ...).
-  CORPSE_TOP = 0.3  [source not named] line 305
+  CORPSE_TOP = 0.3  [source not named] line 315
       A lying body is solid, but never higher than this (m): everybody can step over it, so none can close a way.
-  CORPSE_ROOT = 0.25  [source not named] line 307
+  CORPSE_ROOT = 0.25  [source not named] line 317
       How far the mound goes into the ground (m), and how steep its sides are (rise over run; walkable up to 1).
-  CORPSE_SIDE = 0.55  [source not named] line 308
+  CORPSE_SIDE = 0.55  [source not named] line 318
       How far the mound goes into the ground (m), and how steep its sides are (rise over run; walkable up to 1).
-  PATROL_WALK_SHARE = 0.42  [source not named] line 310
+  PATROL_WALK_SHARE = 0.42  [source not named] line 320
       Patrol pace as a share of its chase speed when walking its waypoints.
-  FLEE_SAFE = 16  [source not named] line 323
+  FLEE_SAFE = 16  [source not named] line 333
       A fleeing enemy stops once Rynn is this far away, and runs again when she comes closer than FLEE_AGAIN.
-  FLEE_AGAIN = 9  [source not named] line 324
+  FLEE_AGAIN = 9  [source not named] line 334
       A fleeing enemy stops once Rynn is this far away, and runs again when she comes closer than FLEE_AGAIN.
-  LOS_CHECK_INTERVAL = 0.25  [source not named] line 325
+  LOS_CHECK_INTERVAL = 0.25  [source not named] line 335
       A fleeing enemy stops once Rynn is this far away, and runs again when she comes closer than FLEE_AGAIN.
-  HP_BAR_WIDTH = 0.95  [source not named] line 326
+  HP_BAR_WIDTH = 0.95  [source not named] line 336
       A fleeing enemy stops once Rynn is this far away, and runs again when she comes closer than FLEE_AGAIN.
 
 == gameplay/EnemyPowers.ts
@@ -370,18 +372,18 @@ Constants: 561. source not named 396, original 77, estimate 61, owner 27
 == gameplay/EnemyRoutes.ts
   WHEN = { idle: 0, seen: 1, fleeing: 2, message: 3, unreachable: 4 } as const  [source not named] line 4
       "Move To When...": what sends a creature to a way point.
-  STAND = { do: 'stand' }  [source not named] line 76
-  OVER = { do: 'over' }  [source not named] line 77
-  FIGHT = { do: 'fight' }  [source not named] line 78
-  ARRIVED_WALKING = 0.286  [original] line 81
+  STAND = { do: 'stand' }  [source not named] line 77
+  OVER = { do: 'over' }  [source not named] line 78
+  FIGHT = { do: 'fight' }  [source not named] line 79
+  ARRIVED_WALKING = 0.286  [original] line 82
       0x101175d0: it has arrived this close, walking (146.3 wu) or running (256 wu).
-  ARRIVED_RUNNING = 0.5  [original] line 82
+  ARRIVED_RUNNING = 0.5  [original] line 83
       0x101175d0: it has arrived this close, walking (146.3 wu) or running (256 wu).
-  NEARLY = 0.9  [estimate] line 84
+  NEARLY = 0.9  [estimate] line 85
       Something is in its way: this near it takes it as there, else it rests before it tries again (estimates).
-  STUCK_S = 1.5  [estimate] line 85
+  STUCK_S = 1.5  [estimate] line 86
       Something is in its way: this near it takes it as there, else it rests before it tries again (estimates).
-  ROLLS_PER_SECOND = 30  [estimate] line 86
+  ROLLS_PER_SECOND = 30  [estimate] line 87
       Something is in its way: this near it takes it as there, else it rests before it tries again (estimates).
 
 == gameplay/Gore.ts
@@ -426,18 +428,24 @@ Constants: 561. source not named 396, original 77, estimate 61, owner 27
       A closing door hits who stands this near its leaf (her body is 0.35 m); an opening one shoves gently and only stops when it would squeeze her against something.
   DEBRIS_LIFETIME = 1.25  [source not named] line 40
       A closing door hits who stands this near its leaf (her body is 0.35 m); an opening one shoves gently and only stops when it would squeeze her against something.
-  BODY_HEIGHT = 1.8  [source not named] line 153
+  BODY_HEIGHT = 1.8  [source not named] line 155
       Rynn's height, for the body-overlaps-box test of detector boxes.
-  CIRCLE_TRIGGER_BAND = 3.0  [source not named] line 155
+  CIRCLE_TRIGGER_BAND = 3.0  [source not named] line 157
       Height band of a circle trigger (old bundles): within this many metres above or below its centre.
-  DETECT_DELAY_S = 0.1  [original] line 187
+  DETECT_DELAY_S = 0.1  [original] line 189
       The original's wait before a detector fires, coming in or leaving (dragon.rfl 0x100339e0).
+  WEAPON_FALLS_M = (2000 * 4) / 2048  [original] line 1694
+      2000 wu: a weapon held higher than this over the ground is not dropped (0x100c2290).
+  WEAPON_LIES = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4)  [original] line 1696
+      How it lies: level, its blade to (1, 0, 1), as 0x100c2290 sets it.
 
 == gameplay/Inventory.ts
   RED_POTION_HEAL = 25  [source not named] line 13
   BLUE_POTION_HEAL = 100  [source not named] line 14
   UNARMED_WEAPON_STATS = {  [source not named] line 26
-  ARMOR_POINTS = 100  [source not named] line 51
+  KNIGHTS_BLADES = { ebon_knight_r: 'Dark Scimitar', 'resources.flaming_sword.3091': 'Flaming Sword' }  [source not named] line 37
+      The knights' blades by the original's "DisplayName": their class names say whose they are, not what they are.
+  ARMOR_POINTS = 100  [source not named] line 55
       "Total Durability Points" of all five armours.
 
 == gameplay/ItemPowers.ts
@@ -893,22 +901,22 @@ Constants: 561. source not named 396, original 77, estimate 61, owner 27
       A flock is calculated only this near the camera (the original likewise only updates what is in range).
 
 == world/CollisionWorld.ts
-  LAND_LIMIT = Math.sqrt(0.7)  [original] line 32
+  LAND_LIMIT = Math.sqrt(0.7)  [original] line 34
       The original's slope limits for Rynn (normal y): the land (dragon.rfl 0x100827dc, sqrt 0.7: 33 degrees) and objects (0x100089c0: 45 degrees).
-  OBJECT_LIMIT = 0.7  [original] line 33
+  OBJECT_LIMIT = 0.7  [original] line 35
       The original's slope limits for Rynn (normal y): the land (dragon.rfl 0x100827dc, sqrt 0.7: 33 degrees) and objects (0x100089c0: 45 degrees).
-  MAX_SOLVE_ITERATIONS = 3  [source not named] line 35
-  WALKABLE_NORMAL_Y = 0.47  [original] line 38
+  MAX_SOLVE_ITERATIONS = 3  [source not named] line 37
+  WALKABLE_NORMAL_Y = 0.47  [original] line 40
       The original's limit (dragon.rfl, Rynn's ground update near 0x1005b67b: a surface whose normal y is below 0.47 is too steep, she slides on it): about 62 degrees. Was 0.6, an estimate.
-  GROUND_FOLLOW_M = (110 / 2048) * 4  [original] line 42
+  GROUND_FOLLOW_M = (110 / 2048) * 4  [original] line 44
       Original (dragon.rfl 0x1005b5b3-0x1005b5e2): in her ground state Rynn stays on the surface under her while her feet are at most 110 wu above it (110/2048 lu = 0.215 m), however steep it is; a steep one (normal y < 0.47) is a slide. Higher than that she switches to the air state.
-  AIR_LAND_M = (105 / 2048) * 4  [original] line 45
+  AIR_LAND_M = (105 / 2048) * 4  [original] line 47
       Original (0x10062f14-0x10062fa7): falling in the air state, she lands once her feet are within 105 wu of the surface below (0.205 m), however steep; then she is in the ground state (a slide on a steep surface).
-  CEILING_NORMAL_Y = -0.5  [original] line 46
+  CEILING_NORMAL_Y = -0.5  [original] line 48
       Original (0x10062f14-0x10062fa7): falling in the air state, she lands once her feet are within 105 wu of the surface below (0.205 m), however steep; then she is in the ground state (a slide on a steep surface).
-  SLOPE_SNAP_DISTANCE = 0.3  [original] line 47
+  SLOPE_SNAP_DISTANCE = 0.3  [original] line 49
       Original (0x10062f14-0x10062fa7): falling in the air state, she lands once her feet are within 105 wu of the surface below (0.205 m), however steep; then she is in the ground state (a slide on a steep surface).
-  EPSILON = 1e-6  [original] line 48
+  EPSILON = 1e-6  [original] line 50
       Original (0x10062f14-0x10062fa7): falling in the air state, she lands once her feet are within 105 wu of the surface below (0.205 m), however steep; then she is in the ground state (a slide on a steep surface).
 
 == world/EffectSystem.ts
@@ -1179,6 +1187,7 @@ Constants: 561. source not named 396, original 77, estimate 61, owner 27
   0x1006be70  modes/flight/FlightMode.ts
   0x1006ce10  modes/onfoot/OnFootMode.ts
   0x1006d0d0  modes/onfoot/OnFootMode.ts
+  0x10070680  gameplay/InteractableSystem.ts
   0x10073430  modes/onfoot/Moves.ts
   0x10073560  modes/onfoot/Moves.ts
   0x100741a0  modes/onfoot/OnFootMode.ts
@@ -1235,10 +1244,12 @@ Constants: 561. source not named 396, original 77, estimate 61, owner 27
   0x100bf1b0  world/EffectSystem.ts
   0x100bf950  world/EffectSystem.ts
   0x100c1e80  world/LevelLogicSystem.ts
+  0x100c2290  gameplay/InteractableSystem.ts
   0x100d6f90  modes/flight/FlightMode.ts
   0x100dc750  world/Ribbon.ts
   0x100dccf0  world/Ribbon.ts
   0x100dee50  gameplay/EnemyPowers.ts, gameplay/Inventory.ts
+  0x100e11e0  gameplay/EnemyAI.ts
   0x100e2580  gameplay/Noises.ts, world/EffectSystem.ts
   0x100e2680  gameplay/Noises.ts
   0x100e5020  gameplay/CeilingCrawlers.ts, gameplay/EnemyAI.ts
@@ -1263,6 +1274,7 @@ Constants: 561. source not named 396, original 77, estimate 61, owner 27
   0x100f88d0  gameplay/EnemyPowers.ts
   0x100f9550  gameplay/EnemyPowers.ts
   0x100facf0  gameplay/EnemyPowers.ts
+  0x100fc2c0  gameplay/EnemyAI.ts
   0x100fc920  gameplay/EnemyPowers.ts
   0x100fca30  gameplay/EnemyPowers.ts
   0x100fca90  gameplay/EnemyPowers.ts
@@ -1278,6 +1290,7 @@ Constants: 561. source not named 396, original 77, estimate 61, owner 27
   0x101022d0  gameplay/EnemyPowers.ts
   0x101024f0  gameplay/EnemyPowers.ts
   0x10102df0  gameplay/EnemyPowers.ts
+  0x10103110  gameplay/EnemyAI.ts
   0x10103880  gameplay/EnemyPowers.ts
   0x1010ef90  gameplay/EnemyAI.ts
   0x1010f070  gameplay/EnemyAI.ts, gameplay/EnemyPowers.ts
@@ -1285,7 +1298,9 @@ Constants: 561. source not named 396, original 77, estimate 61, owner 27
   0x1010f3e0  gameplay/EnemyAI.ts
   0x1010f550  gameplay/EnemyAI.ts
   0x1010f8c0  gameplay/EnemyAI.ts, gameplay/EnemyPowers.ts
+  0x1010ffb0  gameplay/EnemyAI.ts
   0x10112560  gameplay/EnemyAI.ts
+  0x10113390  gameplay/EnemyAI.ts, gameplay/EnemyRoutes.ts
   0x101148e0  gameplay/EnemyAI.ts, gameplay/EnemyPowers.ts
   0x10114c86  gameplay/EnemyAI.ts
   0x10114fe3  gameplay/EnemyRoutes.ts

@@ -1,0 +1,6 @@
+DROPPED WEAPONS, COVER, WALKING THROUGH THINGS (25 Dec 2026, late night)
+1  Read the original for all three points first. Two earlier notes of mine were wrong: "Ignore Collisions?" is read (0x10113390), and 0x100fc2c0 is the goblins' step, not the giants'.
+2  Size of a cover: found the body spheres behind the channels of record 0x0208; all 99 models with a skeleton read.
+3  First export: the new sword models swapped the ids of two "Flaming Sword" classes. Seen by comparing with v23; the models are written last now. After that only 8 level files and the manifest differ, 2 models are new.
+4  Built, checked with a new script (dropped.js). Saving and loading was part of it: that showed that loose items had never been saved.
+5  Two trolls still did not arrive. First guess, the check leaves their gate shut, was wrong: with the real messages the gate shuts too. Original data.

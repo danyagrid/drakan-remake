@@ -18,6 +18,7 @@ interface Point {
   dawdle: number;
   ignorePlayer: boolean;
   ignoreDamage: boolean;
+  ignoreCollisions: boolean;
   stay: boolean;
   staySeen: number;
   sleep: boolean;
@@ -119,6 +120,7 @@ export class EnemyRoutes {
           dawdle: num(f['Chance of idling on way %(0-100)']),
           ignorePlayer: num(f['Ignore Player?']) === 1,
           ignoreDamage: num(f['Ignore Damage?']) === 1,
+          ignoreCollisions: num(f['Ignore Collisions?']) === 1,
           stay: num(f['Stay until player seen?']) === 1,
           staySeen: num(f['Stay for X secs after player seen']),
           sleep: num(f['Sleep at Waypoint?']) === 1,
@@ -192,6 +194,12 @@ export class EnemyRoutes {
   ignoresDamage(id: string): boolean {
     const r = this.routes.get(id);
     return !!r?.point?.ignoreDamage && (r.phase === 'walk' || r.phase === 'at');
+  }
+
+  /** "Ignore Collisions?" on its way there and while it is there (0x10113390): it walks through everything, on the ground. */
+  passesThrough(id: string): boolean {
+    const r = this.routes.get(id);
+    return !!r?.point?.ignoreCollisions && (r.phase === 'walk' || r.phase === 'at');
   }
 
   /** It leaves its way (a fight, a noise); afterwards it goes on from the same way point. */

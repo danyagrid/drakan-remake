@@ -1016,6 +1016,32 @@ ORIGINAL_SCRIPTS_REFERENCE.md and ORIGINAL_ENGINE_NOTES.md. More detail on each 
   - Steps in one picture: the original does it too (0x10070cd0 Rynn, 0x1011afc0 creatures). Closed.
   - CORRECTION to 4.62 (way point field 4 "Ignore Collisions?"): the function around 0x1011b8d5, taken for its reader, belongs to another object class. No read of field 4 of a way point was found.
 
+4.72 25 Dec, late night: walking through things, dropped weapons, cover
+  - CORRECTION to 4.62 and 4.71 (way point field 4 "Ignore Collisions?": "no read found"): it is read, at 0x10113390 through 0x100ee1b0(.., 4). In the states 0x18 and 0x19 (on its way to the way point, being there)
+    the whole collision step is skipped; only the height of the layer holds the creature (0x1011afc0).
+  - It explains wartok_plate_07 (Mines): its first way points 1139 (message) and 1520 (idle) have the field [data], so it walks through the crate and the barrels. Very common [data]: 4 to 115 way points a level.
+  - Weapon falls [binary]: orcs, trolls, slaves 0x1010ffb0, goblins 0x100fc2c0 -> 0x100fe250, knights 0x10103110: when a limb is lost (+0x2a8, set at 0x101148e0) or when they die. Goblins lose the gun too, knights the
+    blade of the left hand. Giants never call the drop.
+  - CORRECTION to 4.70: 0x100fc2c0 is the goblins' step, not the giants'. The object at +0x3b6 is the "Head attachment object" (glowing eyes of the slaves, who are placed in no level [data]).
+  - The drop [binary 0x1011d780 -> 0x100c2290]: level at once, blade to (1, 0, 1), falls with the level's gravity (0x100c2670), "Dropped Sound" on the ground (0x100c27c0), stays there. Refused when the ground is not below
+    or more than 2000 wu under it. "Fade Time when dropped" counts only in a network game or with flag 8.
+  - Taking it [binary 0x10070680]: a weapon with "Player Weapon" 0 cannot be taken: club, goblin club and masher, slave pick, troll axe, hammer, mace, battle jug, clubaxe [data]. The same goes for the placed ones; ours
+    could be taken until now. Swords and maces that some orcs carry, and the knights' blades, can.
+  - The weapon is what strikes [binary 0x100e11e0]: the swing only wakes the weapon's own collision, so without it a blow does nothing.
+  - Cover [binary 0x10113390, 0x10110810, 0x1010f8c0]. CORRECTION to 4.70 ("at least 1/8 of its own volume"): both sides are compared as squares, (box volume)^2 >= (own volume)^2 / 8, so 0.354 of its own volume. Its own
+    volume is the sum of its body spheres. It runs to the object's middle, away from Rynn by the object's radius; there, or stuck for 1 s (0.3 s without cover), it cowers.
+  - A creature without a limb never comes to its senses again while it runs (0x1010f8c0, +0x2a8).
+  - New in the format [data, all 99 models with a skeleton read]: behind the channels of record 0x0208 lie the body spheres, a tree for each level of detail: u16 first child, u16 next sibling, u32 vertex, f32 radius, u32 joint. Only the
+    leaves count for the volume.
+  - Built: EnemyRoutes.ts passesThrough, EnemyAI.ts throughThings, disarm, coverAt, stepPanic; InteractableSystem.ts dropWeapon, restoreLoose; CollisionWorld.ts layerHeight; exporter covers, coverVolume, takeable.
+  - Found on the way: whatever fell out of barrels and bodies (potions, keys) was gone after loading a saved game. It is saved now ("loose").
+  - Mistakes on the way: the knights' swords were first written during the levels, and two classes named "Flaming Sword" swapped their ids; saved games would have held another sword. Now written last, compared file by file
+    with the export before.
+  - Ours, not read: a body torn to pieces drops its weapon too; a knight whose blades are not drawn drops nothing; where a creature stands on boards or a bridge more than 0.5 m above the ground, they carry it even
+    while it ignores collisions; where the original refuses a drop, ours shows no weapon at all.
+  - Measured after it: wartok_plate_07, troll_leather_06 (Mines), scavenger_02 (Canyons), wartok_leather_04 (Lair) arrive now. troll_leather_16 and _17 (Canyons) do not, and that is original data: timer 1983 opens
+    trollgate_01 at the start, the detector that sends the trolls also starts timer 1982, which shuts it 0.1 s later at 8 m/s, before they are through.
+
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------
 Each line: when, the mistake or question that taught it, the rule kept (TESTING_GUIDE.txt numbers where they exist).

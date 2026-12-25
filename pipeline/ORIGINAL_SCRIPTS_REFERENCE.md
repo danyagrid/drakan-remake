@@ -821,3 +821,12 @@ Added 25 Dec 2026, night: no read of slot 4 "Ignore Collisions?" was found; the 
 | Burning cry, lost limb cry | 0x100b4290 -> 0x101164a0, 0x101148e0 |
 | Drops its weapon with a limb | 0x1010ffb0 (not built) |
 | Listens while walking | 0x101175d0 -> 0x1010f070 -> 0x10116d30 |
+Added 25 Dec 2026, late night. Correction: slot 4 "Ignore Collisions?" of a way point IS read, at 0x10113390 (guide 4.72). Correction: 0x100fc2c0 belongs to the goblins, not the giants. "Not built" above no longer holds.
+
+| Rule (25 Dec 2026, late night) | Address |
+|---|---|
+| Way point "Ignore Collisions?" | 0x10113390 (states 0x18, 0x19), height 0x1011afc0 |
+| Weapon falls: orcs, goblins, knights | 0x1010ffb0, 0x100fc2c0 -> 0x100fe250, 0x10103110 |
+| The drop, the fall, on the ground | 0x1011d780 -> 0x100c2290, 0x100c2670, 0x100c27c0 |
+| What Rynn may take | 0x10070680 (slot 0x19 "Player Weapon") |
+| Own volume, choice of cover, running to it | 0x10110810, 0x10113390, 0x1010f8c0 |

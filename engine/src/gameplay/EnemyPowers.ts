@@ -85,6 +85,8 @@ export interface PowerActor {
   powerWait: number;
   /** What it carries through its life besides its act (EnemyPowers.tick). */
   body: Body | null;
+  /** Its weapon has fallen out of its hand. */
+  disarmed: boolean;
 }
 
 interface Body {
@@ -375,7 +377,7 @@ export class EnemyPowers {
         this.start(enemy, 'hop', 'hop_off');
         return true;
       }
-      if (!shot || dist <= enemy.attackRange || dist > this.num(f, 'Fire Range (lu)') * LU || !this.has(enemy, 'shoot') || !sees()) return false;
+      if (!shot || enemy.disarmed || dist <= enemy.attackRange || dist > this.num(f, 'Fire Range (lu)') * LU || !this.has(enemy, 'shoot') || !sees()) return false;
       this.start(enemy, 'gun', null, GUN_UP_S, shot);
       return true;
     }

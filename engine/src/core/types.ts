@@ -198,6 +198,13 @@ export interface EntityDef {
   params: Record<string, unknown>;
 }
 
+export interface CoverDef {
+  at: Vec3Tuple;
+  radius: number;
+  box: number[];
+  entity?: string;
+}
+
 export interface LevelData {
   id: string;
   displayName: string;
@@ -208,6 +215,8 @@ export interface LevelData {
   spawns: LevelSpawns;
   waterVolumes: WaterVolumeDef[];
   entities: EntityDef[];
+  /** Optional: things big enough to hide behind: middle, radius, box (corner and three edges), and the entity it is, if any. */
+  covers?: CoverDef[];
   /** Pipeline extras; ladders: climbing strips (see gameplay/Ladders.ts). */
   extras?: { ladders?: unknown; [key: string]: unknown };
   /** Optional: the level's own physics (original Level Properties "Gravity (wu/s^2)", in m/s^2). */

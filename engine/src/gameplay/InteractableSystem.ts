@@ -1,4 +1,4 @@
-import type { WorldState } from './SaveSystem';
+import type { LooseThing, WorldState } from './SaveSystem';
 import * as THREE from 'three';
 import type { AudioManager } from '../audio/AudioManager';
 import type { EventBus } from '../core/EventBus';
@@ -57,6 +57,8 @@ interface PickupRecord {
   collected: boolean;
   params: Record<string, unknown>;
   label: string;
+  /** It came out of a barrel, a body or a hand (its model, for a saved game); null: placed by the level. */
+  loose: { model: string | null } | null;
 }
 
 interface LeverRecord {
@@ -740,6 +742,10 @@ export class InteractableSystem {
       unlockedDoors: this.doors.filter((d) => !d.locked).map((d) => d.id),
       activeLevers: this.levers.filter((l) => l.active).map((l) => l.id),
       firedTriggers: this.triggers.filter((t) => t.fired).map((t) => t.id),
+      loose: this.pickups.filter((p) => p.loose && !p.collected).map((p) => ({
+        id: p.id, type: p.type, position: [p.root.position.x, this.falling.find((f) => f.root === p.root)?.rest ?? p.root.position.y, p.root.position.z] as [number, number, number],
+        model: p.loose?.model ?? null, params: p.params,
+      })),
     };
   }
 
@@ -787,6 +793,59 @@ export class InteractableSystem {
     }
   }
 
+  /** What lay about when the game was saved. A weapon whose owner lives (again) is in its hand. */
+  restoreLoose(things: readonly LooseThing[] | undefined, dead: readonly string[]): void {
+    for (const t of Array.isArray(things) ? things : []) {
+      if (typeof t?.id !== 'string' || !Array.isArray(t.position) || this.pickups.some((p) => p.id === t.id)) continue;
+      const params = t.params && typeof t.params === 'object' ? { ...t.params } : {};
+      const from = typeof params.from === 'string' ? params.from : null;
+      if (from && !dead.includes(from)) continue;
+      const root = from ? this.worldManager.getSpawnedEntities().find((e) => e.def.id === from)?.root : null;
+      const held = root?.getObjectByName('held_weapon') ?? null;
+      if (from && !held) continue;
+      this.dynamicDropCounter = Math.max(this.dynamicDropCounter, Number(/_drop_(\d+)$/.exec(t.id)?.[1]) || 0);
+      const spawned = this.worldManager.spawnDynamicEntity({
+        id: t.id, type: t.type as EntityType, position: t.position, rotation: [0, 0, 0], scale: [1, 1, 1], model: t.model ?? null, params,
+      });
+      if (held) layWeapon(spawned, held);
+      this.registerPickup(spawned, this.pickups.length, true);
+    }
+  }
+
+  /**
+   * A weapon falls out of a creature's hand (dragon.rfl 0x100c2290): it lies level at once, always turned the same way, falls with
+   * the level's gravity, sounds on the ground and stays there. Nothing falls where the ground is not below or too far down.
+   */
+  dropWeapon(enemyId: string, weaponId: string, held: THREE.Object3D, damage: number, takeable: boolean, sound: string | null, gravity: number): boolean {
+    const at = held.getWorldPosition(new THREE.Vector3());
+    const ground = this.collisionWorld.footing(at.x, at.y, at.z, 0, WEAPON_FALLS_M);
+    if (!ground) return false;
+    const floor = ground.y;
+    this.dynamicDropCounter += 1;
+    const spawned = this.worldManager.spawnDynamicEntity({
+      id: `${enemyId}_drop_${this.dynamicDropCounter}`, type: 'pickup_weapon', position: [at.x, at.y, at.z], rotation: [0, 0, 0], scale: [1, 1, 1], model: null,
+      params: { weaponId, damage, from: enemyId, ...(takeable ? {} : { takeable: false }) },
+    });
+    const low = layWeapon(spawned, held);
+    this.registerPickup(spawned, this.pickups.length, true);
+    this.falling.push({ root: spawned.root, speed: 0, gravity, rest: floor - low, sound });
+    return true;
+  }
+
+  private readonly falling: Array<{ root: THREE.Object3D; speed: number; gravity: number; rest: number; sound: string | null }> = [];
+
+  private stepFalling(dt: number): void {
+    for (let i = this.falling.length - 1; i >= 0; i -= 1) {
+      const f = this.falling[i];
+      f.speed += f.gravity * dt;
+      f.root.position.y -= f.speed * dt;
+      if (f.root.position.y > f.rest) continue;
+      f.root.position.y = f.rest;
+      this.falling.splice(i, 1);
+      if (f.sound && f.root.parent) this.audioManager.playFile(f.sound, f.root.position);
+    }
+  }
+
   getDestructibles(): readonly DestructibleTarget[] {
     return this.destructibles;
   }
@@ -802,6 +861,7 @@ export class InteractableSystem {
 
   clear(): void {
     this.reaching = null;
+    this.falling.length = 0;
     this.pickups.length = 0;
     this.levers.length = 0;
     for (const door of this.doors) door.stopLoop?.();
@@ -832,7 +892,7 @@ export class InteractableSystem {
     this.debrisMat.dispose();
   }
 
-  private registerPickup(spawned: SpawnedEntity, index: number): void {
+  private registerPickup(spawned: SpawnedEntity, index: number, loose = false): void {
     const def = spawned.def;
     let label = 'Item';
 
@@ -862,6 +922,7 @@ export class InteractableSystem {
       collected: false,
       params: def.params,
       label,
+      loose: loose ? { model: def.model } : null,
     });
   }
 
@@ -871,6 +932,7 @@ export class InteractableSystem {
     }
     this.elapsed += dt;
     this.stepReach(dt);
+    this.stepFalling(dt);
 
     // Pickups lie still where the level placed them, as in the original (no spin, no bob; owner, 22 Dec 2026).
 
@@ -1137,7 +1199,8 @@ export class InteractableSystem {
 
     for (let i = 0; i < this.pickups.length; i += 1) {
       const p = this.pickups[i];
-      if (p.collected || !p.root.visible) {
+      // 0x10070680: creatures' clubs and axes ("Player Weapon" 0) are not for her.
+      if (p.collected || !p.root.visible || p.params.takeable === false) {
         continue;
       }
       const score = this.scoreCandidate(playerPos, playerForward, p.root.position, maxSq);
@@ -1574,7 +1637,7 @@ export class InteractableSystem {
         params: d.params && typeof d.params === 'object' ? { ...(d.params as Record<string, unknown>) } : {},
       };
       const spawned = this.worldManager.spawnDynamicEntity(dropDef);
-      this.registerPickup(spawned, this.pickups.length);
+      this.registerPickup(spawned, this.pickups.length, true);
     }
   }
 
@@ -1598,7 +1661,7 @@ export class InteractableSystem {
         params: drop.params ? { ...drop.params } : {},
       };
       const spawned = this.worldManager.spawnDynamicEntity(dropDef);
-      this.registerPickup(spawned, this.pickups.length);
+      this.registerPickup(spawned, this.pickups.length, true);
     }
   }
 
@@ -1625,6 +1688,27 @@ export class InteractableSystem {
       p.mesh.visible = true;
     }
   }
+}
+
+/** 2000 wu: a weapon held higher than this over the ground is not dropped (0x100c2290). */
+const WEAPON_FALLS_M = (2000 * 4) / 2048;
+/** How it lies: level, its blade to (1, 0, 1), as 0x100c2290 sets it. */
+const WEAPON_LIES = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4);
+
+/** Puts a copy of the weapon out of a hand into the item. Returns its lowest point under the item's own place. */
+function layWeapon(spawned: SpawnedEntity, held: THREE.Object3D): number {
+  const copy = held.clone(true);
+  copy.visible = true;
+  copy.position.set(0, 0, 0);
+  copy.quaternion.copy(WEAPON_LIES);
+  // Its owner's size, not a knight's blade that is just growing.
+  held.parent?.getWorldScale(copy.scale);
+  copy.scale.multiplyScalar(Number(held.userData.fullSize) || 1);
+  spawned.bodyPivot.clear();
+  spawned.bodyPivot.add(copy);
+  spawned.root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(copy);
+  return box.isEmpty() ? 0 : box.min.y - spawned.root.position.y;
 }
 
 /** Which way a door leaf reaches from its hinge (the model origin) along local x: +1 or -1. */

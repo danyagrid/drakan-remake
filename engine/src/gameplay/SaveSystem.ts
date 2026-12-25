@@ -34,6 +34,14 @@ export interface InventoryState {
   chargesUsed?: Record<string, number>;
 }
 
+export interface LooseThing {
+  id: string;
+  type: string;
+  position: [number, number, number];
+  model: string | null;
+  params: Record<string, unknown>;
+}
+
 export interface WorldState {
   collected: string[];
   broken: string[];
@@ -46,6 +54,8 @@ export interface WorldState {
   activeLevers: string[];
   firedTriggers: string[];
   defeatedEnemies: string[];
+  /** Things that fell out of barrels, bodies and hands and still lie there. Optional. */
+  loose?: LooseThing[];
   /** Enemies woken by a level message rather than a detector (the flamebook, timers). Optional. */
   wokenEnemies?: string[];
   /** Optional: flying enemies a scene took away. */

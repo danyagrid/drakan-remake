@@ -960,3 +960,13 @@ Whole way: guide sections 4.69 to 4.71, `debug/2026-12-25_hanging_spiders/`. Tes
 - **Open:** `wartok_plate_07` (Mines) is wedged between a crate and three barrels, how the original treats that was not found; hiding behind a big thing ("Seek Cover %" runs only); a creature that loses a limb drops its weapon
   (0x1010ffb0), not built.
 - **Not tested:** a real phone, sounds by ear, whole levels by hand.
+## Wave 6, the last open points (25 Dec 2026, late night; release b14, export v24)
+
+Whole way: guide section 4.72. Tests: `dropped.js`, `routes.js`, `nerves.js`.
+
+- **Done:** weapons fall when a limb is lost or at death (orcs, trolls, goblins, knights), sound, stay, and are saved; creatures' own clubs and axes cannot be taken, swords, maces and the knights' blades can; orcs hide
+  behind big things; way points with "Ignore Collisions?" lead through things, so `wartok_plate_07`, `troll_leather_06`, `scavenger_02`, `wartok_leather_04` arrive.
+- **Found and fixed on the way:** potions, keys and other things out of barrels and bodies were gone after loading a saved game.
+- **Closed, original data:** `troll_leather_16` and `_17` (Canyons): their gate shuts in front of them.
+- **Open:** nothing known that can be done here. A question for the owner: other weapons show our class names ("Magic Axe") where the original shows its own ("Mithril Axe").
+- **Not tested:** a real phone, sounds by ear, whole levels by hand.

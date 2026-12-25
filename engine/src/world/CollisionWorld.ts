@@ -20,6 +20,8 @@ interface CollisionChunk {
   bvh: MeshBVH;
   /** Surface of each original triangle (index into surfaceNames), from glTF material extras.surface. */
   surfaceOf: Uint8Array | null;
+  /** 1 for each original triangle that is the floor of a layer; null for objects. */
+  floorOf: Uint8Array | null;
   /** Nobody can stand on it or slide down it, it only stands in the way (trees). */
   noFooting: boolean;
   /** The level's own ground and rooms, not an object standing in it: another slope limit (see footing). */
@@ -204,6 +206,7 @@ export class CollisionWorld {
 
     const positions = new Float32Array(totalFloats);
     const surfaceOf = new Uint8Array(totalFloats / 9);
+    const floorOf = land ? new Uint8Array(totalFloats / 9) : null;
     let anySurface = false;
     const v = new THREE.Vector3();
     let offset = 0;
@@ -227,6 +230,9 @@ export class CollisionWorld {
       anySurface ||= surfaceId > 0;
       const firstTriangle = offset / 9;
       surfaceOf.fill(surfaceId, firstTriangle, firstTriangle + (index ? index.count : pos.count) / 3);
+      if (floorOf && (mesh.name.startsWith('terrain_floor') || mesh.parent?.name.startsWith('terrain_floor'))) {
+        floorOf.fill(1, firstTriangle, firstTriangle + (index ? index.count : pos.count) / 3);
+      }
       if (index) {
         const count = index.count;
         for (let j = 0; j < count; j += 1) {
@@ -250,7 +256,7 @@ export class CollisionWorld {
     const merged = new THREE.BufferGeometry();
     merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const bvh = new MeshBVH(merged);
-    const chunk: CollisionChunk = { geometry: merged, bvh, surfaceOf: anySurface ? surfaceOf : null, noFooting, land, mound };
+    const chunk: CollisionChunk = { geometry: merged, bvh, surfaceOf: anySurface ? surfaceOf : null, floorOf, noFooting, land, mound };
     if (noFooting) merged.computeBoundingBox();
     this.chunks.set(chunkId, chunk);
     this.chunkList.push(chunk);
@@ -307,6 +313,26 @@ export class CollisionWorld {
     f.normal.copy(this._probeHit.normal);
     f.steep = f.normal.y <= (this._hitMound ? WALKABLE_NORMAL_Y : this._hitLand ? LAND_LIMIT : OBJECT_LIMIT);
     return f;
+  }
+
+  /**
+   * The height of the ground itself (the layers of the level, no object) nearest to `y`, from `up` above it to `down` below;
+   * null where there is none. For creatures that take no notice of things.
+   */
+  layerHeight(x: number, y: number, z: number, up: number, down: number): number | null {
+    this._downRay.origin.set(x, y + up, z);
+    this._downRay.direction.set(0, -1, 0);
+    let best: number | null = null;
+    for (const chunk of this.chunkList) {
+      if (!chunk.floorOf) continue;
+      const index = chunk.geometry.getIndex();
+      for (const hit of chunk.bvh.raycast(this._downRay, THREE.DoubleSide, 0, up + down)) {
+        if (hit.faceIndex === undefined || hit.faceIndex === null || !index || !hit.face || Math.abs(hit.face.normal.y) < 0.02) continue;
+        if (!chunk.floorOf[Math.floor(index.getX(hit.faceIndex * 3) / 3)]) continue;
+        if (best === null || Math.abs(hit.point.y - y) < Math.abs(best - y)) best = hit.point.y;
+      }
+    }
+    return best;
   }
 
   /** Whether the last ray met the ground itself (a layer), not an object. */

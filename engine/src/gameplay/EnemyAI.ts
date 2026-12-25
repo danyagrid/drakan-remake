@@ -2,6 +2,7 @@ import type { CeilingCrawlers, Hanging } from './CeilingCrawlers';
 import * as THREE from 'three';
 import type { EventBus } from '../core/EventBus';
 import type {
+  CoverDef,
   EnemyBalance,
   EnemyVariant,
   EntityType,
@@ -73,6 +74,8 @@ const CLAW_SIZE = 0.25;
 const CRAWLER_CLASS = 0x28;
 /** Orcs and trolls. */
 const ORC_CLASS = 0x31;
+/** Orcs and trolls, goblins, knights. */
+const DROPS_WEAPON: ReadonlySet<number> = new Set([ORC_CLASS, 0x58, 0x44]);
 
 /** Looking for what it heard (0x10112560): in all this long, and until it is this close to the place. */
 const SEARCH_S = 15;
@@ -97,6 +100,13 @@ interface EnemyInternal extends EnemyActor {
   hang: Hanging | null;
   /** An orc's flight: where to, until it thinks again, and how long it has got nowhere. */
   flight: { x: number; z: number; again: number; stuck: number } | null;
+  /** It would hide behind a big thing if it runs into one, and the one it has found. */
+  seeks: boolean;
+  cover: CoverDef | null;
+  /** The size a thing must have for that (m^3), or null. */
+  coverVolume: number | null;
+  limbLost: boolean;
+  disarmed: boolean;
   search: Search | null;
   /** Seconds until it looks for a way point again. */
   lookAgain: number;
@@ -794,6 +804,11 @@ export class EnemyManager {
         foe: null,
         hang: null,
         flight: null,
+        seeks: false,
+        cover: null,
+        coverVolume: num(def.params.coverVolume),
+        limbLost: false,
+        disarmed: false,
         search: null,
         lookAgain: 0,
         stood: 0,
@@ -999,6 +1014,7 @@ export class EnemyManager {
       } else {
         this.animationSystem.playAction(enemy.id, 'death', 0.65);
       }
+      this.disarm(enemy);
       if (torn) enemy.root.visible = false; // nothing is left of it but the pieces
       this.eventBus.emit('enemy:killed', {
         entityId: enemy.id,
@@ -1322,7 +1338,7 @@ export class EnemyManager {
           }
         } else if (!enemy.attackDidStrike && enemy.stateTimer >= enemy.attackWindup) {
           enemy.attackDidStrike = true;
-          onAttack(enemy);
+          if (!enemy.disarmed) onAttack(enemy); // the weapon is what strikes (0x100e11e0)
           this.powers?.blow(enemy, enemy.attackDuration, playerPos);
         }
         if (enemy.stateTimer >= enemy.attackDuration) {
@@ -1383,7 +1399,7 @@ export class EnemyManager {
       const goZ = enemy.velocity.z * dt;
       enemy.position.addScaledVector(enemy.velocity, dt);
 
-      const onLand = enemy.state === 'idle' && movingSpeed > 0.35 && enemy.stood > 1 && this.overLand(enemy, fromX, fromY, fromZ, goX, goZ);
+      const onLand = this.throughThings(enemy, fromY) || enemy.state === 'idle' && movingSpeed > 0.35 && enemy.stood > 1 && this.overLand(enemy, fromX, fromY, fromZ, goX, goZ);
       if (!onLand) this.collisionWorld.resolveCapsule(
         enemy.position,
         enemy.velocity,
@@ -1415,6 +1431,7 @@ export class EnemyManager {
         const went = Math.hypot(enemy.position.x - fromX, enemy.position.z - fromZ) / dt;
         enemy.flight.stuck = went < 0.35 ? enemy.flight.stuck + dt : 0;
         if (went < 0.35) movingSpeed = 0;
+        if (enemy.seeks && !enemy.cover && (this._capsuleResult.hitWall || went < 0.35)) enemy.cover = this.coverAt(enemy);
       }
 
       // The legs follow how far it really went, not where it wanted to go: pressed against a wall or Rynn, it does
@@ -1752,13 +1769,15 @@ export class EnemyManager {
 
   /**
    * An orc or troll loses its nerve (0x1010f2e0): with its "Cower Percentage" it cowers where it stands, else it runs
-   * (0x1010f550). The third share, "Seek Cover Percentage", lets it hide behind a big thing it runs into: not built.
+   * (0x1010f550). With its "Seek Cover Percentage" it hides behind the first big thing it runs into (stepPanic).
    */
   private panic(enemy: EnemyInternal, mayCower: boolean): void {
     if (!this.powers || !enemy.kind) return;
     enemy.stateTimer = 0;
     enemy.runningStrike = null;
     enemy.flight = null;
+    enemy.cover = null;
+    enemy.seeks = mayCower && enemy.coverVolume !== null && Math.random() * 100 < num0(enemy.kind.fields['Seek Cover Percentage(0-100)']);
     if (mayCower && Math.random() * 100 < num0(enemy.kind.fields['Cower Percentage(0-100)']) && this.powers.begin(enemy, 'cringe')) {
       enemy.velocity.x = 0;
       enemy.velocity.z = 0;
@@ -1814,7 +1833,7 @@ export class EnemyManager {
     if (run) {
       const before = run.left;
       run.left -= dt;
-      if (before > run.at && run.left <= run.at && dist <= enemy.attackRange) onAttack(enemy);
+      if (before > run.at && run.left <= run.at && dist <= enemy.attackRange && !enemy.disarmed) onAttack(enemy);
       if (run.left <= 0) {
         enemy.runningStrike = null;
         enemy.attackCooldownTimer = Math.max(enemy.attackCooldownTimer, 0.3);
@@ -2029,19 +2048,32 @@ export class EnemyManager {
   /** Runs straight away from Rynn until she is FLEE_SAFE away; then it stands, watching her. */
   /**
    * 0x1010f8c0: away from her, as far again as she is, with a random "Flee Pertubation" to the side, thought over every
-   * "Flee Perturb Period". There, or stuck for 0.3 s, it cowers; after its "Flee Time Limit" it comes to its senses.
+   * "Flee Perturb Period". There, or stuck for 0.3 s, it cowers; after its "Flee Time Limit" it comes to its senses, but
+   * never once it has lost a limb. With a cover it goes to the side away from her, for as long as the thing is there.
    */
   private stepPanic(enemy: EnemyInternal, f: Record<string, unknown>, dt: number, from: THREE.Vector3): number {
     enemy.scaredFor -= dt;
-    if (enemy.scaredFor <= 0) {
+    if (enemy.scaredFor <= 0 && !enemy.limbLost) {
       enemy.scaredFor = 0;
       enemy.flight = null;
+      enemy.seeks = false;
+      enemy.cover = null;
       enemy.state = 'idle';
       enemy.stateTimer = 0;
       this.halt(enemy);
       return 0;
     }
-    if (!enemy.flight || enemy.flight.again <= 0) {
+    if (enemy.cover && !this.coverStands(enemy.cover)) {
+      enemy.cover = null;
+      enemy.flight = null;
+    }
+    if (enemy.cover) {
+      const { at, radius } = enemy.cover;
+      const far = Math.max(1e-3, Math.hypot(from.x - at[0], from.y - at[1], from.z - at[2]));
+      const flight = (enemy.flight ??= { x: 0, z: 0, again: 0, stuck: 0 });
+      flight.x = at[0] - ((from.x - at[0]) / far) * radius;
+      flight.z = at[2] - ((from.z - at[2]) / far) * radius;
+    } else if (!enemy.flight || (enemy.flight.again <= 0 && enemy.scaredFor > 0)) {
       const wild = num0(f['Flee Pertubation (lu)']) * 4;
       enemy.flight = {
         x: 2 * enemy.position.x - from.x + (Math.random() * 2 - 1) * wild,
@@ -2052,8 +2084,10 @@ export class EnemyManager {
     const flight = enemy.flight;
     flight.again -= dt;
     const left = Math.hypot(flight.x - enemy.position.x, flight.z - enemy.position.z);
-    if (left < 0.25 || flight.stuck > 0.3) {
+    if (left < 0.25 || flight.stuck > (enemy.cover ? 1 : 0.3)) {
       enemy.flight = null;
+      enemy.seeks = false;
+      enemy.cover = null;
       enemy.scaredFor = 0;
       enemy.stateTimer = 0;
       this.halt(enemy);
@@ -2063,6 +2097,71 @@ export class EnemyManager {
     return this.goTo(enemy, this._fleeTo.set(flight.x, enemy.position.y, flight.z), left > 4, dt);
   }
   private readonly _fleeTo = new THREE.Vector3();
+
+  private covers: ReadonlyArray<{ def: CoverDef; volume: number; root: THREE.Object3D | null }> = [];
+  /** The level's things that are big enough to hide behind. */
+  setCovers(covers: readonly CoverDef[], entities: readonly SpawnedEntity[]): void {
+    const roots = new Map(entities.map((e) => [e.def.id, e.root]));
+    this.covers = covers.filter((def) => def.box.length === 12).map((def) => ({
+      def, volume: [3, 6, 9].reduce((v, k) => v * Math.hypot(def.box[k], def.box[k + 1], def.box[k + 2]), 1), root: def.entity ? roots.get(def.entity) ?? null : null,
+    }));
+  }
+
+  private coverStands(def: CoverDef): boolean {
+    const c = this.covers.find((x) => x.def === def);
+    return !!c && (!def.entity || (!!c.root?.parent && c.root.visible));
+  }
+
+  /** The thing it is pressed against, if that is at least as big as 0x10113390 asks for. */
+  private coverAt(enemy: EnemyInternal): CoverDef | null {
+    let best: CoverDef | null = null;
+    let nearest = enemy.capsuleRadius + 0.2;
+    for (const { def, volume } of this.covers) {
+      if (volume < (enemy.coverVolume ?? Infinity)) continue;
+      const b = def.box;
+      const px = enemy.position.x - b[0];
+      const py = enemy.position.y + enemy.capsuleHeight * 0.4 - b[1];
+      const pz = enemy.position.z - b[2];
+      let off = 0;
+      for (const k of [3, 6, 9]) {
+        const long = Math.hypot(b[k], b[k + 1], b[k + 2]);
+        if (long < 1e-4) continue;
+        const along = (px * b[k] + py * b[k + 1] + pz * b[k + 2]) / long;
+        off = Math.hypot(off, Math.max(0, -along, along - long));
+      }
+      if (off < nearest && this.coverStands(def)) {
+        nearest = off;
+        best = def;
+      }
+    }
+    return best;
+  }
+
+  /** Its weapon falls out of its hand. */
+  onDisarmed: ((enemy: EnemyActor & { kind: EnemyKind | null }, held: THREE.Object3D) => void) | null = null;
+
+  /** A limb came off: it lets go of its weapon too (0x1010ffb0, 0x100fc2c0, 0x10103110). */
+  loseLimb(id: string): void {
+    const enemy = this.enemiesById.get(id);
+    if (!enemy) return;
+    enemy.limbLost = true;
+    this.disarm(enemy);
+  }
+
+  /** Orcs, goblins and knights drop what they hold, when a limb is lost and when they die. Giants keep theirs. */
+  private disarm(enemy: EnemyInternal): void {
+    if (enemy.disarmed || !enemy.kind || !DROPS_WEAPON.has(enemy.kind.rfl)) return;
+    let held: THREE.Object3D | null = null;
+    enemy.root.traverse((o) => { if (o.name === 'held_weapon') held ??= o; });
+    if (!held) return; // nothing in its hand, as the Wartok in the village's cellar
+    enemy.disarmed = true;
+    const weapon = held as THREE.Object3D;
+    const drawn = !enemy.body || enemy.body.hands.length === 0 || enemy.body.blades > 0.5;
+    weapon.updateWorldMatrix(true, false);
+    if (drawn) this.onDisarmed?.(enemy, weapon);
+    enemy.root.traverse((o) => { if (o.name === 'weapon_l') for (const c of o.children) c.visible = false; });
+    weapon.visible = false;
+  }
 
   private stepFlee(enemy: EnemyInternal, selfIndex: number, dist: number, dt: number, from: THREE.Vector3): number {
     if (enemy.kind?.rfl === ORC_CLASS && this.powers) return this.stepPanic(enemy, enemy.kind.fields, dt, from);
@@ -2201,6 +2300,29 @@ export class EnemyManager {
     enemy.position.set(x + goX, Math.max(at, y - 6 * step), z + goZ); // down a flank it goes with the ground
     enemy.velocity.y = 0;
     this._capsuleResult.grounded = true;
+    this._capsuleResult.hitWall = false;
+    return true;
+  }
+
+  /**
+   * On its way to a way point with "Ignore Collisions?" and at it (0x10113390 skips all of its collisions) a creature walks
+   * through walls and things and is only kept on the ground (0x1011afc0).
+   */
+  private throughThings(enemy: EnemyInternal, fromY: number): boolean {
+    if (enemy.state !== 'idle' || !this.guided(enemy)?.passesThrough(enemy.id)) return false;
+    const { x, z } = enemy.position;
+    let floor = this.collisionWorld.layerHeight(x, fromY, z, 1.5, 1.5);
+    if (floor === null || floor < fromY - 0.5) {
+      // A bridge or a floor of boards that it stands on carries it all the same.
+      const on = this.collisionWorld.footing(x, fromY, z, 0.4, 0.4);
+      if (on) floor = on.y;
+    }
+    if (floor === null) return false;
+    if (enemy.position.y <= floor + 0.5) {
+      enemy.position.y = floor;
+      enemy.velocity.y = 0;
+    }
+    this._capsuleResult.grounded = enemy.position.y === floor;
     this._capsuleResult.hitWall = false;
     return true;
   }

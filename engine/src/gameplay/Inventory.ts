@@ -33,7 +33,11 @@ export const UNARMED_WEAPON_STATS: ResolvedWeaponStats = {
   verticalReachLow: 1.15,
 };
 
+/** The knights' blades by the original's "DisplayName": their class names say whose they are, not what they are. */
+const KNIGHTS_BLADES: Record<string, string> = { ebon_knight_r: 'Dark Scimitar', 'resources.flaming_sword.3091': 'Flaming Sword' };
+
 export function formatItemName(rawId: string): string {
+  if (KNIGHTS_BLADES[rawId]) return KNIGHTS_BLADES[rawId];
   const cleaned = rawId
     .replace(/^(weapon|pickup|key|item|prop)_/i, '')
     .replace(/[_-]+/g, ' ')

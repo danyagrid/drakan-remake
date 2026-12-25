@@ -480,7 +480,17 @@ export class Engine {
     this.enemyManager.setPowers(this.enemyPowers);
     this.enemyManager.setCrawlers(new CeilingCrawlers(this.collisionWorld, this.animationSystem,
       async (path) => (await this.assetProvider.loadGltf(path))?.scene.clone() ?? null));
-    this.gore.onLimbLost = (id) => this.ownSound(id, 'Chopped off limb sound');
+    this.gore.onLimbLost = (id) => {
+      this.ownSound(id, 'Chopped off limb sound');
+      this.enemyManager.loseLimb(id);
+    };
+    this.enemyManager.onDisarmed = (enemy, held) => {
+      const weapon = (enemy.kind?.fields['Weapon Object'] as { class?: string } | null)?.class;
+      const f = weapon ? this.effectClasses[weapon]?.fields : undefined;
+      if (!weapon || !f) return;
+      const sound = (f['Dropped Sound'] as { sound?: string } | null)?.sound ?? null;
+      this.interactableSystem.dropWeapon(enemy.id, weapon, held, Number(f['Damage Maximum']) || 0, !!f['Player Weapon'], sound, this.onFootMode.getGravity());
+    };
     this.noises = new Noises((file) => this.audioManager.record(file));
     this.enemyRoutes = new EnemyRoutes({
       clipFor: (id, source) => this.animationSystem.clipFrom(id, source),
@@ -1481,6 +1491,7 @@ export class Engine {
     this.inventory.applyState(game.inventory);
     this.interactableSystem.applyState(game.world);
     this.enemyManager.applyState(game.world.firedTriggers, game.world.defeatedEnemies, game.world.wokenEnemies ?? []);
+    this.interactableSystem.restoreLoose(game.world.loose, game.world.defeatedEnemies);
     this.enemyDragons.applyState(game.world.defeatedEnemies, game.world.wokenEnemies ?? [], game.world.goneEnemies ?? []);
     this.questTracker.applyState(game.quests);
     this.levelLogic.applyState(game.world.logic as Partial<LogicState> | undefined);
@@ -1912,6 +1923,7 @@ export class Engine {
       this.noises.clear();
       this.enemyDragons.setScripted(this.levelLogic.hasScripts());
       this.enemyManager.spawnFromEntities(world.spawnedEntities, this.activeBalance.enemies);
+      this.enemyManager.setCovers(world.level.covers ?? [], world.spawnedEntities);
       for (const enemy of this.enemyManager.getEnemies()) this.gore.prepare(this.enemyManager.classOf(enemy.id) ?? {});
       this.gore.prepare(this.effectClasses.rynn?.fields ?? {});
       this.questTracker.initFromLevel(world.level, this.assetProvider.getSourceInfo().mode !== 'REAL EXPORT');

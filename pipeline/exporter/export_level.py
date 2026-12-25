@@ -25,7 +25,7 @@ import scene  # noqa: E402
 import sequences  # noqa: E402
 import srsc  # noqa: E402
 from cab_extract import GameFiles  # noqa: E402
-from characters import (BOSS_CLIPS, DRAGON_CLIPS, ENEMY_CLIPS, FLYER_CLIPS, PLAYER_CLIPS, MOVE_CLIPS, Character, clip_move, joint_node, other_body,  # noqa: E402
+from characters import (BOSS_CLIPS, DRAGON_CLIPS, ENEMY_CLIPS, FLYER_CLIPS, PLAYER_CLIPS, MOVE_CLIPS, Character, body_volume, clip_move, joint_node, other_body,  # noqa: E402
                         read_clip, read_skeleton, vertex_weights)
 from gltf_writer import HELD, Glb  # noqa: E402
 from scene import slug  # noqa: E402
@@ -330,6 +330,33 @@ class Exporter:
             p = apply(r, (v[0] * o.scale[0], v[1] * o.scale[1], v[2] * o.scale[2]))
             return tuple((p[i] + o.pos[i]) * M_PER_LU for i in range(3))
         return place, r, o.scale[0] * o.scale[1] * o.scale[2] < 0
+
+    def covers(self, entities):
+        """Objects big enough for a creature of this level to hide behind (0x10113390): place, radius of the bounding sphere
+        and the outer box of record 0x0207 (one corner, then three edges), all in metres."""
+        need = [e["params"]["coverVolume"] for e in entities if "coverVolume" in e["params"]]
+        out = []
+        for o, cls, fields, mdb, model in self.items if need else ():
+            if model is None or model.skinned or not (cls.rfl in BAKED | {MOVER, DOOR} or self.is_breakable(cls, fields)):
+                continue
+            r = mdb.archive("mod").record(0x0207, model.id)
+            if r is None:
+                continue
+            sphere, box = r.get("4f"), r.get("12f")
+            if r.one("H") == 0:
+                continue  # nothing to bump into
+            place, _, _ = self.placement(o)
+            corner = place(box[:3])
+            edges = [tuple(place(tuple(box[a] + box[3 * k + a] for a in range(3)))[a] - corner[a] for a in range(3)) for k in (1, 2, 3)]
+            if math.prod(math.dist((0, 0, 0), e) for e in edges) < min(need):
+                continue
+            e = {"at": [m(v) for v in o.pos], "radius": m(sphere[3]), "box": [round(v, 3) for part in (corner, *edges) for v in part]}
+            if o.index in self.entity_ids:
+                e["entity"] = self.entity_ids[o.index]
+            elif not o.flags & srsc.OBJ_VISIBLE:
+                continue
+            out.append(e)
+        return out
 
     def scene_toggled(self):
         """Ids of level objects that a scene of this level shows or hides (sequence action 6). Such an object is the
@@ -743,6 +770,11 @@ class Exporter:
             o, cls, f, mdb, model = item
             visible = bool(o.flags & srsc.OBJ_VISIBLE)
             if is_enemy(cls) and model:
+                carried = self.held_weapon(self.dbs[o.cls[1]], f, True) if cls.rfl in (ORC, KNIGHT, GOBLIN) else None
+                if carried and carried[2].fields.get("Player Weapon"):
+                    # It falls out of its hand (0x10103110) and she may take it (0x10070680): a model of its own,
+                    # written last so that no other class or model gets another name by it.
+                    self.shared.dropped_weapons.append((self, self.dbs[o.cls[1]], f["Weapon Object"], carried))
                 hp = f["Initial Health"]
                 p = {"hp": hp, "maxHp": hp, "aggroRadius": m(f["Detect Radius (lu)"]), "patrolRadius": 4.0,
                      "dormant": not visible, "fieldOfViewDeg": f["Field of Vision"],
@@ -764,6 +796,11 @@ class Exporter:
                     web = self.web_model(self.dbs[o.cls[1]], f.get("Web Object"))
                     if web:
                         p["web"] = web
+                if cls.rfl == ORC and f.get("Seek Cover Percentage(0-100)"):
+                    # What it hides behind must be this big (m^3): 0x10113390 compares squares, (box)^2 >= (own)^2 / 8.
+                    own = body_volume(mdb, model.id)
+                    if own:
+                        p["coverVolume"] = round(own * o.scale[0] * 0.125 ** 0.5 * M_PER_LU ** 3, 3)
                 if hp <= 0:  # placed already dead (Ruined Village's wartok_plate_22 has -50): a corpse, not an enemy
                     base = cls.fields.get("Initial Health", 0)
                     p.update({"hp": 0, "maxHp": base if isinstance(base, (int, float)) and base > 0 else 1, "startDead": True})
@@ -839,7 +876,8 @@ class Exporter:
                     self.dropped["hidden pickups"] += 1
                     continue
                 if cls.rfl == WEAPON:
-                    add(item, "pickup_weapon", {"weaponId": slug(cls.name), "damage": f["Damage Maximum"]})
+                    add(item, "pickup_weapon", dict({"weaponId": slug(cls.name), "damage": f["Damage Maximum"]},
+                                                       **({"takeable": False} if f.get("Player Weapon") == 0 else {})))  # 0x10070680
                 elif cls.rfl == HEALTH:
                     add(item, "pickup_potion", {"healAmount": f["Health Boost"]})
                 elif cls.rfl == KEY:
@@ -1369,6 +1407,9 @@ class Exporter:
         self.write_json(root + "atmosphere.json", air, compact=True)
         level["extras"] = {"logic": root + "logic.json", "atmosphere": root + "atmosphere.json", "cutscenes": scenes,
                            "ladders": self.ladders()}
+        hides = self.covers(entities)
+        if hides:
+            level["covers"] = hides
         if props is not None:  # optional (contract v1.x): the level's own gravity, m/s^2
             level["physics"] = {"gravity": {"value": round(props["Gravity (wu/s^2)"] / 2048 * M_PER_LU, 4), "verified": True}}
         self.write_json(root + "level.json", level)
@@ -1417,6 +1458,10 @@ def export_bundle(game, names, out, version):
     report["effects"] = effects.Effects(shared, M_PER_LU).export(first)
     if not balance:
         raise SystemExit("none of these levels has a player; export at least one playable level")
+    for level, db, ref, (mdb, model, weapon) in shared.dropped_weapons:
+        wid = (shared.value(db, ref) or {}).get("class")
+        if wid and wid not in shared.item_models:
+            shared.item_models[wid] = level.model_file(weapon, mdb, model)[0]
     shared.write_json("balance.json", balance)
     shared.write_json("manifest.json", {
         "contractVersion": CONTRACT, "exportVersion": version, "defaultLevel": first.level_id, "levels": list(stats),
