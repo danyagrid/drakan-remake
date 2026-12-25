@@ -49,7 +49,6 @@ Decided by the owner (creative director) unless marked "made to fit", which the 
 | A loaded game goes on with the song it was saved with | Not checked | 24 Dec 2026 | `AtmospherePlayer.ts` |
 | Pieces of broken boxes roll, tip over and come to rest like small boxes | Not checked in detail | 24 Dec 2026 | `world/PieceBody.ts` |
 | Swimming at 45 degrees with two keys (25 Dec 2026: still there, on top of swimming where she looks) | Not checked | 24 Dec 2026 | `OnFootMode.ts` |
-| Swimming at 45 degrees with two keys (until 25 Dec 2026, then replaced by swimming where she looks) | Not checked | 24 Dec 2026 | `OnFootMode.ts` |
 | The spiral of a spell's ribbon ends softly; blending counted for 30 pictures a second | Depends on the frame rate | 24 Dec 2026 | `Ribbon.ts`, `ClipPlayer.ts` |
 | Logos "Claudenosis", "Vibe Software" and "Copilotka by Microslop" before the title (owner); drawn here, moving with the original's times. Off under Options | Psygnosis and Surreal logos (Intro Level, scenes Intro 1 and 2) | 25 Dec 2026 | `ui/OpeningLogos.ts` |
 | Geralt the rabbit on the owl's branch in the title scene, with the words "Geralt Pictures Presents" (owner). Options: Geralt with his swords (as delivered), Geralt after his photo, the owl; the words can be changed | The owl, no words | 25 Dec 2026 | `render/TitleGuest.ts`, `GeraltBunny.ts` |
