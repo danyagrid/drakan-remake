@@ -538,6 +538,10 @@ Everything is in TESTING_GUIDE.txt.
   never tested on a real phone.
 
 
+Update 25 Dec 2026: read in the binary since then: flame energy, swim speed, wear, heavy hits, weapon and enemy rules, boulders, light, fog. Playable now: ropes, bows,
+turrets, force fields, weather, power-ups, scenes without a camera. Still never tested on a real phone. Current list: end of the plans file.
+
+
 19. WHERE EVERYTHING IS
 -----------------------
 pipeline/drakan.py               the one command line (export, check, serve, release)
@@ -559,3 +563,15 @@ engine/src/modes/                ControlModeManager, onfoot/OnFootMode (walking,
                                  (Arokh), flight/Fireballs, flight/ClipPlayer
 engine/src/cutscene/             CutscenePlayer, ScenePlayer, ScreenFader
 engine/src/core/                 Engine.ts (wiring, saves), FixedLoop (game loop, &bgtick), InputManager, EventBus
+
+
+20. STEP 16 - FROM THE THREE FIRST LEVELS TO THE CREDITS (23 to 25 Dec 2026)
+-----------------------------------------------------------------------
+By topic; by time in REVERSE_ENGINEERING_GUIDE_CHRONOLOGICAL.txt, sections 4.22 to 4.37.
+Scripts          every class with its handler; groups, plates, counters, lock codes: LevelLogicSystem.ts, ORIGINAL_SCRIPTS_REFERENCE.md
+Effects          generators, flames, ribbons, blade blur, blood: EffectSystem.ts, Ribbon.ts, Gore.ts
+Light and fog    from the files, per surface: exporter/light.py, render/SurfaceLight.ts, PlaceLight.ts
+Scenes           blending, standing on moving things, scenes without a camera: ScenePlayer.ts, LiveScenes.ts, SeamSmoother.ts
+Fights           flinches, heavy hits, wear, special powers, last boss: CombatSystem.ts, EnemyPowers.ts, Navaros.ts
+Tests            playthroughs of Levels 1 to 4, useall.js for every level, finale.js, riftcrystal.js, arrowpuzzle.js
+Own additions    CREATIVE_ADDITIONS.md

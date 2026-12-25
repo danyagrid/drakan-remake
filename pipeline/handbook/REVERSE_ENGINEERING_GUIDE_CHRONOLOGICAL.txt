@@ -3,7 +3,7 @@ DRAKAN REMAKE - REVERSE ENGINEERING GUIDE, IN CHRONOLOGICAL ORDER
 How the original game (Drakan: Order of the Flame, Surreal Software, 1999) was read and understood, step by step,
 in the order it happened, with the context of every step
 
-Version: 23 Dec 2026 (game 0.1.0-pre-alpha, Wave 6). Author: Claude (Anthropic), tech lead for the export pipeline
+Version: 25 Dec 2026 (game 0.1.0-pre-alpha, Wave 6). Author: Claude (Anthropic), tech lead for the export pipeline
 and the game systems, working for the project owner. Written for a person or an AI who joins without any other
 context. Sources: the git history (20-23 Dec 2026; commits are named below by their short hash), the
 project's notes (contracts/RECON.md, pipeline/FORMAT_NOTES.md, pipeline/ORIGINAL_ENGINE_NOTES.md, the plans files,
@@ -738,6 +738,83 @@ Evidence words (the same in every project document)
   Correction: the "0.26-0.53 m" steps of 4.12 and 4.19 were our engine's lifts, two treads at once. The stair models
   themselves rise 0.26-0.35 m (pipeline/tmp/re/rises.py).
 
+All addresses in 4.22 to 4.37 are from the retail dragon.rfl unless "exe" (retail drakan.exe) stands before them. Rules in full, with their fields:
+ORIGINAL_SCRIPTS_REFERENCE.md and ORIGINAL_ENGINE_NOTES.md. More detail on each day: debug/2026-12-23_*, 2026-12-24_* and 2026-12-25_*/PROCESS.txt.
+
+4.22 23 Dec: swing, block, steps, stutters (debug/2026-12-23_animation_combat_hud)
+  Asked: smooth animations, the original's sword swing and block, foot-timed steps. Read which clips Rynn's class plays for a combination: ours had taken
+  one that is recorded kneeling, so she fell to her knee at every third blow. The rule kept: a clip's name says nothing about when it is played.
+
+4.23 23 to 24 Dec: every class without a handler (debug/2026-12-23_original_scripts)
+  Asked: recreate all original scripts. Method: list every placed object of every level by class number; a class without a handler in our engine is a
+  gap [measured]. The table at 0x10174788 (entries of class number, handler, size; not sorted) leads from the number to the code [binary].
+  Result: ways out of the levels, generators, sky, rain, birds, ships, ropes, turrets, bows, powers, Navaros, credits.
+  Dead end: 0x1002a530 was first read as the boulder's handler; the table shows it belongs to buildings (0x11).
+
+4.24 24 Dec: the river, traps and boulders
+  Asked: the current in Level 1 must be able to kill her. Three causes, one after the other: rotations read in the wrong order (27 of 61 currents led into
+  another one), the wrong current chosen where several overlap, and death zones switched off because "invisible" had been read as "off".
+  Meaning [binary]: "drawn" and "active" are separate flags of an object. Boulders bounce by 0x10021640; traps hurt at any touch (0x100390f0).
+
+4.25 24 Dec: the owner's bug list (debug/2026-12-24_owner_bug_list)
+  Fog, light and gamma had been made up in the first week and never looked up; the game files had them all the time [measured]. Movers (0x10038ef0,
+  0x10039b60): On asks for one whole move forward, Off for one back, from wherever the thing stands. Blood and deaths: 0x10087f20 and its neighbours.
+
+4.26 24 Dec: how the original changes from one clip to the next
+  Question: why do war prisoners and others jerk at a change of clip? Read exe 0x004167d0, 0x00416cf0, 0x00417f90, 0x00416b90, 0x0042eac0 [binary]: the new clip
+  takes over the share (0.1 + 0.9 u)^2 per picture, and the clip that gives way stands still. Ours went on playing under the blend, so people sat down
+  twice. Limit: the original's share depends on its frame rate; we count for 30 pictures a second (estimate).
+
+4.27 24 Dec: Rynn's hop in the first scene, reported clean by us, still seen by the owner
+  sceneheight.js left out the frames next to a camera cut. The hop, 0.24 m, lay exactly there (54.94 s) [measured]. feetabove.js looks at every frame.
+
+4.28 24 Dec: the ship scene of the Volcano
+  A sailor sank 3 m through the deck: he was posed before the ship had moved in that picture. What people stand on now moves first. everyone.js
+  follows every person of a scene, not only Rynn.
+
+4.29 24 Dec: heavy hits, wear, flinches, enemy pauses
+  0x100dee50 [binary]: 1 point of wear per hit, slot 0x14 = chance of a heavy hit. 0x1006b790, 0x10079cb0, 0x100fe770, 0x100fe700: the kind of swing (across, from above,
+  thrust) chooses the flinch, light or heavy. Armour: 0x1006b330. Asked for the pause between enemy attacks: there is none, the swing's length is the pause.
+
+4.30 24 Dec: goblins, blood pools, flame, swimming
+  Goblin 0x100fc920 (chooses), 0x100fca30, 0x100fcfb0, 0x100fca90 (hop), 0x100fcbe0 (gun). Pools 0x100a49f0, 0x100a4e30, 0x100a4db0, 0x100a5080: they grow with each drop.
+  Arokh's flame 0x100d6f90, 0x100d6af0, 0x10051130: 25 energy a second, starts at 25 or more, comes back at 10. Two searches for it on 22 Dec had failed;
+  this time the way led through the weapon class, not the stream class. Swimming 0x1007a5e0, 0x1007ba00: 4.98 m/s forward, 2.74 back.
+
+4.31 24 Dec: blur of blades, flames, ribbons
+  Classes 0x3C (0x100db700 to 0x100ddd90), 0x43 (0x100b6c00, 0x100b7060, 0x100b7900) and 0x51 (0x100a9f20, 0x100aa130, 0x100aa450) [binary]. Until then listed as cosmetic.
+
+4.32 24 Dec: light for each surface
+  Terrain exe 0x0043dc90, 0x0043d960, 0x0043f060, 0x0043edd0, 0x0043da60; objects exe 0x00443880; direction exe 0x00421c30, 0x0043f550 [binary]. Each corner gets ambient + light x
+  (2s - s^2), s = squared cosine; corners of neighbouring layers at one place share their mean. Correction: until then our light came from the mirrored
+  side, and a negative height, unexplained before, is light from below. Baked by pipeline/exporter/light.py.
+
+4.33 24 Dec: one script that uses everything (useall.js)
+  A playthrough finds faults only on its own path. The new script uses every lever, key, plate, detector and fight of a level and lists what stayed
+  silent; each silent thing is followed through the level's links until the cause is known. Several "faults" were the script's own.
+  Found: single objects may have their own "Lock Code" (we had merged keys of one class); On, not Off, lifts a pressure plate (0x10048050).
+
+4.34 24 Dec: groups, class 0x4E, and the Volcano's arrow puzzle
+  Believed: a group reacts only to "taken" (0x1003ab10), so it does nothing. Disproved by the puzzle: the target stayed where it was when its platform turned.
+  Read 0x1003a7b0, 0x1003b4f0, 0x1003ac90, 0x1003ad80 [binary]: the first link leads, all others keep place and turn towards it in every picture.
+  Lesson: a handler that ignores messages may still work in every picture; read the step as well as the messages.
+
+4.35 25 Dec: why Delon never appeared
+  Scene 177_10_1a ended and nothing followed. Delon is placed hidden and the scene has no "show" [measured]. The scene player (exe 0x0042ce90) turns its action
+  "mind off" into message 0x11, and the creature's handler (0x100f5a90) makes it visible on 0x11 [binary]. With it Riftworld runs to the credits.
+
+4.36 25 Dec: the Rift Crystal opened at any setting
+  Suspicion, not an error message: a lock with six settings that opens at the first try. Its number was looked up in the table of 4.23: 0x7B = 0x100c4100, rule in
+  0x100c4160 [binary]: it sends On one to six times at once to six counters. The counter 0x10092b60 does not look at once: each message starts a wait of two
+  steps, then it compares with zero. So only the final count of a burst matters and each setting has its own answer [measured, riftcrystal.js].
+  Correction to 22 Dec (temple of Level 1): the statue alone does not raise the ring. Order: statue on plate 2, plate 3, plate 1, for each frees its neighbour.
+  The old playthrough script had the wrong order and had passed only because our counter was too quick.
+
+4.37 25 Dec: ropes that let go
+  A check passed at "fell 0.03 m". Measured to the end: the load falls 150 m and is gone. Read again 0x1003c5b0 [binary]: nothing catches it in the original
+  either, and rope and load tremble before the fall, up to 0.01 lu per step and axis. The tremble was missing and was added.
+  State: all levels run by script to their exits, release b10, commit e3dfa11. Not played by hand after the Mines.
+
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------
 Each line: when, the mistake or question that taught it, the rule kept (TESTING_GUIDE.txt numbers where they exist).
@@ -777,9 +854,17 @@ Each line: when, the mistake or question that taught it, the rule kept (TESTING_
 - 23 Dec: a record read "almost" to the end -> data left over means the reading is wrong; accept a format only when
   every record of every file is used to the last byte (.mod 0x0207, 4.19).
 - 23 Dec: launcher and helpers were lost with the ignored folder -> a tool that others need is a tracked file.
+- 24 Dec: made-up fog and light went unnoticed for days -> 19nnn: search the exporter for "estimate" before each wave and look each one up again.
+- 24 Dec: a clean report and the owner still sees the fault -> 19uuu: ask first what the check leaves out.
+- 24 Dec: only Rynn was looked at -> 19yyy: check everyone in a scene.
+- 24 Dec: levels blocked off the usual path -> 20aaa: use everything in every level.
+- 25 Dec: puzzles solved by the wrong answer were "green" -> 20bbb: try wrong answers too.
+- 25 Dec: "it falls" at 0.03 m -> 20ccc: measure the end, not the start.
+- 25 Dec: a test failed after a correct change -> 20eee: a test can be older than the rule; the data decides.
 
 6. HOW TO CONTINUE THE SAME WAY (OPEN QUESTIONS AND HOW TO ATTACK THEM)
 ------------------------------------------------------------------------
+- (Still open on 25 Dec 2026: list at the end of the plans file. Answered meanwhile: gliding between clips 4.26, flame, wear and heavy hits 4.29, 4.30, light 4.32.)
 - Current magnitude and Usage: find the code that applies a current. Leads: the level loader that walks placed
   objects by class type (the factory skips 0x6F), the swimmer's update near the water test (0x10054fcb), the
   strings "Underwater,Anywhere" and "Air Only,Ground Only,..." and which class lists them.
@@ -809,7 +894,8 @@ Each line: when, the mistake or question that taught it, the rule kept (TESTING_
 7. WHERE EVERYTHING IS
 ---------------------
 - Formats: pipeline/FORMAT_NOTES.md. Binary findings: pipeline/ORIGINAL_ENGINE_NOTES.md. First recon:
-  contracts/RECON.md. Interface to the engine: contracts/ASSET_CONTRACT.md.
+  contracts/RECON.md. Interface to the engine: contracts/ASSET_CONTRACT.md. Rules of the scripts: pipeline/ORIGINAL_SCRIPTS_REFERENCE.md.
+  First steps for a newcomer: pipeline/START_HERE.md.
 - Plans and open items: pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md (sections "Wave 6, Level 1 ...").
 - Exporter: pipeline/exporter/ (srsc.py container and records, export_level.py objects and logic, scene.py
   catalogue, atmosphere and logic documents, water.py water volumes). One command: python pipeline/drakan.py.
@@ -2952,7 +3038,9 @@ G28. 2026-12-22 01:56 UTC
 G29. 2026-12-22 01:56 UTC
       This is a different class (Rynn's setup, where fields 42/43 are sounds). The reads near `0x1005db99` and `0x1005ea3d` look like the creature AI region. Reading the first:
 
-CONTINUED (23 to 24 Dec 2026)
+CONTINUED (23 to 25 Dec 2026)
+      The story goes on in sections 4.22 to 4.37 above.
       The later work is written up by topic, not as a transcript: pipeline/ORIGINAL_SCRIPTS_REFERENCE.md (rules and addresses),
-      debug/2026-12-23_animation_combat_hud/PROCESS.txt, debug/2026-12-23_original_scripts/PROCESS.txt (the way there, with dead ends),
+      debug/2026-12-23_animation_combat_hud/PROCESS.txt, debug/2026-12-23_original_scripts/PROCESS.txt,
+      debug/2026-12-24_owner_bug_list/PROCESS.txt, debug/2026-12-25_to_the_end/PROCESS.txt (the way there, with dead ends),
       debug/messages/ (my messages by time).

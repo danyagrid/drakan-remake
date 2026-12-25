@@ -63,10 +63,10 @@ Fields come from the class; a placed object stores only its overrides. Messages 
 | Switch 0x0d | `Message to send when on` / `off` | door, switch wheel |
 | Door 0x13 | `Locked`, `Open Direction`, `Opened Rotation Angle`, `Move Distance (lu)` | its lock |
 | Lock 0x22 | `Lock Code`, `Trigger To Send` | door or machinery |
-| Key 0x21 | `Lock Code` (matches the lock) | things started on pickup |
+| Key 0x21 | `Lock Code` (matches the lock; a single object may have its own) | things started on pickup |
 | Detector 0x3d | `Trigger Message`, `Detect Which?`, `Detect Only Once?` | doors, enemies, timers, sounds, floors |
 | Pressure plate 0x1d | `Send Message When`, `Stay Down When Pressed?` | plates, counter, timers |
-| Building 0x11 | `Initial Health` (0 = indestructible), `Message To Send` = 5, `Explosion Generator` | rarely used |
+| Building 0x11 | `Initial Health` (0 or less = indestructible), `Message To Send` = 5, `Explosion Generator` | rarely used |
 
 Puzzles found, by object index [M]:
 - **Iron gates:** switches 262 and 777 open gate 260; switch 774 opens gate 772. Exported as `targetId`.
@@ -148,7 +148,7 @@ Puzzles found, by object index [M]:
 | 576-584 Blade on ropes | 10 damage, rope period 0.8 to 1.5 s | always |
 | 889-928 Break Brick floor | 37 stones, each falls 0.1 to 1.5 s after the trigger (class default 2 s) | detectors 923 and 907 |
 
-**Counter** [M for values, D for behaviour]: 441 starts at 1. On (1) lowers it, Off (0) raises it, at zero it sends On. Each pressure plate also toggles a neighbour, and the push block is linked to plate 440.
+**Counter** [M for values, D for behaviour]: 441 starts at 1. On (1) lowers it, Off (0) raises it; two steps after the last message it looks, and at zero it sends On [binary, 25 Dec 2026]. Order: statue on 440, then 439, then 438. Each pressure plate also toggles a neighbour, and the push block is linked to plate 440.
 
 **Exits** (0x37) [M]:
 - Detector 451 (294, 50, 414) -> `wartok canyons.lvl`.
@@ -273,4 +273,3 @@ counts over all 11 songs and their 11 instrument collections) [M]:
 - **Corpses [M]:** an enemy with `Initial Health <= 0` (Ruined Village: `wartok_plate_22` with -50) is placed dead: `startDead`, `hp` 0, `maxHp` from its class.
 - **Flames [M]:** flame classes have their own models: Torch Flame is drawn 2.5 to 3.0 m above its origin (on top of a pole), SconceFlame 0 to 0.6 m, Hanging Flame 1 to 1.4 m below. All flames used to borrow the torch's, so sconces and hanging flames floated 2.5 to 4 m too high. Burning Flame (Wide) has no model and now borrows the one drawn closest to its origin.
 - **Dark ground [I]:** near Julian (1.3) the textures are normal and there are no vertex colours; the original bakes its static lamps into the level surfaces, which we do not do yet.
-
