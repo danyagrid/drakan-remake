@@ -3,7 +3,7 @@
  * the sound record's own Volume, a scene's extra, 2 dB off for every further 6 % of the sound's range, and a fade over the last tenth.
  * The range is the record's Dropoff in level units (1 LU = 4 m); beyond it there is nothing. The listener is the camera.
  */
-export interface SoundRecord { volume?: number; dropoff?: number }
+export interface SoundRecord { volume?: number; dropoff?: number; seconds?: number }
 
 const M_PER_LU = 4;
 const NEAR_SHARE = 0.06;

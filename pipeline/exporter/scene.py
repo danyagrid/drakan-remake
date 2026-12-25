@@ -50,6 +50,7 @@ class Shared:
         self.model_files, self.images, self.characters, self.triangles = {}, {}, {}, {}
         self.sounds, self.sound_info, self.sound_paths = {}, {}, set()
         self.class_keys, self.classes, self.todo = {}, {}, []
+        self.stations = None  # clips of the way points, by model (export_level.station_clips)
         self.item_models = {}  # weapon class id -> model file, when it is not models/<id>.glb
         self.actors, self.actor_names, self.rests, self.channel_joints = {}, set(), {}, {}
         # texture digest -> surface name, and surface name -> its material class fields (fx.surfaces writes them out)

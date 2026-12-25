@@ -8,6 +8,7 @@ import type {
   WaterQueryResult,
   WaterVolumeDef,
 } from '../core/types';
+import { freeSkeletons } from '../render/AnimationSystem';
 import type { CollisionWorld } from './CollisionWorld';
 import { buildProceduralArena, type ProceduralArenaResult } from './ProceduralArena';
 
@@ -332,6 +333,7 @@ export class WorldManager {
 
     for (let i = 0; i < this.loadedRoots.length; i += 1) {
       this.loadedRoots[i].removeFromParent();
+      freeSkeletons(this.loadedRoots[i]);
     }
     this.loadedRoots.length = 0;
 

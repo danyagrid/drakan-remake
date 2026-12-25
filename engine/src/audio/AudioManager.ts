@@ -109,6 +109,11 @@ export class AudioManager {
     return (this.records[path]?.dropoff ?? 0) * 4; // level units
   }
 
+  /** The bundle's record of a sound: its volume, range and length. */
+  record(path: string): SoundRecord | undefined {
+    return this.records[path];
+  }
+
   private levelOf(path: string, at: Place | null, extra: number): number {
     return loudness(this.records[path], at ? Math.hypot(at.x - this.ear.x, at.y - this.ear.y, at.z - this.ear.z) : 0, extra);
   }

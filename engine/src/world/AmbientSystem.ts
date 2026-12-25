@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { IAssetProvider } from '../assets/IAssetProvider';
 import type { CollisionWorld } from './CollisionWorld';
+import { freeSkeletons } from '../render/AnimationSystem';
 import type { EffectNode } from './EffectSystem';
 
 type Fields = Record<string, unknown>;
@@ -109,6 +110,7 @@ export class AmbientSystem {
       f.stopSound?.();
       for (const b of f.boids) b.mixer?.stopAllAction();
     }
+    freeSkeletons(this.group);
     this.group.clear();
     this.flocks.length = this.ships.length = this.drips.length = 0;
   }

@@ -620,9 +620,13 @@ export class InteractableSystem {
   }
 
   /** One of the door's own sounds, at the door; false when it has none. */
+  /** Creatures can hear doors (0x10040bb0, 0x10040dd0). */
+  onDoorHeard: ((file: string, at: THREE.Vector3) => void) | null = null;
+
   private doorSound(door: DoorRecord, which: keyof DoorSounds): boolean {
     const file = door.sounds[which];
     if (!file) return false;
+    this.onDoorHeard?.(file, door.closedPos);
     if (which === 'openLoop' || which === 'closeLoop') {
       door.stopLoop?.();
       door.stopLoop = this.audioManager.playLoop(file, door.closedPos);

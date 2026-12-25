@@ -1,0 +1,20 @@
+CLOSING RUN, 25 DEC 2026, LATER (export v22, code of release b12)
+Run in hidden browsers, two at a time (headless.mjs; every 30th picture drawn), on the test server. Rynn is placed next to each target by the scripts.
+Offline:    collision course 38 of 38; music timing all passed; engine build 0 errors; export v22 checked, 0 errors.
+Playthrough scripts: Level 1 26/26, Level 2 21/21, Level 3 15/15, Level 4 10/10, Riftworld to the credits.
+Moves:      ground 31, special attacks 10, guard 16, stairs 2, walls 5, owner_bugs 10, reactions 10, doors, mash (200 rounds), neck 58 rounds, 8 barrels, 8 bodies: nothing named.
+World:      levers Ruined Village 4, Canyons 6, Mines 14, Alwarren 6, Islands 13, Volcano 6. Traps in six levels: every group hits where it should.
+Saves:      autosave.js 16/16.
+Endurance:  11 levels, 25 places of 5 s each, seed 1; Mines, Canyons, Islands, Volcano again with seed 7: no throws, no numbers out of range, no errors. Two walks left through an exit before the 25 places
+            were done (Ruined Village after 7,053 steps, Islands with seed 7 after 4,002).
+Scenes:     overlays.js, 161 head, neck and arm clips of 25 scenes show. 680_the_book not run.
+Ground:     onfloor.js, 13 levels: nobody falls for ever. The four dead ones are placed dead in the original data.
+Way points: routes.js, ten levels; senses 930 of 930. Named by the check, looked at one by one:
+            ebon_knight_08 (Volcano): walks down its way; the check compares only start and end height. No fault.
+            ebon_knight_11 (Volcano): drops 5.5 m at way point 420, unharmed. Open, small.
+            ebon_knight_09 (385) and goblin_29 (392): known, guide 4.64.
+            troll_leather_16, _17, scavenger_02 (Canyons), wartok_leather_04 (Lair, at the tooth doors): shut in when only the message is sent, without the script that opens the way.
+            troll_leather_06 (Mines): stops beside portcullis_01. wartok_plate_07 (Mines): stands among barrels and a crate. What exactly blocks these two was not proven.
+            Steps up of 0.50 to 0.69 m in one picture: 10 creatures (known, plans file).
+The frozen run: guide 4.68.
+Not done:   a phone, the Android app started, sounds by ear, any level played by hand, pictures judged by eye in this closing run.

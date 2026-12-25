@@ -532,6 +532,30 @@ export class AnimationSystem {
     return true;
   }
 
+  /** The model's clip that came from this one of the original (a way point's animation), or null. */
+  clipFrom(id: string, source: string): string | null {
+    const wanted = source.toLowerCase();
+    for (const clip of this.actors.get(id)?.rawClips.values() ?? []) {
+      if (String((clip.userData as { source?: string } | undefined)?.source ?? '').toLowerCase() === wanted) return clip.name;
+    }
+    return null;
+  }
+
+  /** Runs a clip over and over until endMove or another move; asked for every step it just goes on. */
+  loopMove(id: string, clip: string, blend = 0.25): boolean {
+    const entry = this.actors.get(id);
+    const source = entry?.mixer && !entry.dead ? this.resolveSourceClip(entry, clip) : null;
+    if (!entry || !source) return false;
+    if (entry.action === 'dodge' && entry.activeMixerAction?.getClip() === source && entry.actionDuration === Infinity) return true;
+    if (!this.playMove(id, clip, source.duration, false, 0.05, blend)) return false;
+    entry.actionDuration = Infinity;
+    if (entry.activeMixerAction) {
+      entry.activeMixerAction.setLoop(THREE.LoopRepeat, Infinity);
+      entry.activeMixerAction.clampWhenFinished = false;
+    }
+    return true;
+  }
+
   /** Ends a swing early, whole-body or arms only. */
   endSwing(id: string): void {
     const entry = this.actors.get(id);
@@ -1112,4 +1136,11 @@ export class AnimationSystem {
       cape.rotation.x = capeRotX;
     }
   }
+}
+
+/** Each copy of a skinned model has a joint texture of its own on the graphics card; about 200 stayed behind per level. three.js makes it anew if it is drawn again. */
+export function freeSkeletons(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.SkinnedMesh).skeleton?.dispose();
+  });
 }

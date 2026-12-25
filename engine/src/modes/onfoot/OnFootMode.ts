@@ -1643,7 +1643,11 @@ export class OnFootMode implements IControlMode {
     this.lastStep = pick;
     // The sound record's own volume, at its own pitch (no random pitch: nothing in the original data asks for it).
     this.audioManager.playFile(pick);
+    this.onStep?.(pick, this.feetPos);
   }
+
+  /** Creatures can hear her steps. */
+  onStep: ((file: string, at: THREE.Vector3) => void) | null = null;
 
   /** Keyboard and mouse play with the original's controls (Drakan.cfg: Move Forward / Move Backward / Strafe Left /
    * Strafe Right, the mouse turns her); touch keeps the stick, which steers her the way it points. */

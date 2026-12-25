@@ -93,3 +93,9 @@ The owner's finds of 25 Dec 2026 (most need `moves.js`):
 - `title.js` (`__title(sec)`, `__guest(name, at)`): the title scene at a given second, with the guest on the branch (`geralt_swords`, `geralt`, `owl`).
 - `autosave.js` (`__autosave()`, needs `goto.js`): the autosave of each level start, restart, early death, the book. Puts the browser's autosave back at the end.
 - `memory.js` (`__memory([...levels])`, rows in `window.__mem`; needs `goto.js`): what stays in memory from level to level.
+- `routes.js` (`await __routes({ seconds: 60, message: false })`, `__senses(20)`, `__routesAll([...levels])`, rows in `window.__ra`; needs `goto.js`): creatures on their way points, by message, and what they hear.
+- `routefilm.js` (`await __routeFilm([[id, pointId]], { cols, every, w, h })`): a creature at its way point in pictures.
+- `onfloor.js` (`await __onFloor([...levels])`, rows in `window.__of`; needs `goto.js`): who falls or dies in the first five seconds.
+- `overlays.js` (`await __overlays(level, [...scenes])`, rows in `window.__ov`): head, neck and arm clips of scenes that never show.
+- `headless.mjs` (Node 22; usage at the top of the file): one check in a hidden browser of its own, with memory and time limit; `stalls` holds the call stack of a page that does not answer. Two at a time at most.
+- `freeze.js` (`await __freeze()` in the first tab, `__frozenAt()` in a second one): which code ran when a page stopped answering.

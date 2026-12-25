@@ -46,6 +46,8 @@ export interface EffectHooks {
   hurtPlayer(amount: number, source: string): void;
   playAt(file: string, at: THREE.Vector3): void;
   loopSound(file: string, at: THREE.Vector3 | null): () => void;
+  /** Creatures can hear this (0x100e2580: explosions). */
+  alarm?(file: string | null, at: THREE.Vector3): void;
   /** The picture turns this colour for a moment (class Flash). */
   flash(color: string, alpha: number, seconds: number): void;
   /** Largest camera offset in metres while something shakes the ground; 0 stops it. */
@@ -1090,6 +1092,8 @@ export class EffectSystem {
       s.life = sheet.frames / sheet.fps;
     }
     for (const key of ['Explosion Sound', 'Sound']) this.playFrom(this.sounds(f[key])[0], at);
+    const heard = this.sounds(f['Explosion Sound'])[0] ?? this.sounds(f['Sound'])[0];
+    if (heard) this.hooks.alarm?.(heard, at);
     const radius = this.num(f, 'Damage radius (lu)') * LU;
     if (radius > 0 && owner === RYNNS_OWN) this.hooks.hurtBetween?.(at, 0, radius, radius, this.num(f, 'Damage'), cls, new Set());
     else if (radius > 0) this.hurtRynn(at, radius, this.num(f, 'Damage'), cls);

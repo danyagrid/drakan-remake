@@ -13,6 +13,8 @@ import { CutscenePlayer } from '../cutscene/CutscenePlayer';
 import { CombatSystem } from '../gameplay/CombatSystem';
 import { EnemyManager, type EnemyActor } from '../gameplay/EnemyAI';
 import { EnemyPowers } from '../gameplay/EnemyPowers';
+import { EnemyRoutes } from '../gameplay/EnemyRoutes';
+import { Noises } from '../gameplay/Noises';
 import { EnemyDragons } from '../gameplay/EnemyDragons';
 import { InteractableSystem } from '../gameplay/InteractableSystem';
 import { formatItemName, Inventory } from '../gameplay/Inventory';
@@ -29,7 +31,7 @@ import { Fireballs, type FireballOwner } from '../modes/flight/Fireballs';
 import type { FlameBreath } from '../modes/flight/FlightMode';
 import { FlightMode } from '../modes/flight/FlightMode';
 import { OnFootMode } from '../modes/onfoot/OnFootMode';
-import { AnimationSystem } from '../render/AnimationSystem';
+import { AnimationSystem, freeSkeletons } from '../render/AnimationSystem';
 import { initialQualityPreset, QualityManager, rememberQualityPreset } from '../render/QualityManager';
 import { RendererManager, type RenderStats } from '../render/RendererManager';
 import { HudManager } from '../ui/HudManager';
@@ -217,6 +219,10 @@ export class Engine {
   /** The ground shaking under giants' blows (m), dying away. */
   private enemyShake = 0;
   private enemyPowers!: EnemyPowers;
+  private enemyRoutes!: EnemyRoutes;
+  /** What creatures can hear. */
+  private noises!: Noises;
+  private readonly _heardAt = new THREE.Vector3();
   /** classes.json is read (effects need their class fields as a level loads). */
   private classesReady: Promise<void> = Promise.resolve();
   private effectClasses: Record<string, { rfl?: number; fields?: Record<string, unknown> }> = {};
@@ -365,7 +371,9 @@ export class Engine {
       playSound: (file, at) => this.audioManager.playFile(file, at ?? null),
       // Script-triggered sound objects: Rynn's spoken hints, rock slides, rope creaks.
       setTorchLit: (id, lit) => this.rendererManager.setTorchEnabled(id, lit),
+      moveTorch: (id, to) => this.rendererManager.moveTorch(id, to),
       playSoundObject: (file, at) => this.audioManager.playFile(file, at),
+      heard: (at) => this.noises.make(at, 'rustle'),
       enemyMessage: (id, msg) =>
         this.enemyDragons.has(id) ? this.enemyDragons.receiveMessage(id, msg) : this.enemyManager.receiveMessage(id, msg),
       showEnemy: (id, visible) => {
@@ -409,6 +417,7 @@ export class Engine {
     this.effects = new EffectSystem(this.rendererManager.scene, this.collisionWorld, {
       hurtPlayer: (amount, source) => this.combatSystem.hurt(amount, source),
       playAt: (file, at) => this.audioManager.playFile(file, at),
+      alarm: (file, at) => this.noises.make(at, 'alarm', file),
       loopSound: (file, at) => this.audioManager.playLoop(file, at),
       flash: (color, alpha, seconds) => {
         const c = new THREE.Color(color).getStyle().replace('rgb(', 'rgba(').replace(')', `,${alpha.toFixed(3)})`);
@@ -468,6 +477,18 @@ export class Engine {
       rynnVelocity: (out) => out.copy(this.onFootMode.getVelocity()),
     });
     this.enemyManager.setPowers(this.enemyPowers);
+    this.noises = new Noises((file) => this.audioManager.record(file));
+    this.enemyRoutes = new EnemyRoutes({
+      clipFor: (id, source) => this.animationSystem.clipFrom(id, source),
+      length: (id, clip) => this.animationSystem.getClipDuration(id, clip),
+      play: (id, clip, loop) => { if (loop) this.animationSystem.loopMove(id, clip); else this.animationSystem.playMove(id, clip, undefined, false, 0.05, 0.25); },
+      stop: (id) => this.animationSystem.endMove(id),
+      sound: (file, at) => this.audioManager.playFile(file, at),
+      own: (id, field) => { const e = this.enemyManager.getEnemies().find((x) => x.id === id); if (e) this.enemyPowers.sound(e, field); },
+      send: (targets, message) => this.levelLogic.deliver(targets, message),
+    });
+    this.enemyManager.setSenses(this.enemyRoutes, this.noises);
+    this.interactableSystem.onDoorHeard = (file, at) => this.noises.make(at, 'rustle', file);
     this.voices = new CreatureVoices({
       play: (file, at) => this.audioManager.playFile(file, at),
       loop: (file, at) => this.audioManager.playLoop(file, at),
@@ -880,6 +901,11 @@ export class Engine {
     const table = await this.assetProvider.loadJson<{ sounds?: Record<string, SoundRecord> }>('audio/original.json');
     this.audioManager.setRecords(table?.sounds ?? {});
     this.onFootMode.setFootstepSounds(steps);
+    this.onFootMode.onStep = (file, at) => this.noises.make(at, 'rustle', file);
+    this.combatSystem.onHeard = (file, voice) => {
+      this.onFootMode.getFeetPosition(this._heardAt);
+      this.noises.make(this._heardAt, voice ? 'alarm' : 'rustle', file);
+    };
     const doc = await this.assetProvider.loadJson<{ classes: Record<string, { fields: Record<string, Sounds> }> }>('classes.json');
     const classes = doc?.classes ?? {};
     const swooshes: Record<string, string[]> = {};
@@ -1633,7 +1659,10 @@ export class Engine {
           }
         }
       }),
-      this.eventBus.on('destructible:broken', ({ entityId }) => this.levelLogic.onBroken(entityId)),
+      this.eventBus.on('destructible:broken', ({ entityId, position }) => {
+        this.noises.make({ x: position[0], y: position[1], z: position[2] }, 'rustle');
+        this.levelLogic.onBroken(entityId);
+      }),
       this.eventBus.on('player:healed', ({ amount, source }) => {
         void amount; void source; // the original shows no text for healing: the health orb shows it
       }),
@@ -1796,6 +1825,7 @@ export class Engine {
       if (w) this.rendererManager.setUnderwaterFilter(w.filterColor, w.filterAlpha);
     });
     this.scenesSeen.clear();
+    freeSkeletons(this.sceneNpcs);
     this.sceneNpcs.clear();
     this.checkpoint.valid = false;
     this.safePlaces.length = 0;
@@ -1873,6 +1903,8 @@ export class Engine {
       }
       this.enemyManager.setScripted(this.levelLogic.hasScripts());
       this.enemyPowers.load((logic?.nodes ?? []) as EffectNode[]);
+      this.enemyRoutes.load((logic?.nodes ?? []) as EffectNode[], this.effectClasses);
+      this.noises.clear();
       this.enemyDragons.setScripted(this.levelLogic.hasScripts());
       this.enemyManager.spawnFromEntities(world.spawnedEntities, this.activeBalance.enemies);
       for (const enemy of this.enemyManager.getEnemies()) this.gore.prepare(this.enemyManager.classOf(enemy.id) ?? {});

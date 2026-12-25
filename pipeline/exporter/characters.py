@@ -47,6 +47,7 @@ ENEMY_CLIPS = {
     "slump_2": ("Death", 1), "slump_3": ("Death", 2), "slump_asleep": "Sleep Death", "slump_still": "Idle Death", "taunt_2": ("Taunt Animation", 1),
     "riposte": "Defense Attack Animation", "ub_strike": "Upper Body Attacks", "cheer": "Victory Dance", "backstep": "Walk Backwards",
     "cringe": "Cower", "to_cringe": "Into Cower",
+    "doze_in": "Into Sleep", "doze": "Sleep", "doze_out": "Out Of Sleep", "rise_up": "Out Of Idle",
     # Now and then while it stands about; one name per place in the list, so that a clip listed three times comes three times as often.
     **{f"extra_{i + 1}": ("Spontaneous Idle Anims", i) for i in range(5)},
     "shoot": "Fire", "hop_off": "Start Jump", "hop_down": "End Jump",  # goblins
@@ -511,8 +512,10 @@ def swing_kind(joints, clip, channels):
 class Character:
     """Everything the exporter needs to write one skinned model."""
 
-    def __init__(self, class_db, fields, mdb, model, names, clips=None):
-        """names: clip name -> class field. clips: ready-made clips of cutscene actors, exported exactly as stored."""
+    def __init__(self, class_db, fields, mdb, model, names, clips=None, stations=None):
+        """names: clip name -> class field. clips: ready-made clips of cutscene actors, exported exactly as stored.
+        stations: {original name: clip} played at way points ("Anim to Play"); exported as act_1, act_2... with the
+        original name in the clip's extras ("source"), because the engine matches clip names by words."""
         self.channels = []
         self.joints = read_skeleton(mdb, model.id, self.channels)
         self.weights = vertex_weights(self.joints, len(model.verts))
@@ -542,6 +545,11 @@ class Character:
                 self.clips[name] = clip
             elif n == 0:
                 self.missing.append("%s (%s)" % (name, field))
+        self.sources = {}
+        for source, clip in sorted((stations or {}).items()):
+            if len(clip["tracks"]) == len(self.joints) and all(clip["tracks"]):
+                self.sources["act_%d" % (len(self.sources) + 1)] = source
+                self.clips["act_%d" % len(self.sources)] = clip
         for name in HOLD_LAST:
             clip = self.clips.get(name)
             if clip and not clip.get("loop", True):
@@ -551,7 +559,7 @@ class Character:
         drawn = drawn_vertices(model)
         verts, weights = [model.verts[i] for i in drawn], [self.weights[i] for i in drawn]
         self.low = {name: [lowest_point(self.joints, verts, weights, clip, t) for t in self.times(clip)]
-                    for name, clip in self.clips.items() if name not in FREE_HEIGHT}
+                    for name, clip in self.clips.items() if name not in FREE_HEIGHT and name not in self.sources}
         strikers = [fields["Weapon Channel"]] if self.creature and isinstance(fields.get("Weapon Channel"), int) and fields["Weapon Channel"] >= 0 else []
         for c in reversed(fields.get("Dmg Inflicting Chans") or []) if self.creature else ():
             strikers.append(c)
@@ -625,4 +633,6 @@ class Character:
             extras.setdefault(n, {})["travel"] = v
         for n, v in getattr(self, "swings", {}).items():
             extras.setdefault(n, {})["swing"] = v
+        for n, v in getattr(self, "sources", {}).items():
+            extras.setdefault(n, {}).update(source=v, loop=bool(self.clips[n].get("loop")))
         return {"nodes": nodes, "extra": extra, "clips": clips, "clipExtras": extras}

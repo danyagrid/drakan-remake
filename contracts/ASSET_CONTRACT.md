@@ -348,3 +348,8 @@ keyed height.
 - Animations of creatures: `extra_1` to `extra_5`, their "Spontaneous Idle Anims". Without them they only use `idle`.
 - Looping clips whose first and last pose differ by more than 30 degrees in a joint end on their last pose, without a closing key back to the first.
 - `sounds[]` of a scene: `everywhere: true` for a sound of the scene that has no distance to the camera.
+
+## Optional additions, 25 Dec 2026 (export v22)
+
+- Animations of creatures: `doze_in`, `doze`, `doze_out` (sleep), `rise_up` (getting up from a way point's pose), `act_1`, `act_2`, ... (clips of way points; `extras.source` is the original's
+  name, as in the way point's "Anim to Play", `extras.loop` its loop flag). Without them the creature stands still there.

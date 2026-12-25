@@ -13,7 +13,8 @@ window.__soak = async (levels, o = {}) => {
   for (const level of levels) {
     const r = { level, steps: 0, deaths: {}, bad: [], errors: [] }; out.push(r);
     try {
-      if (e.activeLevelId !== level || o.reload) await __goto(level);
+      // The walk before may have left through an exit INTO this level: its id is set long before it is loaded, and the run then counted 0 steps as fine.
+      if (e.activeLevelId !== level || o.reload || !e.levelPlaced || e.restarting || out.at(-2)?.left?.[1] === level) await __goto(level);
       for (const k of ['isKeyDown', 'wasKeyPressed', 'wasMousePressed', 'isMouseDown']) real[k] = I[k];
       I.isKeyDown = (c) => held.has(c); I.wasKeyPressed = (c) => pressed.has(c); I.wasMousePressed = (b) => b === 0 && click; I.isMouseDown = (b) => b === 2 && guard;
       e.fixedUpdate = () => {}; r.before = size(); let off = 0;
@@ -42,7 +43,7 @@ window.__soak = async (levels, o = {}) => {
         for (let i = 0; i < 120 && e.soulReturn?.phase !== 'none' && e.soulReturn?.phase; i++) await z(100); // rising takes real time, the steps here run faster
         off = !dead && e.controlModes.enabled === false ? off + 1 : 0; if (off === 3) r.bad.push(['controls stay off', name]);
       }
-      held.clear(); r.after = size();
+      held.clear(); r.after = size(); if (!r.steps) r.bad.push(['nothing was run', spots.length]);
     } catch (x) { r.bad.push(['check broke', String(x.stack).slice(0, 400)]); }
     for (const k in real) delete I[k]; delete e.fixedUpdate; r.errors = [...new Set(err)].slice(0, 6); err.length = 0;
   }

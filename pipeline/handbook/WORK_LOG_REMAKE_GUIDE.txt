@@ -589,3 +589,14 @@ Start of game    logos: ui/OpeningLogos.ts; title scene with a guest: render/Tit
 Saves            chapter save at every level start, restart and early death: Engine.ts loadActiveLevel, restartLevel
 For a rewrite    REWRITE_HANDBOOK.txt (rules, faults that came back), REWRITE_INVENTORY.txt (generated)
 Tests            regress.js runs the whole set; autosave.js, corpses.js, guard.js, doorhits.js, soak.js
+
+
+22. STEP 18 - CREATURES THAT LIVE (25 DEC 2026, LATER)
+-----------------------------------------------------------------------
+By time in REVERSE_ENGINEERING_GUIDE_CHRONOLOGICAL.txt, sections 4.62 to 4.66.
+Way points       gameplay/EnemyRoutes.ts: chains per occasion, what is done there, sleep; EnemyAI.ts follows them
+Hearing          gameplay/Noises.ts; made by OnFootMode (steps), CombatSystem (cries), InteractableSystem (doors), LevelLogicSystem (boulders), EffectSystem (explosions)
+Ground           EnemyAI.ts ontoFloor, deadly fall, step limit
+Scenes           ScenePlayer.ts playClips: blended head and neck clips show
+Lights           LevelLogicSystem.ts stepGroups -> RendererManager.moveTorch
+Tests            routes.js, routefilm.js, onfloor.js, overlays.js

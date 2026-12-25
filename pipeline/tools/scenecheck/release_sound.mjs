@@ -76,7 +76,13 @@ try {
   const SCENE = `/Skip/.test(document.body.innerText)`;
   const LOADING = `/Loading|Initializing|Preparing|Spawning/.test(document.body.innerText)`;
   const heard = (m) => m.rms > 0.002;
-  report('menu opens from file://', await until(`!!${NEW_GAME}`, 30), await run('location.protocol'));
+  // Since 25 Dec 2026 logos and the title scene come first: Esc goes past them, as for a player.
+  let there = false;
+  for (let i = 0; i < 45 && !there; i += 1) {
+    there = await until(`!!${NEW_GAME}`, 1);
+    if (!there) for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  }
+  report('menu opens from file://', there, await run('location.protocol'));
   await click(30, 300);
   await wait(2500);
   const menu = await run('__level(3)');

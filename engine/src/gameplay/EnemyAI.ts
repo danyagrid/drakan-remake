@@ -12,6 +12,8 @@ import { travelAt, type AnimationSystem } from '../render/AnimationSystem';
 import type { CapsuleResolution, CollisionWorld } from '../world/CollisionWorld';
 import type { SpawnedEntity, WorldManager } from '../world/WorldManager';
 import type { EnemyKind, EnemyPowers, PowerActor } from './EnemyPowers';
+import { WHEN, type EnemyRoutes } from './EnemyRoutes';
+import type { Noise, Noises } from './Noises';
 
 /** Floating 3D health bars over enemies (not in the original; off). */
 const SHOW_FLOATING_HP_BARS = false;
@@ -67,7 +69,31 @@ const RYNN_BODY = 0.35;
 const CLAW_SIZE = 0.25;
 const CRAWLER_CLASS = 0x28;
 
+/** Looking for what it heard (0x10112560): in all this long, and until it is this close to the place. */
+const SEARCH_S = 15;
+const FOLLOW_S = 10;
+const SEARCH_NEAR = 2;
+/** Without anything to do it looks again for a way point after this long (0x1011a530). */
+const LOOK_AGAIN_S = 3;
+/** In a chase that gets nowhere for this long, Rynn counts as out of its reach (estimate). */
+const UNREACHABLE_S = 2;
+
+interface Search {
+  at: THREE.Vector3;
+  run: boolean;
+  left: number;
+  /** The creature it runs after, for as long as this. */
+  leader: EnemyInternal | null;
+}
+
 interface EnemyInternal extends EnemyActor {
+  search: Search | null;
+  /** Seconds until it looks for a way point again. */
+  lookAgain: number;
+  /** Seconds its chase has got nowhere. */
+  /** Seconds it has stood on the ground so far: three mages are placed 14 to 19 m up in the air, that first drop does no harm (our choice). */
+  stood: number;
+  blocked: number;
   /** Dead: seconds since then, how long its fall takes, and whether its body lies there as a solid thing. */
   deadFor: number;
   fallSeconds: number;
@@ -245,7 +271,15 @@ const ARCHETYPE_DEFAULTS: Record<string, EnemyArchetypeDefaults> = {
 const SPECIES_SIZE: ReadonlyArray<readonly [RegExp, number, number]> = [
   [/goblin/, 0.38, 1.05], [/primitive_giant/, 1.3, 4.8], [/giant/, 1.7, 6.8], [/knight/, 0.5, 1.9], [/mage|delon/, 0.42, 1.5]];
 
-const ENEMY_GRAVITY = 20.0;
+/** 6000 wu/s² as in 21 of the 23 levels' own "Gravity" (was 20, an estimate). */
+const ENEMY_GRAVITY = 11.7188;
+/** Landing faster than 6144 wu/s costs a creature 100 health (0x1011afc0). */
+const DEADLY_FALL_MS = 12;
+const DEADLY_FALL_DAMAGE = 100;
+/** How far above a creature placed under its floor that floor is looked for (m; the original has no limit; goblin_12 of the Islands needs 6.7 m). */
+const FLOOR_ABOVE_M = 10;
+/** Highest step a creature gets onto (estimate): a goblin's rounds in the Islands lead over a ledge of 0.40 m. */
+const CREATURE_STEP_M = 0.42;
 /** An enemy closes in to this share of its attack radius and stops there (estimate). */
 const HOLD_FRACTION = 0.85;
 /** Rynn is heard (inside hearingRadius, from any side) when she moves faster than a walk, or always this close. */
@@ -280,6 +314,8 @@ const FLEE_SAFE = 16;
 const FLEE_AGAIN = 9;
 const LOS_CHECK_INTERVAL = 0.25;
 const HP_BAR_WIDTH = 0.95;
+
+const num0 = (v: unknown): number => (typeof v === 'number' ? v : 0);
 
 function shortestAngleDiff(current: number, target: number): number {
   let diff = (target - current) % (Math.PI * 2);
@@ -316,6 +352,19 @@ export class EnemyManager {
   /** The class rules of the walking enemies (EnemyPowers). */
   setPowers(powers: EnemyPowers): void {
     this.powers = powers;
+  }
+
+  private routes: EnemyRoutes | null = null;
+  private noises: Noises | null = null;
+  /** The level's way points, and what can be heard in it. */
+  setSenses(routes: EnemyRoutes, noises: Noises): void {
+    this.routes = routes;
+    this.noises = noises;
+  }
+
+  /** It goes by the level's own way points and by its class's senses (bundles that have them). */
+  private guided(enemy: EnemyInternal): EnemyRoutes | null {
+    return enemy.kind && this.routes?.knows(enemy.id) ? this.routes : null;
   }
 
   private rynnHealth: () => number = () => 1;
@@ -539,9 +588,23 @@ export class EnemyManager {
 
   private takeMessagePath(id: string): void {
     const enemy = this.enemiesById.get(id);
-    if (!enemy || !enemy.messagePath || enemy.state === 'dead') return;
+    if (!enemy || enemy.state === 'dead') return;
+    const routes = this.guided(enemy);
+    if (routes) {
+      // 0x101164a0: not while it reels from a blow or is in the middle of an act of its own.
+      if (enemy.state !== 'stagger' && enemy.state !== 'special' && routes.begin(id, WHEN.message)) this.toRoute(enemy);
+      return;
+    }
+    if (!enemy.messagePath) return;
     this.takePath(enemy, enemy.messagePath);
     enemy.messagePath = null;
+  }
+
+  private toRoute(enemy: EnemyInternal): void {
+    enemy.state = 'idle';
+    enemy.stateTimer = 0;
+    enemy.search = null;
+    enemy.runningStrike = null;
   }
 
   private takePath(enemy: EnemyInternal, way: NonNullable<EnemyInternal['messagePath']>): void {
@@ -653,6 +716,7 @@ export class EnemyManager {
 
       const pos = new THREE.Vector3(def.position[0], def.position[1], def.position[2]);
       this.nudgeOutOfDeepWater(pos, defaults.capsuleRadius, defaults.capsuleHeight);
+      this.ontoFloor(pos);
 
       const zeroVel = new THREE.Vector3(0, 0, 0);
       this.collisionWorld.resolveCapsule(
@@ -709,6 +773,10 @@ export class EnemyManager {
         hitHeight: defaults.hitHeight,
 
         root: spawned.root,
+        search: null,
+        lookAgain: 0,
+        stood: 0,
+        blocked: 0,
         kind,
         act: null,
         powerWait: 0,
@@ -836,7 +904,13 @@ export class EnemyManager {
 
     let fromBehind = false;
     const unaware = enemy.state === 'idle';
-    enemy.ignoringPlayer = false; // "Ignore Damage?" is 0 for every waypoint we ship: a hit ends the hold
+    const routes = this.guided(enemy);
+    const unmoved = routes?.ignoresDamage(enemyId) === true; // its way point's "Ignore Damage?"
+    if (!unmoved) {
+      routes?.leave(enemyId);
+      enemy.search = null;
+    }
+    enemy.ignoringPlayer = false;
     if (enemy.duckTimer > 0) {
       enemy.duckTimer = 0; // struck anyway (from behind, or by another): the duck ends
       this.animationSystem.setGuarding(enemy.id, false);
@@ -873,6 +947,7 @@ export class EnemyManager {
       enemy.stateTimer = 0;
       enemy.velocity.set(0, 0, 0);
       enemy.hpBarGroup.visible = false;
+      routes?.leave(enemyId);
       this.powers?.end(enemy);
       if (enemy.kind && this.powers) {
         // 0x10118100: struck from behind it falls forwards, if its class has a clip for that; every clip at its own pace.
@@ -895,6 +970,11 @@ export class EnemyManager {
       return true;
     }
 
+    if (unmoved) {
+      if (enemy.kind && this.powers) this.powers.hurtSound(enemy, scaled);
+      return true;
+    }
+    if (routes && scaled > 3) this.noises?.make(enemy.position, 'alarm', null, enemy.id); // 0x101148e0: its cry brings others
     // The original flinch plays whole at its recorded speed, and the enemy stays staggered for it; a hit during a
     // flinch does not restart it (Wave 6 timing pass).
     let flinchClip: string = 'hit';
@@ -941,6 +1021,7 @@ export class EnemyManager {
       this.lastPlayerPos = new THREE.Vector3();
     }
     this.lastPlayerPos.copy(playerPos);
+    this.noises?.step(dt);
     for (let i = 0; i < count; i += 1) {
       const enemy = this.enemies[i];
 
@@ -977,7 +1058,8 @@ export class EnemyManager {
         this.animationSystem.setFrozen(enemy.id, false);
       }
 
-      if (enemy.state === 'idle' && distSq > this.sleepDistSq) {
+      const routes = this.guided(enemy);
+      if (enemy.state === 'idle' && distSq > this.sleepDistSq && routes?.occasion(enemy.id) !== WHEN.message) {
         continue;
       }
 
@@ -1011,7 +1093,12 @@ export class EnemyManager {
 
       let movingSpeed = 0;
 
-      if (enemy.state === 'idle') {
+      let running = false;
+      let pressing = false;
+      if (enemy.state === 'idle' && routes) {
+        movingSpeed = this.stepRoute(enemy, routes, dt, playerPos, playerAlive, distSq);
+        running = movingSpeed > (enemy.walkSpeed ?? enemy.moveSpeed * PATROL_WALK_SHARE) * 1.05;
+      } else if (enemy.state === 'idle') {
         if (playerAlive && !enemy.ignoringPlayer && enemy.losCheckTimer <= 0 && this.notices(enemy, distSq, playerPos)) {
           if (enemy.seenPath) {
             this.takePath(enemy, enemy.seenPath); // first sight: its "Player Seen" waypoints first (stays idle)
@@ -1069,8 +1156,10 @@ export class EnemyManager {
         }
       } else if (enemy.state === 'chase') {
         if (playerAlive && this.wantsToFlee(enemy)) {
-          enemy.state = 'flee';
-          enemy.stateTimer = 0;
+          this.runAway(enemy);
+        } else if (enemy.blocked > UNREACHABLE_S && routes?.begin(enemy.id, WHEN.unreachable)) {
+          enemy.blocked = 0;
+          this.toRoute(enemy);
         } else if (!playerAlive || distSq > enemy.leashRadiusSq) {
           enemy.state = 'idle';
           enemy.stateTimer = 0;
@@ -1134,6 +1223,9 @@ export class EnemyManager {
 
           const targetYaw = Math.atan2(-this._toPlayer.x, -this._toPlayer.z);
           this.turnToward(enemy, targetYaw, 9.0, dt);
+
+          // 0x1011ab20: it cannot get at her: its "Player Unreachable" way points.
+          pressing = !inReach;
         }
       } else if (enemy.state === 'attack') {
         if (!this.followClip(enemy, enemy.attackDuration, dt, dist)) {
@@ -1186,14 +1278,16 @@ export class EnemyManager {
           enemy.velocity.z *= damp;
         }
         if (enemy.stateTimer >= enemy.staggerDuration) {
-          enemy.state = !playerAlive ? 'idle' : this.wantsToFlee(enemy) ? 'flee' : 'chase';
+          enemy.state = !playerAlive ? 'idle' : 'chase';
           enemy.stateTimer = 0;
+          if (playerAlive && this.wantsToFlee(enemy)) this.runAway(enemy);
         }
       } else if (enemy.state === 'flee') {
         movingSpeed = this.stepFlee(enemy, i, dist, dt);
       }
 
       enemy.velocity.y -= ENEMY_GRAVITY * dt;
+      const falling = enemy.velocity.y;
       const fromX = enemy.position.x;
       const fromZ = enemy.position.z;
       enemy.position.addScaledVector(enemy.velocity, dt);
@@ -1203,10 +1297,17 @@ export class EnemyManager {
         enemy.velocity,
         enemy.capsuleRadius,
         enemy.capsuleHeight,
-        0.35,
+        CREATURE_STEP_M,
         true,
         this._capsuleResult,
       );
+      const landed = this._capsuleResult.grounded && enemy.stood > 1;
+      if (this._capsuleResult.grounded) enemy.stood += dt;
+      if (falling < -DEADLY_FALL_MS && landed) {
+        enemy.root.position.copy(enemy.position);
+        this.applyDamage(enemy.id, DEADLY_FALL_DAMAGE, 'fall', 0, 0, false, true);
+        if (this.hasDied(enemy)) continue;
+      }
 
       // Gentle lateral wall steer during chase so enemies slide past pillars smoothly.
       if (enemy.state === 'chase' && this._capsuleResult.hitWall) {
@@ -1223,10 +1324,11 @@ export class EnemyManager {
       if (enemy.state === 'chase' && dt > 0) {
         movingSpeed = Math.min(movingSpeed || enemy.moveSpeed, Math.hypot(enemy.position.x - fromX, enemy.position.z - fromZ) / dt);
         if (movingSpeed < 0.35) movingSpeed = 0;
+        enemy.blocked = pressing && movingSpeed === 0 ? enemy.blocked + dt : Math.max(0, enemy.blocked - dt);
       }
       const normSpeed = enemy.moveSpeed > 0 ? movingSpeed / enemy.moveSpeed : 0;
       if (movingSpeed > 0.35) {
-        this.animationSystem.setLocomotion(enemy.id, enemy.state === 'chase' || enemy.state === 'flee' ? 'run' : 'walk', normSpeed);
+        this.animationSystem.setLocomotion(enemy.id, enemy.state === 'chase' || enemy.state === 'flee' || running ? 'run' : 'walk', normSpeed);
       } else {
         this.animationSystem.setLocomotion(enemy.id, 'idle', 0);
       }
@@ -1240,7 +1342,7 @@ export class EnemyManager {
    * a flag of the running clip, was not followed).
    */
   private stepExtraIdle(enemy: EnemyInternal, dt: number, still: boolean): void {
-    const calm = still && enemy.state === 'idle';
+    const calm = still && enemy.state === 'idle' && !this.guided(enemy)?.active(enemy.id) && !enemy.search;
     if (enemy.extraIdle > 0) {
       enemy.extraIdle -= dt;
       if (!calm) {
@@ -1394,6 +1496,7 @@ export class EnemyManager {
     this.triggerTargets.clear();
     this.triggerMessages.clear();
     this.wokenByMessage.clear();
+    this.wokenBy.clear();
     this.moveOnWaking.clear();
     this.diedUnseen.clear();
     for (let i = 0; i < this.enemies.length; i += 1) {
@@ -1417,10 +1520,12 @@ export class EnemyManager {
 
   /** The original's senses: seen inside the field of view and aggroRadius with a clear line, or heard all around. */
   private notices(enemy: EnemyInternal, distSq: number, playerPos: THREE.Vector3): boolean {
-    if (distSq <= ALWAYS_NOTICED * ALWAYS_NOTICED) {
+    if (distSq <= ALWAYS_NOTICED * ALWAYS_NOTICED && !this.guided(enemy)) {
       return true;
     }
-    if (this.playerNoisy && distSq <= enemy.hearingRadiusSq) {
+    if (this.guided(enemy)) {
+      // The original only looks and listens (0x100f4d60, 0x101169e0): behind its back a quiet step is not noticed.
+    } else if (this.playerNoisy && distSq <= enemy.hearingRadiusSq) {
       return true;
     }
     if (distSq > enemy.aggroRadiusSq) {
@@ -1547,6 +1652,7 @@ export class EnemyManager {
     enemy.scaredFor = this.powers.fleeSeconds(enemy.kind);
     enemy.runningStrike = null;
     this.powers.sound(enemy, 'Flee Sound');
+    if (this.guided(enemy)?.begin(enemy.id, WHEN.fleeing)) this.toRoute(enemy);
     return true;
   }
 
@@ -1598,6 +1704,131 @@ export class EnemyManager {
     enemy.runningStrike = { left: seconds, at: seconds * (1 - enemy.attackWindup / Math.max(0.1, enemy.attackDuration)) };
     this.powers.attackSound(enemy);
     this.animationSystem.playUpperBody(enemy.id, 'ub_strike', seconds, k.upperJoint);
+  }
+
+  /** Idle by the original's rules: its way points, what it sees, what it hears. Returns how fast it goes. */
+  private stepRoute(enemy: EnemyInternal, routes: EnemyRoutes, dt: number, playerPos: THREE.Vector3, playerAlive: boolean, distSq: number): number {
+    const id = enemy.id;
+    const occasion = routes.occasion(id);
+    const hunting = occasion === WHEN.seen || occasion === WHEN.unreachable;
+    const fleeing = occasion === WHEN.fleeing;
+    if (playerAlive && !hunting && !fleeing && !routes.blind(id) && enemy.losCheckTimer <= 0) {
+      enemy.losCheckTimer = LOS_CHECK_INTERVAL;
+      if (this.notices(enemy, distSq, playerPos)) {
+        enemy.search = null;
+        if (this.wantsToFlee(enemy)) {
+          if (distSq < FLEE_AGAIN * FLEE_AGAIN) this.runAway(enemy);
+          return 0;
+        }
+        this.powers?.sound(enemy, 'I See You Snd');
+        this.noises?.make(enemy.position, 'alarm', null, id);
+        if (this.scare(enemy)) return 0;
+        if (routes.sees(id) === 'fight') this.fight(enemy, routes);
+        return 0;
+      }
+    }
+    if (routes.asleep(id) || (!hunting && !fleeing && !routes.blind(id))) {
+      const noise = num0(enemy.kind?.fields['Ignore Sounds']) === 1 ? null : this.noises?.heard(id, enemy.position, Math.sqrt(enemy.hearingRadiusSq), dt);
+      if (noise && routes.asleep(id)) {
+        this.wokenBy.set(id, noise);
+        routes.rouse(id);
+      } else if (noise && !enemy.search) this.lookInto(enemy, routes, noise);
+    }
+    if (enemy.search) return this.stepSearch(enemy, enemy.search, dt);
+    if (!routes.active(id)) {
+      this.halt(enemy);
+      enemy.lookAgain -= dt;
+      if (enemy.lookAgain <= 0) {
+        enemy.lookAgain = LOOK_AGAIN_S * (1 + Math.random());
+        routes.begin(id, WHEN.idle);
+      }
+      return 0;
+    }
+    const step = routes.step(id, enemy.position, dt, hunting, distSq <= enemy.attackRange * enemy.attackRange);
+    if (step.do === 'go') return this.goTo(enemy, step.to, step.run, dt);
+    this.halt(enemy);
+    if (step.do === 'fight') this.fight(enemy, routes);
+    else if (step.do === 'over' && fleeing) enemy.state = 'flee';
+    else if (step.do === 'awake') {
+      // "Investigate upon awaking %": it looks for what woke it, else it goes on with its rounds.
+      const heard = this.wokenBy.get(id);
+      this.wokenBy.delete(id);
+      if (heard && Math.random() * 100 < num0(enemy.kind?.fields['Investigate upon awaking %(0-100)'])) this.lookInto(enemy, routes, heard);
+      else routes.onward(id);
+    }
+    return 0;
+  }
+
+  private readonly wokenBy = new Map<string, Noise>();
+
+  private fight(enemy: EnemyInternal, routes: EnemyRoutes): void {
+    routes.leave(enemy.id);
+    enemy.search = null;
+    enemy.state = 'chase';
+    enemy.stateTimer = 0;
+    enemy.blocked = 0;
+  }
+
+  /** It runs from her: by its "Fleeing" way points if it has any (0x1010f550). */
+  private runAway(enemy: EnemyInternal): void {
+    enemy.stateTimer = 0;
+    if (this.guided(enemy)?.begin(enemy.id, WHEN.fleeing)) this.toRoute(enemy);
+    else enemy.state = 'flee';
+  }
+
+  /** 0x10112560: a rustle it walks to, an alarm it runs to; both make it call out. A call it follows. */
+  private lookInto(enemy: EnemyInternal, routes: EnemyRoutes, noise: Noise): void {
+    routes.leave(enemy.id);
+    const at = new THREE.Vector3(noise.x, noise.y, noise.z);
+    if (noise.kind === 'huh' || noise.kind === 'there') {
+      const leader = noise.source ? this.enemiesById.get(noise.source) ?? null : null;
+      enemy.search = { at, run: noise.kind === 'there', left: FOLLOW_S, leader };
+      return;
+    }
+    const alarm = noise.kind === 'alarm';
+    enemy.search = { at, run: alarm, left: SEARCH_S, leader: null };
+    this.powers?.sound(enemy, alarm ? 'I See You Snd' : 'I Hear You Snd');
+    this.noises?.make(enemy.position, alarm ? 'there' : 'huh', null, enemy.id);
+  }
+
+  private stepSearch(enemy: EnemyInternal, search: Search, dt: number): number {
+    search.left -= dt;
+    if (search.leader && search.leader.state !== 'dead') search.at.copy(search.leader.position);
+    const way = Math.hypot(search.at.x - enemy.position.x, search.at.z - enemy.position.z);
+    const near = SEARCH_NEAR + (search.leader ? search.leader.capsuleRadius + enemy.capsuleRadius : 0);
+    if (search.left <= 0 || (way <= near && !search.leader)) {
+      enemy.search = null;
+      enemy.lookAgain = LOOK_AGAIN_S * (1 + Math.random());
+      this.halt(enemy);
+      return 0;
+    }
+    if (way > near) return this.goTo(enemy, search.at, search.run, dt);
+    this.halt(enemy);
+    return 0;
+  }
+
+  private halt(enemy: EnemyInternal): void {
+    enemy.velocity.x *= 0.8;
+    enemy.velocity.z *= 0.8;
+  }
+
+  /** Walks or runs straight to a place; stands before deep water. */
+  private goTo(enemy: EnemyInternal, to: THREE.Vector3, run: boolean, dt: number): number {
+    const dx = to.x - enemy.position.x;
+    const dz = to.z - enemy.position.z;
+    const way = Math.max(1e-4, Math.hypot(dx, dz));
+    this._moveDir.set(dx / way, 0, dz / way);
+    if (this.isDeepWaterAhead(enemy.position, this._moveDir, enemy.capsuleRadius + 0.65)) {
+      this.halt(enemy);
+      return 0;
+    }
+    const pace = Math.min(run ? enemy.moveSpeed : enemy.walkSpeed ?? enemy.moveSpeed * PATROL_WALK_SHARE, way / Math.max(dt, 1e-3));
+    const blend = Math.min(1, dt * 8.0);
+    enemy.velocity.x += (this._moveDir.x * pace - enemy.velocity.x) * blend;
+    enemy.velocity.z += (this._moveDir.z * pace - enemy.velocity.z) * blend;
+    this.turnToward(enemy, Math.atan2(-this._moveDir.x, -this._moveDir.z), 6.0, dt);
+    // Pressed against something its legs stand still.
+    return Math.min(pace, Math.hypot(enemy.velocity.x, enemy.velocity.z));
   }
 
   private wantsToFlee(enemy: EnemyInternal): boolean {
@@ -1761,6 +1992,25 @@ export class EnemyManager {
         outDir.x += (sx / d) * weight * 1.1;
         outDir.z += (sz / d) * weight * 1.1;
       }
+    }
+  }
+
+  private hasDied(enemy: EnemyInternal): boolean {
+    return enemy.state === 'dead';
+  }
+
+  /**
+   * Some creatures are placed below their floor (Wartok 414 in the Succubus' Lair by 1.6 m). The original sets one that
+   * is below the ground up onto it (0x1011afc0); ours fell through the world without end.
+   */
+  private ontoFloor(pos: THREE.Vector3): void {
+    if (this.collisionWorld.footing(pos.x, pos.y, pos.z, 0.5, 60)) return;
+    // The nearest one: from the top down it was the roof over a troll's hut in the Canyons.
+    for (let up = 1; up <= FLOOR_ABOVE_M; up += 0.5) {
+      const above = this.collisionWorld.footing(pos.x, pos.y, pos.z, up, 0);
+      if (!above) continue;
+      pos.y = above.y;
+      return;
     }
   }
 

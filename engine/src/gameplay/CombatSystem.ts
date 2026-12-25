@@ -86,6 +86,12 @@ export class CombatSystem {
   drownSound: string | null = null;
   /** Rynn's "Hard Landing Sound": every fall that hurts (0x1005ce40), in place of a blow's cry. */
   landingSound: string | null = null;
+  /** Creatures can hear her: her voice (an alarm), or her landing after a hard fall. */
+  onHeard: ((file: string, voice: boolean) => void) | null = null;
+  private cry(file: string, voice = true): void {
+    this.audioManager.playVoice(file);
+    this.onHeard?.(file, voice);
+  }
 
   private readonly swingHitIds = new Set<string>();
   private readonly _enemyTargetPos = new THREE.Vector3();
@@ -330,7 +336,9 @@ export class CombatSystem {
       }
       const grunts = this.originalSounds.grunts;
       if (grunts.length && Math.random() < GRUNT_CHANCE) {
-        this.audioManager.playFile(grunts[Math.floor(Math.random() * grunts.length)]);
+        const grunt = grunts[Math.floor(Math.random() * grunts.length)];
+        this.audioManager.playFile(grunt);
+        this.onHeard?.(grunt, true);
       }
 
     }
@@ -653,8 +661,8 @@ export class CombatSystem {
     const free = this.reacting <= 0 && this.onFootMode.canFlinch();
     const which = 2 * swing + (heavy && free && !this.onFootMode.isCrouched() ? 1 : 0);
     const cries = this.reactionSounds[which];
-    if (fell && this.landingSound) this.audioManager.playVoice(this.landingSound);
-    else if (cries?.length) this.audioManager.playVoice(cries[Math.floor(Math.random() * cries.length)]);
+    if (fell && this.landingSound) this.cry(this.landingSound, false);
+    else if (cries?.length) this.cry(cries[Math.floor(Math.random() * cries.length)]);
     else this.audioManager.play('player_hurt');
     if (!free) return;
     if (which % 2) {
@@ -723,7 +731,7 @@ export class CombatSystem {
     } else if (this.hp > 0 && amount > 1) {
       this.flinch(swing, heavy, sourceId === 'fall');
     } else if (sourceId === 'fall' && this.landingSound) {
-      this.audioManager.playVoice(this.landingSound);
+      this.cry(this.landingSound, false);
     } else {
       this.audioManager.play('player_hurt');
     }

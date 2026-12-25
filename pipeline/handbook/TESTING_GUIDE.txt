@@ -972,3 +972,16 @@ PART 10. KNOWN TRAPS (each cost a run once)
 20hhhh. A test helper takes the same way as the player. One that calls an inner function passes by the locks around it and makes faults no player can have; wait for running loads first (goto.js).
 20iiii. The whole set in one go after every change of walking, loading or fighting: regress.js.
 20jjjj. Memory over many levels (25 Dec 2026), universal. One level never shows a leak. Go through nine levels in one page and look at the caches and the graphics card (memory.js); numbers that only grow are a fault.
+20kkkk. Everybody still there? (25 Dec 2026), universal. A few seconds after the start of every level: does each creature stand on ground, how far did it drop, does it still live (onfloor.js)? Four had been
+     falling through the world in every release, far from any path a test walked.
+20llll. Two checks that disagree about one scene (25 Dec 2026), universal. Log the state picture by picture (clip, weight, time, who holds whom, visible) and compare it with what it should be, not only with
+     the picture before. Here nearly all blended head clips of the scenes had weight 0 (overlays.js), which no check for jumps can see: nothing moves.
+20mmmm. Creatures on their ways (routes.js, routefilm.js): run every creature of a level for a minute without Rynn, once by itself and once with each message sent; name those that stand still, leap, drop,
+     never arrive or lack a clip. Then her noises: a step behind it, a voice, the same while it sleeps.
+20nnnn. A check that names a fault for weeks may be wrong itself. Look at its starting place first: "the body closes the way" began inside a rock.
+20oooo. Memory on the graphics card (25 Dec 2026), universal. Load two levels in turn at least four times and write down renderer.info.memory (textures, geometries) after each. It must level off. Growth by
+     the same amount each time is a leak: record what registers a 'dispose' listener and is not in the scene any more. Run after every new kind of model copy.
+20pppp. A page that "freezes" (25 Dec 2026), universal. Look at the memory of the PC and of the page first, then stop the page from outside and read its call stack (headless.mjs does both). No script running =
+     it waits for the picture or the browser has paused it; the same function each time = an endless loop. A recorder must have a limit of its own: mine filled 10 GB and looked like the fault it was looking for.
+20qqqq. A run with 0 steps is not a pass (25 Dec 2026), universal. Every check says how much it did (steps, places, clips), and nothing done is a fault. soak.js had counted levels it never ran.
+20rrrr. Long sets run in hidden browsers, two at a time (headless.mjs, --draw 30 where the processor draws): 14 to 16 s for a level that took over 100 s in two drawn pages. What the picture looks like still needs a drawn page.

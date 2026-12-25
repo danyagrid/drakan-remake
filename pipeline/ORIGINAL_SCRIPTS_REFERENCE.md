@@ -797,3 +797,15 @@ lines), picture 0x2266, text 0x2265; starts 500 px down, climbs 15 px/s (constan
 | Rynn and Arokh meet again | 0x1006be70 |
 | Hard landing | 0x1005ce40 |
 | Fader with a model | 0x10093200 |
+| Way points: choose, next, arrive, act, leave | 0x1011c6b0, 0x1011cf10 / 0x1011d130, 0x1011c8b0, 0x1011cc20, 0x10117890 |
+| Walking to a way point | 0x10117490, 0x101175d0 |
+| Messages to a creature | 0x101164a0 (0x1161 "Move to WayPoint") |
+| Sleep | 0x10119ef0, 0x10119fa0, 0x1011a0f0 |
+| Hearing; what it does then | 0x101169e0; 0x10112560 |
+| Making a noise | 0x100e2680 (quiet), 0x100e2580 (loud) |
+| Fleeing; she cannot be reached | 0x1010f550; 0x1011ab20 |
+| Creature set onto the ground, deadly fall | 0x1011afc0 |
+| "Push Object Sounds" | 0x1006c488 (a throwing axe out of use), not the push blocks |
+
+Way point fields (class 0x70, by slot): 0 when, 1 by, 2 idling %, 3 ignore player, 4 ignore collisions (not built), 5 ignore damage, 6 stay until seen, 7 seconds after that, 8 sleep, 9 clips,
+0xa sounds, 0xb choice, 0xc seconds, 0xd plus or minus, 0xe times, 0xf sequence, 0x10 message.

@@ -60,3 +60,5 @@ Decided by the owner (creative director) unless marked "made to fit", which the 
 ## Follows the original, may change later (owner, 24 Dec 2026)
 
 - Ladders are climbed slowly. Arokh glides only while diving.
+
+- Not wanted by anybody, needed (25 Dec 2026): a creature placed in the air by the level survives its first drop (three mages, 14 to 19 m). What the original does with them is unknown.

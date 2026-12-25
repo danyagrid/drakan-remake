@@ -460,6 +460,39 @@ class Exporter:
                 out[key] = made["class"]
         return out
 
+    def station_clips(self):
+        """Every "Anim to Play" of the way points that creatures of any level walk, by model: {(file, id): {name: clip}}.
+        Always from all levels, so that a model file is the same whichever levels are exported."""
+        if self.shared.stations is None:
+            self.shared.stations = found = {}
+            for path in sorted(n for n in self.shared.game.names() if n.endswith(".lvl") and not n.startswith("multiplayer/")):
+                _, deps, _, objects = srsc.parse_level(srsc.Srsc(self.shared.game.read(path)))
+                base = path.rsplit("/", 1)[0]
+                dbs = {i: self.pool.get(srsc.resolve(base, p)) for i, p in deps.items()}
+                things = {}
+                for o in objects:
+                    cls = dbs[o.cls[1]].classes().get(o.cls[0]) if dbs.get(o.cls[1]) else None
+                    if cls is not None:
+                        things[o.index] = (o, cls)
+                for o, cls in things.values():
+                    if cls.rfl not in ENEMIES:
+                        continue
+                    mdb, mid = dbs[o.cls[1]].follow(cls.model)
+                    todo, seen = list(o.links), set()
+                    while todo:
+                        i = todo.pop()
+                        if i in seen or i not in things or things[i][1].rfl != WAYPOINT:
+                            continue
+                        seen.add(i)
+                        w, wcls = things[i]
+                        todo.extend(w.links)
+                        refs = dict(wcls.fields, **w.fields).get("Anim to Play") or []
+                        for ref in refs if isinstance(refs, list) else [refs]:
+                            clip = scene.read_clip_name(dbs[w.cls[1]], ref) if isinstance(ref, tuple) and ref != (0, 0) else None
+                            if clip and mdb and mid:
+                                found.setdefault((mdb.path, mid), {}).setdefault(clip["name"], clip)
+        return self.shared.stations
+
     def model_file(self, cls, mdb, model, name=None, animated=None, weapon=None):
         """Write models/<name>.glb once. Characters are re-based so that y = 0 is at their feet.
 
@@ -480,7 +513,8 @@ class Exporter:
             foot = min(v[1] for v in model.verts) if model.skinned else 0.0
             glb, weights = Glb(), None
             if animated and model.skinned:
-                who = Character(*animated, mdb, model, CLIPS.get(cls.rfl, ENEMY_CLIPS))
+                who = Character(*animated, mdb, model, CLIPS.get(cls.rfl, ENEMY_CLIPS),
+                                stations=self.station_clips().get((mdb.path, model.id)) if cls.rfl in ENEMIES else None)
                 if cls.rfl == BOSS:  # his neck starts in the ground; only "ready" repeats
                     who.foot, who.low = 0.0, {}
                     for k, c in who.clips.items():

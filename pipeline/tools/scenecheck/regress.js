@@ -11,7 +11,7 @@ window.__regress = async (o = {}) => {
     if (typeof r === 'string' && !/^[\[{]/.test(r)) { for (const l of r.split('\n').filter(Boolean)) { const g = JSON.parse(l.slice(l.indexOf('{'))); n += g.n; if (g.wrong?.length || g.hit + (g.none?.length ?? 0) < g.n) bad.push(l.slice(0, 200)); } return [n, bad]; } // traps
     if (name === 'stairs') { for (const q of r) { n++; if (q.air || q.speed < 3) bad.push(q); } return [n, bad]; }
     if (name === 'walls') { for (const q of JSON.parse(r)) { n++; if (q.hits && q.walkedBeforeHit < 0.5) bad.push(q); } return [n, bad]; }
-    walk(typeof r === 'string' ? JSON.parse(r) : r); return [n, JSON.parse(JSON.stringify(bad)).slice(0, 8)];
+    walk(typeof r === 'string' ? JSON.parse(r) : r); if (!n) n = r?.runs ?? r?.out?.length ?? (Array.isArray(r) ? r.length : 0); /* rows without a verdict of their own: at least how many */ return [n, JSON.parse(JSON.stringify(bad)).slice(0, 8)];
   };
   const one = async (name, f) => { if (o.only && !o.only.includes(name)) return; window.__regNow = name; try { const r = await f(); (window.__regRaw ??= {})[name] = r; out[name] = poor(r, name); } catch (x) { out[name] = ['threw', String(x.stack).slice(0, 300)]; } };
   const play = async (level, start) => { await __goto(level); window.__ptDone = false; start(); for (let i = 0; i < 900 && !window.__ptDone; i++) await z(400); return window.__ptDone ? (await z(1500), window.__pt) : [{ ok: false, info: 'not finished', last: window.__pt?.at(-1) }]; };

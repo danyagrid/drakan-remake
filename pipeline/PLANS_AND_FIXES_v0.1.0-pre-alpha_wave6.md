@@ -933,3 +933,18 @@ Whole way: guide sections 4.38 to 4.61. Wanted differences: `pipeline/CREATIVE_A
 - **Open:** Tuiri's hop at 6.62 s, Hueges at 33.11 s in `1_9_1`, Julian 0.93 m up in 1.2a, prompt of the outhouse door, way point 1184, torch 610; the body rises a whole step (0.26 m) in one picture on
   stairs; `portcullis_07` and `_21` overlap 0.05 to 0.08 m in the Rift Crystal; Rynn's bent neck was never reproduced (safeguard only).
 - **Not tested:** a real phone, sounds by ear, whole levels by hand.
+
+## Wave 6, the rest: living creatures and the open points (25 Dec 2026, later; release b12, export v22)
+
+Whole way: guide sections 4.62 to 4.67. Tests: `routes.js`, `routefilm.js`, `onfloor.js`, `overlays.js`.
+
+- **Done:** way points as in the original (rounds, on sight, by message, fleeing, out of reach) with their clips and sounds; sleeping creatures; hearing and looking for the noise; "I Hear You" and
+  "I See You" lines; creatures under their floor (9, of which 4 fell for ever) set onto it; deadly falls; blended head and neck clips in scenes (177 were never shown); light 610 with its group; way point 1184;
+  joint textures of copied models are freed (they had piled up with every level).
+- **Closed, no fault or original data:** Hueges at 33 s, the dismount at 6.62 s, Julian in 1.2a, outhouse door, bodies that "close the way", "Push Object" sounds, overlapping portcullises.
+- **Open:** goblin 392 (Islands) cuts across a gap on its rounds and drops; knight 385 (Volcano) stops before the chasm its way leads over; "Ignore Collisions?" of way points is not followed; a creature that
+  steps up a ledge does so in one picture, and so does Rynn on stairs (0.26 m); spiders that cling and drop; reaction to missiles, retaliation, the sounds of burning and of a lost limb: fields known,
+  code not read; "Flee %" and "Seek Cover %" of the orcs: no read found; one endurance run stopped answering, not repeatable, cause unknown.
+- **Not tested:** a real phone, sounds by ear, whole levels by hand.
+- **Added 25 Dec, later:** the endurance run that stopped answering: repeated, no endless loop found; the page waits for the picture when the processor has to draw too much (guide 4.68). The first stop itself was not recorded, its cause stays unknown.
+- **Added 25 Dec, later:** release b12 built and tested from file://. Open, new: knight `ebon_knight_11` (Volcano) drops 5.5 m at way point 420, unharmed; in the Mines `troll_leather_06` and `wartok_plate_07` do not arrive when sent (gate, barrels beside them; cause not proven).

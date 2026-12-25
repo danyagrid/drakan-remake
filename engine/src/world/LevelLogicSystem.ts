@@ -322,8 +322,12 @@ export interface LogicHooks {
   /** A Triggered Sound object (Sound Effect class) got a message: play one of its files. `distance` is from Rynn to
    *  the object (Location 0, at the effect site), or null for Location 1/2 (at the player / camera). */
   playSoundObject?(file: string, at: THREE.Vector3 | null): void;
+  /** Creatures can hear something heavy there (0x10021440: boulders). */
+  heard?(at: THREE.Vector3): void;
   /** A torch entity was shown or hidden: its light follows its flame. */
   setTorchLit?(entityId: string, lit: boolean): void;
+  /** A torch or a scripted light is carried along by its object group. */
+  moveTorch?(entityId: string, to: THREE.Vector3): void;
   /** A message reached an enemy (from a pickup, timer, waypoint...): it wakes, and "Move to WayPoint" moves it. */
   enemyMessage?(entityId: string, msg: number): void;
   /** A Fader (class 0x88) starts its cycle (seconds; hold -1 = until triggered again), or a held one is released. */
@@ -641,7 +645,8 @@ export class LevelLogicSystem {
         root.position.copy(this._v);
         root.quaternion.copy(this._q);
         root.updateMatrixWorld(true);
-        if (def.type === 'prop_destructible') this.hooks.propMoved?.(def.id);
+        if (def.type === 'light_torch') this.hooks.moveTorch?.(def.id, this._v);
+        else if (def.type === 'prop_destructible') this.hooks.propMoved?.(def.id);
         else if (def.params.collidable === true && !this.hiddenIds.has(def.id)) this.collisionWorld.addChunk(`prop_${def.id}`, root);
       }
     }
@@ -1720,6 +1725,7 @@ export class LevelLogicSystem {
             if (this.boulderStrikes(b, this._level.set(this._hit.normal.x, 0, this._hit.normal.z).normalize())) continue;
             if (b.node && hs > 1 && b.soundLeft <= 0) {
               this.playClassSound(b.node, 'Bounce Sound');
+              this.hooks.heard?.(b.center);
               b.soundLeft = 0.4;
             }
           }

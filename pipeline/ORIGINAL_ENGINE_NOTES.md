@@ -295,3 +295,11 @@ that gives way stands still. We take 30 pictures per second as reference, becaus
 - [binary 0x1005ce40] A fall that costs health plays "Hard Landing Sound".
 - [binary 0x10093200] A fader object with a model fades that model, without one it covers the screen.
 - [data] "Air Replenishment Rate" 50 % per second.
+
+## Way points, sleep, hearing, ground (25 Dec 2026, later)
+
+All in the guide, 4.62 to 4.66, with the addresses. In short:
+- [binary 0x1011c6b0, 0x1011d130, 0x10117890] A creature follows chains of way points, one kind for each occasion (idle, seen, fleeing, message, out of reach).
+- [binary 0x101169e0, 0x10112560] It hears steps, voices, doors, boulders and explosions, more likely the nearer; it walks or runs there and looks for up to 15 s.
+- [binary 0x10119fa0] Asleep it hears but does not see.
+- [binary 0x1011afc0] Below its ground it is set onto it. Landing faster than 12 m/s costs 100 health.

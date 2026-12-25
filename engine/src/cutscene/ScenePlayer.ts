@@ -1,5 +1,5 @@
 import type { FadeSpec } from './ScreenFader';
-import { atRest } from '../render/AnimationSystem';
+import { atRest, freeSkeletons } from '../render/AnimationSystem';
 import * as THREE from 'three';
 import { SeamSmoother } from './SeamSmoother';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -248,6 +248,7 @@ export class ScenePlayer {
       for (const kept of [...this.keepIn.children]) {
         if (objects.has(kept.userData.sceneObject as number)) {
           this.keepIn.remove(kept);
+          freeSkeletons(kept);
         }
       }
     }
@@ -751,8 +752,11 @@ export class ScenePlayer {
     }
     for (const [action, f] of a.overlayIn) {
       const share = 1 - blendLeft(t - f.start, f.seconds);
-      if (share >= 1 || !action.isRunning()) {
-        if (action.isRunning()) action.setEffectiveWeight(OVERLAY_WEIGHT);
+      // isScheduled, not isRunning: it begins within this frame (startAt) and a held one has speed 0; both counted as over
+      // and stayed at weight 0, so nearly every blended head or neck clip never showed.
+      const plays = action.isScheduled() && !action.paused;
+      if (share >= 1 || !plays) {
+        if (plays) action.setEffectiveWeight(OVERLAY_WEIGHT);
         a.overlayIn.delete(action);
       } else {
         // Over an overlay that gives way the two share its weight; over the body, see OVERLAY_WEIGHT.
@@ -998,7 +1002,9 @@ export class ScenePlayer {
     this.stops.length = 0;
     for (const a of this.actors) {
       // Stopping an action puts the bones back in the bind pose (the T-pose): who stays keeps their last pose.
-      if (!a.root?.userData.keptPose) a.mixer?.stopAllAction();
+      if (a.root?.userData.keptPose) continue;
+      a.mixer?.stopAllAction();
+      if (a.root) freeSkeletons(a.root);
     }
     this.scene.remove(this.group);
     this.captionEl.textContent = '';

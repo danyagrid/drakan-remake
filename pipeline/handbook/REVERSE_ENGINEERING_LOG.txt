@@ -908,6 +908,80 @@ ORIGINAL_SCRIPTS_REFERENCE.md and ORIGINAL_ENGINE_NOTES.md. More detail on each 
   - After nine levels: 433 MB of pictures of level files, 120 MB of shared models, 68 MB of sounds. Now only this level and the one before stay (IAssetProvider.keepLevels): 85 to 113 MB of level files.
     Shared models and sounds still stay for good; they grow slowly. Check: memory.js. Not measured on a phone.
 
+4.62 25 Dec, later: way points (class 0x70), read in full
+  Asked: "do the rest". The path creatures walk was an approximation of ours until now: the links were flattened into one line by the exporter.
+  Method: slot reads of class 0x70 in the retail dragon.rfl, then every function that calls them, then all way points of the data set beside the code.
+  Fields [binary]: 0 when (0 idle, 1 Rynn seen, 2 fleeing, 3 message, 4 she cannot be reached), 1 walk or run, 2 chance of idling on the way, 3 ignore player, 4 ignore collisions, 5 ignore
+  damage, 6 stay until she is seen, 7 seconds to stay after that, 8 sleep there, 9 list of clips, 0xa list of sounds (same index), 0xb once / at random / in order, 0xc seconds, 0xd plus or
+  minus, 0xe times, 0xf sequence, 0x10 message to send.
+  Rules [binary]:
+  - 0x1011c6b0: of its own links the creature takes the LAST way point for the occasion. 0x1011cf10, 0x1011d130: the next one is any linked one for the SAME occasion; its own list is rewritten,
+    so after a fight it goes on from there. At the end of a chain the link is removed.
+  - 0x10117490, 0x101175d0: arrived within 0.286 m walking, 0.5 m running, measured flat. The chance of idling grows every second by field 2, then it stands for 3 to 6 s.
+  - 0x1011c8b0, 0x1011cc20, 0x10117890: what it does there. Mode 0: seconds plus or minus, or clip length times "times". Modes 1 and 2 count clips or whole rounds; 0 = without end.
+    No clip list: it goes on at once, whatever the seconds say. Seen while it is there: it waits field 7, gets up ("Out Of Idle", only on its rounds), fights.
+  - 0x101148e0 with field 5: on its way and there it neither flinches nor turns on anybody; the damage counts.
+  - 0x101164a0: "Move to WayPoint" (0x1161) is ignored while it fights, flees or dies. 0x1010f550: fleeing takes the "Fleeing" chain, else it runs. 0x1011ab20: she cannot be reached.
+  Not followed: "Ignore Collisions?" (read at 0x1011b8d5 into an object that tests a movement); not built.
+  Built: engine/src/gameplay/EnemyRoutes.ts, EnemyAI.ts; clips of the way points as act_N in the export (characters.py, export_level.py, scene.py).
+  Seen now: Wartoks sit, keep a lookout, pull levers, talk; way point 1184 (open since 24 Dec) calls its two others.
+
+4.63 25 Dec, later: sleep and hearing
+  - Sleep [binary 0x10119ef0, 0x10119fa0, 0x1011a0f0]: lies down, sleeps, only hearing or the clock wakes it, it does not see. "Investigate upon awaking %". Clips exist for two classes only: scavenger
+    (lie down, sleep, get up) and leather troll (sleep, get up). Placed sleepers: Grotto 2, Mines 5, Lair 3, Canyons 3 [data].
+  - Hearing [binary 0x101169e0]: chance per picture p, r x r < p, with p = 1 - d^2/H^2 - 4 (attenuation x 0.0002)^2, only while the sound plays and beyond 0.4 m.
+  - What makes a noise [binary]: type 0 (0x100e2680) Rynn's steps 0x10022780, boulders 0x10021440 / 0x10021640, breaking things 0x100296b0, doors and movers 0x10040bb0, 0x10040dd0, 0x100467e0,
+    0x10046ec0, her hard landing 0x1005ce40. Type 1 (0x100e2580) her voice 0x10083230 / 0x10083080, explosions 0x1008e820, a struck creature 0x101148e0, "I see you" 0x100f4d60, voices 0x1011a730.
+  - What it does about it [binary 0x10112560]: type 0 walks there, type 1 runs there, 15 s at most, stops 2 m before; another creature's call: follows it for 10 s.
+  Built: engine/src/gameplay/Noises.ts. "Flee %" and "Seek Cover %" of the orcs: no read found in their code. "I See You Anim": no class in the game files has one.
+  "Push Object Sounds" (Rynn, 0xd3): read only at 0x1006c488, when she reaches for a throwing axe she cannot use. Nothing is missing at the push blocks.
+
+4.64 25 Dec, later: creatures and the ground
+  Found by looking at every creature of every level five seconds after the start (onfloor.js): four fell through the world for ever. Goblins 07, 12, 13 of the Islands are placed 4.7 to 6.7 m
+  under their floor, Wartok 414 of the Lair 1.6 m [data].
+  Five more are placed 1.9 to 3.4 m under it and had slid out sideways: goblin_30 and goblin_grenadier_11 (Islands), troll_leather_05, wartok_leather_04 and _06 (Canyons) [measured].
+  - [binary 0x1011afc0] Whatever is below the ground of its layer is set up onto it, from any depth. If it came down faster than 6144 units/s (12 m/s) it loses 100 health.
+  Built: both. The gravity of creatures is now the level's usual 6000 units/s^2 (was 20 m/s^2, an estimate) [that creatures use it: inferred].
+  First try wrong: looking for the floor from the top down put troll 45 of the Canyons onto the roof of its hut. routes.js found it, onfloor.js did not (it looks for drops, now also for lifts).
+  Mages 93, 94 (Riftworld) and 437 (Volcano) are placed 14 to 19 m up in the air. With the rule they died on arrival; the first drop does no harm in ours [our choice, unknown in the original].
+  - Step limit of creatures 0.35 -> 0.42 m [estimate, both]: the rounds of goblin 181 lead over a ledge of 0.40 m.
+  Still so: goblin 392 (Islands) cuts across a gap between way points 393 and 395 and drops 7 m; knight 385 (Volcano) stops where its way leads over the chasm.
+
+4.65 25 Dec, later: head and neck clips in scenes never showed
+  Sought: a jump of Arokh in 1_6_2 at 8.73 s that one check named and the next did not. (The jump itself was something else, see 4.66; the search still led here.)
+  Cause: a clip on a higher channel that blends in is started inside the current picture. three.js says "not running" until then, our code took that for "over" and dropped it at weight 0 for good.
+  177 of the 210 such clips of all scenes blend in. In the port since 22 Dec (385daaf). The older check (scene events must have an effect) had looked at events, not at clips.
+  Fixed in engine/src/cutscene/ScenePlayer.ts. Check: overlays.js, 25 of the 26 scenes with such clips (680_the_book belongs to the book level and was not run).
+
+4.66 25 Dec, later: the open points of 24 and 25 Dec, closed
+  - Hueges in 1_9_1 at 33.05 s: a "cut" key of the original moves him 7 m. [data]
+  - Rynn and Arokh in 1_6_2 at 6.62 s: single arm joints turn up to 61 degrees between two keys of the original clip "dismount". [data]
+  - Tuiri's scene at 8.73 s, taken for Arokh: Rynn's joints hang under his while he holds her. The original hides her from 7.205 to 8.722 s and shows her at her new place. No jump to see. [data]
+    A check that follows joints must follow who holds whom and who is visible.
+  - Julian 0.93 m up in 1.2a: shown at 52.36 s at his placeholder, the scene ends 0.04 s later, the next one seats him on the ground. [data]
+  - Outhouse door: prompt from everywhere but behind the back wall. The earlier 24 of 30 came from places inside and behind the walls. Not a fault.
+  - The light 610 (Islands by night) now moves with its group. Bodies "that close the way": the check had started Rynn inside a rock. The body slope change made for it was taken back.
+
+4.67 25 Dec, night: every copied skeleton stayed on the graphics card (remake)
+  Found by the endurance test: textures on the card 1,069 -> 2,258 over the last runs, always up, never down. The scene itself did not grow.
+  Cause: a copy of a skinned model has its own joint texture, and three.js frees it only on skeleton.dispose(). We never called that. The files' own shapes and pictures are shared and were not the leak.
+  Fixed: freeSkeletons (engine/src/render/AnimationSystem.ts), called when a level, a scene, a flock and the people a scene left behind go away. three.js makes the texture anew if a model is drawn again.
+  Measured, Mines and Canyons in turn, 8 loads without play: 343 344 383 366 397 374 407 385 textures. About 10 small ones per round trip remain (joint textures of a few KB, two shapes of 6 points); not followed further.
+  Open: one endurance run stopped answering and its tab had to be closed. The same seed over all levels and further seeds (1, 2, 3 on Mines and Canyons, 5 on the other seven) ran through without an error. Cause unknown.
+
+4.68 25 Dec, later that day: the endurance run that stopped answering, looked at again (tests, not the original)
+  - Repeated with a recorder (freeze.js). The page stopped answering again, and the PC had 0.6 GB of 16 GB left: 10.5 GB in the page, 7.7 GB in the browser's graphics process. [measured]
+  - Mistake: that memory was the recorder's. It wrote to localStorage at every call. The same run without it stayed at 0.8 GB for 50 s. The recorder now writes at most every 50 ms. [measured]
+  - Seen without the recorder too, in a hidden browser of its own: with two pages at once the page did not answer for 9 and 14 s, and when stopped from outside no script was running (twice of three times; once the
+    timer that drives the game). This PC has no real graphics card, the processor draws. With every 30th picture drawn, the same levels and seed ran through in 14 and 16 s. So: waiting for the picture, no endless loop. [measured]
+  - Whether the very first stop (section 4.67) had the same cause is not known: nothing was recorded then. [open]
+  - Mistake in soak.js: when the random walk left through an exit into the next level of the list, that level was counted as run with 0 steps and no fault. "Ran through without an error" in 4.67 may therefore
+    include levels that were not run. Corrected: such a level is loaded anew, and 0 steps is reported as a fault.
+  - New: headless.mjs, one check in a hidden browser which nobody can cover or pause, with memory limit, time limit and the call stack of a page that does not answer.
+  - Whole set run again with it (levels 1 to 4, the finale, moves, bodies, traps, way points, scenes, saves, 15 endurance runs): results in debug/2026-12-25_living_creatures/RESULTS.txt. New and open: knight
+    ebon_knight_11 (Volcano) drops 5.5 m at way point 420, unharmed. [measured]
+  - The release test had stopped at the new opening logos ("no menu"); it was the test. It presses Esc now. b12: menu, music and game from file://, no errors.
+
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------
 Each line: when, the mistake or question that taught it, the rule kept (TESTING_GUIDE.txt numbers where they exist).
@@ -954,6 +1028,9 @@ Each line: when, the mistake or question that taught it, the rule kept (TESTING_
 - 25 Dec: puzzles solved by the wrong answer were "green" -> 20bbb: try wrong answers too.
 - 25 Dec: "it falls" at 0.03 m -> 20ccc: measure the end, not the start.
 - 25 Dec: a test failed after a correct change -> 20eee: a test can be older than the rule; the data decides.
+- 25 Dec: the counts of the endurance test were printed for days and nobody compared them between levels -> 20oooo: read before AND after, over several loads.
+- 25 Dec: two checks disagreed about one scene -> 20llll: log every picture's state, do not choose the result you like.
+- 25 Dec: four creatures had been falling since the first export -> 20kkkk: look at everybody a few seconds after the start.
 
 6. HOW TO CONTINUE THE SAME WAY (OPEN QUESTIONS AND HOW TO ATTACK THEM)
 ------------------------------------------------------------------------

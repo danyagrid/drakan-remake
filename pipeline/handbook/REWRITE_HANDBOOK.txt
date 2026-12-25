@@ -75,6 +75,13 @@ R6. RULES THAT ARE EASY TO LOSE (rule | from | where | check)
   - A broken weapon throws its pieces | original data "Destruction Obj Generator" | Engine.ts weapon:broken | guide 4.59
   - Files of a level are freed two levels later; shared models stay | remake | assets/LayeredAssetProvider.ts keepLevels | memory.js
 
+  - Way points: chains per occasion, own link list rewritten on the way, message sent on arrival; whoever is sent keeps trying at a closed gate | original class 0x70 | gameplay/EnemyRoutes.ts | routes.js, guide 4.62
+  - Sleepers hear but do not see | original 0x10119fa0 | EnemyRoutes.ts | routes.js, guide 4.63
+  - Noises: quiet ones (steps, doors, boulders) are walked to, loud ones (voices, explosions) run to, 15 s | original 0x101169e0, 0x10112560 | gameplay/Noises.ts | routes.js __senses
+  - A creature below its ground is set onto it; landing at 12 m/s costs 100 health, but not the first drop from its placement | original 0x1011afc0; the exception: remake | EnemyAI.ts ontoFloor | onfloor.js
+  - Blended clips of higher channels start inside a picture: "not running yet" is not "over" | remake | cutscene/ScenePlayer.ts | overlays.js
+  - A light in an object group moves with it | original data | world/LevelLogicSystem.ts stepGroups | guide 4.66
+
 R7. FAULTS THAT CAME BACK (test them first after any rewrite)
   - Rynn hops or floats in scenes (reported again and again from 23 to 25 Dec 2026): heights.js, everyone_all.js.
   - Clips that start over or blend from the wrong pose: transitions.js, limbs.js.

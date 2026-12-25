@@ -270,6 +270,11 @@ export class RendererManager {
     }
   }
 
+  /** A torch carried by a moving group shines from where it is now. */
+  moveTorch(id: string, to: THREE.Vector3): void {
+    for (const entry of this.torches) if (entry.id === id) entry.position.copy(to);
+  }
+
   clearTorches(): void {
     this.torches.length = 0;
     this.torchDistSq.length = 0;

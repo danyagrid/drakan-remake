@@ -1,0 +1,47 @@
+THE REST OF 25 DEC 2026: LIVING CREATURES, HIDDEN SCENE CLIPS, OPEN POINTS
+==========================================================================
+The whole way in order, for a person or an AI without context. Addresses are dragon.rfl (retail) unless named otherwise.
+Export v22, release b12. Pictures: images/ and debug/screenshots/images/ (this PC only). Checks: pipeline/tools/scenecheck/. Every rule with its address: guide sections 4.62 to 4.68.
+"Read" = in the program, "data" = in the level files, "measured" = by a script.
+
+1. WHAT WAS ASKED
+   "do the rest": what the plans file still listed as open after release b11. Creatures that sleep, flee, hear and walk their ways; and nine open faults.
+
+2. WAY POINTS, SLEEP, HEARING
+   Read the class 0x70 (way point) slot by slot, then the functions that use the slots, then compared with all way points of the 13 levels.
+   Our export had made one line out of the links. The original keeps chains, one for each occasion, and the creature changes its own list while it walks.
+   The export now carries the clips of the way points, the engine follows the chains (EnemyRoutes.ts) and creatures hear (Noises.ts).
+   Dead end: a creature counted as blocked by comparing its position with itself. Now by its real speed while it presses on.
+   Dead end: the check called "runs to a voice" failed for the scavenger. It was so quick that it had arrived before the check looked.
+   Films: Wartoks sit, look out, pull levers; leather trolls lie down and sleep. Creatures without a sleep clip in the original stand still.
+
+3. EVERY LEVEL, EVERY CREATURE
+   routes.js on eight levels named creatures that never arrived. Looked at each:
+   - behind a wall or a gate that a script opens first: ours gave up after 1.5 s. Whoever is sent now keeps trying. Scavenger 561 (Canyons) bursts out of its wall as written.
+   - trolls 163, 164 (Canyons): their gate shuts before they are there, then they look for the noise it made. Follows from data and rules; left so.
+   - goblin 181 (Islands): a ledge of 0.40 m, our creatures managed 0.35 m. Now 0.42 m.
+   - Wartok 414 (Lair): fell through the world from the first second. So a new check, onfloor.js, looked at all 13 levels: three goblins of the Islands too. All four are placed under their floor, and five more that had slid out sideways.
+     Read 0x1011afc0: the original sets them onto it, and a landing at more than 12 m/s costs 100 health.
+   Dead end: the floor was looked for from the top down, which set troll 45 of the Canyons onto the roof of its hut. Now the nearest one.
+   Side effect found by the same check: three mages placed high in the air died on arrival. The first drop now does no harm (our choice).
+
+4. SCENES
+   One check named a jump of Arokh at 8.73 s, a second one did not. (In the end it was Rynn, whom the original hides and shows again elsewhere just then.) On the way: logged weight and time of every clip for each picture: his neck clip stayed at weight 0.
+   Cause: started inside the picture, "not running yet" was taken for "over". 177 of 210 clips on higher channels blend in; nearly all were never seen, since 22 Dec.
+   overlays.js: 25 of the 26 scenes that have such clips, 161 clips, none hidden now (680_the_book was not run).
+   Hueges, the dismount, Julian: the jumps are in the original data (guide 4.66).
+
+5. SMALL THINGS
+   The light with its group. The outhouse door and the "blocking" bodies were faults of the checks, not of the game. A change made for the bodies was taken back.
+
+6. MEMORY
+   The endurance test showed textures climbing with every level. Every copied skeleton had stayed on the graphics card. Freed now: 343 to 407 over 8 loads, before that over 2,000.
+   One endurance run froze its tab. The same seed and others ran through afterwards. Cause unknown.
+
+7. WHAT TO KNOW BEFORE GOING ON
+   See RESULTS.txt and the end of the plans file.
+
+8. THE FROZEN RUN, LOOKED AT AGAIN (later the same day)
+   The recorder froze the page itself: 10 GB of queued writes. Without it 0.8 GB. In hidden browsers the page stalled only while the processor drew; no script ran. Fewer pictures: no stall.
+   Dead end: the first hidden runs hung in the opening of level 1 and looked like a scene that never ends. Alone the same opening was over in 8 s; two drawing pages starved each other.
+   On the way: soak.js had counted levels it never ran; the summary of regress.js showed 0 for two checks that had run; the release test did not know the opening logos. All three were faults of the checks.
