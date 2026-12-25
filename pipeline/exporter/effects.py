@@ -12,6 +12,7 @@ from gltf_writer import Glb
 
 # Effect classes that are drawn with a picture or a model of their own.
 SPRITES = {0x01, 0x02, 0x03, 0x04, 0x2B, 0x32, 0x3A, 0x45, 0x47, 0x50, 0x53, 0x61, 0x6A, 0x86, 0x8C, 0x90, 0x1F}
+TRACER, ALONG, HELIX = 0x3C, 0x43, 0x51  # blur behind a blade, fire along a thing, rising ribbon
 FLOCK, SHIP = 0x41, 0x82  # Boids (birds, bats, fish) and Way Point Follower
 SOLIDS = {FLOCK, SHIP, 0x08, 0x10, 0x5F, 0x6C, 0x2A, 0x30, 0x46, 0x55, 0x69}
 TEXTURE_FIELDS = ("Textures", "Cloud Texture", "Particle Texture", "Texture")
@@ -78,8 +79,18 @@ class Effects:
         shown = cls.fields.get("Particle Model (sparks)") if cls.rfl == QUICKENING else cls.model
         mdb, mid = db.follow(shown) if shown else (None, None)
         model = mdb.model(mid) if mdb and mid else None
+        if cls.rfl == ALONG and model and model.textures:
+            # Only a holder of pictures: its model has no corners; every flame takes one of them (0x100b7900).
+            out["pictures"] = [s for s in (self.sheet(mdb, [tuple(r)]) for r in model.textures) if s]
         if model is None or not model.verts:
             return out or None
+        if cls.rfl in (TRACER, HELIX):
+            if cls.rfl != HELIX and model.textures:
+                out["pictures"] = [s for s in (self.sheet(mdb, [tuple(r)]) for r in model.textures) if s]
+            out["reach"] = [round(max(v[a] for v in model.verts) * self.scale, 4) for a in range(3)]
+            if model.shading & 0x10:
+                out["additive"] = True
+            return out
         ext = [max(v[a] for v in model.verts) - min(v[a] for v in model.verts) for a in range(3)]
         flat = len(model.polys) <= 2 and min(ext) < 1e-3
         spins = cls.rfl == 0x01 and not cls.fields.get("Face Camera?", 1)  # stays as it lies in the world: a solid model
@@ -103,7 +114,7 @@ class Effects:
         for (path, cid), name in sorted(self.shared.class_keys.items(), key=lambda kv: kv[1]):
             db = self.shared.pool.get(path)
             cls = db.classes().get(cid)
-            if cls is not None and cls.rfl in SPRITES | SOLIDS | {0x5A, 0x7C, 0x87}:
+            if cls is not None and cls.rfl in SPRITES | SOLIDS | {TRACER, ALONG, HELIX, 0x5A, 0x7C, 0x87}:
                 look = self.look(ex, db, cls)
                 if look:
                     looks[name] = look

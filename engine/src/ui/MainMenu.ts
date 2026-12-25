@@ -551,6 +551,8 @@ export class MainMenu {
       label: DIFFICULTIES[id].label, note: DIFFICULTIES[id].note, on: set.difficulty === id, pick: () => changeSettings({ difficulty: id }) })));
     choices('Violence', 'As in the original', ([[0, 'None', 'No blood'], [1, 'Blood', 'Blood only'], [2, 'Full', 'Blood and body parts']] as const).map(([v, label, note]) => ({
       label, note, on: set.violence === v, pick: () => changeSettings({ violence: v }) })));
+    choices('When Rynn Dies', 'Rising is our own addition', ([[false, 'Menu', 'Choose how to go on'], [true, 'Rise again', 'She rises at the last checkpoint']] as const).map(([v, label, note]) => ({
+      label, note, on: set.soulReturn === v, pick: () => changeSettings({ soulReturn: v }) })));
     this.optionsSectionHeader(list, 'Volume and Brightness', `${actionKeyName('quieter')} / ${actionKeyName('louder')} in game`);
     const volumes = document.createElement('div');
     volumes.className = 'options-volumes';

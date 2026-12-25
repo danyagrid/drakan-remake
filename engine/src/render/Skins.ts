@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { placeUniforms } from './SurfaceLight';
 import {
   getNextSkinId,
   getSkinPreset,
@@ -356,6 +357,7 @@ function markJaw(mesh: THREE.SkinnedMesh): boolean {
 
 /** Mixes the texture towards brushed steel where the "steel" attribute is set (keeps the old texture's detail). */
 function steelShader(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  placeUniforms(shader);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute float steel;\nvarying float vSteel;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSteel = steel;');
@@ -473,7 +475,7 @@ export function applySkin(root: THREE.Object3D, target: SkinTarget, skin: string
       }
 
       // The steel jaw plate of the black dragon (the shader reads 0 where a mesh has no "steel" attribute).
-      m.onBeforeCompile = plated ? steelShader : () => {};
+      m.onBeforeCompile = plated ? steelShader : placeUniforms;
       m.customProgramCacheKey = () => (plated ? 'skin-steel-jaw' : '');
       m.needsUpdate = true;
     }

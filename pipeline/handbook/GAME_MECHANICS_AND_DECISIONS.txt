@@ -159,6 +159,9 @@ E1. Messages travel along object links in stored order: 0 Off, 1 On, 2 Lock, 3 U
 E2. Pressure plates [binary]: up / sinking / down / rising; "Initial State" 1 starts down; "Stay Down When
     Pressed?" 0 rises after release; a rising plate passes the release on; plates whose "Triggered by Rynn Only?" is
     0 are pressed by a block resting on them. Counters [binary]: no floor at zero; a count of exactly zero sends.
+    Correction 24 Dec 2026: On (not Off) lifts a plate that is down and not stood on. Counters behind plates look at their count two steps after
+    the last message (0x10092b60), so plates that free their neighbour must be pressed in the right order.
+
 E3. Ruined Village route [data]: scenes 1.1 -> 1.2a -> 1.3 at the start; village, iron gates, Priests Key and door;
     the Flamebook opens the altar lock (temple floor and cogs move, the book level plays its backstory and returns
     Rynn by the altar with the village as she left it); temple: the statue pushed onto plate 02 raises the floor

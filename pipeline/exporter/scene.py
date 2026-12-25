@@ -2,10 +2,13 @@
 
 Also holds Shared, the part of a bundle that all exported levels use together: files, models, sounds, the class catalogue.
 """
+import array
+import base64
 import hashlib
 import json
 import math
 import re
+import sys
 
 import effects
 import srsc
@@ -242,8 +245,11 @@ def is_scripted_break(ex, item):
     """A building the scripts destroy (message 5: Grimstone Mines' plugged walls and supports) or that starts scripts when
     it breaks (its "Message To Send" goes to its links). Class 0x11, confirmed in dragon.rfl 0x1002b0a0 / 0x1002ab90."""
     o, cls, f, _, model = item
-    if cls.rfl != 0x11 or model is None or model.skinned or not model.polys or f.get("Push Over Mode"):
+    if cls.rfl != 0x11 or model is None or model.skinned or f.get("Push Over Mode"):
         return False
+    if not model.polys:
+        # Nothing to see, but it can be hit: the burning target of the Volcano's arrow puzzle.
+        return f.get("Initial Health", 0) > 0 and bool(o.links) and bool(model.verts)
     if any(5 in sends(ex, ex.by_index[i]) for i in ex.incoming[o.index] if i in ex.by_index):
         return True
     aims = [i for i in o.links if i in ex.by_index and i != o.index and KINDS.get(ex.by_index[i][1].rfl) != "object_group"]
@@ -257,6 +263,8 @@ def is_machine(ex, item):
         return False
     if cls.rfl == 0x4A:
         return True  # a force field: scripts raise and drop it
+    if cls.rfl == 0x11 and o.id in ex.scene_moved():
+        return True  # a scene without a camera moves it while the game goes on
     if cls.rfl in (0x39, 0x8A):
         # A dragon power-up Arokh flies into. Those linked from Arokh are what he already has as the level starts.
         return not any(ex.by_index[i][1].rfl == 0x1C for i in ex.incoming[o.index] if i in ex.by_index)
@@ -390,7 +398,8 @@ def logic(ex, ids):
             if shape:
                 n["shape"] = shape
         if cls.rfl == 0x23:
-            n["mover"] = mover(ex, f, bool(ex.incoming[o.index]))
+            # A group that carries it sends no messages (class 0x4E, dragon.rfl 0x1003a7b0): it does not count as a link.
+            n["mover"] = mover(ex, f, any(ex.by_index[i][1].rfl != 0x4E for i in ex.incoming[o.index] if i in ex.by_index))
         if cls.rfl == 0x2B and (f.get("Damage (hp/s)") or 0) > 0 and model and model.verts:
             # A damaging "fire" (the death triggers) hurts inside its model's box: local, scaled, in metres.
             n["box"] = {"min": [ex.m(min(v[a] for v in model.verts) * o.scale[a]) for a in range(3)],
@@ -484,8 +493,26 @@ def atmosphere(ex):
         doc["layers"].append({"id": layer.id, "name": layer.name, "kind": ("floor", "ceiling", "between")[layer.kind],
                               "bounds": [[ex.m(x), ex.m(min(y)), ex.m(z)], [ex.m(x + layer.width), ex.m(max(y)), ex.m(z + layer.height)]],
                               "light": "#%02x%02x%02x" % tuple(layer.light[:3]), "ambient": "#%02x%02x%02x" % tuple(layer.ambient[:3]),
-                              "lightDir": round(layer.light_dir, 1), "lightAsc": round(layer.light_asc, 1)})
+                              "lightDir": round(layer.light_dir, 3), "lightAsc": round(layer.light_asc, 3), **layer_ground(layer)})
     return doc
+
+
+def layer_ground(layer):
+    """A floor's own heights, so that the engine finds the layer something stands on: corner heights as 16 bit steps between
+    the bounds' lowest and highest, row by row (width + 1 per row), and a bit per cell that is not a hole."""
+    if layer.kind != 0:
+        return {}
+    lo, hi = min(layer.verts), max(layer.verts)
+    step = 65535 / (hi - lo) if hi > lo else 0
+    heights = array.array("H", (int(round((y - lo) * step)) for y in layer.verts))
+    if sys.byteorder == "big":
+        heights.byteswap()
+    solid = bytearray((len(layer.cells) + 7) // 8)
+    for i, cell in enumerate(layer.cells):
+        if cell.left[0] != 0xFFFF or cell.right[0] != 0xFFFF:
+            solid[i >> 3] |= 1 << (i & 7)
+    return {"cells": [layer.width, layer.height], "heights": base64.b64encode(heights.tobytes()).decode("ascii"),
+            "solid": base64.b64encode(bytes(solid)).decode("ascii")}
 
 
 def read_clip_name(db, ref):

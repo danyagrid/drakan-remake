@@ -132,13 +132,24 @@ interface LiveActor {
   /** How often the body clip has started over. */
   cycles: number;
   /** Channel overlays still blending in: their start (scene time) and blend seconds. */
-  overlayIn: Map<THREE.AnimationAction, { start: number; seconds: number }>;
+  overlayIn: Map<THREE.AnimationAction, { start: number; seconds: number; over: boolean }>;
   /** How far the feet hang below the actor's origin when standing (0: not a person kept on the ground). */
   standFoot: number;
   lift: number;
   liftSet: boolean;
+  /** The clip whose fall is under way (see keepOnGround). */
+  fallClip?: THREE.AnimationAction | null;
   /** Glides over pose jumps in the middle of a shot. */
   seams?: SeamSmoother;
+  /** The share of earlier body poses still showing, and the floor height when this blend began. */
+  kept?: number;
+  liftFrom?: number;
+  /** The key and the clip's lowest point where the standing rule last held (standsAsBefore). */
+  stance?: { key: number; low: number | undefined };
+  /** A prop big enough to stand on (floorAt). */
+  deck?: boolean;
+  /** Clips that gave way: each frozen in the pose it was last shown in, its share dying away (blendLeft). */
+  leaving?: Map<THREE.AnimationAction, { from: number; start: number; seconds: number }>;
   /** Horizontal speed the keys move the actor at right now (m/s; 0 between cut keys). */
   keySpeed?: number;
 }
@@ -225,6 +236,7 @@ export class ScenePlayer {
           if (gltf.animations.length) {
             mixer = new THREE.AnimationMixer(root);
             for (const clip of gltf.animations) {
+              holdLastPose(clip);
               actions.set(clip.name, mixer.clipAction(clip));
             }
           }
@@ -252,12 +264,15 @@ export class ScenePlayer {
         data: actor, root, mixer, actions, nextClip: 0, nextEvent: 0, visible, rest, heldBy: null, holding: new Map(), channelOf: new Map(),
         rootBone: root ? findRootBone(root) : null, body: null, modesOf: new Map(), lastBody: null,
         lastRoot: new THREE.Vector3(), lastTime: 0, drift: new THREE.Vector3(), fallY: 0, keyIndex: -1, cycles: 0, overlayIn: new Map(), standFoot, lift: 0, liftSet: false,
+        deck: root !== null && standFoot === 0 && isDeck(root),
       });
       for (const s of actor.sounds ?? []) {
         this.sounds.push({ at: s.time, file: s.file, volume: s.volume });
       }
     }
     this.sounds.sort((a, b) => a.at - b.at);
+    // What people stand on moves first: a sailor posed before his ship found its place of the picture before (Volcano 9.1: 3 m down).
+    this.actors.sort((a, b) => Number(b.deck ?? false) - Number(a.deck ?? false));
     this.scene.add(this.group);
   }
 
@@ -270,6 +285,7 @@ export class ScenePlayer {
     for (const a of this.actors) {
       a.seams?.restore();
       this.updateActor(a, t, dt);
+      if (a.deck) a.root?.updateMatrixWorld(true); // whoever stands on it is posed next
       if (!a.root || !a.mixer) continue;
       a.seams ??= new SeamSmoother(a.root);
       a.seams.moves = !a.heldBy;
@@ -346,6 +362,23 @@ export class ScenePlayer {
   }
 
   /**
+   * The floor below a point: the level's, or a prop of the scene (the ship's deck in the Volcano's 9.1), whichever is higher. A deck
+   * right under the feet wins over ground that the moving prop sails through.
+   */
+  private floorAt(x: number, y: number, z: number): number | null {
+    let ground = this.groundAt ? this.groundAt(x, y, z) : null;
+    for (const a of this.actors) {
+      if (!a.deck || !a.root?.visible) continue;
+      _ray.set(_v4.set(x, y, z), _down);
+      _ray.far = 15;
+      const hit = _ray.intersectObject(a.root, true).find((h) => (h.face ? _v5.copy(h.face.normal).transformDirection(h.object.matrixWorld).y : 0) > 0.5);
+      if (hit && y - hit.point.y < 1.5) return hit.point.y;
+      if (hit && (ground === null || hit.point.y > ground)) ground = hit.point.y;
+    }
+    return ground;
+  }
+
+  /**
    * People in the original stand on the ground whatever height their keys give (measured in 1.2a: Heuges P4, P5 and
    * Y3 keyed 0.46 m under the floor; the original shows them on their feet). While the body clip is a standing or
    * moving one (idle, walk, run, ready, crouch), the feet are kept on the floor: only lifted, never pulled down, by the
@@ -386,7 +419,7 @@ export class ScenePlayer {
         const foot = clipLow === undefined ? a.standFoot
           : KEY_TRAVEL_CLIP.test(a.body.getClip().name) ? clipLow : Math.min(a.standFoot, clipLow);
         const feetNow = p.y - foot + (a.liftSet ? a.lift : 0);
-        const ground = this.groundAt(p.x, feetNow + TRAVEL_SEARCH_UP, p.z);
+        const ground = this.floorAt(p.x, feetNow + TRAVEL_SEARCH_UP, p.z);
         want = ground === null ? a.lift : ground - (p.y - foot);
         // Walking along its keys (no clip travel), an actor follows bumps of the ground, not a hill its key path goes
         // through: 1.2a Heuge Y4's keys run 26 m inside the hill at 9.8-11 s (off screen in the original), and the
@@ -403,7 +436,7 @@ export class ScenePlayer {
         // Wartok's jaw touches the floor mid-fall; lifting him by his lowest vertex held his head 0.33 m up and put the
         // camera inside him at 45.74 s), while a body the clip leaves above the floor ("deathidle" lies 0.29 m up as
         // keyed) comes down onto it.
-        const ground = this.groundAt(p.x, p.y + 0.3, p.z);
+        const ground = this.floorAt(p.x, p.y + 0.3, p.z);
         const low = ground === null ? null : lowestSkinY(a.root);
         if (ground !== null && low !== null) {
           const gap = low - ground;
@@ -414,14 +447,23 @@ export class ScenePlayer {
           // original never stands a body below the floor; measured from the live pose, the rise follows the blend.
           else if (gap < 0 && gap > -MAX_LIFT && !DOWN.test(a.body.getClip().name)) want = -gap;
           // Follows the pose directly (it changes smoothly with the clip): easing would let the body sink first.
-          if (a.liftSet && followsAtOnce(want - a.lift, dt)) {
+          // The first frame of a fall that starts without a blend is a new pose: its floor height holds at once. It used to be eased
+          // from the last clip's, with the standing rule below on top: Rynn, struck down in 1.1 at 54.94 s, was 0.24 m lower for
+          // one frame and sprang back up (owner: "still jumping up shortly").
+          const begins = a.fallClip !== a.body && !(a.body.getEffectiveWeight() < 0.99);
+          a.fallClip = a.body;
+          // The pose has reached the floor by itself: nothing left to take off (at 15 pictures a second the easing lagged 0.2 m).
+          const landed = gap <= 0 && want === 0 && a.lift < 0;
+          if (begins || landed || (a.liftSet && followsAtOnce(want - a.lift, dt))) {
             a.lift = want;
+            a.liftSet = true;
             a.root.position.y += a.lift;
             return;
           }
         }
-      } else if (GROUNDED.test(a.body.getClip().name)) {
-        const ground = this.groundAt(p.x, p.y + 0.3, p.z);
+      } else if (GROUNDED.test(a.body.getClip().name) || this.standsAsBefore(a)) {
+        a.stance = { key: a.keyIndex, low: a.body.getClip().userData?.lowest as number | undefined };
+        const ground = this.floorAt(p.x, p.y + 0.3, p.z);
         const lowest = a.body.getClip().userData?.lowest;
         // Lifted until the feet are on the floor: the standing foot depth, or the clip's own lowest vertex when the clip
         // never reaches that deep (a crouch or a lunge: 1.1 Rynn's 1handedsl/crchcombatidle/1_1standup reach 0.49-0.59 m
@@ -443,10 +485,15 @@ export class ScenePlayer {
       // (owner: "wartok with the spear killing a man is flyer"; video 1.2a 32.2-32.7 s). The excess over POSE_RISE_FREE is
       // taken off; a stand-up keeps its feet on the floor throughout and is not touched.
       const clipLowest = a.body.getClip().userData?.lowest;
-      if (typeof clipLowest === 'number' && !NO_GRAVITY_CLIP.test(a.body.getClip().name) && a.root.visible) {
+      // Only for one whose stance reaches the ground: 1.2a's Fvillager1, carried over a Wartok's shoulder on keys of her own (she is
+      // not attached), was pulled down up to 0.55 m in every step (owner: "her jumping so weird").
+      const under = typeof clipLowest === 'number' && a.fallY === 0 ? this.floorAt(a.root.position.x, a.root.position.y + 0.3, a.root.position.z) : null;
+      // (one who stood on this very key is not carried: 1.2a's spearman P2 rose 0.42 m in "attacklow" again)
+      const carried = under !== null && a.stance?.key !== a.keyIndex && a.root.position.y + (clipLowest as number) * a.root.scale.y + want - under > CARRIED_ABOVE;
+      if (typeof clipLowest === 'number' && !carried && !DOWN.test(a.body.getClip().name) && !NO_GRAVITY_CLIP.test(a.body.getClip().name) && a.root.visible) {
         const live = lowestSkinY(a.root);
         if (live !== null) {
-          const rise = live - a.root.position.y - clipLowest * a.root.scale.y;
+          const rise = live - a.root.position.y - this.blendedLowest(a, clipLowest) * a.root.scale.y;
           if (rise > POSE_RISE_FREE) poseDrop = rise - POSE_RISE_FREE; // applied as is, never eased
         }
       }
@@ -455,7 +502,7 @@ export class ScenePlayer {
     // slave was keyed 3.5 m above it for 26 s). Wave 6 A7: only while no clip plays.
     if (this.groundAt && a.root && a.standFoot > 0 && !a.heldBy && !a.body) {
       const p = a.root.position;
-      const ground = this.groundAt(p.x, p.y + 0.3, p.z);
+      const ground = this.floorAt(p.x, p.y + 0.3, p.z);
       const shift = ground === null ? 0 : ground - (p.y - a.standFoot);
       // Up as the standing rule (at most MAX_LIFT); down only from well up in the air: a smaller gap may be a scene
       // prop our collision lacks (1.1 Wartoks 0.6 m, 1.2a Fvillager1 0.87 m: left as keyed, listed for a look).
@@ -475,10 +522,54 @@ export class ScenePlayer {
       if (a.root) a.root.position.y += a.lift - poseDrop;
       return;
     }
+    // While the body moves from one pose to the next its floor height goes the same way (Mines, interrogation at 31.4 s: Rynn stood up
+    // over 0.85 s, was lifted in 0.2 s, and dipped 0.6 m at a slow picture rate).
+    if (!travel && a.liftSet && (a.kept ?? 0) > 0) {
+      a.liftFrom ??= a.lift;
+      a.lift = want + (a.liftFrom - want) * (a.kept ?? 0);
+      if (a.root) a.root.position.y += a.lift - poseDrop;
+      return;
+    }
+    a.liftFrom = undefined;
     const step = (travel ? 4 * LIFT_SPEED : LIFT_SPEED) * dt;
     a.lift = a.liftSet ? a.lift + Math.max(-step, Math.min(step, want - a.lift)) : want;
     a.liftSet = true;
     if (a.root) a.root.position.y += a.lift - poseDrop;
+  }
+
+  /** The deepest stance of the body's clip, mixed with those that still give way to it. */
+  private blendedLowest(a: LiveActor, low: number): number {
+    let sum = low * (1 - (a.kept ?? 0));
+    for (const [action] of a.leaving ?? []) {
+      if ((a.channelOf.get(action) ?? 0) !== 0) continue;
+      const l = action.getClip().userData?.lowest;
+      sum += (typeof l === 'number' ? l : low) * action.getEffectiveWeight();
+    }
+    return sum;
+  }
+
+  /**
+   * A scene's own clip after a standing one, on the same key and with the feet as deep: he still stands there. Volcano 9.1's Wartok Y1
+   * stood on the floor in "ready" and rose 0.3 m to his key's height when he began to talk ("9_1j", 55.1 s).
+   */
+  private standsAsBefore(a: LiveActor): boolean {
+    const low = a.body?.getClip().userData?.lowest;
+    return a.stance !== undefined && a.stance.key === a.keyIndex && typeof low === 'number' && typeof a.stance.low === 'number'
+      && Math.abs(low - a.stance.low) < 0.12;
+  }
+
+  /**
+   * A clip gives way to the next one on its channel. The original keeps one clip per channel (drakan.exe 0x004167d0): the old one is gone
+   * at once, and the body moves from the pose it was last shown in to the new clip. Ours went on playing under the blend, and a clip
+   * that had just ended began again: the sailor on the ship (Volcano 9.1) sat down and stood up twice (owner: "animations repeat").
+   */
+  private leave(a: LiveActor, old: THREE.AnimationAction, start: number, seconds: number): void {
+    const from = old.getEffectiveWeight();
+    // It stopped where the new clip began; one that ends just then holds its last frame, not its first.
+    old.paused = true;
+    a.overlayIn.delete(old);
+    if ((a.channelOf.get(old) ?? 0) === 0) a.liftFrom = undefined;
+    (a.leaving ??= new Map()).set(old, { from, start, seconds });
   }
 
   private playClips(a: LiveActor, t: number, dt: number): void {
@@ -506,8 +597,11 @@ export class ScenePlayer {
           // it at full weight, so it must give way too (Rynn's "walk2ready" stayed half of her pose for the rest of 1.1,
           // and her spinning fall at 55 s flipped 180 degrees a frame where it crossed that held pose).
           if (other !== next && other !== a.rest && other.isScheduled() && other.getEffectiveWeight() > 0 && (a.channelOf.get(other) ?? 0) === channel) {
-            if (fade > 0) other.fadeOut(fade);
-            else other.stop();
+            if (fade > 0) this.leave(a, other, c.time, fade);
+            else {
+              other.stop();
+              a.leaving?.delete(other);
+            }
             fading = true;
           }
         }
@@ -517,6 +611,7 @@ export class ScenePlayer {
           continue;
         }
         a.channelOf.set(next, channel);
+        a.leaving?.delete(next);
         // The original animation's loop flag; one action per clip is shared by the channels, so it is set every time.
         const once = !this.repeats(c);
         next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
@@ -548,31 +643,43 @@ export class ScenePlayer {
           // in 680 snapped her upper body 17 degrees in one frame at full weight). three.js averages by weight, so the
           // share f of the overlay needs the weight f / (1 - f): a plain fade to 40 is half-way after 1 % of the time.
           if (fade > 0) {
-            a.overlayIn.set(next, { start: c.time, seconds: fade });
+            a.overlayIn.set(next, { start: c.time, seconds: fade, over: fading });
             next.setEffectiveWeight(0);
           }
           continue; // the held rest pose or the body clip stays under it
         }
         if (a.rest && a.rest !== next) {
           // Blend out of the held rest pose instead of out of the bind pose.
-          a.rest.paused = false;
-          if (fade > 0) a.rest.crossFadeTo(next, fade, false);
+          if (fade > 0) this.leave(a, a.rest, c.time, fade);
           else a.rest.stop();
-        } else if (fading) {
-          if (fade > 0) next.fadeIn(fade);
         }
         a.rest = null;
       }
     }
     for (const [action, f] of a.overlayIn) {
-      const share = Math.min(1, Math.max(0, (t - f.start) / f.seconds));
+      const share = 1 - blendLeft(t - f.start, f.seconds);
       if (share >= 1 || !action.isRunning()) {
         if (action.isRunning()) action.setEffectiveWeight(OVERLAY_WEIGHT);
         a.overlayIn.delete(action);
       } else {
-        action.setEffectiveWeight(Math.min(OVERLAY_WEIGHT, share / (1 - share)));
+        // Over an overlay that gives way the two share its weight; over the body, see OVERLAY_WEIGHT.
+        action.setEffectiveWeight(f.over ? OVERLAY_WEIGHT * share : Math.min(OVERLAY_WEIGHT, share / (1 - share)));
       }
     }
+    let kept = 0;
+    for (const [action, f] of a.leaving ?? []) {
+      const left = blendLeft(t - f.start, f.seconds);
+      if (left <= 0) {
+        action.setEffectiveWeight(0);
+        action.stop();
+        a.leaving?.delete(action);
+        continue;
+      }
+      action.setEffectiveWeight(f.from * left);
+      if ((a.channelOf.get(action) ?? 0) === 0) kept += f.from * left;
+    }
+    a.kept = kept;
+    if (a.body && a.body.enabled) a.body.setEffectiveWeight(Math.max(0, 1 - kept));
     a.mixer?.update(dt);
     this.applyRootMotion(a);
   }
@@ -906,6 +1013,7 @@ const CUT_SYNC_FAR = 0.3; // s: the same for a jump of over FAR_JUMP metres (nob
 const FAR_JUMP = 0.5;
 const FAR_KEY = 1.8; // m: a key jump up to this in the middle of a shot is glided over (SeamSmoother)
 const CUT_CLIP_NEAR = 0.02; // s: a no-blend clip this close to a moved cut key belongs to the same jump
+const NEXT_SHOT_CLIP = 0.5; // s: a no-blend clip begun this long before a cut that also moves the actor belongs to the next shot
 const CUT_CLIP_SYNC = 0.12; // s: a no-blend body clip this close to a camera cut starts with the cut (Rynn hopped 1.3 m mounting Arokh)
 function jumpOf(keys: SceneKey[], i: number): number {
   if (i === 0) return 0;
@@ -914,7 +1022,9 @@ function jumpOf(keys: SceneKey[], i: number): number {
 }
 function syncCutsToCamera(data: SceneData): void {
   const cams = data.actors.filter((a) => a.class === 'camera');
-  const cuts = cams.flatMap((c) => (c.keys ?? []).filter((k) => k.curve === 'cut').map((k) => k.time));
+  // A camera that travels metres within a picture's time cuts too (Volcano 9.1, 12.323 to 12.33 s, keyed "linear").
+  const cuts = cams.flatMap((c) => (c.keys ?? []).filter((k, i, all) => k.curve === 'cut'
+    || (i > 0 && k.time - all[i - 1].time < 0.034 && k.position && all[i - 1].position && jumpOf(all, i) > 1)).map((k) => k.time));
   if (!cuts.length) return;
   for (const a of data.actors) {
     if (a.class === 'camera' || !a.keys) continue;
@@ -933,8 +1043,22 @@ function syncCutsToCamera(data: SceneData): void {
     }
     if (!a.clips) continue;
     for (const clip of a.clips) {
-      if ((clip.blend ?? 0) > 0.01 || (clip.channel ?? 0) !== 0) continue;
+      if ((clip.channel ?? 0) !== 0) continue;
       const cut = cuts.find((c) => Math.abs(clip.time - c) <= CUT_CLIP_SYNC);
+      if ((clip.blend ?? 0) > 0.01) {
+        // A new shot shows the new pose at once. Blended on from the old one, Rynn stood 0.23 m deep in the ground in 1.1 (39.82 s: her
+        // key had already lowered her for the lunge) and sprang up out of it.
+        if (cut === undefined || cut < 0.05) continue;
+        clip.blend = 0;
+      }
+      // His next shot's clip, begun a little before the cut that also moves him: it is not for this shot (1.2a, 34.28 s: the dead
+      // prisoner stood up in view). It starts with the cut, as far on as it would have been.
+      const next = moved.find(([old, to]) => to - clip.time > CUT_CLIP_SYNC && to - clip.time <= NEXT_SHOT_CLIP && old >= clip.time);
+      if (next && (clip.blend ?? 0) <= 0.01 && !a.clips.some((o) => o !== clip && (o.channel ?? 0) === 0 && o.time > clip.time && o.time <= next[1])) {
+        clip.startAt = (clip.startAt ?? 0) + (next[1] - clip.time) * (clip.speed ?? 1);
+        clip.time = next[1];
+        continue;
+      }
       const hit = moved.find(([old]) => Math.abs(clip.time - old) <= CUT_CLIP_NEAR) ?? (cut !== undefined ? [clip.time, cut] : undefined);
       if (!hit || clip.time === hit[1]) continue;
       // Keep the clip order on its channel: never past the next clip's start or before the previous one's.
@@ -946,12 +1070,75 @@ function syncCutsToCamera(data: SceneData): void {
   }
 }
 
+const _ray = new THREE.Raycaster();
+const _down = new THREE.Vector3(0, -1, 0);
+const _v4 = new THREE.Vector3();
+const _v5 = new THREE.Vector3();
+
+/**
+ * The last key of a clip is where it starts over. The original steps from key to key (0x00417f90: the last key at or before the time),
+ * so a move that ends elsewhere holds its last pose; ours slid back to the first one within the last key's time ("wpsit2stand": he
+ * stood, and sat down again in 0.03 s). Only where that last step is a jump; a walk closes smoothly and keeps its key.
+ */
+function holdLastPose(clip: THREE.AnimationClip): void {
+  if (clip.userData.lastHeld) return;
+  clip.userData.lastHeld = true;
+  const jumps = clip.tracks.some((t) => {
+    const n = t.times.length, k = t.getValueSize();
+    if (n < 4 || t.times[n - 1] - t.times[n - 2] > 0.07) return false;
+    const step = (i: number): number => {
+      let d = 0, dot = 0;
+      for (let c = 0; c < k; c += 1) {
+        const p = t.values[(i - 1) * k + c], q = t.values[i * k + c];
+        d += (q - p) ** 2;
+        dot += p * q;
+      }
+      return k === 4 ? 2 * Math.acos(Math.min(1, Math.abs(dot))) : t.name.endsWith('.position') ? Math.sqrt(d) : 0;
+    };
+    const last = step(n - 1);
+    return last > (k === 4 ? 0.5 : 0.1) && last > 3 * Math.max(step(n - 2), step(n - 3));
+  });
+  if (!jumps) return;
+  for (const t of clip.tracks) {
+    const n = t.times.length, k = t.getValueSize();
+    if (n < 2 || t.times[n - 1] - t.times[n - 2] > 0.07) continue;
+    for (let c = 0; c < k; c += 1) t.values[(n - 1) * k + c] = t.values[(n - 2) * k + c];
+  }
+}
+
+/** A scene prop people can stand on: no skeleton, at least 4 m long and 2 m wide. */
+function isDeck(root: THREE.Object3D): boolean {
+  let skinned = false;
+  root.traverse((o) => { skinned ||= (o as THREE.SkinnedMesh).isSkinnedMesh === true; });
+  if (skinned) return false;
+  const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
+  return Math.max(size.x, size.z) > 4 && Math.min(size.x, size.z) > 2;
+}
+
+/**
+ * How much of the pose before a blend is still there. In the original every picture takes the shown pose towards the new clip by
+ * (0.1 + 0.9 u)^2, u being how far the blend time has run (0x00416cf0, 0x00417f90). That depends on the picture rate: 30 a second here
+ * (our choice), so it looks the same at any rate.
+ */
+function blendLeft(t: number, seconds: number): number {
+  const u = t / Math.max(1e-4, seconds);
+  if (u >= 1) return 0;
+  if (u <= 0) return 1;
+  return Math.exp(((30 * seconds) / 0.9) * (blendSum(0.9 * u + 0.1) - blendSum(0.1)));
+}
+
+/** Integral of ln(1 - s^2): the pictures' shares multiplied up. */
+function blendSum(s: number): number {
+  return (1 + s) * Math.log(1 + s) - (1 - s) * Math.log(1 - s) - 2 * s;
+}
+
 /** Clips in which a body falls or lies: its posed lowest point is kept on the floor (see keepOnGround). */
 const DOWN = /death|die|dead|fall|lie|lying|knock|down|collapse/i;
 /** Clips allowed to carry a body into the air (no gravity rule inside the clip). */
 const NO_GRAVITY_CLIP = /jump|leap|fly|flight|hover|swim|thrown|launch|magic|spell|cast|levitat|float|teleport|soul|spirit|ride|mount/i;
 /** m: the most a key-walking actor's feet are moved off its keys to follow the ground (inferred, see the travel branch). */
 const MAX_KEY_TRAVEL_LIFT = 4;
+const CARRIED_ABOVE = 0.5; // m: a clip whose lowest point stays this far above the ground is no stance on it (a carried body)
 const POSE_RISE_FREE = 0.04; // m a pose may rise over its clip's deepest stance (a stride's flight phase)
 const _vLow = new THREE.Vector3();
 /** World height of the lowest skinned vertex as the body is posed now (every 3rd vertex: enough for a floor contact). */

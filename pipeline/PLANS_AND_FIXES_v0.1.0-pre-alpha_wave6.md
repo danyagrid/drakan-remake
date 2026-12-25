@@ -903,5 +903,20 @@ Whole way, findings and dead ends: `debug/2026-12-23_original_scripts/PROCESS.tx
 Whole way: `debug/2026-12-24_owner_bug_list/PROCESS.txt`. Wanted differences: `pipeline/CREATIVE_ADDITIONS.md`. Checks: `scenecheck/owner_bugs.js`.
 
 - **Done:** every point of the list; fog, light and gamma from the game files (export v18); phone buttons.
-- **Open:** light per surface instead of per place (bake each layer's light into its vertices); which side the light comes from; Goblin "Start/End Jump";
+- **Open then, done in the section below:** light per surface instead of per place (bake each layer's light into its vertices); which side the light comes from; Goblin "Start/End Jump";
   heavy hits ("Chance Of Causing Heavy Hit (%)", 5 weapon classes); the small visuals above.
+
+## Wave 6, original details and the way to the end (24 to 25 Dec 2026)
+
+Whole way: `debug/2026-12-25_to_the_end/PROCESS.txt`. Release b10, export v19.
+
+- **Done:** doors that bear spamming, broken boxes with real bodies, Rynn's hop and the pose changes in scenes, the sailors of the ship scene; heavy hits, weapon and
+  armour wear, goblin hops, blur and ribbons, blood pools, swimming, Arokh's flame, light per surface from the right side; optional death and return.
+- **Faults that blocked the game, fixed:** keys of one class with different locks, pressure plates (On lifts), Bell Hammer, grouped objects (arrow puzzle in the
+  Volcano), Delon in Riftworld, counters that looked too early (Rift Crystal opened at any setting).
+- **By script:** Levels 1 to 4 in full (26/26, 21/21, 15/15, 10/10), every other level from start to exit with `useall.js`, Riftworld to the credits. The scripts place Rynn next to
+  each target and deal the deaths a level needs; nobody has played these levels by hand yet.
+- **Not tested:** the new things on a real phone; revive after drowning or with Arokh; full fights on Easy and Hard; sounds by ear; flying a dragon fight by hand;
+  the Android app of b10 (built, not started).
+- **Open:** Tuiri's 6.62 s hop when she dismounts; Hueges' jump at 33.11 s in `1_9_1`; Julian 0.93 m up in 1.2a; prompt of the outhouse door; way point 1184; the light of a
+  torch carried by a group (Islands Night 610) may stay behind.

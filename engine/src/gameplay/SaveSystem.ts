@@ -20,6 +20,7 @@ export interface InventoryState {
   redPotions: number;
   bluePotions: number;
   armorValue: number;
+  armorWear?: number;
   keys: Array<{ id: string; label: string }>;
   /** Damage of a weapon whose placed copy differs from its class (Ruined Village's Battle Hammer: 15, class 30). */
   weaponDamage?: Record<string, number>;
@@ -51,6 +52,9 @@ export interface WorldState {
   goneEnemies?: string[];
   /** Scenes already shown in this level (not shown again; Arokh's awakening lets Rynn call him). Optional. */
   scenesSeen?: string[];
+  /** Optional, newer saves: scenes without a camera under way (id, seconds), and those whose people are in the level. */
+  liveScenes?: Array<[string, number]>;
+  livePeople?: string[];
   /** The level's scripting (LevelLogicSystem.getState): movers, counters, switched detectors. Optional. */
   logic?: unknown;
   /** Generators, weather, moved terrain (EffectSystem.getState). Optional. */

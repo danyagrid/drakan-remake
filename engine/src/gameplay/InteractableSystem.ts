@@ -125,6 +125,10 @@ interface DestructibleRecord extends DestructibleTarget {
   burst: string | null;
   blast: string | null;
   collisionChunkId: string;
+  /** Invisible (a target): shots meet the sphere around it, nothing else does. */
+  unseen: boolean;
+  /** One the scripts know: it bursts only into what its class names. */
+  scripted: boolean;
   /** World box of the intact prop: a pickup inside it (a potion in a barrel) waits until it is broken. */
   box: THREE.Box3;
 }
@@ -387,8 +391,9 @@ export class InteractableSystem {
           }
 
           const collisionChunkId = `destructible_${def.id}`;
+          const unseen = Array.isArray(def.params.bounds);
           spawned.root.updateMatrixWorld(true);
-          this.collisionWorld.addChunk(collisionChunkId, spawned.root);
+          if (!unseen) this.collisionWorld.addChunk(collisionChunkId, spawned.root);
 
           this.destructibles.push({
             id: def.id,
@@ -402,6 +407,8 @@ export class InteractableSystem {
             alive: true,
             burst: typeof def.params.burst === 'string' ? def.params.burst : null,
             blast: typeof def.params.blast === 'string' ? def.params.blast : null,
+            unseen,
+            scripted: def.params.scripted === true,
             drops,
             collisionChunkId,
             box: new THREE.Box3().setFromObject(spawned.root),
@@ -505,6 +512,7 @@ export class InteractableSystem {
     const dir = target === 1 ? 1 : -1;
     door.spin += dir * DOOR_SWING_ACCEL * dt;
     door.animProgress += (door.spin * dt) / whole;
+    door.animProgress = dir > 0 ? Math.max(0, door.animProgress) : Math.min(1, door.animProgress);
     if (dir > 0 ? door.animProgress >= 1 : door.animProgress <= 0) {
       door.animProgress = target;
       const speed = Math.abs(door.spin) * door.bounce;
@@ -515,6 +523,8 @@ export class InteractableSystem {
       } else {
         if (dir > 0 && door.bounced === 0) this.doorSound(door, 'bang');
         door.spin = 0;
+        door.stopLoop?.();
+        door.stopLoop = null;
         this.doorSound(door, door.open ? 'openStop' : 'closeStop');
         if (!door.open && door.lockAfterClosing) door.locked = true;
       }
@@ -604,9 +614,9 @@ export class InteractableSystem {
     target.root.getWorldQuaternion(this._burstTurn);
     // It flies apart into its own pieces (its class's "Explosion Generator"); plain splinters only in old exports.
     const burst = target.burst !== null && this.burstHook !== null && this.burstHook(target.burst, this._burstAt, this._burstTurn);
-    if (!burst) this.spawnDebrisBurst(target.position.x, target.position.y + 0.45, target.position.z, target.position.y);
+    if (!burst && !target.scripted) this.spawnDebrisBurst(target.position.x, target.position.y + 0.45, target.position.z, target.position.y);
     if (target.blast) this.burstHook?.(target.blast, this._burstAt, this._burstTurn);
-    this.audioManager.play('barrel_break', 0.9);
+    if (burst || !target.scripted) this.audioManager.play('barrel_break', 0.9);
 
     this.eventBus.emit('destructible:broken', {
       entityId: target.id,
@@ -624,6 +634,13 @@ export class InteractableSystem {
   /** Releases an effect class at a place; false when the level's data does not have it. */
   setBurst(hook: (cls: string, at: THREE.Vector3, turn: THREE.Quaternion) => boolean): void {
     this.burstHook = hook;
+  }
+
+  /** Every effect class the level's props can break into. */
+  burstClasses(): Set<string> {
+    const all = new Set<string>();
+    for (const d of this.destructibles) for (const cls of [d.burst, d.blast]) if (cls) all.add(cls);
+    return all;
   }
 
   /** What the player changed in this level, for a saved game. */
@@ -895,6 +912,33 @@ export class InteractableSystem {
     lever.pending = false;
     lever.animProgress = lever.active ? 1 : 0;
     this.poseLever(lever);
+  }
+
+  /**
+   * The breakable a shot meets at a point (the original's buildings take damage from any shot, dragon.rfl 0x1002a530). One
+   * without faces is met by its sphere and the shot's: the arrow of the Volcano's puzzle passes 1.2 m above its middle.
+   */
+  shotAt(p: THREE.Vector3, radius: number): string | null {
+    for (const d of this.destructibles) {
+      if (!d.alive || d.scriptOnly || !d.root.visible) continue;
+      if (d.unseen) {
+        d.box.getBoundingSphere(this._sphere);
+        if (this._sphere.center.distanceTo(p) <= this._sphere.radius + radius) return d.id;
+      } else if (d.box.distanceToPoint(p) <= 0.1) return d.id;
+    }
+    return null;
+  }
+
+  private readonly _sphere = new THREE.Sphere();
+
+  /** A group carried this prop along: its place, its box and its collision follow. */
+  propMoved(id: string): void {
+    const d = this.destructibles.find((x) => x.id === id);
+    if (!d || !d.alive) return;
+    d.root.updateMatrixWorld(true);
+    d.position.copy(d.root.position);
+    d.box.setFromObject(d.root);
+    if (!d.unseen && d.root.visible) this.collisionWorld.addChunk(d.collisionChunkId, d.root);
   }
 
   /** A script breaks a prop, whatever its health. */
@@ -1391,10 +1435,13 @@ export class InteractableSystem {
     door.spin = (open ? 1 : -1) * DOOR_SWING_START;
     door.stopLoop?.();
     door.stopLoop = null;
-    const began = this.doorSound(door, open ? 'openStart' : 'closeStart');
+    // Turned round in mid-swing it only runs the other way: its start sound belongs to a leaf at rest.
+    const turned = door.animProgress > 0.001 && door.animProgress < 0.999;
+    const began = turned || this.doorSound(door, open ? 'openStart' : 'closeStart');
     const runs = this.doorSound(door, open ? 'openLoop' : 'closeLoop');
     if (!began && !runs && Object.keys(door.sounds).length === 0) this.audioManager.play('door_open', 0.9);
-    if (open && door.swingAngle !== null && this.lastPlayerPos) {
+    // Only a closed door may choose its side: one opened again while it still swings must not jump over to the other.
+    if (open && door.swingAngle !== null && this.lastPlayerPos && door.animProgress <= 0.001) {
       // Swing away from Rynn, like a door she pushes open, never towards her (or into the wall behind her).
       const n = new THREE.Vector3(Math.sin(door.closedRotY), 0, Math.cos(door.closedRotY));
       const side = Math.sign(this.lastPlayerPos.clone().sub(door.closedPos).dot(n)) || 1;

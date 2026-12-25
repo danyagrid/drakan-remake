@@ -35,6 +35,8 @@ export class ClipPlayer {
     next.clampWhenFinished = once;
     next.play();
     if (last && fade > 0) {
+      // The original blends from the pose last shown: the clip that gives way stands still (drakan.exe 0x004167d0).
+      last.paused = true;
       next.crossFadeFrom(last, fade, false);
     } else {
       last?.stop();

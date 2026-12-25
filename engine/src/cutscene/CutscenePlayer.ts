@@ -18,7 +18,9 @@ export type CutsceneCompleteCallback = (
 function lastCut(track: CutsceneData, t: number): number {
   const frames = track.keyframes;
   for (let i = frames.length - 1; i > 0; i -= 1) {
-    if (frames[i].time <= t && frames[i].time - frames[i - 1].time < 0.005) return frames[i].time;
+    const p = frames[i - 1].position, q = frames[i].position, gap = frames[i].time - frames[i - 1].time;
+    // (metres within a picture's time is a cut too: Volcano 9.1 at 12.33 s)
+    if (frames[i].time <= t && (gap < 0.005 || (gap < 0.034 && Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) > 1))) return frames[i].time;
   }
   return 0;
 }
@@ -464,7 +466,7 @@ const _qa = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 
 /** Centripetal-free uniform Catmull-Rom between b and c (a and d the neighbours), u in 0..1. */
-function catmullRom(
+export function catmullRom(
   out: THREE.Vector3,
   a: readonly number[],
   b: readonly number[],

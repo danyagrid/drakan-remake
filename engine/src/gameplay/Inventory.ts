@@ -47,6 +47,9 @@ export function formatItemName(rawId: string): string {
     .join(' ');
 }
 
+/** "Total Durability Points" of all five armours. */
+const ARMOR_POINTS = 100;
+
 export class Inventory {
   private readonly eventBus: EventBus;
   private weaponsBalance: Record<string, WeaponBalance>;
@@ -56,6 +59,8 @@ export class Inventory {
   private redPotions = 0;
   private bluePotions = 0;
   private armorValue = 0;
+  /** Durability points her armour has lost. */
+  private armorWear = 0;
   private readonly keys: KeyItem[] = [];
   /** Damage of the copy she picked up, when the level set it apart from the class ("Damage Maximum" per object). */
   private weaponDamage: Record<string, number> = {};
@@ -88,6 +93,7 @@ export class Inventory {
     this.redPotions = 0;
     this.bluePotions = 0;
     this.armorValue = 0;
+    this.armorWear = 0;
     this.keys.length = 0;
     this.weaponDamage = {};
     this.weaponWear = {};
@@ -195,7 +201,7 @@ export class Inventory {
   /** True when she carries this item (a key, crystal or other quest item, or a weapon) by its original class. */
   carries(classKey: string): boolean {
     const id = classKey.toLowerCase();
-    return this.keys.some((k) => k.id === id || k.id === `key_${id}`) || this.ownedWeapons.includes(id) || this.itemCount(id) > 0;
+    return this.keys.some((k) => k.id === id || k.id === `key_${id}` || k.id.split('#')[0] === id) || this.ownedWeapons.includes(id) || this.itemCount(id) > 0;
   }
 
   /** Everything carried, for a saved game. */
@@ -206,6 +212,7 @@ export class Inventory {
       redPotions: this.redPotions,
       bluePotions: this.bluePotions,
       armorValue: this.armorValue,
+      armorWear: this.armorWear,
       keys: this.keys.map((k) => ({ id: k.id, label: k.label })),
       weaponDamage: { ...this.weaponDamage },
       weaponWear: { ...this.weaponWear },
@@ -223,6 +230,7 @@ export class Inventory {
     this.redPotions = state.redPotions;
     this.bluePotions = state.bluePotions;
     this.armorValue = state.armorValue;
+    this.armorWear = state.armorWear ?? 0;
     this.keys.length = 0;
     this.items.length = 0;
     this.items.push(...(state.items ?? []).map((s) => ({ ...s })));
@@ -295,8 +303,7 @@ export class Inventory {
   }
 
   /**
-   * F4: one strike that landed wears the weapon in hand by one durability point (the class gives the points; how
-   * many one strike costs is not in the data, one per landed strike is an estimate). At 0 it breaks: it leaves the
+   * Everything a swing hits wears the weapon in hand by one durability point (0x100dee50). At 0 it breaks: it leaves the
    * inventory and the strongest weapon left is taken up. Returns the broken weapon's id, or null.
    */
   wearEquipped(points = 1): string | null {
@@ -403,16 +410,28 @@ export class Inventory {
   hasKey(keyId: string): boolean {
     const normalized = keyId.trim().toLowerCase();
     for (let i = 0; i < this.keys.length; i += 1) {
-      if (this.keys[i].id === normalized) {
+      if (this.keys[i].id === normalized || this.keys[i].id.split('#')[0] === normalized) {
         return true;
       }
     }
     return false;
   }
 
+  /** Every blow she takes wears her armour by one point (0x1006b330); at none left it is gone. */
+  wearArmor(): void {
+    if (this.armorValue <= 0) return;
+    this.armorWear += 1;
+    if (this.armorWear < ARMOR_POINTS) return;
+    this.armorValue = 0;
+    this.armorWear = 0;
+    this.eventBus.emit('armor:broken', {});
+    this.emitChanged();
+  }
+
   addArmor(armorValue: number): { armorValue: number; upgraded: boolean } {
     const clamped = Math.min(100, Math.max(0, Math.round(armorValue)));
     const upgraded = clamped > this.armorValue;
+    if (clamped >= this.armorValue) this.armorWear = 0; // as new
     this.armorValue = Math.min(100, Math.max(this.armorValue, clamped));
     this.emitChanged();
     return { armorValue: this.armorValue, upgraded };

@@ -29,6 +29,7 @@ from characters import (BOSS_CLIPS, DRAGON_CLIPS, ENEMY_CLIPS, FLYER_CLIPS, PLAY
                         read_clip, read_skeleton, vertex_weights)
 from gltf_writer import HELD, Glb  # noqa: E402
 from scene import slug  # noqa: E402
+import light  # noqa: E402
 from water import is_hole, water_volumes  # noqa: E402
 INVISIBLE_TEX = 0xFFFE  # terrain cell texture ref meaning "solid, not drawn" (OpenDrakan Layer.cpp InvisibleTextureRef)
 INVISIBLE_NODE = "terrain_invisible"
@@ -290,6 +291,7 @@ class Exporter:
         w = layer.width + 1
         pts = [((layer.x + i % w) * M_PER_LU, y * M_PER_LU, (layer.z + i // w) * M_PER_LU) for i, y in enumerate(layer.verts)]
         down = layer.kind == srsc.LAYER_CEILING
+        lights = self.layer_lights().corners[layer.id]
         nrm = []
         for i in range(len(pts)):  # heightfield normals from central differences
             c, r = i % w, i // w
@@ -314,7 +316,12 @@ class Exporter:
                     mat = glb.material((key, node), image, **mat_args)
                     b = glb.batch(node, mat)
                 for k in (corners[::-1] if down else corners):
-                    b.corner(pts[at[k]], nrm[at[k]], (cell.uv[k][0], 1.0 - cell.uv[k][1]))
+                    b.corner(pts[at[k]], nrm[at[k]], (cell.uv[k][0], 1.0 - cell.uv[k][1]), light=lights[at[k]])
+
+    def layer_lights(self):
+        if getattr(self, "_layer_lights", None) is None:
+            self._layer_lights = light.LayerLights(self.layers)
+        return self._layer_lights
 
     def placement(self, o):
         r = rotation(o.rot)
@@ -345,6 +352,25 @@ class Exporter:
                             if any(kind == 6 for kind, _, _ in a["actions"]):
                                 self._toggled.add(a["object"])
         return self._toggled
+
+    def scene_moved(self):
+        """Ids of level objects that a scene without a camera places or moves while the game goes on (the Rift Crystal's
+        five barriers round the crystal: 27_solid_in, 28_solid_out ...). They must be entities, not baked scenery."""
+        if getattr(self, "_moved", None) is None:
+            self._moved = set()
+            used = {(d.path, i) for o, _, f, _, _ in self.items for v in f.values() for r in (v if isinstance(v, list) else [v])
+                    if isinstance(r, srsc.Ref) and r.kind == "sequence" for d, i in [self.dbs[o.cls[1]].follow(r)] if d}
+            cameras = {it[0].id for it in self.items if it[1].rfl == sequences.CAMERA_RFL}
+            for db in {d.path: d for d in self.dbs.values() if d}.values():
+                if db.path.startswith(self.folder) and db.archive("ssd"):
+                    for e in db.archive("ssd").of_type(0x0311):
+                        if (db.path, e.id) not in used:
+                            continue
+                        keyed = {a["object"] for a in sequences.read_sequence(db.archive("ssd").record(0x0311, e.id))["actors"]
+                                 if any(kind == 0 for kind, _, _ in a["actions"])}
+                        if not keyed & cameras:
+                            self._moved |= keyed
+        return self._moved
 
     def build_world(self):
         solid, visual = Glb(), Glb()
@@ -390,6 +416,7 @@ class Exporter:
                 continue
             place, spin, flip = self.placement(o)
             solid_ok = cls.rfl not in (MOVER, LADDER)  # Rynn climbs the strip, so the rungs must not push her away
+            lit = self.layer_lights().of_object(o.pos)
             probe = Glb()
             self.add_model(probe, lambda mode: "objects" if mode == "OPAQUE" and solid_ok else "decor_no_collision",
                            mdb, model, place, spin, flip)
@@ -404,7 +431,8 @@ class Exporter:
                                         src["pbrMetallicRoughness"]["baseColorFactor"], mode, double, "emissiveTexture" in src)
                     dst = target.batch(node, i)
                     for c in batch.idx:
-                        dst.corner(batch.pos[3 * c:3 * c + 3], batch.nrm[3 * c:3 * c + 3], batch.uv[2 * c:2 * c + 2])
+                        n = batch.nrm[3 * c:3 * c + 3]
+                        dst.corner(batch.pos[3 * c:3 * c + 3], n, batch.uv[2 * c:2 * c + 2], light=lit(n) if lit else (255, 255, 255, 255))
         for glb, flag in ((solid, True), (visual, False)):
             # Each material carries the surface of its texture: the engine picks footsteps by it.
             for key, i in glb.material_index.items():
@@ -421,6 +449,16 @@ class Exporter:
         return cls.rfl == BUILDING and 0 < fields.get("Initial Health", 0) <= 100 and bool(BREAKABLE.search(cls.name))
 
     # -- models --------------------------------------------------------------------------------
+
+    def pieces_of(self, o, f):
+        """What a building bursts into (generators of its own pieces) and what its blast does to those near it."""
+        out = {}
+        for key, field in (("burst", "Explosion Generator"), ("blast", "2D Explosion Object")):
+            ref = f.get(field)
+            made = self.shared.value(self.dbs[o.cls[1]], ref) if ref and ref != (0, 0) else None
+            if isinstance(made, dict) and made.get("class"):
+                out[key] = made["class"]
+        return out
 
     def model_file(self, cls, mdb, model, name=None, animated=None, weapon=None):
         """Write models/<name>.glb once. Characters are re-based so that y = 0 is at their feet.
@@ -700,9 +738,12 @@ class Exporter:
             elif scene.is_scripted_break(self, item) and not self.is_breakable(cls, f):
                 # hp 0: only a script breaks it. "message": what its links get as it breaks.
                 p = {"hp": max(0, f.get("Initial Health", 0)), "drops": [], "scripted": True, "message": f.get("Message To Send", 0)}
+                p.update(self.pieces_of(o, f))
                 if not visible:
                     p["hidden"] = True
-                add(item, "prop_destructible", p)
+                if not model.polys:
+                    p["bounds"] = [[m(pick(v[a] for v in model.verts)) for a in range(3)] for pick in (min, max)]
+                add(item, "prop_destructible", p, use_model=bool(model.polys))
             elif scene.is_machine(self, item):
                 add(item, "prop_static", scene.machine_params(self, item))
             elif cls.rfl in ITEMS and model:
@@ -835,12 +876,7 @@ class Exporter:
                     p = {"hp": f["Initial Health"], "drops": []}
                     if "explode" in cls.name.lower():
                         p["explosive"] = True
-                    # What it bursts into (generators of its own pieces) and what its blast does to those near it.
-                    for key, field in (("burst", "Explosion Generator"), ("blast", "2D Explosion Object")):
-                        ref = f.get(field)
-                        made = self.shared.value(self.dbs[o.cls[1]], ref) if ref and ref != (0, 0) else None
-                        if isinstance(made, dict) and made.get("class"):
-                            p[key] = made["class"]
+                    p.update(self.pieces_of(o, f))
                     add(item, "prop_destructible", p)
                 else:
                     self.dropped["hidden breakables"] += 1
@@ -1099,7 +1135,9 @@ class Exporter:
         if not doc:
             doc.update({"player": {
                 "maxHp": real(pf["Begin Health"]), "walkSpeed": real(pf["Walk Speed (lu/s)"] * M_PER_LU),
-                "runSpeed": real(pf["Run Speed (lu/s)"] * M_PER_LU), "swimSpeed": guess(3.4),
+                "runSpeed": real(pf["Run Speed (lu/s)"] * M_PER_LU), # 0x1007a5e0: the class speed (lu/s) is the top of each stroke; engine: strokeShare().
+                "swimSpeed": real(pf["Swim Forward Speed"] * M_PER_LU), "swimBackSpeed": real(-pf["Swim Backward Speed"] * M_PER_LU),
+                
                 "oxygenSeconds": real(100.0 / pf["Air Consumption Rate (%/sec)"]), "dodgeSpeed": (real(round(self.player_roll[0] / self.player_roll[1], 3))
                                                                                 if getattr(self, "player_roll", None) else guess(11.5)),
                 "moves": getattr(self, "player_moves", None) or {},
@@ -1160,7 +1198,7 @@ class Exporter:
             "flight: the original has no boost; speeds, acceleration, damping, camera and fireball are Arokh's own class fields.",
             "oxygenSeconds = 100 / 'Air Consumption Rate (%/sec)'.",
             "Attack cooldowns, weapon ranges and arcs are estimates: the original uses animation timing and range enums.",
-            "Original 'Swim Forward Speed' is 2.0 without a unit, so swimSpeed stays an estimate."]
+            "swimSpeed is the fastest moment of a stroke; the mean over a stroke is 0.625 of it (0x1007a5e0)."]
 
     def flight(self, real, guess):
         db = self.pool.get("common/system/system")

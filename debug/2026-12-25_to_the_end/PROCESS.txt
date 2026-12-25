@@ -1,0 +1,61 @@
+FROM THE GROTTO TO THE CREDITS, 24 TO 25 DEC 2026
+=================================================
+The whole way in order, for a person or an AI without context. Addresses are dragon.rfl unless named otherwise ("exe" = drakan.exe).
+Export v19, release b10. Images: images/ (this PC only). Checks: pipeline/tools/scenecheck/. Rules in full: pipeline/ORIGINAL_ENGINE_NOTES.md and
+pipeline/ORIGINAL_SCRIPTS_REFERENCE.md. The task: three bugs, a list of missing details of the original, "continue with grotto".
+
+1. THE BUGS
+   Door breaks when E is spammed: a door opened again while it was still swinging chose its side anew and jumped over to the other. Now only a
+   closed door chooses its side; one in mid-swing just turns round. Check: doors.js, 11 doors, both sides.
+   Barrels: pieces were points and stood on their edges. Now each piece is a small box that rolls, tips and rests (world/PieceBody.ts). Check: pieces.js.
+   Rynn hops in the first scene: 0.24 m down and up again within two frames, exactly at a camera cut (54.94 s). Our check skipped frames next to cuts, so it
+   had called the scene clean and the owner still saw it. feetabove.js now looks at every frame.
+   War prisoners and other changes of pose: the original blends with the share (0.1 + 0.9 u)^2 per picture (exe 0x004167d0 and neighbours) and the clip that gives way
+   stands still. Ours went on playing under the blend, so people sat down twice.
+   Wartoks on the ship rise out of the floor: each sailor was posed before the ship had moved in that picture, 3 m too low. What people stand on moves first now. everyone.js now follows every person.
+
+2. MISSING DETAILS OF THE ORIGINAL
+   Heavy hits and wear: 0x100dee50, 0x1006b790. Three kinds of swing, each with a light and a heavy flinch. Check: reactions.js, 10 of 10.
+   Pauses between attacks: there are none; the swing's own length is the pause.
+   Goblins: 0x100fc920 and neighbours. Out of range they come nearer in hops. Measured: hops from 26 m to 13 m, then the gun.
+   Blur of blades, flames, ribbons of spells: classes 0x3C, 0x43, 0x51.
+   Swimming 4.98 m/s forward, 2.74 back. Flame 25 energy a second, from 25 upwards, back at 10. Pools of blood grow with the drops on them.
+   Light: exe 0x0043dc90 and neighbours. Every corner has its own light; ours came from the mirrored side. The exporter now writes it into the models.
+
+3. DEATH AND RETURN (owner's wish, optional, off): images 01 to 04. She falls, lights leave her body, "FALLEN", the lights come back, she rises.
+
+4. A SCRIPT THAT USES EVERYTHING
+   Playing one way through a level finds only faults on that way. useall.js uses every lever, key, plate, detector and fight of a level and lists what stayed silent.
+   Each silent thing was followed through the level's links until the reason was known. What it found:
+   a. Crystal keys: two keys of one class have different locks (own "Lock Code" per object). We merged them, so doors stayed shut.
+   b. Pressure plates: On lifts a plate, not Off (0x10048050).
+   c. Bell Hammer in Alwarren: never appeared.
+   d. Volcano, arrow puzzle: objects of class 0x4E form groups that follow their first link (0x1003a7b0, 0x1003b4f0). We had them as "does nothing", so the target
+      stayed behind when the platform turned, and the Runeblade stayed in the ice.
+   Wrong turns on the way: several "faults" were the runner's own (flying enemies not felled, detectors for the dragon passed on foot).
+
+5. RIFTWORLD: DELON NEVER CAME
+   Scene 177_10_1a ended, and nothing followed. Delon is placed hidden and the scene holds no "show". The scene player (exe 0x0042ce90) sends 0x11 when it takes a
+   creature's mind, and the creature's own handler (0x100f5a90) makes it visible on 0x11. With this rule: Delon fights, falls, scene 280, four heads of Navaros,
+   end scene, credits. My test failed once more because a head must reel before it can be killed: right as in the original.
+
+6. RIFT CRYSTAL: SOLVED BY ANY ANSWER
+   The crystal appeared at a setting that did not look right. The lock (0x100c4160) sends On one to six times at once to six counters. Ours reacted to every
+   message, so the first counter always reached zero. The original's counter (0x10092b60) waits two steps after the last message, then looks. Now each of the six
+   settings has its own answer and only A1 B1 frees the crystal. Check: riftcrystal.js.
+   The same rule changed the temple in the Ruined Village: until now the statue alone solved it. Now it is the puzzle it was meant to be: statue on plate 2, then plate
+   3, then plate 1, because each plate frees its neighbour. The old playthrough went 1, 3 and failed; the test was wrong, not the game.
+
+7. SMALLER FINDS
+   A rope trembles before it drops (0x1003c5b0). What it drops falls out of the world, in the original too; the old check was satisfied with 0.03 m.
+   A creature on a steep slope stands 0.33 m over the ray under its middle: its feet stand on the uphill side.
+   Riftworld is almost black (image 05): checked light sum and gamma, both right; it is the level's data.
+
+8. RESULTS, RELEASE b10
+   Level 1 26/26, Level 2 21/21, Level 3 15/15, Level 4 10/10. useall.js in Islands, Alwarren, Rift Crystal, Islands Night, Succubus Lair, Volcano: all exits
+   reached, no errors. Finale to the credits. owner_bugs 10/10, reactions 10/10, traps, walls, levers, pieces, music, collision (38/38) green. Save and load with
+   turned groups: nothing moved. Release from file:// with music in menu, scene and game.
+
+9. NOT TESTED
+   By hand: levels after the Mines. The scripts place Rynn next to each target and deal the deaths a level needs. Real phone, Android app of b10 (built, not started),
+   sounds by ear, whole fights on Easy and Hard, return after drowning or with Arokh. Open small faults: end of the plans file.

@@ -1,4 +1,6 @@
+import { REACTIONS } from '../gameplay/CombatSystem';
 import { PlaceLight } from '../world/PlaceLight';
+import { setPlaceTable } from '../render/SurfaceLight';
 import { changeSettings, DIFFICULTIES, getSettings, onSettings } from './GameSettings';
 import { Gore } from '../gameplay/Gore';
 import * as THREE from 'three';
@@ -39,8 +41,11 @@ import { ScenePlayer, type SceneData } from '../cutscene/ScenePlayer';
 import { createMapOverlay, type MapOverlayHandle } from '../ui/MapOverlay';
 import { SkySystem } from '../world/SkySystem';
 import { EffectSystem, type EffectNode, type EffectState } from '../world/EffectSystem';
+import { LiveScenes } from '../cutscene/LiveScenes';
 import { ScreenFader } from '../cutscene/ScreenFader';
 import { actionKeyName, onKeysChanged, standardCode } from './KeyBindings';
+import { createRespawnOverlay } from '../ui/RespawnOverlay';
+import { SoulReturn } from '../gameplay/SoulReturn';
 import { KeyLegendOverlay } from '../ui/KeyLegend';
 import { parseLadders } from '../gameplay/Ladders';
 import { CHEAT_KEYS, Cheats, cheatsAllowed } from '../dev/Cheats';
@@ -57,6 +62,7 @@ import type {
   BalanceData,
   ControlModeId,
   InteractPromptState,
+  LevelData,
   ManifestData,
   ModeDebugInfo,
   QualityPreset,
@@ -74,7 +80,8 @@ const DEFAULT_BALANCE: BalanceData = {
     maxHp: { value: 100, verified: false },
     walkSpeed: { value: 4.2, verified: false },
     runSpeed: { value: 6.8, verified: false },
-    swimSpeed: { value: 3.4, verified: false },
+    swimSpeed: { value: 8, verified: true },
+    swimBackSpeed: { value: 4, verified: true },
     oxygenSeconds: { value: 30.0, verified: false },
     dodgeSpeed: { value: 11.5, verified: false },
     dodgeCooldown: { value: 0.65, verified: false },
@@ -249,6 +256,7 @@ export class Engine {
   /** People left in the level by its scenes (Julian after the opening of Ruined Village). */
   private readonly sceneNpcs = new THREE.Group();
   private deathOverlayTimer = -1;
+  private readonly soulReturn: SoulReturn;
   private fallbackCutsceneStrategy = 'camera_json';
   private elapsedSec = 0;
   private disposed = false;
@@ -325,7 +333,9 @@ export class Engine {
       hurtEnemy: (id, amount) => void this.enemyManager.applyDamage(id, amount, 'trap', 0, 0),
       carryPlayer: (delta) => this.onFootMode.carry(delta),
       hasKeyForLock: (code) => {
-        const key = this.inventory.getState().keys.find((k) => this.keyLockCodes.get(k.id) === code);
+        // Keys, and what else opens a lock: the Bell Hammer of Alwarren (code 20) is carried among the items.
+        const has = this.inventory.getState();
+        const key = [...has.keys, ...(has.items ?? [])].find((k) => (this.keyLockCodes.get(k.id) ?? Number(k.id.split('#')[1] ?? NaN)) === code);
         return key ? key.label : null;
       },
       toast: (message) => this.hud.showToast(message, 2.5),
@@ -369,6 +379,8 @@ export class Engine {
       effectMessage: (id, msg) => this.effects.receive(id, msg),
       burst: (cls, at, turn) => this.effects.spawn(cls, at, new THREE.Vector3(), turn),
       showEffect: (id, visible) => this.effects.show(id, visible),
+      moveEffect: (id, at, turn) => this.effects.move(id, at, turn),
+      propMoved: (id) => this.interactableSystem.propMoved(id),
       fade: (spec) => (spec === 'release' ? this.screenFader.release() : this.screenFader.start(spec)),
     });
     this.flashFader = new ScreenFader(elements.hudRoot.parentElement ?? document.body);
@@ -391,6 +403,10 @@ export class Engine {
       objectOf: (id) => this.levelLogic.objectOf(id),
       strike: (from, dir, cls) => this.powers.strike(from, dir, cls),
       targetAt: (p) => this.powers.targetAt(p) ?? this.boulderAt(p, 0.1),
+      thingAt: (p, radius) => {
+        const id = this.interactableSystem.shotAt(p, radius);
+        return id && `thing:${id}`;
+      },
       targetPlace: (id, out) => {
         if (id !== 'rynn') return this.powers.targetPlace(id, out);
         out.copy(this.bodyCentre());
@@ -548,6 +564,7 @@ export class Engine {
         camera: () => this.rendererManager.camera,
       },
     );
+    this.onFootMode.onWeaponInHand = (id, model, held) => this.effects.wear(id, model, held, () => this.combatSystem.isSwinging());
     this.combatSystem.flyerStrike = (at, forward, range, cosArc, minY, maxY, damage, struck) => {
       let hits = this.enemyDragons.strike(at, forward, range, cosArc, minY, maxY, damage, struck);
       const rocks: string[] = [];
@@ -641,6 +658,33 @@ export class Engine {
       void this.restartLevel();
     });
     this.hud.setContinueHandler(() => this.continueFromCheckpoint());
+    const words = createRespawnOverlay(elements.hudRoot.parentElement ?? document.body);
+    this.eventUnsubs.push(() => words.dispose());
+    this.soulReturn = new SoulReturn({
+      streak: (cls, at, width, length, life, color, velocity) => this.effects.streak(cls, at, width, length, life, color, velocity),
+      sound: (file, volume) => this.audioManager.playFile(file, volume),
+      feet: (out) => out.copy(this._playerPos),
+      darken: (seconds, hold, clear) => this.flashFader.start({ color: '#000000', fadeIn: seconds, hold, fadeOut: clear }),
+      words: (which, seconds) => {
+        if (which === 'fallen') void words.playFallen(seconds * 1000);
+        else if (which === 'rising') void words.playRise();
+        else words.hide();
+      },
+      goBack: () => {
+        const again = this.checkpoint.valid;
+        this.continueFromCheckpoint();
+        return again;
+      },
+      rise: (seconds) => {
+        // (in the saddle she only sits up again)
+        if (this.controlModes.getActiveModeId() === 'on_foot') this.animationSystem.playMove('player', 'death', seconds, true);
+      },
+      locked: (on) => {
+        this.combatSystem.rising = on;
+        // (a scene that began meanwhile keeps the keys until it ends)
+        if (on || !(this.cutscenePlayer.isPlaying() || this.sceneDepth > 0)) this.controlModes.setEnabled(!on);
+      },
+    });
 
     this.combatSystem.bleeds = (healthLeft, dirX, dirZ) => {
       const fields = this.effectClasses.rynn?.fields;
@@ -784,6 +828,9 @@ export class Engine {
       const factor = rynn[`SA ${name} Damage Multiplier`];
       return [name, typeof factor === 'number' ? factor : 1];
     })));
+    this.combatSystem.reactionSounds = REACTIONS.map((r) => files(rynn[`HitRxn ${r}`]));
+    this.combatSystem.setHealthSteal(Object.fromEntries(Object.entries(classes).map(([id, cls]) =>
+      [id, Number((cls.fields as Record<string, unknown>)['Health given to wielder (% damage inflicted)']) || 0])));
     this.onFootMode.slideSound = files(rynn['Slide Sound (looped)'])[0] ?? null;
     this.combatSystem.drownSound = files(rynn['Drown Sound'])[0] ?? null;
     this.levelLogic.setClasses(classes as Record<string, { fields?: Record<string, unknown> }>);
@@ -809,6 +856,22 @@ export class Engine {
   /** The last place Rynn stood on firm ground, every step: what a save made in mid-air or on Arokh falls back to. */
   private readonly _lastGround = { valid: false, position: [0, 0, 0] as [number, number, number], rotationY: 0 };
   private checkpointTimer = 0;
+
+  /**
+   * Keys of one class can each open another lock: the level gives the single key its own "Lock Code" (Alwarren's six Barrier
+   * Crystals, 691 to 696). Such a key is carried under "<class>#<code>", so taking one is not taking all.
+   */
+  private tellKeysApart(nodes: readonly EffectNode[], spawned: ReadonlyArray<{ def: { id: string; params: Record<string, unknown> } }>): void {
+    for (const n of nodes) {
+      const code = n.kind === 'key' ? n.fields?.['Lock Code'] : undefined;
+      if (typeof code !== 'number' || !n.entity || this.keyLockCodes.get(n.class) === code) continue;
+      const params = spawned.find((s) => s.def.id === n.entity)?.def.params;
+      if (!params) continue;
+      params.keyId = `${n.class}#${code}`;
+      const name = n.fields?.DisplayName;
+      if (typeof name === 'string') params.label = name.replace(/^<0x[0-9a-f]+>/i, '');
+    }
+  }
 
   /** Remember a place to continue from: on solid ground, with no living enemy close by. */
   private updateCheckpoint(dt: number): void {
@@ -853,7 +916,7 @@ export class Engine {
     this.hud.setDead(false);
     this.input.consumeStepEdges();
     this.input.setPointerLockEnabled(true);
-    this.hud.showToast('Continued from checkpoint');
+    if (!this.soulReturn.isRunning()) this.hud.showToast('Continued from checkpoint');
   }
 
   /** Leave the running level through one of its exits, or by choosing another one in the menu. */
@@ -879,7 +942,7 @@ export class Engine {
     }
   }
 
-  private readonly placeLight = new PlaceLight((v) => this.rendererManager.setPlaceLight(v.ambient, v.light, v.ceiling, v.dir));
+  private readonly placeLight = new PlaceLight((v) => this.rendererManager.setPlaceLight(v.ambient, v.light, v.dir), setPlaceTable);
 
   /** False while a level loads, until Rynn stands where she starts. */
   private levelPlaced = false;
@@ -910,12 +973,59 @@ export class Engine {
   private levelRestored = false;
   /** Counts level loads: a scene chain of an earlier load must not go on in the new one. */
   private loadSerial = 0;
+  /** Scenes without a camera of this level: they run while the game goes on (LiveScenes). */
+  private readonly liveSceneIds = new Set<string>();
+  /** How far Arokh's object (its middle, which scene keys move) is over his feet in this level. */
+  private arokhMiddle = 0;
+  private readonly livePeople = new Map<string, { player: ScenePlayer; t: number }>();
+  private readonly liveScenes = new LiveScenes({
+    lead: (entity, position, rotation) => this.levelLogic.leadObject(entity, position, rotation),
+    leadArokh: (position, yaw, clip) => this.flightMode.lead(position, yaw, clip, this.arokhMiddle),
+    message: (object, msg) => this.levelLogic.sceneMessage(object, msg),
+    playSound: (file, volume) => this.audioManager.playFile(file, volume),
+  });
   /** Scenes playing now (a chain counts once); input stays off while it is above 0. */
   private sceneDepth = 0;
 
   /** Play levels/<level>/cutscenes/<id>.json with its actors and voices (meeting Tuiri, the slaves...). */
+  /** A scene without a camera: the game goes on while it moves things, and it may run again. */
+  private async startLiveScene(id: string, from = 0, peopleOnly = false): Promise<void> {
+    const load = this.loadSerial;
+    const data = await this.assetProvider.loadJson<SceneData>(`levels/${this.activeLevelId}/cutscenes/${id}.json`);
+    if (!data || load !== this.loadSerial || this.disposed) return;
+    if (!peopleOnly) this.liveScenes.start(data, from);
+    // Someone the level only shows through this scene (Mines 328 "positioning the hider"): there from now on.
+    const actors = data.actors.filter((a) => !a.entity && a.keys?.length && a.model?.startsWith('models/cutscene/'));
+    if (!actors.length || this.livePeople.has(id)) return;
+    const player = new ScenePlayer(this.rendererManager.scene, this.cutscenePlayer.caption, () => () => {});
+    this.livePeople.set(id, { player, t: 0 });
+    await player.load(this.assetProvider, { ...data, actors: actors.map((a) => ({ ...a, sounds: [], events: [] })) });
+    if (load !== this.loadSerial) player.dispose();
+  }
+
+  private clearLiveScenes(): void {
+    this.liveScenes.clear();
+    for (const { player } of this.livePeople.values()) player.dispose();
+    this.livePeople.clear();
+  }
+
+  private setLiveScenes(level: LevelData, nodes: readonly EffectNode[]): void {
+    this.liveSceneIds.clear();
+    const scenes = level.extras?.cutscenes;
+    for (const s of Array.isArray(scenes) ? (scenes as { id?: string; hasCamera?: boolean }[]) : []) {
+      if (s.id && s.hasCamera === false) this.liveSceneIds.add(s.id);
+    }
+    const node = nodes.find((n) => n.kind === 'arokh');
+    const ent = level.entities.find((e) => e.type === 'mount_arokh');
+    this.arokhMiddle = node && ent ? node.position[1] - ent.position[1] : 0;
+  }
+
   /** A scene started by a trigger in the level (meeting Tuiri, Arokh's awakening...): each plays once per level. */
   private async playScene(id: string): Promise<void> {
+    if (this.liveSceneIds.has(id)) {
+      await this.startLiveScene(id);
+      return;
+    }
     if (this.scenesSeen.has(id) || this.cutscenePlayer.isPlaying() || this.sceneDepth > 0 || !this.activeLevelId) {
       return;
     }
@@ -988,6 +1098,7 @@ export class Engine {
         // player stands. Her placement is the level's start spot; her object origin lies (placement - spawn) above the feet.
         const spawn = this.worldManager.getLevel()?.spawns?.player;
         for (const a of data.actors) {
+          if (a.visibleAtStart === false && this.shownByMind(a)) a.visibleAtStart = true;
           if (/^rynn$/i.test(a.class ?? '') && !(a.keys && a.keys.length) && a.place && spawn) {
             const f = new THREE.Vector3();
             this.onFootMode.getFeetPosition(f);
@@ -1169,6 +1280,8 @@ export class Engine {
         wokenEnemies: [...this.enemyManager.getWokenByMessage(), ...this.enemyDragons.getWokenIds()],
         goneEnemies: this.enemyDragons.getGoneIds(),
         scenesSeen: [...this.scenesSeen],
+        liveScenes: this.liveScenes.getState(),
+        livePeople: [...this.livePeople.keys()],
         logic: this.levelLogic.getState(),
         effects: this.effects.getState(),
         turrets: this.turrets.getDestroyed(),
@@ -1214,6 +1327,8 @@ export class Engine {
         this.scenesSeen.add(id);
       }
     }
+    for (const id of game.world.livePeople ?? []) if (this.liveSceneIds.has(id)) void this.startLiveScene(id, 0, true);
+    for (const [id, t] of game.world.liveScenes ?? []) if (this.liveSceneIds.has(id)) void this.startLiveScene(id, t);
     this.onFootMode.placeAtSpawn({
       position: game.player.position,
       rotationY: Number.isFinite(game.player.rotationY) ? game.player.rotationY : 0,
@@ -1352,6 +1467,12 @@ export class Engine {
         this.onFootMode.breakWeapon(weaponId);
         this.hud.showToast(`${label} broke`);
       }),
+      this.eventBus.on('armor:broken', () => {
+        this.bodyModel = null;
+        this.onFootMode.wearOwnBody();
+        this.powers.bodyChanged();
+        this.hud.showToast('Armor broke');
+      }),
       this.eventBus.on('trigger:entered', ({ triggerId, side }) => {
         this.levelLogic.onTriggerEntered(triggerId, side);
         if (this.levelLogic.knows(triggerId)) return; // its script plays the scene and works the exit
@@ -1376,6 +1497,11 @@ export class Engine {
         const clipDur = this.animationSystem.getClipDuration('player', sourceId === 'drowning' ? 'drown' : 'death');
         this.deathOverlayTimer =
           clipDur !== null && clipDur > 0.2 ? Math.min(3.0, Math.max(1.2, clipDur)) : 1.5;
+        if (getSettings().soulReturn) {
+          for (const cls of this.soulReturn.classes) this.effects.prepare(cls);
+          this.soulReturn.begin(this.deathOverlayTimer);
+          this.deathOverlayTimer = -1;
+        }
       }),
       // The original shows no text for doors and levers (no such string in any original file): a locked door has
       // Rynn say her "It's locked" line where its class gives one (Door field "Rynn's 'It's Locked Sound'").
@@ -1457,6 +1583,15 @@ export class Engine {
     return this.worldManager.getSpawnedEntities().find(({ def }) => def.id === id)?.def;
   }
 
+  /**
+   * "Mind off" from a scene also makes a creature visible (message 0x11, dragon.rfl 0x100f5a90): Delon in the last level is placed
+   * hidden and no scene action shows him. Where a scene has "show" or "hide" of its own for it, those are followed alone (ours).
+   */
+  private shownByMind(a: SceneData['actors'][number]): boolean {
+    return typeof a.entity === 'string' && !!this.entityDef(a.entity)?.type.startsWith('enemy_')
+      && !!a.events?.some((e) => e.ai === false) && !a.events.some((e) => typeof e.visible === 'boolean');
+  }
+
   /** A creature a scene showed and left with its mind on fights on from where the scene put it (original: one object). */
   private keepSceneCreatures(data: SceneData): void {
     for (const a of data.actors) {
@@ -1468,6 +1603,7 @@ export class Engine {
         if (typeof e.ai === 'boolean') ai = e.ai;
       }
       const def = this.entityDef(a.entity);
+      if (visible === undefined && this.shownByMind(a)) visible = true;
       if (!def || visible === undefined || def.type === 'mount_arokh') continue;
       if (!def.type.startsWith('enemy_')) {
         this.levelLogic.sceneVisibility(a.entity, visible); // the key a scene hands over, a rune it reveals
@@ -1516,8 +1652,10 @@ export class Engine {
     this.checkpoint.valid = false;
     this._lastGround.valid = false;
     this.deathOverlayTimer = -1;
+    this.soulReturn.cancel();
     this.interactableSystem.clear();
     this.levelLogic.clear();
+    this.clearLiveScenes();
     this.effects.clear();
     this.gore.clear();
     this.quickening.stop();
@@ -1556,11 +1694,14 @@ export class Engine {
       this.onFootMode.setLevelGravity(world.level.physics?.gravity?.value ?? null);
       const logic = await this.assetProvider.loadJson<{ nodes?: [] }>(`levels/${levelId}/logic.json`);
       this.levelLogic.load(logic, world.spawnedEntities);
+      this.tellKeysApart((logic?.nodes ?? []) as EffectNode[], world.spawnedEntities);
+      this.setLiveScenes(world.level, (logic?.nodes ?? []) as EffectNode[]);
       this.map.close();
       this.map.setLevel(levelId, world.level.displayName);
       this.effects.setGravity(world.level.physics?.gravity?.value ?? null);
       await this.classesReady;
       await this.effects.load((logic?.nodes ?? []) as EffectNode[]);
+      for (const cls of this.interactableSystem.burstClasses()) this.effects.prepareBurst(cls);
       this.quickening.load((logic?.nodes ?? []) as EffectNode[], this.effectClasses);
       await this.ambient.load((logic?.nodes ?? []) as EffectNode[], this.effectClasses, this.assetProvider, (cls) => this.effects.modelOf(cls));
       await this.sky.load((logic?.nodes ?? []) as EffectNode[], this.effectClasses, this.assetProvider);
@@ -1802,6 +1943,8 @@ export class Engine {
       if (onFoot) {
         this.onFootMode.getFeetPosition(this._playerPos);
       }
+      this.liveScenes.fixedUpdate(dt);
+      for (const p of this.livePeople.values()) p.player.update((p.t += dt), dt);
       this.levelLogic.fixedUpdate(dt, onFoot ? this._playerPos : null, onFoot && this.onFootMode.isGrounded(),
         onFoot ? this.onFootMode.getMoveInput(this._pushDir) : null, onFoot ? this.onFootMode.getWantedSpeed() : 0);
       this.onFootMode.pushing = onFoot && this.levelLogic.pushing;
@@ -2105,6 +2248,7 @@ export class Engine {
       }
       this.animationSystem.update(frameDt);
       this.gore.apply();
+      this.soulReturn.update(frameDt);
       if (this.deathOverlayTimer > 0) {
         this.deathOverlayTimer -= frameDt;
         if (this.deathOverlayTimer <= 0) {
@@ -2354,7 +2498,7 @@ export class Engine {
         }
         break;
       case 'KeyR':
-        if (this.combatSystem.isDead()) {
+        if (this.combatSystem.isDead() && !this.soulReturn.isRunning()) {
           this.continueFromCheckpoint();
         }
         break;

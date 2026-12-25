@@ -28,10 +28,11 @@ class Batch:
         self.lookup, self.pos, self.nrm, self.uv = {}, array.array("f"), array.array("f"), array.array("f")
         self.idx = array.array("I")
         self.joints, self.weights = array.array("B"), array.array("f")  # filled for skinned models only
+        self.light = array.array("B")  # filled for the static world only (exporter/light.py)
 
-    def corner(self, p, n, t, skin=None):
+    def corner(self, p, n, t, skin=None, light=None):
         key = (round(p[0], 4), round(p[1], 4), round(p[2], 4),
-               round(n[0], 2), round(n[1], 2), round(n[2], 2), round(t[0], 5), round(t[1], 5), skin)
+               round(n[0], 2), round(n[1], 2), round(n[2], 2), round(t[0], 5), round(t[1], 5), skin, light)
         i = self.lookup.get(key)
         if i is None:
             i = self.lookup[key] = len(self.lookup)
@@ -41,6 +42,8 @@ class Batch:
             if skin:
                 self.joints.extend(skin[0])
                 self.weights.extend(skin[1])
+            if light:
+                self.light.extend(light)
         self.idx.append(i)
 
     @property
@@ -143,6 +146,11 @@ class Glb:
                         base = len(dst.pos) // 3
                         dst.pos.extend(b.pos)
                         dst.nrm.extend(b.nrm)
+                        n_new, n_old = len(b.pos) // 3, base
+                        if b.light or dst.light:  # corners without a light of their own: 255 = not lit here
+                            dst.light.extend([255] * (4 * n_old - len(dst.light)))
+                            dst.light.extend(b.light)
+                            dst.light.extend([255] * (4 * (n_old + n_new) - len(dst.light)))
                         for k in range(0, len(b.uv), 2):
                             dst.uv.append((tx + min(1.0, max(0.0, b.uv[k])) * w) / ATLAS_SIZE)
                             dst.uv.append((ty + min(1.0, max(0.0, b.uv[k + 1])) * h) / used)
@@ -250,6 +258,9 @@ class Glb:
                 if b.joints:
                     extra = {"JOINTS_0": accessor(b.joints.tobytes(), UINT8, "VEC4", n, 34962),
                              "WEIGHTS_0": accessor(b.weights.tobytes(), FLOAT, "VEC4", n, 34962)}
+                if b.light:
+                    b.light.extend([255] * (4 * n - len(b.light)))
+                    extra["_LIGHT"] = accessor(b.light.tobytes(), UINT8, "VEC4", n, 34962, normalized=True)
                 prims.append({
                     "attributes": {
                         "POSITION": accessor(b.pos.tobytes(), FLOAT, "VEC3", n, 34962, min=lo, max=hi),

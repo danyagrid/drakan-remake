@@ -606,6 +606,18 @@ export class WorldManager {
         return {}; // a level transition has no model in the original: invisible (the grey box was a stand-in)
 
       case 'prop_destructible': {
+        const bounds = entity.params.bounds as [number[], number[]] | undefined;
+        if (Array.isArray(bounds)) {
+          // Nothing to see in the original either, but it can be hit (the Volcano's burning target).
+          const [lo, hi] = bounds;
+          const mesh = new THREE.Mesh(
+            this.trackGeo(new THREE.BoxGeometry(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])),
+            this.trackMat(new THREE.MeshBasicMaterial({ visible: false })),
+          );
+          mesh.position.set((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
+          bodyPivot.add(mesh);
+          return {};
+        }
         const isCrate = (entity.className ?? '').toLowerCase().includes('crate');
         this.buildDestructiblePlaceholder(bodyPivot, isCrate);
         return {};

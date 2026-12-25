@@ -14,12 +14,14 @@ export interface GameSettings {
   /** 0 none, 1 blood, 2 blood and body parts. */
   violence: 0 | 1 | 2;
   difficulty: Difficulty;
+  /** Our own, off by default: Rynn rises at the checkpoint (gameplay/SoulReturn.ts) instead of the menu after her death. */
+  soulReturn: boolean;
 }
 
 /** Phone screens are smaller and used in daylight: brighter there unless the player sets it. */
 const ON_PHONE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 
-export const DEFAULT_SETTINGS: Readonly<GameSettings> = { sound: 100, music: 60, gamma: ON_PHONE ? 160 : 120, violence: 2, difficulty: 'normal' };
+export const DEFAULT_SETTINGS: Readonly<GameSettings> = { sound: 100, music: 60, gamma: ON_PHONE ? 160 : 120, violence: 2, difficulty: 'normal', soulReturn: false };
 
 /** What a difficulty changes: how much Rynn's wounds and her blows count. Normal is the original, untouched. */
 export const DIFFICULTIES: Readonly<Record<Difficulty, { label: string; note: string; hurt: number; blows: number }>> = {
@@ -42,6 +44,7 @@ function read(): GameSettings {
     if (typeof raw?.gamma === 'number' && Number.isFinite(raw.gamma)) out.gamma = Math.max(100, Math.min(240, raw.gamma));
     if (raw?.violence === 0 || raw?.violence === 1 || raw?.violence === 2) out.violence = raw.violence;
     if (raw?.difficulty && raw.difficulty in DIFFICULTIES) out.difficulty = raw.difficulty;
+    if (raw?.soulReturn === true) out.soulReturn = true;
   } catch {
     // Private windows may refuse: the defaults then.
   }

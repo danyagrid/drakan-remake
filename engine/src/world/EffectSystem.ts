@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { Ribbon, reachOf } from './Ribbon';
+import { PieceBody } from './PieceBody';
 import type { IAssetProvider } from '../assets/IAssetProvider';
 import type { RaycastHit } from '../core/types';
 import { SpriteBatch, type SpriteMode } from '../render/SpriteBatch';
@@ -15,6 +17,8 @@ interface Look {
   additive?: boolean;
   model?: string;
   pictures?: Array<{ sheet: string; frames: number; fps: number }>;
+  /** Rising ribbons: how far their own model reaches along its axes (m). */
+  reach?: [number, number, number];
 }
 
 type Fields = Record<string, unknown>;
@@ -50,6 +54,8 @@ export interface EffectHooks {
   send(nodeId: number, message: number): void;
   /** What a shot or power of Rynn's meets at a point: an enemy, a turret, something breakable; null: nothing. */
   targetAt?(point: THREE.Vector3): string | null;
+  /** A breakable that a shot of the level (a trap's arrow) meets at a point. */
+  thingAt?(point: THREE.Vector3, radius: number): string | null;
   targetPlace?(id: string, out: THREE.Vector3): boolean;
   hurtTarget?(id: string, amount: number, cls: string, dir: THREE.Vector3): void;
   /** Rynn's blast or ring: hurts every enemy that is between the two distances from the point. */
@@ -97,6 +103,10 @@ const ICE_SHOT = 42;
 const LIGHTNING_BALL = 85;
 const BOUNCER = 70;
 const FOLLOWER = 122;
+/** Blur behind a blade or shot, fire along one, a ribbon that winds upwards. */
+const TRACER = 60;
+const ALONG = 67;
+const HELIX = 81;
 /** Emitters farther than this from the camera rest: nothing of them would be seen through the fog (estimate, for speed). */
 const ACTIVE_M = 90;
 const MAX_SPRITES = 6000;
@@ -104,6 +114,34 @@ const MAX_SOLIDS = 160;
 const BATCH_CAPACITY = 2048;
 const RYNN_RADIUS = 0.35;
 const RYNN_HEIGHT = 1.8;
+
+/** What a blade or a shot wears. */
+interface Worn {
+  thing: THREE.Object3D;
+  axis: 0 | 1 | 2;
+  reach: THREE.Vector3 | null;
+  /** It is still there, and (for the blur) it is being swung. */
+  there: () => boolean;
+  swung: () => boolean;
+  ribbon: Ribbon | null;
+  share: number;
+  fire: { cls: string; rate: number; length: number; from: number; fade: number; both: boolean; due: number } | null;
+  stopSound: (() => void) | null;
+}
+
+interface Helix {
+  at: THREE.Vector3;
+  ribbon: Ribbon;
+  half: number;
+  t: number;
+  seconds: number;
+  height: number;
+  first: number;
+  last: number;
+  angle: number;
+  spin: number;
+  scale: [number, number];
+}
 
 interface Sheet {
   batch: SpriteBatch;
@@ -191,6 +229,8 @@ interface Solid {
   /** A follower flies beside its leader, at this angle round it. */
   leader: Solid | null;
   angle: number;
+  /** Broken pieces tumble as boxes; boulders and shots do not. */
+  body: PieceBody | null;
 }
 
 /** A stain on the ground. */
@@ -205,6 +245,10 @@ interface Pool {
   life: number;
   shrink: number;
   vanish: number;
+  /** Half its size at scale 1 (m), growth of the radius (m/s), and whether it has met another one. */
+  radius: number;
+  grow: number;
+  touches: boolean;
 }
 
 interface Emitter {
@@ -383,6 +427,15 @@ export class EffectSystem {
     for (const s of this.solids) s.root.removeFromParent();
     for (const p of this.pools) p.mesh.removeFromParent();
     this.pools = [];
+    for (const h of this.helices) h.ribbon.dispose();
+    this.helices = [];
+    // What Rynn holds goes with her into the next level; its ribbon starts anew there.
+    this.worn = this.worn.filter((w) => {
+      if (w.there() && w.thing.parent) return true;
+      w.ribbon?.dispose();
+      w.stopSound?.();
+      return false;
+    });
     this.emitters.clear();
     this.spawnedEmitters = [];
     this.weather.clear();
@@ -423,6 +476,21 @@ export class EffectSystem {
 
   knows(id: number): boolean {
     return this.emitters.has(id) || this.weather.has(id) || this.shapes.has(id);
+  }
+
+  /** A group carries this effect along (class 0x4E). */
+  move(id: number, at: THREE.Vector3, turn: THREE.Quaternion): void {
+    this.places.get(id)?.copy(at);
+    const e = this.emitters.get(id);
+    if (e) {
+      e.position.copy(at);
+      e.quaternion.copy(turn);
+    }
+    const s = this.shapes.get(id);
+    if (s && !s.terrain) {
+      s.group.position.copy(at);
+      s.group.quaternion.copy(turn);
+    }
   }
 
   /** A message in the original's numbers reached one of the level's effects. */
@@ -518,16 +586,21 @@ export class EffectSystem {
       stopSound: null, spawned: false };
   }
 
+  /** Loads what a prop breaks into, so that the first one already flies apart into its pieces. */
+  prepareBurst(cls: string): void {
+    this.preload(cls);
+  }
+
   /** Fetch the pictures and models of a class and of everything it can release, before they are needed. */
   private preload(cls: string, depth = 0, seen: Set<string> = new Set()): void {
     if (depth > 6 || seen.has(cls)) return;
     seen.add(cls);
     const look = this.looks[cls];
     if (look?.sheet) void this.sheet(look.sheet, look.frames ?? 1, look.fps ?? 10, look.additive === true || this.additiveClass(cls));
-    for (const p of look?.pictures ?? []) void this.sheet(p.sheet, p.frames, p.fps, this.additiveClass(cls));
+    for (const p of look?.pictures ?? []) void this.sheet(p.sheet, p.frames, p.fps, look?.additive === true || this.additiveClass(cls));
     if (look?.model) this.model(look.model);
     const f = this.classes[cls]?.fields ?? {};
-    for (const key of ['Spawn Object', 'Smoke Object', 'Lightning Object', 'Spawned Explosions', 'Special Effect', 'Strike Explosion', 'Stream Link', 'Pool Object', 'Explosion Generator']) {
+    for (const key of ['Spawn Object', 'Smoke Object', 'Lightning Object', 'Spawned Explosions', 'Special Effect', 'Special Effect (TRACER!)', 'Strike Explosion', 'Stream Link', 'Pool Object', 'Explosion Generator']) {
       for (const next of this.classRefs(f[key])) this.preload(next, depth + 1, seen);
     }
   }
@@ -739,6 +812,9 @@ export class EffectSystem {
       case FLARE:
         this.flare(cls, f, at);
         break;
+      case HELIX:
+        this.helix(cls, f, at);
+        break;
       case POOL:
         this.pool(cls, f, at, new THREE.Vector3(0, 1, 0));
         break;
@@ -748,20 +824,21 @@ export class EffectSystem {
   }
 
   /**
-   * A stain on the ground or a wall (class Pool). A drop that falls within "Growth Distance" of one makes that one grow
-   * by "Growth Speed" instead of leaving its own; after "Lifetime" it dries at "Shrink Speed" down to "Vanishing Scale".
-   * How the fields play together is read from their names and units (estimate); a grown stain ends at twice its size.
+   * A stain on the ground or a wall (class Pool, 0x100a49f0, 0x100a4e30, 0x100a4db0, 0x100a5080). It lies there in full size.
+   * A drop on it lets it grow by "Growth Distance" at "Growth Speed", unless it grows or dries already or has met another
+   * one; a new one that would overlap another is not made. "Lifetime" after it was made it dries at "Shrink Speed", until
+   * "Vanishing Scale". Both speeds are those of its radius.
    */
   private pool(cls: string, f: Fields, at: THREE.Vector3, normal: THREE.Vector3): void {
     const near = this.num(f, 'Growth Distance') * WU;
-    const speed = this.num(f, 'Growth Speed');
-    if (near > 0) {
-      const old = this.pools.find((p) => p.cls === cls && p.mesh.position.distanceTo(at) < near);
-      if (old) {
-        old.goal = Math.min(2, old.goal + Math.max(0.05, speed));
-        old.age = 0;
+    const size = Math.max(this.looks[cls]?.width ?? 0.3, this.looks[cls]?.height ?? 0.3) / 2;
+    for (const p of this.pools) {
+      const apart = p.mesh.position.distanceTo(at);
+      if (apart < p.radius * p.scale) {
+        if (p.cls === cls && p.age <= p.life && !p.touches && p.scale >= p.goal) p.goal = p.scale * (1 + near / (p.radius * p.scale));
         return;
       }
+      if (apart < p.radius * p.scale + size) return;
     }
     const look = this.looks[cls];
     const sheet = this.sheetOf(cls);
@@ -776,8 +853,9 @@ export class EffectSystem {
     mesh.quaternion.setFromUnitVectors(this._d.set(0, 0, 1), normal).multiply(this._q.setFromAxisAngle(this._d, Math.random() * Math.PI * 2));
     mesh.renderOrder = 1;
     this.group.add(mesh);
-    const pool: Pool = { mesh, cls, width: look.width ?? 0.3, height: look.height ?? 0.3, scale: near > 0 ? 0.35 : 1, goal: 1, age: 0,
-      life: this.num(f, 'Lifetime (0=forever)') || Infinity, shrink: this.num(f, 'Shrink Speed'), vanish: this.num(f, 'Vanishing Scale') };
+    const pool: Pool = { mesh, cls, width: look.width ?? 0.3, height: look.height ?? 0.3, scale: 1, goal: 1, age: 0, radius: size,
+      grow: this.num(f, 'Growth Speed') * LU, touches: false,
+      life: this.num(f, 'Lifetime (0=forever)') || Infinity, shrink: this.num(f, 'Shrink Speed') * LU, vanish: this.num(f, 'Vanishing Scale') };
     mesh.scale.set(pool.width * pool.scale, pool.height * pool.scale, 1);
     this.pools.push(pool);
     const most = this.density < 0.5 ? 30 : 140;
@@ -788,10 +866,15 @@ export class EffectSystem {
     for (let i = this.pools.length - 1; i >= 0; i -= 1) {
       const p = this.pools[i];
       p.age += dt;
-      if (p.scale < p.goal && p.age < p.life) p.scale = Math.min(p.goal, p.scale + dt * 1.5);
-      if (p.age > p.life) {
-        p.scale -= Math.max(p.shrink, 0.02) * dt;
-        if (p.scale <= Math.min(0.95, Math.max(0.05, p.vanish))) {
+      if (p.scale < p.goal) {
+        p.scale = Math.min(p.goal, p.scale + (p.grow / p.radius) * dt);
+        if (this.pools.some((o) => o !== p && o.mesh.position.distanceTo(p.mesh.position) < o.radius * o.scale + p.radius * p.scale)) {
+          p.touches = true;
+          p.goal = p.scale;
+        }
+      } else if (p.age > p.life) {
+        p.scale -= (p.shrink / p.radius) * dt;
+        if (p.scale < p.vanish) {
           p.mesh.removeFromParent();
           this.pools.splice(i, 1);
           continue;
@@ -804,6 +887,140 @@ export class EffectSystem {
   private pools: Pool[] = [];
   private readonly poolMaterials = new Map<string, THREE.MeshLambertMaterial>();
   private readonly poolShape = new THREE.PlaneGeometry(1, 1);
+
+  // --- worn by blades and shots, and rising ribbons -------------------------------------------------------------------
+
+  private worn: Worn[] = [];
+  private helices: Helix[] = [];
+
+  /** The "Special Effect" of a weapon or shot: its blur (while `swung`) and its flames, as long as it is `there`. */
+  wear(owner: string, thing: THREE.Object3D, there: () => boolean, swung: () => boolean): void {
+    for (const cls of this.classRefs(this.classes[owner]?.fields?.['Special Effect'])) {
+      const c = this.classes[cls];
+      const f = c?.fields ?? {};
+      if (c?.rfl !== TRACER && c?.rfl !== ALONG) continue;
+      this.preload(cls);
+      const axis = Math.min(2, Math.max(0, this.num(f, c.rfl === TRACER ? 'Effect along which axis?' : 'Axis'))) as 0 | 1 | 2;
+      const w: Worn = { thing, axis, reach: null, there, swung, ribbon: null, share: 0, fire: null, stopSound: null };
+      if (c.rfl === TRACER) {
+        w.share = this.num(f, 'Length Along Object(%)', 100) / 100;
+        w.ribbon = this.ribbonOf(cls, f);
+      } else {
+        w.fire = { cls, rate: this.num(f, 'Max Particles per sec'), length: this.num(f, 'Length (lu)') * LU, from: this.num(f, 'Offset % (0.0 - 1.0)'),
+          fade: this.num(f, 'Fade Out Time (s)', 0.1), both: this.num(f, 'Double Ended?') !== 0, due: 0 };
+        const loop = this.sounds(f['Looped Sound'])[0];
+        if (loop) w.stopSound = this.hooks.loopSound(loop);
+      }
+      this.worn.push(w);
+    }
+  }
+
+  private ribbonOf(cls: string, f: Fields): Ribbon {
+    const sheet = this.sheetOf(cls);
+    const look = this.looks[cls];
+    const r = new Ribbon(sheet?.batch.texture ?? null, look?.additive === true || this.additiveClass(cls), this.num(f, 'Maximum Polygons', 30), this.num(f, 'Fade Out Time (s)'));
+    // The picture may still be on its way.
+    const picture = look?.pictures?.[0];
+    if (!sheet && picture) {
+      void this.sheet(picture.sheet, picture.frames, picture.fps, look?.additive === true || this.additiveClass(cls)).then(() => {
+        const m = r.mesh.material as THREE.MeshBasicMaterial;
+        m.map = this.sheetOf(cls)?.batch.texture ?? null;
+        m.needsUpdate = true;
+      });
+    }
+    this.group.add(r.mesh);
+    return r;
+  }
+
+  private readonly _tip = new THREE.Vector3();
+  private readonly _inner = new THREE.Vector3();
+
+  private stepWorn(dt: number): void {
+    this.worn = this.worn.filter((w) => {
+      const there = w.there();
+      if (there) {
+        w.reach ??= reachOf(w.thing);
+        w.thing.updateWorldMatrix(true, false);
+      }
+      if (w.fire && there) this.burn(w, w.fire, dt);
+      let shows = false;
+      if (w.ribbon) {
+        const on = there && w.reach && w.swung();
+        if (on && w.reach) {
+          const tip = w.reach.getComponent(w.axis);
+          this._tip.set(0, 0, 0).setComponent(w.axis, tip).applyMatrix4(w.thing.matrixWorld);
+          this._inner.set(0, 0, 0).setComponent(w.axis, tip * (1 - w.share)).applyMatrix4(w.thing.matrixWorld);
+        }
+        shows = w.ribbon.step(dt, on ? this._tip : null, on ? this._inner : null);
+      }
+      if (there || shows) return true;
+      w.ribbon?.dispose();
+      w.stopSound?.();
+      return false;
+    });
+  }
+
+  /** Flame Effect, 0x100b7900: short-lived flames along the thing, rising 100 to 400 wu/s; two in a hundred last longer. */
+  private burn(w: Worn, fire: NonNullable<Worn['fire']>, dt: number): void {
+    fire.due += fire.rate * this.density * dt;
+    for (; fire.due >= 1; fire.due -= 1) {
+      const sheet = this.sheetOf(fire.cls);
+      if (!sheet) continue;
+      const share = (fire.from + Math.random() * (1 - fire.from)) * (fire.both && Math.random() < 0.5 ? -1 : 1);
+      this._tip.set(0, 0, 0).setComponent(w.axis, share * fire.length).applyMatrix4(w.thing.matrixWorld);
+      const s = this.blank(sheet, this._tip);
+      if (!s) return;
+      let life = (1 + Math.random()) * 0.5 * fire.fade;
+      if (Math.random() > 0.98) life += (1 + Math.random()) * 5 * fire.fade;
+      s.life = s.fade = Math.min(1, life);
+      s.vy = (life <= fire.fade ? 100 + Math.random() * 300 : 50 + Math.random() * 50) * WU;
+      s.width = s.height = 2 * (30 + Math.random() * 25) * WU;
+      s.b = s.b2 = 0; // white pictures, drawn in yellow (0xffffff00)
+    }
+  }
+
+  /**
+   * Trail Master Effect, 0x100aa450: a thing circles upwards, wider and wider, and draws a ribbon behind it. "Total Cycles" is
+   * -1 (for ever) in all four classes, but their generators live one second: one round is played (how it ends is inferred).
+   */
+  private helix(cls: string, f: Fields, at: THREE.Vector3): void {
+    const tracer = this.classRef(f['Special Effect (TRACER!)']);
+    if (!tracer) return;
+    const height = this.num(f, 'Max Ceiling') * WU;
+    this.helices.push({
+      at: at.clone().setY(at.y + this.num(f, 'Initial Y Offset') * WU),
+      ribbon: this.ribbonOf(tracer, this.classes[tracer]?.fields ?? {}),
+      half: this.looks[cls]?.reach?.[1] ?? 0.2,
+      t: 0, seconds: Math.max(0.1, height / Math.max(0.01, this.num(f, 'Upward Velocity (wu/s)') * WU)), height,
+      first: this.num(f, 'Initial Radius (wu)') * WU, last: this.num(f, 'Final Radius (wu)') * WU,
+      angle: this.num(f, 'Initial Angle Offset'), spin: ((Math.PI * 2) / Math.max(0.01, this.num(f, 'Forward Velocity (s/rotation)', 1))) * (this.num(f, 'Direction (1 or -1)', 1) || 1),
+      scale: [this.num(f, 'Ellipse Scale (X)', 1) || 1, this.num(f, 'Ellipse Scale (Y)', 1) || 1],
+    });
+  }
+
+  private stepHelices(dt: number): void {
+    this.helices = this.helices.filter((h) => {
+      // Small steps, or a turn of 0.15 s would be a square.
+      const parts = Math.max(1, Math.ceil(dt / 0.012));
+      let shows = false;
+      for (let i = 0; i < parts; i += 1) {
+        h.t += dt / parts;
+        h.angle += (h.spin * dt) / parts;
+        const share = h.t / h.seconds;
+        if (share <= 1) {
+          const r = h.first + (h.last - h.first) * share;
+          this._tip.set(h.at.x + (Math.sin(h.angle) * r) / h.scale[0], h.at.y + h.height * share * share, h.at.z + (Math.cos(h.angle) * r) / h.scale[1]);
+          this._inner.copy(this._tip);
+          this._tip.y += h.half;
+          this._inner.y -= h.half;
+        }
+        shows = h.ribbon.step(dt / parts, share <= 1 ? this._tip : null, share <= 1 ? this._inner : null);
+      }
+      if (h.t < h.seconds || shows) return true;
+      h.ribbon.dispose();
+      return false;
+    });
+  }
 
   // --- what comes out -------------------------------------------------------------------------------------------------
 
@@ -989,6 +1206,25 @@ export class EffectSystem {
     s.b = s.b2 = color.b;
   }
 
+  /** One streak in the picture of a class, drawn along its way as the sparks are; it fades over the last third (SoulReturn). */
+  streak(cls: string, at: THREE.Vector3, width: number, length: number, life: number, color: THREE.Color, velocity: THREE.Vector3): void {
+    const speed = velocity.length();
+    const s = speed > 1e-4 ? this.blank(this.sheetOf(cls) ?? this.plain(), at) : null;
+    if (!s) return;
+    s.mode = 1;
+    s.ax = velocity.x / speed;
+    s.ay = velocity.y / speed;
+    s.az = velocity.z / speed;
+    s.width = width;
+    s.reach = length;
+    s.headSpeed = s.tailSpeed = speed;
+    s.life = life;
+    s.fade = life / 3;
+    s.r = s.r2 = color.r;
+    s.g = s.g2 = color.g;
+    s.b = s.b2 = color.b;
+  }
+
   /** Distance from a point to Rynn's body. */
   private playerDistance(p: THREE.Vector3): number {
     if (!this.hasPlayer) return Infinity;
@@ -1043,12 +1279,15 @@ export class EffectSystem {
       touched: false,
       owner,
       bounces: rfl === BOUNCER ? this.num(f, 'Max Bounces') : 0,
-      carried: [], glow: null, leader: null, angle: 0,
+      carried: [], glow: null, leader: null, angle: 0, body: null,
     };
+    // A piece: a pushable with a "LifeTime" that hurts nobody.
+    if (boulder && box && Number.isFinite(made.life) && made.damagePerSpeed === 0) made.body = new PieceBody(root, made.velocity, box);
     this.solids.push(made);
     if (missile) {
       if (rfl !== FOLLOWER) this.playFrom(this.sounds(f['Launch Sound'])[0], at);
       this.carry(made, f, turn);
+      this.wear(cls, root, () => this.solids.includes(made), () => true);
     }
     return made;
   }
@@ -1132,6 +1371,11 @@ export class EffectSystem {
         s.velocity.copy(s.dir).multiplyScalar(speed);
         s.root.quaternion.setFromUnitVectors(this._w.set(0, 0, -1), s.dir);
       }
+      if (s.body) {
+        s.body.step(dt, s.gravity, this.collision);
+        if (s.life - s.age < PIECE_FADE_S) this.fadePiece(s, Math.max(0, (s.life - s.age) / PIECE_FADE_S));
+        if (s.age < s.life) continue;
+      }
       s.velocity.y -= s.gravity * dt;
       let end = s.age >= s.life;
       if (s.bounce >= 0 && s.life - s.age < PIECE_FADE_S) this.fadePiece(s, Math.max(0, (s.life - s.age) / PIECE_FADE_S));
@@ -1146,6 +1390,8 @@ export class EffectSystem {
         let met: string | null = null;
         if (s.mine && s.hits && this.hooks.targetAt) {
           for (let d = 0; d <= free && !met; d += 0.2) met = this.hooks.targetAt(this._v.copy(s.root.position).addScaledVector(this._d, d));
+        } else if (!s.mine && s.hits && s.damage > 0 && this.hooks.thingAt) {
+          for (let d = 0; d <= free && !met; d += 0.2) met = this.hooks.thingAt(this._v.copy(s.root.position).addScaledVector(this._d, d), s.radius);
         }
         if (met) {
           s.root.position.copy(this._v);
@@ -1937,6 +2183,8 @@ export class EffectSystem {
       if (s.running && s.shake > shake) shake = s.shake;
     }
     this.stepSolids(dt);
+    this.stepWorn(dt);
+    this.stepHelices(dt);
     this.stepSprites(dt);
     this.tornados = this.tornados.filter((t) => this.stepTornado(t, dt));
     this.rings = this.rings.filter((r) => this.stepRing(r, dt));

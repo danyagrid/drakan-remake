@@ -47,6 +47,17 @@ interface LogicNode {
 }
 
 /** A "fire" with damage and a box: the original's death triggers under pits and drops. */
+/**
+ * An object group (class 0x4E, dragon.rfl 0x1003a7b0, 0x1003b4f0): the first linked object leads; every other one keeps its
+ * place and its turn relative to it ("Maintain..." 2: both). One that is taken drops out (0x1003ab10).
+ */
+interface Group {
+  lead: THREE.Object3D;
+  at: THREE.Vector3;
+  turn: THREE.Quaternion;
+  members: Array<{ node: LogicNode; ent: SpawnedEntity | null; off: THREE.Vector3; turn: THREE.Quaternion; rest: [number, number, number] }>;
+}
+
 interface Hazard {
   node: LogicNode;
   damage: number;
@@ -113,6 +124,9 @@ interface Rope {
   dropTimer: number;
   dropSpeed: number;
   fallen: number;
+  /** Off its place by this much from trembling before it drops, and the time to the next tremor. */
+  shake: THREE.Vector3;
+  shakeIn: number;
   stopLoop: (() => void) | null;
   /** The points of its model that lengthen with it. */
   points: { attr: THREE.BufferAttribute; index: number[]; y: number[] }[];
@@ -265,6 +279,9 @@ export interface LogicHooks {
   effectMessage?(nodeId: number, msg: number): void;
   /** A visibility toggler shows (null: switches over) an effect that has no entity of its own. */
   showEffect?(nodeId: number, visible: boolean | null): void;
+  /** A group carries an effect or a breakable prop along. */
+  moveEffect?(nodeId: number, at: THREE.Vector3, turn: THREE.Quaternion): void;
+  propMoved?(entityId: string): void;
   playScene(id: string): void;
   setDoorOpen(entityId: string, open: boolean): void;
   /** Lock (2) and Unlock (3) messages: the door stays as it is, only its lock changes. */
@@ -318,6 +335,8 @@ export interface LogicState {
   disabled: number[];
   done: number[];
   counters: Record<string, number>;
+  /** Optional, newer saves: counters that had not looked at their count yet. */
+  countersDue?: number[];
   movers: Record<string, [number, number, number, number?]>; // progress, dir, running, queued moves
   shown: string[];
   hidden: string[];
@@ -325,6 +344,8 @@ export interface LogicState {
   /** Optional, newer saves: per plate [state, enabled, sentBottom]. */
   plateStates?: Record<string, [number, boolean, boolean]>;
   floorsBroken: string[];
+  /** Optional, newer saves: where scenes without a camera left things (place, rotation). */
+  ledTo?: Record<string, [number, number, number, number, number, number, number]>;
   pushed?: Record<string, [number, number, number]>;
   /** Optional, newer saves: boulder centre and whether it still waits for its trigger. */
   /** Place, still waiting for its message, and the velocity of one that was rolling. */
@@ -412,6 +433,8 @@ export class LevelLogicSystem {
   private ropes: Rope[] = [];
   private timers = new Map<number, Timer>();
   private counters = new Map<number, number>();
+  /** Counters that got a message and look at their count soon: updates left (original: two steps after the last message). */
+  private countersDue = new Map<number, number>();
   private plates: Plate[] = [];
   private pushables: Pushable[] = [];
   /** Rynn leans on a block and it moves (this step). */
@@ -568,6 +591,7 @@ export class LevelLogicSystem {
       this.addField(ent);
       this.addPowerUp(ent);
     }
+    this.makeGroups();
     for (const m of this.movers.values()) {
       if (m.def.startsOn === 'start') {
         this.startMover(m, MSG_ON);
@@ -575,7 +599,59 @@ export class LevelLogicSystem {
     }
   }
 
+  private readonly groups: Group[] = [];
+
+  private makeGroups(): void {
+    for (const node of this.nodes.values()) {
+      if (node.kind !== 'object_group' || (node.links?.length ?? 0) < 2) continue;
+      const first = this.nodes.get(node.links![0]);
+      const lead = first && (this.movers.get(first.id)?.ent ?? (first.entity ? this.entities.get(first.entity) : undefined));
+      if (!lead) continue;
+      const group: Group = { lead: lead.root, at: lead.root.position.clone(), turn: lead.root.quaternion.clone(), members: [] };
+      const back = group.turn.clone().invert();
+      for (const id of node.links!.slice(1)) {
+        const n = this.nodes.get(id);
+        if (!n) continue;
+        const ent = (n.entity && this.entities.get(n.entity)) || null;
+        const at = ent ? ent.root.position.clone() : new THREE.Vector3(...n.position);
+        const turn = ent ? ent.root.quaternion.clone() : new THREE.Quaternion().setFromEuler(new THREE.Euler(...(n.rotation ?? [0, 0, 0]), 'XYZ'));
+        group.members.push({ node: n, ent, off: at.sub(group.at).applyQuaternion(back), turn: back.clone().multiply(turn), rest: [...n.position] });
+      }
+      this.groups.push(group);
+    }
+  }
+
+  private stepGroups(): void {
+    for (const g of this.groups) {
+      if (g.at.equals(g.lead.position) && g.turn.equals(g.lead.quaternion)) continue;
+      g.at.copy(g.lead.position);
+      g.turn.copy(g.lead.quaternion);
+      for (const m of g.members) {
+        if (m.ent && !m.ent.root.parent) continue; // taken or broken
+        this._v.copy(m.off).applyQuaternion(g.turn).add(g.at);
+        this._q.copy(g.turn).multiply(m.turn);
+        this._v.toArray(m.node.position);
+        for (const h of this.hazards) if (h.node === m.node) h.inverse.copy(this._q).invert();
+        if (!m.ent) {
+          this.hooks.moveEffect?.(m.node.id, this._v, this._q);
+          continue;
+        }
+        const { root, def } = m.ent;
+        root.position.copy(this._v);
+        root.quaternion.copy(this._q);
+        root.updateMatrixWorld(true);
+        if (def.type === 'prop_destructible') this.hooks.propMoved?.(def.id);
+        else if (def.params.collidable === true && !this.hiddenIds.has(def.id)) this.collisionWorld.addChunk(`prop_${def.id}`, root);
+      }
+    }
+  }
+
   clear(): void {
+    // The level's own record keeps the places it came with.
+    for (const g of this.groups) for (const m of g.members) m.node.position = m.rest;
+    this.groups.length = 0;
+    this.led.clear();
+    this.ledTo.clear();
     this.nodes.clear();
     this.byEntity.clear();
     this.entities.clear();
@@ -584,6 +660,7 @@ export class LevelLogicSystem {
     this.ropes.length = 0;
     this.timers.clear();
     this.counters.clear();
+    this.countersDue.clear();
     this.plates.length = 0;
     this.pushables.length = 0;
     this.trees.length = 0;
@@ -707,6 +784,12 @@ export class LevelLogicSystem {
     this.stepSeconds = dt;
     this.time += dt;
     if (player) this.lastPlayer.copy(player);
+    for (const [id, left] of [...this.countersDue]) {
+      if (left > 1) { this.countersDue.set(id, left - 1); continue; }
+      this.countersDue.delete(id);
+      const node = this.nodes.get(id);
+      if (node && this.counters.get(id) === 0) this.sendLinks(node, this.num(node, 'Message To Send', MSG_ON), 0);
+    }
     for (const t of this.timers.values()) {
       if (!t.running || t.disabled || t.done) {
         continue;
@@ -738,9 +821,13 @@ export class LevelLogicSystem {
       this.updatePlates(dt, player, grounded);
       this.updateHazards(dt, player);
     }
+    if (this.led.size) this.stepLed(player, grounded);
     for (const m of this.movers.values()) {
+      // Led by a scene, a slide waits; one that only turns goes on turning.
+      if (m.def.slide && this.led.has(m.ent.def.id)) continue;
       this.stepMover(m, dt, player, grounded);
     }
+    this.stepGroups();
     for (const r of this.ropes) {
       this.stepRope(r, dt, player, grounded);
     }
@@ -765,7 +852,9 @@ export class LevelLogicSystem {
       disabled: [...this.enabled].filter(([, on]) => !on).map(([id]) => id),
       done: [...this.done],
       counters,
+      countersDue: [...this.countersDue.keys()],
       movers,
+      ledTo: Object.fromEntries(this.ledTo),
       shown: [...this.shown],
       hidden: [...new Set([...this.hiddenIds, ...this.fields.filter((f) => f.fading >= 0).map((f) => f.ent.def.id)])],
       timers: Object.fromEntries([...this.timers].map(([id, t]) => [String(id), [t.left, t.running, t.disabled] as [number, boolean, boolean]])),
@@ -797,6 +886,8 @@ export class LevelLogicSystem {
       if (t) t.done = true;
     }
     for (const [id, v] of Object.entries(state.counters ?? {})) this.counters.set(Number(id), v);
+    for (const id of state.countersDue ?? []) this.countersDue.set(id, 2);
+    for (const [id, v] of Object.entries(state.ledTo ?? {})) this.ledTo.set(id, v);
     for (const [id, [progress, dir, running, queued]] of Object.entries(state.movers ?? {})) {
       const m = this.movers.get(Number(id));
       if (!m) continue;
@@ -807,6 +898,10 @@ export class LevelLogicSystem {
       m.target = m.dir > 0 ? Math.floor(progress) + 1 : m.dir < 0 ? Math.ceil(progress) - 1 : progress;
       this.poseMover(m);
       this.refreshCollision(m);
+    }
+    for (const [id, v] of this.ledTo) {
+      const ent = this.entities.get(id);
+      if (ent) this.placeLed(ent, new THREE.Vector3(v[0], v[1], v[2]), new THREE.Quaternion(v[3], v[4], v[5], v[6]));
     }
     for (const id of state.hidden ?? []) this.setVisible(id, false);
     for (const id of state.shown ?? []) this.setVisible(id, true);
@@ -927,8 +1022,9 @@ export class LevelLogicSystem {
       }
       case 'counter': {
         // The original's Count Down To Zero (confirmed in binary): "When Triggered?" 0 counts any message down;
-        // otherwise its increment / decrement / reset messages change the count (no floor at zero). After any
-        // message, a count of exactly zero sends "Message To Send" to its links.
+        // otherwise its increment / decrement / reset messages change the count (no floor at zero). It looks at the count
+        // only two steps after the last message (0x10092b60): of a burst just the final count matters, so the Rift Crystal's
+        // six counters answer to one combination each. Exactly zero then sends "Message To Send" to its links.
         const before = this.counters.get(id) ?? 0;
         let after = before;
         if (this.num(node, 'When Triggered?', 1) === 0) after = before - 1;
@@ -936,7 +1032,7 @@ export class LevelLogicSystem {
         else if (msg === this.num(node, 'Decrement (-1) Message', MSG_ON)) after = before - 1;
         else if (msg === this.num(node, 'Reset Message', 5)) after = this.num(node, 'Initial Counter Value', 1);
         this.counters.set(id, after);
-        if (after === 0) this.sendLinks(node, this.num(node, 'Message To Send', MSG_ON), depth);
+        this.countersDue.set(id, 2);
         break;
       }
       case 'mover': {
@@ -1028,13 +1124,14 @@ export class LevelLogicSystem {
       }
       case 'pressure_plate': {
         // Confirmed in binary: "When Triggered" 1 or 2: any message enables the plate; 1 does nothing more. 0 or 2:
-        // the release message lifts a plate that is down (or sinking) and not stood on; "Send Off Message When
-        // Triggered?" passes the release on to its links if it had reached the bottom.
+        // On (0x1001, dragon.rfl 0x10048050; until 24 Dec 2026 we took Off) lifts a plate that is down (or sinking) and not
+        // stood on; "Send Off Message When Triggered?" then sends Off to its links if it had reached the bottom. So the
+        // Islands' plates each free the next one, and those of the temple free their neighbour.
         const plate = this.plates.find((p) => p.node === node);
         if (!plate) break;
         const mode = this.num(node, 'When Triggered', 0);
         if (mode !== 0) plate.enabled = true;
-        if (mode === 1 || plate.pressFrames > 0 || msg !== MSG_OFF) break;
+        if (mode === 1 || plate.pressFrames > 0 || msg !== MSG_ON) break;
         if (plate.state !== 1 && plate.state !== 3) break;
         this.startPlateRise(plate, this.num(node, 'Send Off Message When Triggered?', 0) > 0, depth);
         break;
@@ -1107,6 +1204,78 @@ export class LevelLogicSystem {
   // -- locks and plates -------------------------------------------------------------------------------------------------
 
   /** An item lock (the altar: the flamebook) opens when Rynn comes to it carrying the key with its Lock Code. */
+  /**
+   * A running scene without a camera moves this object (LiveScenes). The original's mechanisms move on from wherever they are
+   * (they add their speed to the place, dragon.rfl 0x10039f00), so the scene's keys win while they last and the mechanism goes on from
+   * the last one. `null` position: the scene lets go.
+   */
+  leadObject(entityId: string, position: THREE.Vector3 | null, rotation: THREE.Quaternion | null): void {
+    const ent = this.entities.get(entityId);
+    if (!ent) return;
+    if (!position) {
+      const led = this.led.get(entityId);
+      if (led) led.free = true;
+      return;
+    }
+    const led = this.led.get(entityId);
+    if (led) {
+      led.position.copy(position);
+      led.rotation = rotation ? (led.rotation ?? new THREE.Quaternion()).copy(rotation) : null;
+      led.free = false;
+    } else this.led.set(entityId, { position: position.clone(), rotation: rotation?.clone() ?? null, free: false });
+  }
+
+  private readonly led = new Map<string, { position: THREE.Vector3; rotation: THREE.Quaternion | null; free: boolean }>();
+  /** Where scenes left things (saved). */
+  private readonly ledTo = new Map<string, [number, number, number, number, number, number, number]>();
+
+  private stepLed(player: THREE.Vector3 | null, grounded: boolean): void {
+    for (const [id, led] of this.led) {
+      const ent = this.entities.get(id);
+      if (!ent) continue;
+      const solid = ent.def.params.collidable === true && !this.hiddenIds.has(id);
+      const riding = player !== null && grounded && solid && this.standsOnRoot(ent.root, player);
+      if (riding) this._prev.copy(ent.root.position);
+      this.placeLed(ent, led.position, led.rotation);
+      if (riding) this.hooks.carryPlayer(this._v.copy(ent.root.position).sub(this._prev));
+      if (!led.free) continue;
+      this.led.delete(id);
+      const node = this.byEntity.get(id);
+      const m = node && this.movers.get(node.id);
+      const [x, y, z] = ent.def.position;
+      if (m?.def.slide && Math.hypot(ent.root.position.x - x, ent.root.position.y - y, ent.root.position.z - z) < 0.1) {
+        // Put back where the level placed it (Volcano 381, the elevator): its way begins anew. Caught half-way and going on from there
+        // it would swing half its way above and below its stops. Inferred.
+        m.basePos.copy(ent.root.position);
+        m.progress = 0;
+        m.pause = 0;
+        m.dir = m.running ? 1 : 0;
+        m.target = m.dir;
+      }
+      const p = ent.root.position, q = ent.root.quaternion;
+      this.ledTo.set(id, [p.x, p.y, p.z, q.x, q.y, q.z, q.w]);
+    }
+  }
+
+  /** The object stands here now; a mechanism counts its own way from here on. */
+  private placeLed(ent: SpawnedEntity, position: THREE.Vector3, rotation: THREE.Quaternion | null): void {
+    ent.root.position.copy(position);
+    if (rotation) ent.root.quaternion.copy(rotation);
+    const node = this.byEntity.get(ent.def.id);
+    const m = node && this.movers.get(node.id);
+    if (m) {
+      if (rotation && !m.def.rotate) m.baseQuat.copy(rotation);
+      m.basePos.set(0, 0, 0);
+      const turn = ent.root.quaternion.clone();
+      this.poseMover(m); // how far its own motion has it from its base
+      m.basePos.copy(position).sub(ent.root.position);
+      ent.root.position.copy(position);
+      ent.root.quaternion.copy(turn);
+    }
+    ent.root.updateMatrixWorld(true);
+    if (ent.def.params.collidable === true && !this.hiddenIds.has(ent.def.id)) this.collisionWorld.addChunk(`prop_${ent.def.id}`, ent.root);
+  }
+
   private updateLocks(player: THREE.Vector3): void {
     for (const node of this.nodes.values()) {
       if (node.kind !== 'lock' || this.done.has(node.id)) continue;
@@ -1192,8 +1361,9 @@ export class LevelLogicSystem {
   // -- movers -----------------------------------------------------------------------------------------------------------
 
   private addMover(node: LogicNode): void {
-    const ent = node.entity ? this.entities.get(node.entity) : undefined;
+    let ent = node.entity ? this.entities.get(node.entity) : undefined;
     const def = node.mover ?? (ent?.def.params.mover as MoverDef | undefined);
+    if (!ent && def && this.leads(node.id)) ent = this.standIn(node);
     if (!ent || !def) return;
     const root = ent.root;
     const baseQuat = root.quaternion.clone();
@@ -1208,6 +1378,20 @@ export class LevelLogicSystem {
       hurtCooldown: 0,
     };
     this.movers.set(node.id, m);
+  }
+
+  private leads(id: number): boolean {
+    for (const n of this.nodes.values()) if (n.kind === 'object_group' && n.links?.[0] === id) return true;
+    return false;
+  }
+
+  /** A mover nobody sees that leads a group (the rising floors under potions, the turning axes of lightning). */
+  private standIn(node: LogicNode): SpawnedEntity {
+    const root = new THREE.Group();
+    root.position.set(...node.position);
+    if (node.rotation) root.rotation.set(node.rotation[0], node.rotation[1], node.rotation[2], 'XYZ');
+    const def = { id: `mover_${node.id}`, type: 'prop_static', className: '', position: node.position, rotation: node.rotation ?? [0, 0, 0], scale: [1, 1, 1], model: null, params: {} };
+    return { def, root, bodyPivot: root } as unknown as SpawnedEntity;
   }
 
   private startMover(m: Mover, msg: number): void {
@@ -1729,7 +1913,7 @@ export class LevelLogicSystem {
       period: Math.max(0.2, this.num(node, 'Swing Period (s)', 1)), swing: this.num(node, 'Maximum Swing (0-1)', 0),
       state: this.num(node, 'Activate on Trigger?', 0) === 0 ? 1 : 0, t: 0,
       offset: 0, finalOffset: this.num(node, 'Final Length (lu)', 1) * M_PER_LU - start,
-      changing: false, done: false, dropTimer: 0, dropSpeed: 0, fallen: 0, stopLoop: null, points: [],
+      changing: false, done: false, dropTimer: 0, dropSpeed: 0, fallen: 0, shake: new THREE.Vector3(), shakeIn: 0, stopLoop: null, points: [],
     };
     // Its model is made for one length: every point below its top moves by the difference to "Starting Length".
     if (ent) {
@@ -1778,7 +1962,7 @@ export class LevelLogicSystem {
     const shift = r.offset;
     const drop = r.fallen * (r.along.y > 0 ? -1 : 1);
     for (const p of r.parts) {
-      this._v.copy(p.basePos).sub(r.basePos).addScaledVector(r.along, shift + drop).applyQuaternion(this._q).add(r.basePos);
+      this._v.copy(p.basePos).sub(r.basePos).addScaledVector(r.along, shift + drop).applyQuaternion(this._q).add(r.basePos).add(r.shake);
       p.ent.root.position.copy(this._v);
       p.ent.root.quaternion.copy(this._q).multiply(p.baseQuat);
       p.ent.root.updateMatrixWorld(true);
@@ -1786,7 +1970,7 @@ export class LevelLogicSystem {
     }
     if (r.ent) {
       r.ent.root.quaternion.copy(this._q).multiply(r.baseQuat);
-      r.ent.root.position.copy(r.basePos).addScaledVector(r.along, drop);
+      r.ent.root.position.copy(r.basePos).addScaledVector(r.along, drop).add(r.shake);
       const scale = r.ent.root.scale.y || 1;
       for (const set of r.points) {
         for (let k = 0; k < set.index.length; k += 1) set.attr.setY(set.index[k], set.y[k] + shift / scale);
@@ -1804,7 +1988,19 @@ export class LevelLogicSystem {
     if (ride) this._prev.copy(ride.ent.root.position);
     if (r.state === 2) {
       r.dropTimer -= dt;
-      if (r.dropTimer > 0) return;
+      if (r.dropTimer > 0) {
+        // In the pause before the fall the rope and its load tremble: up to 0.01 lu every step, each way (0x1003c5b0).
+        r.shakeIn -= dt;
+        if (r.shakeIn <= 0) {
+          r.shakeIn = 1 / 30;
+          const j = () => (Math.random() * 2 - 1) * 0.01 * M_PER_LU;
+          r.shake.x += j();
+          r.shake.y += j();
+          r.shake.z += j();
+          this.poseRope(r);
+        }
+        return;
+      }
       r.dropSpeed += GRAVITY * dt;
       r.fallen += r.dropSpeed * dt;
     } else {

@@ -59,3 +59,14 @@ Regressions of the owner's bug list (24 Dec 2026). Run these after every change 
 - `scenejumps.js` (`await __sceneJumps(level, ids, { fps: 30, min: 0.05 })`): figures that jump although the camera does not cut.
 - `look.js` (`await __look('medium')`): four views of a level side by side with their mean brightness (0 to 255); look at the picture too.
 - `levers.js` (`__levers()`): every lever, crank and button can be used from somewhere beside it.
+
+The way through the whole game and the finds of 24 and 25 Dec 2026:
+- `useall.js` (needs `playthrough_l2_l3.js`; `__useAll()`, result in `window.__ua`): uses everything in a level and lists what stayed silent, shut or hidden. Run it in
+  every level after a change to the logic. "Silent" is a question, not a fault: follow its links in `logic.json`.
+- `playthrough_l4.js` (`__playthroughL4()`, Grotto), `arrowpuzzle.js` (`__arrow(1..3)`, Volcano), `riftcrystal.js` (`__rift(1..3)`: all six settings of the
+  lock, the plates, taking the crystal), `finale.js` (`__finale()`, Riftworld to the credits; waits for `window.__fin.go = true` before the last fight).
+- `everyone.js` (`await __everyone(id)`), `everyone_all.js`: every person of a scene in every frame: over or under the ground, sudden steps, clips that start over.
+- `feetabove.js`, `sceneheight.js`, `transitions.js`, `strip.js`, `pair.js`: one actor's feet, hips, pose changes, picture strips, two actors.
+- `livescenes.js`: scenes without a camera, which run while the game goes on.
+- `doors.js` (`await __doors()`): every hinged door spammed with E. `pieces.js` (`await __pieces({ max: 12 })`): broken boxes and their pieces.
+- `reactions.js` (`await __reactions()`): flinches, armour, swimming, blood. `blades.js` (`await __blade('long_sword')`): blur and fire. `surfacelight.js`: light.

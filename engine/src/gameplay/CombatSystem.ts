@@ -26,6 +26,10 @@ const UB_SWINGS: readonly string[] = ['ub_swing_1', 'ub_swing_2', 'ub_swing_3'];
 const UB_SIDE_SWINGS = { left: 'ub_side_swing_l', right: 'ub_side_swing_r' } as const;
 const COMBO_MULT: readonly number[] = [1.0, 1.1, 1.35];
 
+/** Her six flinches: struck across (H), from above (O) or by a thrust (F), light (L) or heavy (H). */
+export const REACTIONS = ['HSL', 'HSH', 'OSL', 'OSH', 'FSL', 'FSH'] as const;
+const REACTION_CLIPS = ['reel_h', 'reel_big_h', 'reel_o', 'reel_big_o', 'hit', 'reel_big'] as const;
+
 export class CombatSystem {
   private readonly input: InputManager;
   private readonly onFootMode: OnFootMode;
@@ -61,6 +65,17 @@ export class CombatSystem {
   private attackCooldownTimer = 0;
   private comboWindowTimer = 0;
   private drownTickTimer = 0;
+  /** Rynn's cries, in the order of REACTIONS. */
+  reactionSounds: string[][] = [];
+  private healthSteal: Record<string, number> = {};
+  /** Seconds left of her flinch; during it no other begins. */
+  private reacting = 0;
+
+  /** "Health given to wielder (% damage inflicted)" by weapon. */
+  setHealthSteal(byWeapon: Record<string, number>): void {
+    this.healthSteal = byWeapon;
+  }
+
   /** Rynn's "Drown Sound" (class field 55), as a sound file. */
   drownSound: string | null = null;
 
@@ -342,6 +357,10 @@ export class CombatSystem {
   /** Set by the engine: hits flying enemies and returns how many. */
   flyerStrike: ((at: THREE.Vector3, forward: THREE.Vector3, range: number, cosArc: number, minY: number, maxY: number, damage: number, struck: Set<string>) => number) | null = null;
 
+  isSwinging(): boolean {
+    return this.swingTimer > 0;
+  }
+
   isBlocking(): boolean {
     return this.blocking;
   }
@@ -425,6 +444,8 @@ export class CombatSystem {
       this.enemyManager.applyDamage(enemy.id, damage, 'player', dx, dz, weapon.id !== UNARMED_WEAPON_STATS.id);
       this.bladeHit?.(enemy.id);
       this.audioManager.play('hit', 0.9);
+      const share = this.healthSteal[weapon.id] ?? 0;
+      if (share > 0 && !this.dead && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + (damage * share) / 100);
     }
 
     // Flying enemies that come within reach of the blade.
@@ -466,10 +487,7 @@ export class CombatSystem {
       this.audioManager.play('hit', 0.72);
     }
 
-    // F4: the first thing a swing strikes wears the weapon by one point (once per swing, however many it hits).
-    if (hitsBefore === 0 && this.swingHitIds.size > 0) {
-      this.inventory.wearEquipped(1);
-    }
+    if (this.swingHitIds.size > hitsBefore) this.inventory.wearEquipped(this.swingHitIds.size - hitsBefore);
   }
 
   private resolveEnemyAttack(attacker: EnemyActor): void {
@@ -498,7 +516,9 @@ export class CombatSystem {
             // F3: a blocked hit does not push Rynn. No class field gives such a push and her block clip has no step,
             // so the old 2.2 m/s made her slide with her feet still (owner: "she slides backwards while blocking").
             const knockScale = dist > 0.05 && !this.blocking ? 4.2 / dist : 0;
-            this.applyDirectDamage(amount, attacker.id, this.blocking, dx * knockScale, dz * knockScale);
+            const swing = this.animationSystem.clipSwing(attacker.id, attacker.runningStrike ? 'ub_strike' : attacker.moveClip);
+            const heavy = Math.floor(Math.random() * 100) + 1 <= (attacker.kind?.heavyHitPct ?? 0);
+            this.applyDirectDamage(amount, attacker.id, this.blocking, dx * knockScale, dz * knockScale, swing, heavy);
           }
         }
       }
@@ -591,19 +611,48 @@ export class CombatSystem {
   /** The original's heavy blow (a giant's strike near her): her heavy flinch, whatever she was doing. */
   heavyHit(): void {
     if (this.dead || this.invulnerable || this.shielded || this.onFootMode.isInvulnerable()) return;
-    const clip = this.animationSystem.getClipDuration('player', 'reel_big') ? 'reel_big' : 'hit';
+    this.reel(5);
+  }
+
+  /** A heavy flinch (REACTIONS 1, 3, 5): it breaks off her swing, and she is not her own master until it ends. */
+  private reel(which: number): void {
+    const own = REACTION_CLIPS[which];
+    const clip = this.animationSystem.getClipDuration('player', own) ? own : 'hit';
     const seconds = this.animationSystem.getClipDuration('player', clip) ?? 0.8;
     this.swingTimer = 0;
-    this.onFootMode.startAttack(seconds); // she stays where she is meanwhile
+    this.reacting = seconds;
+    this.onFootMode.reel(clip, seconds);
     this.animationSystem.playAction('player', 'hit', seconds, clip);
+  }
+
+  /** 0x1006b790: the flinch that fits the swing which hit her. */
+  private flinch(swing: number, heavy: boolean): void {
+    // None in the water, in the air, in a roll or during another one; crouching never a heavy one.
+    const free = this.reacting <= 0 && this.onFootMode.canFlinch();
+    const which = 2 * swing + (heavy && free && !this.onFootMode.isCrouched() ? 1 : 0);
+    const cries = this.reactionSounds[which];
+    if (cries?.length) this.audioManager.playVoice(cries[Math.floor(Math.random() * cries.length)], 0.9);
+    else this.audioManager.play('player_hurt', 0.9);
+    if (!free) return;
+    if (which % 2) {
+      this.reel(which);
+      return;
+    }
+    const own = REACTION_CLIPS[which];
+    const clip = this.animationSystem.getClipDuration('player', own) ? own : 'hit';
+    const seconds = this.animationSystem.getClipDuration('player', clip) ?? 0.22;
+    this.reacting = seconds;
+    this.animationSystem.playUpperBody('player', clip, seconds); // her legs go on
   }
 
   /** Dev cheat (dev/Cheats.ts): no damage. */
   invulnerable = false;
+  /** While she rises after her death (SoulReturn) nothing hurts her. */
+  rising = false;
 
   /** Arokh was shot down: the bond kills her with him, whatever protects her. */
   dieWithArokh(): void {
-    if (this.dead || this.invulnerable) return;
+    if (this.dead || this.invulnerable || this.rising) return;
     this.shielded = false;
     // She feels his death first: the heavy flinch, bleeding, and then hers.
     this.heavyHit();
@@ -616,6 +665,7 @@ export class CombatSystem {
   private bondPain = 0;
 
   private stepBond(dt: number): void {
+    this.reacting = Math.max(0, this.reacting - dt);
     if (this.bondPain <= 0) return;
     this.bondPain -= dt;
     if (this.bondPain > 0) return;
@@ -625,7 +675,7 @@ export class CombatSystem {
 
   /** A river swept her over a waterfall. */
   dieInWaterfall(): void {
-    if (!this.dead && !this.invulnerable) this.applyDirectDamage(this.hp, 'fall', false, 0, 0);
+    if (!this.dead && !this.invulnerable && !this.rising) this.applyDirectDamage(this.hp, 'fall', false, 0, 0);
   }
 
   private applyDirectDamage(
@@ -634,8 +684,10 @@ export class CombatSystem {
     blocked: boolean,
     knockVx: number,
     knockVz: number,
+    swing = 0,
+    heavy = false,
   ): void {
-    if (this.invulnerable || (this.shielded && sourceId !== 'drowning')) {
+    if (this.invulnerable || this.rising || (this.shielded && sourceId !== 'drowning')) {
       return; // dev cheat: god mode, or the invulnerability potion
     }
     const healthLeft = this.hp - amount;
@@ -645,16 +697,12 @@ export class CombatSystem {
 
     if (blocked) {
       this.audioManager.play('block', 0.85);
+    } else if (this.hp > 0 && amount > 1) {
+      this.flinch(swing, heavy);
     } else {
       this.audioManager.play('player_hurt', 0.9);
-      if (this.hp > 0) {
-        // The original flinch at its recorded speed: whole body when she stands, upper body while she moves on
-        // (the legs keep walking, no slide).
-        const flinch = this.animationSystem.getClipDuration('player', 'hit') ?? 0.22;
-        if (this.onFootMode.isMovingOnGround()) this.animationSystem.playUpperBody('player', 'hit', flinch);
-        else this.animationSystem.playAction('player', 'hit', flinch);
-      }
     }
+    if (wound) this.inventory.wearArmor();
 
     if (knockVx !== 0 || knockVz !== 0) {
       this.onFootMode.applyKnockback(knockVx, knockVz);

@@ -42,6 +42,17 @@
         }
         return waitFor(done, ms);
       },
+      // Fly Arokh through a detector that notices only him: in the saddle in the air, from 40 m before its middle to 40 m behind.
+      fly: async (nodeId, done, ms = 4000) => {
+        const f = e.flightMode, n = T.node(nodeId), p = n.position, yaw = n.rotation ? n.rotation[1] : 0;
+        if (!f.root) return false;
+        if (e.controlModes.getActiveModeId() !== 'flight') { f.resume = 'air'; e.controlModes.setMode('flight'); await sleep(300); }
+        for (const a of [yaw, yaw + Math.PI / 2]) for (const way of [1, -1]) for (let d = -40; d <= 40; d += 4) {
+          f.velocity.set(0, 0, 0); f.pos.set(p[0] + Math.sin(a) * d * way, p[1] - 1, p[2] + Math.cos(a) * d * way); await sleep(60);
+          if (done()) return true;
+        }
+        return waitFor(done, ms);
+      },
       interact: async (id, done, reach = [1.4, 0.9, 1.1]) => {
         const x = T.ent(id); if (!x) return { ok: false, info: 'no entity ' + id };
         const q = () => { const v = x.root.getWorldPosition(x.root.position.clone()); return [v.x, v.y, v.z]; };
@@ -84,6 +95,7 @@
     return T;
   };
 
+  window.__ptKit = kit; // the later levels' scripts use it too (playthrough_l4.js)
   window.__playthroughL2 = async () => {
     const T = kit(), { e, IS, L } = T;
     await T.step('start in the saddle, dismount', async () => {
@@ -184,14 +196,14 @@
     await T.step('lever 2 runs the great machine', async () => { const r = await lever('lever_02'); return { ok: r.ok && await waitFor(() => [22, 48, 49, 50, 51].some((i) => T.moved(i)), 5000), info: r.info }; });
     await T.step('the bridge drops on its cable', async () => {
       const rope = L.ropes.find((x) => x.node.id === 182); await T.cross(197, () => rope.state === 2 || rope.fallen > 0 || rope.dropTimer > 0);
-      const ok = await waitFor(() => rope.fallen > 0, 9000); return { ok, info: `fell ${rope.fallen.toFixed(2)} m` };
+      const ok = await waitFor(() => rope.fallen > 0, 9000); let was = -1; while (rope.fallen !== was) { was = rope.fallen; await sleep(700); } return { ok: ok && was > 1, info: `fell ${rope.fallen.toFixed(2)} m, state ${rope.state}` };
     });
     await T.step('the four release levers', async () => {
       const got = []; for (const id of ['release_lever_01', 'release_lever_02', 'release_lever_03', 'release_lever_04']) { const r = await lever(id); got.push(`${id.slice(-2)} ${r.ok ? 'ok' : r.info}`); }
       return { ok: got.every((g) => g.endsWith('ok')), info: got.join('; ') + `; counter ${L.counters.get(166)}` };
     });
     await T.step('all force fields go down', async () => { const f = [53, 232, 786].map((i) => L.fields.find((x) => x.node?.id === i)); const ok = await waitFor(() => f.every((x) => x && x.fading >= 0 || !x), 5000); return { ok, info: f.map((x) => x ? x.fading.toFixed(1) : 'gone').join(', ') }; });
-    await T.step('the crystal drops from its cable', async () => { const rope = L.ropes.find((x) => x.node.id === 47); const ok = await waitFor(() => rope.state === 2 || rope.fallen > 0, 25000); return { ok, info: `counter ${L.counters.get(779)}, fell ${rope.fallen.toFixed(2)} m` }; });
+    await T.step('the crystal drops from its cable', async () => { const rope = L.ropes.find((x) => x.node.id === 47); await waitFor(() => rope.fallen > 0, 25000); let was = -1; while (rope.fallen !== was) { was = rope.fallen; await sleep(700); } return { ok: was > 1, info: `counter ${L.counters.get(779)}, fell ${rope.fallen.toFixed(2)} m, state ${rope.state}` }; });
     await T.step('the hider scene', async () => { await T.cross(417, () => T.scenes.includes('148_hider')); return { ok: await T.scene('148_hider', 3000), info: T.scenes.join(', ') }; });
     await T.step('way out: the Grotto loads', () => T.exit(233, 'grotto'));
     return T.end();

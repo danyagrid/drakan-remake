@@ -81,14 +81,15 @@ export class SeamSmoother {
     const now = new Map<string, number>();
     let changed = false;
     for (const [name, action] of actions) {
-      if (action.getEffectiveWeight() <= 0.01 || !action.enabled) continue;
+      // (a stopped clip keeps its weight and stays "enabled")
+      if (action.getEffectiveWeight() <= 0.01 || !action.enabled || !action.isScheduled()) continue;
       const before = this.clips.get(name);
       if (before === undefined || action.time < before) changed = true;
       now.set(name, action.time);
     }
     // While one clip blends into another the way round between them can flip (more than half a turn apart): 1.1's
     // Huege Y2 spun 90 degrees in one frame.
-    changed ||= now.size !== this.clips.size || (now.size > 1 && [...actions.values()].filter((a) => a.enabled && a.getEffectiveWeight() > 0.01 && a.getEffectiveWeight() < 0.99).length > 1);
+    changed ||= now.size !== this.clips.size || (now.size > 1 && [...actions.values()].filter((a) => a.enabled && a.isScheduled() && a.getEffectiveWeight() > 0.01 && a.getEffectiveWeight() < 0.99).length > 1);
     this.clips = now;
     return changed;
   }

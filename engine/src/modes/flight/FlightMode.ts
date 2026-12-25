@@ -13,7 +13,7 @@ import { createFlightHud, type FlightHudHandle } from '../../ui/FlightHud';
 import '../../ui/dragon.css';
 import { ClipPlayer } from './ClipPlayer';
 
-type State = 'waiting' | 'called' | 'mounting' | 'ground' | 'air' | 'landing' | 'dismounting' | 'falling';
+type State = 'waiting' | 'called' | 'mounting' | 'ground' | 'air' | 'landing' | 'dismounting' | 'falling' | 'led';
 
 export interface FlightHooks {
   toast(text: string): void;
@@ -105,6 +105,9 @@ const angle = (from: number, to: number): number => Math.atan2(Math.sin(to - fro
 /** What he can do from the start (field "Default Weapon"); the flame breath belongs to the fire crystals. */
 const FIRE = { taken: '', name: 'Fire', main: 'fire_ball', alt: 'flame_breath_stream' };
 const FIREBALL_CLASS = 0x30;
+
+/** The scenes' names of his clips, and ours. */
+const LED_CLIPS: Record<string, string> = { fly2hover: 'fly_to_hover', ready: 'idle' };
 
 /** Arokh: waiting, coming when called, mounting, walking, flying, breathing fire, landing. */
 export class FlightMode implements IControlMode {
@@ -407,6 +410,28 @@ export class FlightMode implements IControlMode {
       }
     }
     return null;
+  }
+
+  /**
+   * A scene without a camera leads him (Grotto 58: he flies through the opened gate and lands beside Rynn). `position` is the scene's
+   * key (his object's middle, `above` over his feet); null: he stands where he is. False: Rynn rides him, he is hers.
+   */
+  lead(position: THREE.Vector3 | null, yaw: number, clip: string, above: number): boolean {
+    if (!this.root || this.active || this.state === 'mounting') return false;
+    if (!position) {
+      this.moveTo([this.pos.x, this.pos.y, this.pos.z], yaw);
+      this.state = 'waiting';
+      return true;
+    }
+    this.known = true;
+    this.root.visible = true;
+    this.state = 'led';
+    this.pos.copy(position);
+    this.pos.y -= above;
+    this.yaw = this.prevYaw = yaw;
+    const own = LED_CLIPS[clip] ?? clip;
+    this.anim?.play(own, 0.4, own === 'landing' || own === 'fly_to_hover');
+    return true;
   }
 
   /** Runs in every mode: Arokh's animation and his arrival. */
@@ -925,7 +950,8 @@ export class FlightMode implements IControlMode {
   /** Right mouse: the flame breath, a short stream from his jaw while held, as long as his fire energy lasts. */
   private flameBreath(dt: number): void {
     const cfg = this.flameCfg;
-    const want = this.input.isMouseDown(2) && this.energy > cfg.energyPerSecond * dt;
+    // 0x100d6f90: the stream needs as much energy as it costs a second, to begin and to go on.
+    const want = this.input.isMouseDown(2) && this.energy >= cfg.energyPerSecond;
     if (!want) {
       this.flaming = false;
       return;

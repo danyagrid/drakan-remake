@@ -270,7 +270,7 @@
     });
     await step('book level loads', async () => {
       const portal = ent('exit_ruined_village_book_01'); if (!portal) return { ok: false, info: 'no portal' };
-      await sleep(8000); // the temple floor slides (7 s) first
+      { const from = L.time; await waitFor(() => L.time - from > 8, 40000); } // the temple floor slides (7 s of the game's own time) first
       const at = floorDetector ? floorDetector.position : portal.def.position;
       of.placeAtSpawn({ position: [at[0], at[1] + 0.3, at[2]], rotationY: 0 });
       const ok = await waitFor(() => e.activeLevelId === 'ruined_village_book', 30000, 100);
@@ -317,10 +317,11 @@
       return { ok: dist <= 0.6, info: `statue ${dist.toFixed(2)} m from plate 02 (pushed by walking into it)` };
     });
     await step('side plates + floor ring rises', async () => {
-      for (const n of [1, 3]) { const p = plate(n); if (p) { of.placeAtSpawn({ position: [p.def.position[0], p.def.position[1] + 0.2, p.def.position[2]], rotationY: 0 }); await sleep(1500); } }
+      /* each plate frees its neighbour (2 lifts 3, 3 lifts 1, 1 lifts 2): with the statue on 2, first 3, then 1 */ const early = (L.getState().counters || {})['441'] === 0;
+      for (const n of [3, 1]) { const p = plate(n); if (p) { of.placeAtSpawn({ position: [p.def.position[0], p.def.position[1] + 0.2, p.def.position[2]], rotationY: 0 }); await sleep(1500); } }
       const counter = () => (L.getState().counters || {})['441'];
       const ok = await waitFor(() => counter() === 0, 8000);
-      return { ok, info: 'counter 441 = ' + counter() + '; plates down ' + JSON.stringify(L.getState().platesDown) };
+      return { ok: ok && !early, info: (early ? 'SOLVED BY THE STATUE ALONE; ' : '') + 'counter 441 = ' + counter() + '; plates down ' + JSON.stringify(L.getState().platesDown) };
     });
     await step('save mid-temple and reload', async () => {
       // Paused from the save to the comparison: a mover still running at the save (the floor ring a hair short of its

@@ -1066,6 +1066,12 @@ body,
   animation: respawn-fallen-title var(--respawn-duration) cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+/* The words stand below Rynn while she gets up. */
+.respawn-overlay.is-rising {
+  align-items: flex-end;
+  padding-bottom: 14vh;
+}
+
 .respawn-overlay.is-rising .respawn-vignette {
   background:
     radial-gradient(circle at 50% 50%, rgba(44, 28, 8, 0.24) 0%, rgba(10, 7, 5, 0.78) 68%, rgba(4, 3, 4, 0.94) 100%);

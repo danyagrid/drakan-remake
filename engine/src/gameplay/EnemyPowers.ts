@@ -16,6 +16,7 @@ const ORC = 0x31;
 const CRAWLER = 0x28;
 
 /** dragon.rfl 0x100fcbe0..0x100fd3a0: the gun comes up in this time (state 0x24) before the shot. */
+const HOP_PAUSE_S = 0.18;
 const GUN_UP_S = 0.3;
 /** 0x101022d0 / 0x101024f0: the spear leaves the hand 0.5 s into "Throw". */
 const SPEAR_LEAVES_S = 0.5;
@@ -62,6 +63,8 @@ export interface EnemyKind {
   runningReach: number;
   upperJoint: string | null;
   hasMelee: boolean;
+  /** "Chance Of Causing Heavy Hit (%)" of the weapon it holds (0x100dee50). */
+  heavyHitPct: number;
 }
 
 export interface PowerActor {
@@ -97,7 +100,7 @@ interface Body {
 }
 
 interface Act {
-  name: 'gun' | 'sidestep' | 'blades' | 'spear' | 'spell' | 'cast' | 'teleport' | 'grab' | 'taunt' | 'cringe' | 'cheer' | 'riposte';
+  name: 'gun' | 'hop' | 'sidestep' | 'blades' | 'spear' | 'spell' | 'cast' | 'teleport' | 'grab' | 'taunt' | 'cringe' | 'cheer' | 'riposte';
   step: number;
   t: number;
   length: number;
@@ -105,6 +108,8 @@ interface Act {
   cls: string;
   at: number;
   goal: THREE.Vector3 | null;
+  /** A hop's top speed (m/s). */
+  cap: number;
 }
 
 export interface EnemyPowerHooks {
@@ -179,8 +184,18 @@ export class EnemyPowers {
       backStab: this.num(fields, 'Back Stab %') / 100,
       runningReach: this.num(fields, 'Running Attack Radius (lu)') * LU,
       upperJoint: joint,
+      heavyHitPct: weapon ? this.num(this.classes[weapon]?.fields ?? {}, 'Chance Of Causing Heavy Hit (%)') : 0,
       hasMelee: Array.isArray(fields['Attack Animations']) && fields['Attack Animations'].length > 0,
     };
+  }
+
+  /** The blur or fire of the weapon in its hand. */
+  dressWeapon(enemy: PowerActor, there: () => boolean, strikes: () => boolean): void {
+    const weapon = enemy.kind && this.ref(enemy.kind.fields['Weapon Object']);
+    if (!weapon) return;
+    enemy.root.traverse((o) => {
+      if (o.name === 'held_weapon') this.effects.wear(weapon, o, there, strikes);
+    });
   }
 
   /** How long one of its attack clips takes this time (0x10118640: "Attack Speed", changed by up to its perturbation). */
@@ -335,14 +350,21 @@ export class EnemyPowers {
   }
 
   /**
-   * It hunts Rynn and could do something else than walk up to her: true when it has begun to. `sees`: the way to her is clear.
+   * It hunts Rynn and could do something else than walk up to her: true when it has begun to. `sees`: the way to her is clear;
+   * `ground`: nothing deep lies ahead.
    */
-  consider(enemy: PowerActor, rynn: THREE.Vector3, dist: number, detect: number, sees: () => boolean): boolean {
+  consider(enemy: PowerActor, rynn: THREE.Vector3, dist: number, detect: number, sees: () => boolean, ground: () => boolean): boolean {
     const k = enemy.kind;
     if (!k || enemy.powerWait > 0) return false;
     const f = k.fields;
     if (k.rfl === GOBLIN) {
       const shot = this.projectile(f);
+      if (dist > this.num(f, 'Fire Range (lu)') * LU && dist > enemy.attackRange && this.has(enemy, 'hop_off') && this.has(enemy, 'hop_down')) {
+        // 0x100fc920: too far to shoot, it comes nearer in hops.
+        if (!ground()) return false;
+        this.start(enemy, 'hop', 'hop_off');
+        return true;
+      }
       if (!shot || dist <= enemy.attackRange || dist > this.num(f, 'Fire Range (lu)') * LU || !this.has(enemy, 'shoot') || !sees()) return false;
       this.start(enemy, 'gun', null, GUN_UP_S, shot);
       return true;
@@ -413,6 +435,26 @@ export class EnemyPowers {
           return 0;
         }
         break;
+      case 'hop': {
+        // 0x100fca30, 0x100fcfb0, 0x100fca90: it crouches, flies (only now it moves; the height is in the clip), lands, waits.
+        if (act.step !== 1) turn(8);
+        else {
+          act.at = Math.min(act.cap, act.at + this.num(f, 'Acceleration (lu/s^2)', 3.5) * LU * dt);
+          enemy.velocity.x = -Math.sin(enemy.facingYaw) * act.at;
+          enemy.velocity.z = -Math.cos(enemy.facingYaw) * act.at;
+        }
+        if (act.t < act.length || act.step === 3) break;
+        if (act.step === 0) {
+          this.next(enemy, 'run');
+          act.at = 0;
+          act.cap = enemy.moveSpeed * (0.9 + Math.random() * 0.2);
+        } else {
+          enemy.velocity.x = enemy.velocity.z = 0;
+          if (act.step === 1) this.next(enemy, 'hop_down');
+          else this.next(enemy, null, this.num(f, 'Jump Pause', HOP_PAUSE_S));
+        }
+        return 0;
+      }
       case 'sidestep': {
         if (!act.goal || act.t >= act.length) break;
         turn(8);
@@ -503,7 +545,7 @@ export class EnemyPowers {
     const goal = enemy.position.clone();
     goal.x += c * side * far + s * back;
     goal.z += -s * side * far + c * back;
-    enemy.act = { name: 'sidestep', step: 0, t: 0, length: enemy.position.distanceTo(goal) / speed, done: false, cls: '', at: speed, goal };
+    enemy.act = { name: 'sidestep', step: 0, t: 0, length: enemy.position.distanceTo(goal) / speed, done: false, cls: '', at: speed, goal, cap: 0 };
   }
 
   /** It is hit hard, frozen or dead: whatever it was doing ends. */
@@ -621,7 +663,7 @@ export class EnemyPowers {
 
   private start(enemy: PowerActor, name: Act['name'], clip: string | null, length?: number, cls = ''): void {
     const whole = clip ? this.animation.getClipDuration(enemy.id, clip) ?? 0 : 0;
-    enemy.act = { name, step: 0, t: 0, length: Math.max(length ?? 0, whole) || 0.05, done: false, cls, at: 0, goal: null };
+    enemy.act = { name, step: 0, t: 0, length: Math.max(length ?? 0, whole) || 0.05, done: false, cls, at: 0, goal: null, cap: 0 };
     if (clip) this.animation.playAction(enemy.id, 'attack_1', whole, clip);
   }
 

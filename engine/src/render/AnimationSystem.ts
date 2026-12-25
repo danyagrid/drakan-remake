@@ -386,6 +386,21 @@ export class AnimationSystem {
     return this.resolveSourceClip(entry, state)?.duration ?? null;
   }
 
+  /** How far a looping clip is (0..1), or null while it does not play. */
+  clipShare(id: string, state: AnimState | string): number | null {
+    const entry = this.actors.get(id);
+    const action = entry?.clipActions[state as AnimState];
+    if (!entry || !action || entry.activeClipState !== state || !action.isRunning()) return null;
+    return (action.time / Math.max(0.01, action.getClip().duration)) % 1;
+  }
+
+  /** How a creature's attack clip strikes (exporter: "swing"): 0 across, 1 from above, 2 a thrust. */
+  clipSwing(id: string, state: AnimState | string): number {
+    const entry = this.actors.get(id);
+    const clip = entry ? entry.clipActions[state as AnimState]?.getClip() ?? this.resolveSourceClip(entry, state) : null;
+    return Number((clip?.userData as { swing?: number } | undefined)?.swing) || 0;
+  }
+
   /** The way a clip carries the body (exporter: "travel", [[s, x, z (m)], ...] in the model's axes, ahead = -z). */
   clipTravel(id: string, state: AnimState | string): ReadonlyArray<readonly [number, number, number]> | null {
     const entry = this.actors.get(id);

@@ -92,6 +92,16 @@ interface HandOp {
   ready?: () => void;
 }
 
+/** Up and down in the water without swimming (0.3 lu/s). */
+const SWIM_DRIFT = 1.2;
+
+/** Share of the swimming speed in the course of one stroke (0x1007a5e0): forward strongest at 80 %, on her back at 35 %. */
+function strokeShare(t: number, onBack: boolean): number {
+  const least = onBack ? 0.3 : 0.25;
+  const top = onBack ? 0.35 : 0.8;
+  return least + (1 - least) * (t < top ? t / top : (1 - t) / (1 - top));
+}
+
 export class OnFootMode implements IControlMode {
   public readonly id = 'on_foot' as const;
 
@@ -373,6 +383,7 @@ export class OnFootMode implements IControlMode {
     this.bodyPivot.add(gltf.scene);
     const pocket = makePocketClip(gltf.scene, gltf.animations);
     this.avatarClips = pocket ? [...gltf.animations, pocket] : gltf.animations;
+    this.ownBody = gltf;
     this.avatarBody = gltf.scene;
     this.findFeet(gltf.scene);
     this.handNode = gltf.scene.getObjectByName('weapon_r') ?? null;
@@ -390,6 +401,13 @@ export class OnFootMode implements IControlMode {
   }
 
   private skin = 'original';
+  /** Her body without armour. */
+  private ownBody: GLTF | null = null;
+
+  /** Her armour is gone: her own clothes again. */
+  wearOwnBody(): void {
+    if (this.ownBody) this.wearBody(this.ownBody);
+  }
 
   wearBody(gltf: GLTF): void {
     if (!this.avatarClips || this.avatarBody === gltf.scene) {
@@ -465,6 +483,9 @@ export class OnFootMode implements IControlMode {
     });
   }
 
+  /** Set by the engine: she holds this weapon now; `held` tells for how long. */
+  onWeaponInHand: ((weaponId: string, model: THREE.Object3D, held: () => boolean) => void) | null = null;
+
   private holdWeapon(weaponId: string | null): void {
     if (weaponId === this.heldWeaponId) {
       return;
@@ -477,6 +498,7 @@ export class OnFootMode implements IControlMode {
         if (model && this.heldWeaponId === weaponId && !this.heldWeapon) {
           this.heldWeapon = model;
           this.handFor(weaponId)?.add(model);
+          this.onWeaponInHand?.(weaponId, model, () => this.heldWeapon === model);
         }
       });
     }
@@ -1006,6 +1028,22 @@ export class OnFootMode implements IControlMode {
       this.attackPlanted = Math.hypot(this.velocity.x, this.velocity.z) < PLANTED_SPEED;
     }
     this.attackTimer = Math.max(this.attackTimer, seconds);
+  }
+
+  /** Nothing keeps her from a flinch: she stands or walks on her feet. */
+  canFlinch(): boolean {
+    return !this.dead && this.grounded && !this.inWater && this.dodgeTimer <= 0 && !this.travel && !this.climb && !this.slideState;
+  }
+
+  /** A heavy blow: she staggers along the clip's own way (struck from the side it turns her round). */
+  reel(clip: string, seconds: number): void {
+    this.dodgeTimer = 0;
+    this.travel = null;
+    this.blocking = false;
+    this.attackPlanted = true;
+    this.attackTimer = seconds;
+    this.velocity.x = this.velocity.z = 0;
+    this.carryAttack(clip);
   }
 
   private bodyGone = false;
@@ -1909,6 +1947,9 @@ export class OnFootMode implements IControlMode {
     return this.originalControls() && !this.submerged && this.wantForward < 0 && this.wantRight === 0 && this.moveData('backstroke') !== null;
   }
 
+  /** How far the stroke is (0..1). */
+  private stroke = 0;
+
   private stepSwimming(dt: number, hasMoveInput: boolean): void {
     this.dodgeTimer = 0;
     this.travel = null;
@@ -1916,9 +1957,10 @@ export class OnFootMode implements IControlMode {
     this.diving = false;
     this.topOfFall = this.feetPos.y;
     this.pendingFallImpactSpeed = 0;
-    // On her back half as fast ("Swim Backward Speed" is half of "Swim Forward Speed").
+    // 0x1007a5e0: every stroke pulls her on and lets her glide, by how far its clip is.
     const onBack = this.backstroking();
-    const swimSpeed = this.balance.swimSpeed.value * (onBack ? 0.5 : 1);
+    this.stroke = this.animationSystem.clipShare('player', onBack ? 'backstroke' : 'swim') ?? (this.stroke + dt / 1.8) % 1;
+    const swimSpeed = (onBack ? this.balance.swimBackSpeed?.value ?? this.balance.swimSpeed.value / 2 : this.balance.swimSpeed.value) * strokeShare(this.stroke, onBack);
     const ascend = !this.dead && this.input.isKeyDown('Space');
     const dive =
       !this.dead &&
@@ -1926,14 +1968,16 @@ export class OnFootMode implements IControlMode {
         this.input.isKeyDown('ShiftLeft') ||
         this.input.isKeyDown('ShiftRight'));
 
-    const targetVx = hasMoveInput ? this._moveInput.x * swimSpeed : 0;
-    const targetVz = hasMoveInput ? this._moveInput.z * swimSpeed : 0;
+    // Swimming she goes where she points: our keys up and down tilt her way by 45 degrees (the original's by her look).
+    // Resting she only drifts up or down.
+    const upDown = ascend === dive ? 0 : ascend ? 1 : -1;
+    const level = hasMoveInput && upDown ? swimSpeed * Math.SQRT1_2 : swimSpeed;
+    const targetVx = hasMoveInput ? this._moveInput.x * level : 0;
+    const targetVz = hasMoveInput ? this._moveInput.z * level : 0;
 
     let targetVy = 0;
-    if (ascend && !dive) {
-      targetVy = swimSpeed * 0.9;
-    } else if (dive && !ascend) {
-      targetVy = -swimSpeed * 0.85;
+    if (upDown) {
+      targetVy = upDown * (hasMoveInput ? level : SWIM_DRIFT);
     } else if (!this.submerged && this.feetPos.y < this._waterResult.surfaceY - 1.35) {
       targetVy = 0.5;
     }

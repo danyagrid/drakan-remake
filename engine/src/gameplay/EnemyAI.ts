@@ -36,6 +36,10 @@ export interface EnemyActor {
   readonly root: THREE.Object3D;
   /** Its strike already touched her (a crawler's claws): no further test of reach. */
   readonly byTouch: boolean;
+  /** The clip it strikes with, and the chance (%) that its weapon hits heavily. */
+  readonly moveClip: string;
+  readonly kind: EnemyKind | null;
+  readonly runningStrike: { left: number; at: number } | null;
 }
 
 export type EnemyAttackCallback = (attacker: EnemyActor) => void;
@@ -64,7 +68,7 @@ const CLAW_SIZE = 0.25;
 const CRAWLER_CLASS = 0x28;
 
 interface EnemyInternal extends EnemyActor {
-  /** The clip whose way carries it now (attack, flinch). */
+  /** The clip whose way carries it now (attack, flinch, answer to a duck). */
   moveClip: string;
   /** Crawlers: how far each attack clip gets (m), and the joints it wounds with. */
   reaches: Record<string, number> | null;
@@ -761,6 +765,7 @@ export class EnemyManager {
 
       this.enemies.push(enemy);
       this.enemiesById.set(enemy.id, enemy);
+      if (kind) this.powers?.dressWeapon(enemy, () => this.enemiesById.get(enemy.id) === enemy && enemy.state !== 'dead', () => enemy.state === 'attack' || enemy.runningStrike !== null);
     }
   }
 
@@ -1056,7 +1061,8 @@ export class EnemyManager {
           if (!playerAlive && this.rynnHealth() <= 0 && this.powers?.begin(enemy, 'cheer')) enemy.state = 'special';
         } else if (this.scare(enemy)) {
           // it runs from Arokh
-        } else if (this.powers && enemy.kind && this.powers.consider(enemy, playerPos, dist, Math.sqrt(enemy.aggroRadiusSq), () => this.hasLineOfSight(enemy, playerPos))) {
+        } else if (this.powers && enemy.kind && this.powers.consider(enemy, playerPos, dist, Math.sqrt(enemy.aggroRadiusSq), () => this.hasLineOfSight(enemy, playerPos),
+          () => !this.isDeepWaterAhead(enemy.position, this._moveDir.copy(this._toPlayer).normalize(), 5))) {
           enemy.state = 'special';
           enemy.runningStrike = null;
           enemy.stateTimer = 0;

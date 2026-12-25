@@ -10,7 +10,7 @@
   const start = async (level, id) => {
     const e = window.__engine, c = e.cutscenePlayer;
     for (let i = 0; i < 40 && c.isPlaying(); i++) { c.skip(); await sleep(150); }
-    void e.playScene(id);
+    e.scenesSeen.delete(id); void e.playScene(id);
     for (let i = 0; i < 200 && !(c.isPlaying() && c.activeTrack && c.actors); i++) await sleep(50);
     return c.isPlaying() && c.actors;
   };

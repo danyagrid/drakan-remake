@@ -50,7 +50,7 @@ window.__ownerBugs = async () => {
   delete e.audioManager.playFile;
   ok('keys 1 and 2 draw those weapons, with a sound', got.every(Boolean) && heard.some((f) => /sword_draw/.test(f)), own.join());
   // Light and fog are the level's own.
-  const M = e.rendererManager; ok('own fog and light', M.currentLighting.fogVerified === true && M.hemiLight.color.getHex() === 0 && M.fog.color.getHex() === 0, `${M.fog.near}-${M.fog.far}`);
+  const M = e.rendererManager; ok('own fog and light', M.currentLighting.fogVerified === true && M.hemiLight.intensity === 0 && M.fog.color.getHex() === 0, `${M.fog.near}-${M.fog.far}`);
   // Difficulty and violence reach the fight.
   ok('normal difficulty is the original', e.combatSystem.hurtFactor === 1 && e.enemyManager.damageFactor === 1, 1);
   e.combatSystem.invulnerable = god;

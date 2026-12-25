@@ -68,11 +68,15 @@ prints which object sends what to which in a level.
 **Timer 0x3E** [0x100928d0]: the disable message switches it over (enabled again, it starts afresh); every other message only
 starts it and does not turn a running timer back.
 
-**Counter**: "When Triggered?" 0 counts down on *any* message.
+**Counter** [0x10092b60]: "When Triggered?" 0 counts down on *any* message; else its own messages for +1, -1 and reset. Every message
+starts a wait of two steps, and only after it the count is compared with zero. A burst therefore counts as one: see the lock below.
 
 **Lock 0x22, Door** [0x100460d0]: On opens, Off closes, Lock and Unlock change only the lock.
 
-**Combination lock 0x7B**: fields A1-3, B1-2; on success sends On (A - 1) * 2 + B times.
+**Combination lock 0x7B** [0x100c4100, 0x100c4140, 0x100c4160]: three messages: A goes on 1-2-3, B 1-2, "Fire" sends On (A - 1) * 2 + B
+times in one go. In the Rift Crystal counters 1 to 6 hang on it, so each setting answers with one of them: A1 B1 frees the crystal,
+A1 B2 earthquake, A2 B1 ice, A2 B2, A3 B1, A3 B2 (fire) the others. The plate in the middle (node 45) fires. Both dials are moved once at the
+start (timers 112, 113), so it begins at A2 B2.
 
 **Level transition 0x37**: reacts to On only.
 
@@ -86,7 +90,7 @@ stands: no end stops, waiting moves are counted, opposite ones cancel out. Mines
 
 **Building 0x11** [0x1002b0a0]: 5 destroys it, 6 shows a hidden one; destroyed, it sends "Message To Send".
 
-**Creatures** [0x100f5a90, 0x101164a0]: 1, 6, 8 and "taken" make a hidden one appear; 5 and 9 kill; 7 sets it walking along its
+**Creatures** [0x100f5a90, 0x101164a0]: 1, 6, 8, "taken" and 0x11 (a scene takes its mind) make a hidden one appear; 5 and 9 kill; 7 sets it walking along its
 way points without waking it. On death it sends "Message To Send" (default 8).
 
 **Force field 0x4A**: On and 6 raise it; Off fades it, and it can be walked through from half way. A hit lights it for 2 s, with
@@ -97,7 +101,11 @@ next one clears a held one; then it is deleted.
 
 **STOMP player**: message 4 plays the next sequence of its list; order 0 once, 1 loop, 2 random.
 
-**Class messenger 0x89**: passes a message to every object of a class. **Group 0x4E** [0x1003ab10]: only reacts to "taken".
+**Class messenger 0x89**: passes a message to every object of a class. 
+
+**Group 0x4E** [0x1003a7b0, 0x1003b4f0, 0x1003ac90, 0x1003ad80, 0x1003ab10]: its **first link leads**, all others keep their place and turn towards it in every
+picture ("Maintain...": 1 place, 2 turn, 3 both). It sends nothing; "taken" lets one drop out. Used for kill boxes on crushers, locks and pickups on
+chests that rise, the target on the Volcano's turning platform.
 
 **Map trigger 0x68** [0x10038ce0]: first message puts its quest on the map, the second marks it done. The parchment picture
 (`menu/misc/0017.png`) blinks for 5.5 s.
@@ -121,13 +129,25 @@ alternative_magma_shot, main_poison_breath / alt_poison_breath.
 | 12 / 13 | drop / pause before dropping | |
 
 - At its end length an On makes it send Off back. The first On to an idle rope only activates it. Off stops it.
-- 6: it drops after the pause, with gravity, and everything linked to it falls too. "taken" detaches.
+- 6: it drops after the pause, with gravity, and everything linked to it falls too. "taken" detaches. Nothing catches it: the crystal and the
+  bridge of the Mines fall out of the world. During the pause rope and load tremble, up to 0.01 lu per step and axis (0x1003c5b0).
 - The swing is a steady pull that changes sign every period: parabolic, back in the middle after one period, and its furthest
   point is **twice** "Maximum Swing" (radians).
 
 **The Grimstone Mines puzzle, link by link** [data]: release levers 143, 147, 152, 156 -> counter 166 -> force fields 53, 232, 786.
 Timers 780-783 -> counter 779 -> rope 47 drops crystal 9. Rope 177 lifts the platform (lever 360). Rope 182 drops the bridge
 (detector 197).
+
+**Volcano, the arrow puzzle** [data, played by script]: a button turns the platform; the target (invisible building 1187, led by a group) turns with
+it. A first arrow lights it and swaps the buttons, a second one becomes a burning arrow that melts the ice in front of the Runeblade.
+
+**Alwarren, the Bell Hammer** [played by script]: scene `63_6_5` -> the giant falls -> counter 798 -> 5 s -> the hammer appears -> taking it (counter 1428)
+opens the lightning pit and shows Arokh's power-up.
+
+**Riftworld, the end** [played by script]: four dragons -> counter 142 -> rib doors -> detector 26 -> scene `177_10_1a` -> Delon falls -> `280_10_2a` -> timer 73 wakes
+Navaros' four heads -> counter 25 -> `115_end_sequence` -> credits.
+
+**Keys** fit by their "Lock Code", which single objects can change: two keys of one class may open different locks.
 
 ## 4. Ways out of the levels [data, tested in the running remake]
 
@@ -190,7 +210,7 @@ to the final one.
 **Morphing Object 0x63** [0x100a1ee0, 0x100a24a0, 0x100a2990] and **Landscape Morph 0x35** [0x1009df00 ... 0x1009ed80] - geometry
 with several stored states; the vertices glide between them. The exporter writes all states into one model.
 
-**Lens Flare 0x87** [0x1009f550]. Also listed, cosmetic: 0x3C Tracer, 0x43 Flame Effect, 0x51 Trail Master, 0x6A Stream Link, 0x6B
+**Lens Flare 0x87** [0x1009f550]. 0x3C Tracer (blur of blades) [0x100db700 ... 0x100ddd90], 0x43 Flame Effect [0x100b6c00, 0x100b7060, 0x100b7900] and 0x51 Trail Master (ribbons) [0x100a9f20, 0x100aa130, 0x100aa450] are built since 24 Dec 2026. Also listed, cosmetic: 0x6A Stream Link, 0x6B
 Smoke Stream. Object flags: 0x1 visible, 0x100 scaled only.
 
 **Water droplet 0x90** [0x1009c7b0, 0x1009c9d0, 0x100aab70, 0x100aaef0]

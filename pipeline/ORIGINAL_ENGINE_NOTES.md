@@ -88,7 +88,7 @@ Game data (Wave 6 bug hunt).
 - Damage is used as verified. Reach (from the range index: 2.2 / 2.6 / 3.0 m) and the cooldown (0.5 s / speed) are
   estimates. What "Weapon Speed" scales in the original (most likely the swing clip's playback rate) and the metres
   behind each range index are to inspect.
-- Durability and the heavy-hit chance are not used by the remake yet (plans file, F4).
+- Durability and the heavy-hit chance: read and built on 24 Dec 2026, see "Heavy hits, wear, reactions" below.
 
 ## Level atmosphere
 Game data. Sound objects (class 0x06: Sounds, Play Mode, Average Period, Period random deviation, Location) are
@@ -99,7 +99,10 @@ linked from detectors). The remake does not play any of them yet (plans file, F1
 Confirmed in binary (A1, temple).
 - A plate's "Initial State" 1 means it starts pressed down. The decode from the data alone was right once this
   was known.
-- A counter fires when it reaches zero; its warnings in the library helped find its handler.
+- A counter (0x10092b60) does **not** react message by message: every message changes the count and starts a wait of two steps; only then
+  it looks, and exactly zero sends "Message To Send". Of a burst of messages just the final count matters (found 25 Dec 2026: the Rift
+  Crystal's six counters; the temple of the Ruined Village needs its plates in the order statue on 2, then 3, then 1).
+- A plate (0x10048050) that gets **On** and is not stood on lifts ("When Triggered" 0 or 2) and, if set so, sends Off to its links.
 
 ## Cutscenes
 Game data.
@@ -170,11 +173,11 @@ finding replaces the estimate (or is recorded as an adaptation, with the origina
 | Gravity | 20 m/s² | executable | to inspect (A4) |
 | UPDATE 22 Dec 2026: jump velocity | 5.47 m/s, verified | confirmed in binary: Rynn's movement code (dragon.rfl, around 0x1005c428) stores 2800.0 wu/s as her vertical speed at take-off; adds (field +0x15c / engine +0x20) when flag +0x118 is set (to inspect) | found |
 | UPDATE 22 Dec 2026: gravity | per level, verified | confirmed in binary + data: the same code subtracts (slot 6 of the engine's Level Properties object) x frame time each frame (around 0x1005c784..0x1005c908); slot 6 is "Gravity (wu/s^2)" (6000 in most levels, 4096 intro and book); halved in two states (flag 0x400000, and a value at +0xec over 10) | found |
-| Swim speed | 3.4 m/s | executable, or swim clip root travel | to inspect |
+| Swim speed | 4.98 m/s forward, 2.74 back | swim clips, 0x1007a5e0, 0x1007ba00 | done 24 Dec 2026 |
 | Dodge cooldown | 0.65 s (at least the roll's length) | executable or Rynn's class code | to inspect |
-| Arokh's flame energy drain | 25 energy/s ("Energy Cost" of Flame Breath Stream read as per second) | dragon class code; the stream class's creator does not lead to its handler by the usual route, and a byte search for functions reading the stream's slots together found only false matches (pattern inside other instructions) | to inspect (Wave 6: two routes tried, rule not traced; estimate kept) |
+| Arokh's flame energy drain | 25 energy/s ("Energy Cost" of Flame Breath Stream read as per second) | dragon class code; the stream class's creator does not lead to its handler by the usual route, and a byte search for functions reading the stream's slots together found only false matches (pattern inside other instructions) | found 24 Dec 2026: 0x100d6f90, 0x100d6af0, 0x10051130: 25/s, starts only at 25 or more, comes back at 10/s |
 | What "Weapon Speed" scales; metres per "Weapon Range" index | cooldown 0.5 s / speed; 2.2 / 2.6 / 3.0 m | player attack code (Rynn's class) | to inspect |
-| Durability loss per hit; heavy-hit reaction | 1 point per swing that lands (estimate); heavy hit exported, reaction needs C3 | weapon / Rynn class code (fields are read by position, not by name, so not found by their strings) | to inspect |
+| Durability loss per hit; heavy-hit reaction | 1 point per swing that lands (estimate); heavy hit exported, reaction needs C3 | found 24 Dec 2026: 0x100dee50 (1 point per hit, heavy chance in slot 0x14), see "Heavy hits, wear, reactions" | done |
 | Armor Piercing (Magic Short Sword 1) vs enemy Armor % | armour always applies | Rynn's attack code | to inspect |
 | Enemy Defense % / duck (used since part 5: duck when it sees a swing inside Defend Radius, not attacking or flinching; a duck avoids a strike from the front), Hit Reaction Cutoff, Flee Time Limit, Back Stab % | which swings trigger a duck, and that it avoids the strike whole, are estimates | creature class code | to inspect |
 | Boulder rolling: friction meaning, Elasticity 1.5, damage rule | estimates (slowing 0.35 x Friction x g) | pushable class code | to inspect |
@@ -235,3 +238,36 @@ finding replaces the estimate (or is recorded as an adaptation, with the origina
   Deaths: "Sleep Death", "Idle Death", else one of "Death" or "Forward Death".
 - **Weapons**: Rynn's class has a "Sheathe Sound", none for drawing. **Red flash** "Rynn Got Hit Flash": alpha 0.1, 0.1 s.
 - Barrels have 5 or 10 health, crates 10 or 20, exploding ones 1. Crawlers wound with the joints in "Dmg Inflicting Chans".
+
+## Light of the surfaces (24 Dec 2026)
+
+[binary: drakan.exe 0x0043dc90, 0x0043d960, 0x0043f060, 0x0043edd0, 0x0043da60 terrain; 0x00443880 objects; 0x00421c30, 0x0043f550 direction]
+- Terrain: every corner of a layer gets ambient + light x f, at most full per channel. f = 2s - s^2, s = cos^2 of the angle between the corner's
+  normal and the light. Direction and height name the place where the light stands: above 0 it comes from above, below 0 from below (Volcano,
+  Riftworld). Until 24 Dec we had it coming from the mirrored side.
+- Objects: ambient + light x cos, taken from the layer they stand on. The light does not follow Rynn.
+- Engine: `pipeline/exporter/light.py` bakes it into the vertices ("_LIGHT"), `engine/src/render/SurfaceLight.ts` looks up moving things.
+- Riftworld is very dark in the files as well; the picture there is not a fault of the light.
+
+## Heavy hits, wear, reactions (24 Dec 2026)
+
+- **Blow** 0x100dee50: the weapon loses 1 point of its health (slot 0x12) per hit; slot 0x14 is the chance (%) of a heavy hit.
+- **Rynn hit** 0x1006b790, 0x10079cb0; kind of swing 0x100fe770, 0x100fe700: across / from above / thrust choose the flinch, a heavy one the big
+  reel of the whole body. Armour 0x1006b330.
+- **No pause between enemy attacks** exists: the length of the swing is the pause.
+- **Blood pools** 0x100a49f0, 0x100a4e30, 0x100a4db0, 0x100a5080: a pool grows with each drop that falls on it, then fades.
+- **Goblin** 0x100fc920 (chooses), 0x100fca30, 0x100fcfb0, 0x100fca90 (hop), 0x100fcbe0 (gun): beyond its "Fire Range" it comes nearer in hops, 3.5 lu/s^2
+  up to its speed +-10%, 0.18 s rest between; the gun is up after 0.3 s.
+
+## Animation blending (24 Dec 2026)
+
+[binary: drakan.exe 0x004167d0, 0x00416cf0, 0x00417f90, 0x00416b90, 0x0042eac0] A new clip takes over the share (0.1 + 0.9 u)^2 per picture; the clip
+that gives way stands still. We take 30 pictures per second as reference, because the original's share depends on the frame rate.
+
+## Scenes: what they do to the level (24 to 25 Dec 2026)
+
+[binary: drakan.exe 0x0042ce90] Action 5 = mind on / off, sent to the object as message 0x12 / 0x11. Action 6 = visible flag. Action 7 = any message.
+- **A creature that gets 0x11 (mind off) also becomes visible** (dragon.rfl 0x100f5a90). Delon, the last human enemy, is placed hidden and no action
+  shows him: only this rule brings him into scene `177_10_1a`. Without it Riftworld could not be finished.
+- A scene without a camera of its own does not stop the game: Arokh flies ahead by himself in the Grotto (`58_grotto_fly_through_1`).
+  Engine: `engine/src/cutscene/LiveScenes.ts`.

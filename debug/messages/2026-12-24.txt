@@ -407,3 +407,321 @@ These are also in [OWNER_TODOS.md](OWNER_TODOS.md):
 [20:53:07] The looks fit each level. Now the final build, the tests, clean-up of my test files and release b9.
 
 [20:54:00] Release b9 is built (the exit code came only from `ls` looking in a folder that doesn't exist). Next I'm testing the release in a real browser, saving the logs and finishing the docs, all at once.
+
+[20:55:25] The release works from disk, with music and no errors. Next: copy a few pictures into the debug folder, check for private data, commit and push.
+
+[20:56:06] I've worked through your whole bug list, though some points are only partly tested (listed below). The new version is `pipeline/dist/drakan_remake_v0.1.0-pre-alpha_b9`: double-click `index.html`, or install the APK on Android. The code and notes are on GitHub; images, game files and the release stayed on your PC.
+
+## Why it wasn't creepy
+Our light and fog were made up. Outdoors was about five times brighter than the original, with an invented moon and blue-grey fog. Light, fog and brightness now come from the game files. Ruined Village has black fog and about a third of full light, so the torches light the scene. There is a brightness slider in the menu.
+
+## Your list
+- **Potions:** Rynn reaches for them, and they disappear when her hand gets there.
+- **Stutters and jumps:** flips keep their speed until she lands. Figures in Ruined Village scenes jump about 17 times instead of 70, mostly by 5–17 cm.
+- **Cartwheel:** it works in my tests with A or D + Space, and I couldn't reproduce the failure. If it still fails for you, tell me where.
+- **Weapons:** drawing has a sound. Keys 1–3 draw the first three weapons, and 4 goes through the rest.
+- **Crawlers:** they only hurt her when a claw touches her, and they no longer run away.
+- **Fights:**
+  - Enemies can't hit through walls.
+  - There is blood, and there are different deaths.
+  - Blocking without a weapon has its own pose.
+  - A breaking bow no longer spoils the animation.
+  - The red flash is gone.
+- **Difficulty:** Easy, Normal and Hard. Normal plays like the original.
+- **Arokh shot down:** Rynn feels it, bleeds and dies too.
+- **World:**
+  - Trees can't be climbed.
+  - Going over a waterfall is deadly.
+  - She swims in the water, not above it.
+  - She no longer drops from the sky after scenes.
+  - The random sound on houses is gone.
+- **Barrels:** they burst into pieces and keep their size.
+- **Big doors in the mines:** in the original they slide, and only levers or scripts open them, never E. That is how they work now.
+- **Sound:** I fixed the gem hum, the volume now changes gradually, and a loaded game continues with its own song.
+- **Our own ideas:** they are listed in [CREATIVE_ADDITIONS.md](pipeline/CREATIVE_ADDITIONS.md).
+
+Your three answers are in too: the phone buttons are built, the keys stay, and ladders and gliding stay as in the original.
+
+## Bugs I found myself
+- After the book scene, the village could forget opened doors and collected items.
+- Three cranks couldn't be used, one in Wartok Canyons and two in the Mines.
+- One lever in the Mines did nothing.
+
+All three are fixed. The scripted playthroughs of levels 1–3 pass completely, but they place Rynn next to each target instead of walking there. Your bugs are now part of the [testing guide](pipeline/handbook/TESTING_GUIDE.txt) and its checks.
+
+## Not tested or still open
+- **By ear:** the gem hum, the gradual volume and the new sounds.
+- **Phone:** the new buttons on a real phone. The riding buttons and the leap attack are untested, and flips have no phone button yet.
+- **Fights:** I haven't seen flying limbs or bursting bodies on screen, or played a full fight on Easy or Hard.
+- **Later levels:** there is no playthrough after the Mines, and the lever fix affects those levels too.
+- **Scenes:** Rynn still hops about half a metre when she gets off Arokh in the Tuiri scene. Three scenes didn't start in my test.
+- **Rivers:** a few currents still leave her alive in a dead end.
+
+I sent the drawing templates with 12 new phone buttons. [OWNER_TODOS.md](OWNER_TODOS.md) has three new questions for whenever you like: the difficulty numbers, the deadly waterfall height (now 4 m) and the unarmed block pose.
+
+[20:58:24] I'm checking my notes first, so I only call something original if I actually found it in the game files.
+
+[20:58:34] My own list claims things about the original here that my notes don't back up. I'm checking the one relevant note and correcting the list.
+
+[20:58:48] ## Crawlers: partly original
+- **Original, found in the game code:** they hurt Rynn with their own claws and fangs, only where those touch her. A quarter of the time they curl up to take less damage.
+- **Your change:** they don't run away after a hit. You said they do in the original, but I haven't found that in the game files.
+
+## Arokh shot down: partly original
+- **Original:** the animations of him falling and hitting the ground are in the game files. But I found no code in the original program that plays them, so using them in that order is our choice.
+- **Your rule:** Rynn dies with him because of their bond. How she dies (a flinch, bleeding, then death) is my staging.
+- **Not known:** what the original does with Rynn at that moment.
+
+[CREATIVE_ADDITIONS.md](pipeline/CREATIVE_ADDITIONS.md) stated "they back off" and "only the ride ends" as facts about the original. I had no proof for either, so I've marked both as unchecked.
+
+## What is still missing compared with the original
+**Not built**
+- The inventory screen, which is waiting for your design.
+- Heavy hits: some weapons have a 5–25% chance of a stronger hit that staggers Rynn.
+- The goblins' jump and a few small visual effects.
+- Light for each surface. Ours changes with the place where Rynn stands.
+- Multiplayer. The original has it, but we haven't planned it.
+
+**Built, but with estimated values**
+- Pauses between enemy attacks, Rynn's swimming speed, and how fast weapons wear out.
+- How long blood pools stay, which side the light comes from, and how fast Arokh's flame uses energy.
+
+**Built, but not proven**
+- Every level loads, but only levels 1–3 have a scripted playthrough. From the Grotto on, scripts, enemies and bosses are built, but nobody has played those levels from start to finish. This is the biggest gap.
+- Nobody has played it side by side with the original, so there may be differences I don't know about.
+
+I recommend playthroughs of the later levels next, because a blocked lever or door there would stop the whole game. That is how I found the three broken cranks this time.
+
+Should I start with the Grotto and work through to the final boss?
+
+[21:29:09] I'll fix the bugs first, then read the missing rules in the original program, then go on to the Grotto.
+
+[21:29:35] Pieces are thin staves and lids, but we treat each one as a ball: they hover and roll instead of tumbling and lying flat. Next, how the original moves them.
+
+[21:30:25] Now measuring the first scene: Rynn's height over time, and how the prisoners switch from one movement to the next.
+
+[21:31:51] Scenes play only once per game, so the check has to clear that memory first.
+
+[21:32:26] Villager P5 falls 6 m for a few frames at 26.3 s, although it may be off camera. I'm applying the shot-change rule, then looking at the transitions as film strips.
+
+[21:33:08] The 39.9 s frame is right now: no more sinking. To catch every bad switch, I'm measuring all figures at every clip change in all the village scenes.
+
+[21:33:30] Rynn's fix holds: her 39.82 and 48.00 switches are clean now. "Mining slave" is the prisoner figure, and some others lift off or sink. Looking at those.
+
+[21:34:31] The prisoner now stays dead until the cut, and Heuge P2's feet are on the ground. Now the doors and barrels, tested in the game.
+
+[21:35:33] My test scripts call the wrong function names. I'm correcting those, then running the door spam and barrel tests in the game.
+
+[21:35:45] Doors pass: 11 doors, 41 presses each, no jumps and no wrong states. The barrel pieces no longer hover, but half of them come to rest on an edge, and the crate gave no pieces. Checking both.
+
+[21:36:18] Now nothing at all breaks into pieces, so something decides whether they appear. That could be the real "broken" the owner saw. Tracing it.
+
+[21:36:28] That is a real bug: a barrel's pieces are only loaded when the first one breaks, so the first barrel, crate or jug of its kind bursts into nothing. They should be loaded with the level.
+
+[21:37:02] Crates, jugs and plates now give pieces on the first break. A few still tremble instead of settling; I'm solving their ground contact in several passes.
+
+[21:37:31] Checking the carried woman now: who carries her, by which joint, and how she moves against him.
+
+[21:39:04] No regression: all other figures measure the same as before. The green block looks like a plain texture hanging in the air; identifying it.
+
+[21:39:13] The green block is no error: it's a lit stained-glass window in the tavern wall behind him. The opening scenes are done, so next come the original's own rules, read from the game code.
+
+[21:39:23] The weapon damage function holds the heavy-hit roll. Reading it and its users.
+
+[21:40:28] Rynn needs six reactions, one light and one heavy for each of three swing kinds; we only ever play one. Finding where the game stores the kind of swing.
+
+[21:40:58] Now writing it: the strike analysis at runtime, all six reactions, and the heavy-hit roll.
+
+[21:41:05] All four estimates have clear places to look. Reading the originals together: swimming, blood pools, goblin jump, and Arokh's flame.
+
+[21:41:16] Rynn's fields sit 12 places later than I assumed after the hit reactions, so her swim speeds are fields 0xC0 and 0xC1. Reading those, plus pools and the goblin's jump state.
+
+[21:42:37] I've now read how blood pools, the goblins' hop and the kinds of hit work in the original. Next are the flame's energy use and the side the light comes from. After that I start building.
+
+[21:43:23] The light's geometry is clear: its direction matches what we use. I still have to check which way it points for the halls with negative heights, then I'll start building.
+
+[21:44:00] Found it: the original colours every ground and ceiling corner once from its own layer's light, and averages the colours where layers meet. One last function has the exact formula.
+
+[21:45:40] Now building: first the exporter side (surface light, Rynn's six reactions, the goblins' hop, the kind of each swing).
+
+[21:46:47] The exporter changes are in. Next I add the missing imports, run a test export of two levels, and check the numbers.
+
+[21:50:15] The engine side compiles. Before the full export I'll add the remaining export values (swimming, hit sounds), so one export covers them all.
+
+[21:52:52] Hits and hops compile. Now the remaining values: blood pools, the flame's energy limit and the swimming stroke.
+
+[21:55:56] The full export is valid (979 models, 0 errors). It ran before the new effect pictures were added, so I'm running it once more in the background while I connect the blur to enemy blades.
+
+[21:58:24] All ten checks pass: the six flinches, armour wear, both swimming speeds and blood pools. Next is the weapon flame's picture.
+
+[21:59:10] The sword blur has its picture and is attached to the blade. The flame pictures are plain white and the original tints them yellow, so I'm adding that. Then I'll film a swing to check the blur.
+
+[21:59:28] The page had reloaded with the new code, and the export is finished. I'll check both the plain sword blur and the burning sword from one script.
+
+[22:00:25] Now I'm measuring Rynn's height through the opening scenes. The export also refused to run because my test scripts were in its folder, so I'm moving them out and starting it again.
+
+[22:00:34] The earlier check skipped the moments right around camera cuts, so it could have missed a short jump there. I'm writing a stricter one: every frame at 60 fps, feet against ground, cuts included.
+
+[22:01:15] Next I'm saving that rule, writing the new checks into the testing guide, and starting the frame-by-frame measurement.
+
+[22:05:20] Both work: the blur follows the blade and the flame sword burns. Next I'm checking the Mourn Bringer again, then the light in the Grotto and the Volcano.
+
+[22:07:35] Doors, levers, barrels and walls are all clean. Next are the goblins' hops in the Wartok Canyons, followed by that level's full playthrough script.
+
+[22:08:09] Goblins only live in Alwarren and on the Islands, so I'll test their hops there. For now the Canyons playthrough is running while I map out the Grotto's logic for its script.
+
+[22:08:58] The Canyons are passing step by step (16 of 16 so far). The Grotto's main line is clear now, so I'm writing its script on the same toolkit.
+
+[22:09:07] The Wartok Canyons are complete from start to exit. The Mines run now while I write the Grotto script.
+
+[22:09:48] The Mines also pass (15 of 15), and their exit loaded the Grotto. Running the Grotto now.
+
+[22:11:07] Getting off works after a normal start, so that failure only happens when arriving from the Mines. I'm checking the plate and the trolls here first, then I'll replay the arrival.
+
+[22:12:09] That's correct behaviour too: from the Mines she arrives in the air on Arokh, 35 m up, so she has to land before she can get off. The script now holds C to land first.
+
+[22:13:01] The plate opens the force field, but the fly-through scene never plays, and holding C didn't land her either. Checking both.
+
+[22:13:35] The scene is requested but ends at once. Looking at why.
+
+[22:15:19] Writing it now: the player itself, the hold on level objects, Arokh's guided flight, and exporting the objects these scenes move as separate pieces.
+
+[22:15:57] The player and its hooks are written. Next I connect it in `Engine.ts`.
+
+[22:17:06] A save in the middle of a ride must not jump the platform to its end, so I'll store running scenes with their time instead. I'm also adding the posed person the Mines scene places.
+
+[22:19:18] Export is valid. Now a check that plays every one of these scenes and compares where the object ends with the original's last key.
+
+[22:20:55] Rift Crystal and Alwarren work. In the Grotto she started mounted, so I'll have the check dismount first, and also compare rotation.
+
+[22:24:47] Volcano 381 is 0.57 m off its last key, so I'll come back to that. First the warlocks on the ship.
+
+[22:25:02] "Warloks" is also what you called the Wartoks before (the one carrying the woman), so I'm looking for Wartoks with a ship or boat.
+
+[22:26:26] Very telling: each channel holds one clip only, and a new one overwrites the old. Reading where the blend starts from.
+
+[22:27:18] Gameplay clips already blend from the shown pose, so only scenes and Arokh needed this. Fixing the edit count and recording your new rule.
+
+[22:27:59] No clip replays any more. The deck still isn't found under sailors 2 and 3, so I'm probing what lies there.
+
+[22:28:20] The deck is found now. What still moves is his skin relative to his root, so I'm sampling that directly.
+
+[22:30:30] No replays anywhere. Much of the list happens off screen, so the check needs to know who is in the picture. Rynn's 55.5 s step in 1.1 I'll look at closely, because that's the hop you reported.
+
+[22:30:57] Rynn's step only shows at a slow picture rate: our height easing lags behind a fast fall. I'll fix that as well. The spearman (32.3 s) and the carried woman (once a second) need a closer look.
+
+[22:32:21] The same clip gives a different pose at 60 pictures a second (0.77 m under the floor) than at 15 (on the floor). That's suspicious, so I'm checking what differs.
+
+[22:33:19] Both fixed: the spearman's feet stay planted (0.07 m), and Rynn's fall is the same at 15 and 60 pictures a second. Now running the check over every scene of every level.
+
+[22:34:28] The whole village takes under a minute. The list holds only runners on hilly ground, falls and mounting. Now all other levels.
+
+[22:37:41] Nearly every scene is clean. Three real suspects remain: Rynn dips and springs back in the Mines interrogation (31.5 s), and on the ship Sailor 2 and Wartok P1 change place while in the picture.
+
+[22:38:31] The cause is our own floor rule: while two poses blend, it treats the body as if it were already fully in the new clip. I'll make floor height and "feet stay down" follow the blend itself.
+
+[22:39:56] All of the ship, Mines and village scenes hold now. A look at the ship itself, and at the Volcano elevator that ended 0.57 m off.
+
+[22:40:51] There is already a Dark-Souls-style overlay in the UI folder. Let me see what it does and how death flows now.
+
+[22:41:14] The game's own `soul_flare`, `health_fx_starburst` and `rising_health_sparkle` effects are exactly the Drakan material for this. Connecting it all behind an option that is off by default.
+
+[22:41:27] Continuing with the revive sequence: checking which pictures those effects have, and how the engine starts them.
+
+[22:44:14] She died before her first checkpoint, so the level restarted, as designed. Repeating it after a checkpoint is set.
+
+[22:44:53] It works, but she was riding here, and the dark band hides her body. I'll show the lights before the word, move the second title lower, and test on foot.
+
+[22:45:36] Timing and lights are right. Now on foot in the first level, where getting up matters.
+
+[22:46:18] She does get up. The lights lie sideways like comets, though; they should point where they fly.
+
+[22:46:25] The game's own streak drawing exists, so I'll use it: each light becomes a small flare that flies head first.
+
+[22:47:09] The fall and the getting up are smooth; one call kept its old name, so the lights were missing. Fixing it and taking the final pictures.
+
+[22:48:28] That confirms the default: with the option off, the usual menu appears unchanged. Now the option on, through a reload.
+
+[23:03:51] All six locks work now. What stays is the bell hammer (still hidden) and six triggers; I'll follow those chains.
+
+[23:04:03] The hammer appears 5 s after the giant dies, so my runner simply looked too early; the other triggers are for creatures or Arokh. I'll teach the runner both, then go on.
+
+[23:10:29] A rich list for the Islands. Taking the suspicious ones: the amulet without a prompt, a chain of pressure plates, and the bell and amulet locks.
+
+[23:10:44] The plate chain in the Islands stalls: plate 1 tells plate 2 "on", but in our engine only "off" lifts a plate. Checking the original's rule again.
+
+[23:11:07] In the Islands, a row of pressure plates stalls after the first one. I'm looking up in the original how one plate raises the next, so I don't have to guess.
+
+[23:11:24] 0x10048050 has exactly that "down or sinking" test. Reading only it.
+
+[23:11:28] Found it: the original lifts a plate on message 0x1001, and a rising plate itself sends 0x1002. I need to know which of the two is "on".
+
+[23:12:28] The amulet is fine: it stands on a pedestal, takeable from 2 m; my runner stood inside the pedestal. Improving the runner (it now also hands over quest items from other levels) and re-running.
+
+[23:17:35] The plate puzzle opens its gate now. Next: the hammer, the bell and what follows it, live.
+
+[23:18:14] The bell opens the way to the Rift Crystal, and handing in both quests works. One question left: does the bell's own scene play?
+
+[23:20:35] Succubus Lair: both exits work, all doors open. A few chains stayed silent; looking at who should have started them.
+
+[23:23:54] Those two succubi are handled by the flying-enemy system, which my runner didn't cover. Fixing that while the Volcano run finishes.
+
+[23:24:32] The way from the Volcano to the Riftworld (exit 427) hangs on two chains I must follow: the burning arrow and the magma shards.
+
+[23:25:01] The data is complete: the arrow does 10,000 damage and must break two hidden targets. Watching live what our arrow does.
+
+[23:26:05] Our own reference already names it: 0x1003ab10.
+
+[23:27:58] The object record has a 16-bit value our reader skips. It may well be this message counter, so I'm checking its values.
+
+[23:28:14] Always 1, so nothing is missing there. Now the same check for the flags: does a mover start by itself because of a flag, or because nothing links to it?
+
+[23:29:26] All the pieces are clear. One last look at the spots I'll change.
+
+[23:29:52] A side find: Grimstone's walls, supports and barrier have their own debris in the original, and we showed plain splinters. I'm fixing that along with the groups.
+
+[23:30:38] Compiles cleanly. Exporting again so that the target, the wall debris and the firefly rule get into the data.
+
+[23:32:30] The export is valid. Next, the arrow puzzle live and in full: turn the platform twice, first button, second button, ice, sword, exit.
+
+[23:35:15] The sword is taken and the exit's detector is live. My runner was using the power-up function where it should have been riding Arokh. Correcting that by really flying through.
+
+[23:36:30] The Volcano's exit now leads into the last level. There the dragons and rib doors work; Delon is missing from the enemy list. Looking into that.
+
+[23:36:39] Clear: my test skipped the detector 26, whose scene brings Delon in. Adding that step and running on to the end.
+
+[23:39:44] Two scenes use a hidden creature without ever showing it (Delon here, two trolls in Grimstone's interrogation). I need the original's rule for "mind on/off" before touching this.
+
+[23:39:55] Delon speaks and moves in that scene while "hidden", so something must show him. Reading the original's scene player.
+
+[23:39:58] FUN_0042ce90 is the scene player's step. Reading just the part about the actors' actions.
+
+[23:40:21] Found it: the scene's "mind off" message to a creature also makes it visible (dragon.rfl 0x100f5a90, message 0x11). That's what brings Delon in. Building that rule in.
+
+[23:41:28] Delon fights, falls, and all four heads of Navaros rise. Now the ending.
+
+[23:42:19] As designed: a head must reel first, and only then can it be killed. My test hit just once; it needs two hits.
+
+[23:43:20] The game now plays through to the credits: Delon, all four heads, end scene. Next, the use-everything run in the remaining levels, two at a time to save time.
+
+[23:51:18] The Volcano now reaches its exit and all its scenes. One thing to verify: knights and mages that should appear were "never shown", so I'm testing that directly.
+
+[23:52:16] Those enemies do appear (my runner just left before they came). The Rift Crystal needs a closer look: does the crystal itself become reachable?
+
+[23:52:24] The crystal hangs on a combination of two switches. Testing all positions live, plus the four-plate puzzle and the 17-second plate.
+
+[23:53:38] Plate puzzle works. The combination also needs a "check" that my test didn't pull: finding it.
+
+[23:53:47] The check is the pressure plate in the middle of the room (45): Rynn sets the switches, then steps on it. Adding that to the test and trying every combination.
+
+[23:54:59] The crystal now appears, but at a combination I didn't expect to be right. "Any combination solves it" would be suspicious, so I'm checking the original's lock code before trusting ours.
+
+[23:55:06] The design is clear: each combination should have its own effect (crystal, earthquake, ice, …, fire). Ours fires several at once, so I'm reading the original's rule.
+
+[23:55:31] The Rift Crystal puzzle currently opens at any switch setting, so I'm looking up the original's rule for it before correcting ours. First, its handler in the class table.
+
+[23:55:39] Entries are 12 bytes apart, so class 0x7B sits at 0x10174eac.
+
+[23:57:42] Writing one small launcher so any check runs in the background and I can run two levels side by side.
+
+[23:59:10] Both playthroughs pass in full (21/21 and 15/15). Two lines are weak though: "bridge fell 0.03 m" and "crystal fell 0.00 m" count as passed. I'm checking whether they really come down.

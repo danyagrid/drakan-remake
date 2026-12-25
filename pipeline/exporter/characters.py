@@ -47,7 +47,7 @@ ENEMY_CLIPS = {
     "slump_2": ("Death", 1), "slump_3": ("Death", 2), "slump_asleep": "Sleep Death", "slump_still": "Idle Death", "taunt_2": ("Taunt Animation", 1),
     "riposte": "Defense Attack Animation", "ub_strike": "Upper Body Attacks", "cheer": "Victory Dance", "backstep": "Walk Backwards",
     "cringe": "Cower", "to_cringe": "Into Cower",
-    "shoot": "Fire",  # goblins
+    "shoot": "Fire", "hop_off": "Start Jump", "hop_down": "End Jump",  # goblins
     "spear_call": " Summon Spear", "spear_aim": "Aim Spear", "hurl": "Throw", "blades_call": "Summon Weapon", "spell": "Animation",  # knights
     "spell_1": "Summon 1", "spell_2": "Summon",  # mages: two spells, two pairs of fields with the same names
     "grab": "Pickup", "grab_l": "Pickup Left", "grab_r": "Pickup Right"}  # giants
@@ -66,7 +66,8 @@ PLAYER_CLIPS.update({  # later additions; names again avoid the engine's keyword
     # The whole block: blade up, a short hold, down again. "block" is only its last frame (blade already down).
     "parry": "Block",
     "reach_low": "=kneelpickup01", "reach_mid": "=pickup01",  # her own pick-up clips (kneeling, standing)
-    "reel_big": "=hitrxn_FSH",  # her heavy flinch (a giant's blow)
+    # Her flinches by the kind of the swing that hit her: h across, o from above, f a thrust (= "hit" when light).
+    "reel_h": "=hitrxn_HSL", "reel_o": "=hitrxn_OSL", "reel_big_h": "=hitrxn_HSH", "reel_big_o": "=hitrxn_OSH", "reel_big": "=hitrxn_FSH",
     # The rest of Rynn's own moves (23 Dec 2026), for the complete original movement.
     "unsheathe": "Unsheathe", "nc_rest": "Combat Idle OneHand", "r_1h": "Run OneHanded",
     "tumble_l": "Roll Left", "tumble_r": "Roll Right", "tumble_back": "Roll Back", "cartwheel_l": "Cartwheel L", "cartwheel_r": "Cartwheel R",
@@ -96,6 +97,7 @@ FLYER_CLIPS = {
 # A creature's strikes and flinches carry it: the crawler's "jumpattack" 1.7 m ahead, the tick's leap 5 m, "knockback" 0.8 m
 # back. That way leaves the clip and goes into its glTF extras ("travel": [[s, x, z (m)], ...]); the engine moves the body.
 CREATURE_TRAVEL = ("attack_1", "attack_2", "attack_3", "riposte", "hit", "flinch_lo", "flinch_hi")
+SWINGS = ("attack_1", "attack_2", "attack_3", "riposte", "ub_strike")
 FALLS = ("death", "slump_fwd", "slump_2", "slump_3", "slump_asleep", "slump_still")
 KEEP_TRAVEL = {"mount", "dismount", "landing", "take_off", "crash", "dive", "death", "drown", "jump", "let_go", "land", *FALLS}  # every other clip is exported in place
 FREE_HEIGHT = {"ride", "ride_ground", "mount", "dismount", "climb", "dive", "fly", "fly_to_hover", "hover", "hover_back", "soar",
@@ -281,7 +283,7 @@ MOVE_CLIPS = ("dodge", "tumble_l", "tumble_r", "tumble_back", "cartwheel_l", "ca
               "tumble_l_strike", "tumble_r_strike", "land", "land_small", "land_moving", "to_crouch", "waddle", "sa_thrust", "sa_left",
               "sa_right", "sa_spin", "sa_half", "sa_leap", "climb", "ladder_up_2", "ladder_down_1", "ladder_down_2",
               "ladder_on_b", "ladder_off_b", "ladder_on_t", "ladder_off_t", "to_dive", "dive", "out_of_water", "backstroke",
-              "slide_fwd", "slide_back", "push", "swim")
+              "slide_fwd", "slide_back", "push", "swim", "reel_big_h", "reel_big_o", "reel_big")
 
 
 # Moves whose way is a curve: the whole way of the root leaves the clip and goes to balance.json ("path"), so the engine
@@ -290,8 +292,10 @@ MOVE_CLIPS = ("dodge", "tumble_l", "tumble_r", "tumble_back", "cartwheel_l", "ca
 PATH_CLIPS = {"cartwheel_l": True, "cartwheel_r": True, "flip_forward": True, "flip_back": True, "ladder_on_b": True,
               "ladder_off_b": True, "ladder_on_t": True, "ladder_off_t": True, "sa_thrust": False, "sa_left": False,
               "sa_right": False, "sa_spin": False, "sa_half": False, "sa_leap": False,
-              "tumble_l_strike": False, "tumble_r_strike": False}
-MOVE_TURNS = {"flip_forward": math.pi, "sa_right": math.pi / 2, "sa_left": -1.3508848, "sa_spin": -math.pi, "ladder_on_t": -math.pi}
+              "tumble_l_strike": False, "tumble_r_strike": False,
+              "reel_big_h": False, "reel_big_o": False, "reel_big": False}
+# 0x10079cb0 turns her by pi over the heavy flinch from the side.
+MOVE_TURNS = {"reel_big_h": math.pi, "flip_forward": math.pi, "sa_right": math.pi / 2, "sa_left": -1.3508848, "sa_spin": -math.pi, "ladder_on_t": -math.pi}
 STEP_CLIPS = {"climb", "ladder_up_2", "ladder_down_1", "ladder_down_2"}  # one rung each: the engine lifts her evenly
 
 
@@ -448,6 +452,46 @@ def other_body(joints, clip, body, scale, name, rate=30.0):
     return {"nodes": nodes, "extra": [], "clips": {name: tracks}, "clipExtras": {}}
 
 
+def _posed(joints, clip, at, wanted):
+    """Places (LU) of the root and of one joint at a time of a clip, between the keys."""
+    world = []
+    for (_, parent, _, _, _), track in zip(joints[:wanted + 1], clip["tracks"]):
+        after = next((n for n, (t, _) in enumerate(track) if t >= at), len(track) - 1)
+        (t0, a), (t1, b) = track[max(0, after - 1)], track[after]
+        s = 0.0 if t1 <= t0 else min(1.0, max(0.0, (at - t0) / (t1 - t0)))
+        k = [x + (y - x) * s for x, y in zip(a, b)]
+        m = [[k[r + 3 * c] for c in range(3)] + [k[9 + r]] for r in range(3)]
+        if parent >= 0:
+            p = world[parent]
+            m = [[sum(p[r][q] * m[q][c] for q in range(3)) + (p[r][3] if c == 3 else 0) for c in range(4)] for r in range(3)]
+        world.append(m)
+    return [[sum(world[j][r][c] * joints[j][3][c] for c in range(3)) + world[j][r][3] for r in range(3)] for j in (0, wanted)]
+
+
+def swing_kind(joints, clip, channels):
+    """0 across, 1 from above, 2 a thrust: 0x100fe770 looks at the striking joint every 1/30 s. A strike lasts from the
+    moment it is faster (against the body) than 3.5 LU/s until it is slower than 2 LU/s; the longest side of its way
+    decides (0x100fe700). No strike that fast: 0."""
+    kind, step = 0, 1 / 30
+    for channel in channels:
+        if not 0 <= channel < len(joints):
+            continue
+        body, hand = _posed(joints, clip, 0.0, channel)
+        since, at = None, step
+        while at < clip["duration"] + step / 2:
+            body2, hand2 = _posed(joints, clip, at, channel)
+            speed = math.dist([h - b for h, b in zip(hand2, body2)], [h - b for h, b in zip(hand, body)]) / step
+            if speed > 3.5:
+                since = since or hand
+            over = since and (speed < 2.0 or at + step >= clip["duration"] + step / 2)
+            if over:
+                x, y, z = (abs(p - q) for p, q in zip(hand2, since))
+                kind = 0 if x > y and x > z else 1 if y > x and y > z else 2
+                since = None
+            body, hand, at = body2, hand2, at + step
+    return kind
+
+
 class Character:
     """Everything the exporter needs to write one skinned model."""
 
@@ -492,6 +536,10 @@ class Character:
         verts, weights = [model.verts[i] for i in drawn], [self.weights[i] for i in drawn]
         self.low = {name: [lowest_point(self.joints, verts, weights, clip, t) for t in self.times(clip)]
                     for name, clip in self.clips.items() if name not in FREE_HEIGHT}
+        strikers = [fields["Weapon Channel"]] if self.creature and isinstance(fields.get("Weapon Channel"), int) and fields["Weapon Channel"] >= 0 else []
+        for c in reversed(fields.get("Dmg Inflicting Chans") or []) if self.creature else ():
+            strikers.append(c)
+        self.swings = {name: swing_kind(self.joints, self.clips[name], strikers) for name in SWINGS if self.creature and strikers and name in self.clips}
         self.foot = min(self.low["idle"]) if "idle" in self.clips else None
         channel = fields.get("Right Weapon Channel", fields.get("Weapon Channel", -1))
         self.weapon_joint = channel if isinstance(channel, int) and 0 <= channel < len(self.joints) else None
@@ -556,5 +604,9 @@ class Character:
                 frame = [(-r[0], r[1], -r[2]) for r in self.joints[j][2]]
                 extra.append({"name": "channel_%d" % c, "parent": j, "rotation": list(quaternion(frame))})
         lowest = {name: round(low * scale, 4) for name, low in getattr(self, "raw_low", {}).items()}
-        return {"nodes": nodes, "extra": extra, "clips": clips,
-                "clipExtras": {**{n: {"lowest": v} for n, v in lowest.items()}, **{n: {"travel": v} for n, v in travels.items()}}}
+        extras = {n: {"lowest": v} for n, v in lowest.items()}
+        for n, v in travels.items():
+            extras.setdefault(n, {})["travel"] = v
+        for n, v in getattr(self, "swings", {}).items():
+            extras.setdefault(n, {})["swing"] = v
+        return {"nodes": nodes, "extra": extra, "clips": clips, "clipExtras": extras}

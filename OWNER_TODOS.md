@@ -64,3 +64,5 @@ Sizes, shapes and rules: [FORMAT.txt](art_kit/FORMAT.txt). All templates in one 
 | Difficulty: Easy counts her wounds 60% and her blows 130%, Hard 150% and 80%. The numbers are mine. Do they suit you? | Options, Difficulty | Open |
 | A river that carries her over a drop of 4 m or more kills her. Is that the right height? | | Open |
 | Block with empty hands uses her crouched block. Do you want another pose? | Right mouse button, unarmed | Open |
+| Death and return in the style of Dark Souls is built, but off (Options). Do you like the word "FALLEN", the colours of the lights, how long it takes, and shall it be on? | Options | Open |
+| The last level is almost black, as in the original's files. Keep it, or brighten that level? | Brightness under Options helps everywhere | Open |

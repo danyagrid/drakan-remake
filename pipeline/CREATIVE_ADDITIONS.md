@@ -26,7 +26,8 @@ Decided by the owner (creative director) unless marked "made to fit", which the 
 | No red flash when she is hit | Faint red flash, 0.1 s | 24 Dec 2026 | `Engine.ts` |
 | Creatures' blows do not go through walls, nor do hers | Not traced | 24 Dec 2026 | `CombatSystem.wallBetween` |
 | Crawlers stay near her after a hit (owner's wish) | They run away, says the owner; not found in the game files yet | 24 Dec 2026 | `EnemyAI.ts` |
-| Pools of blood stay a while (size and time: made to fit) | Not fully traced | 24 Dec 2026 | `EffectSystem.ts` |
+| Pushing back an enemy with a blow: 4.2 m/s at most | Not checked | 24 Dec 2026 | `EnemyAI.ts` |
+| **Optional, off:** death and return in the style of Dark Souls ("Fallen", lights leave her body and come back) | None | 24 Dec 2026 | `gameplay/SoulReturn.ts`, Options |
 
 ## World, picture, sound
 
@@ -38,6 +39,9 @@ Decided by the owner (creative director) unless marked "made to fit", which the 
 | Brightness starts higher on phones (1.6 instead of 1.2) | Gamma 1.2 | 24 Dec 2026 | `GameSettings.ts` |
 | Jumps of a figure inside a scene are glided over | Shown as recorded | 24 Dec 2026 | `cutscene/SeamSmoother.ts` |
 | A loaded game goes on with the song it was saved with | Not checked | 24 Dec 2026 | `AtmospherePlayer.ts` |
+| Pieces of broken boxes roll, tip over and come to rest like small boxes | Not checked in detail | 24 Dec 2026 | `world/PieceBody.ts` |
+| Swimming at 45 degrees with two keys | Not checked | 24 Dec 2026 | `OnFootMode.ts` |
+| The spiral of a spell's ribbon ends softly; blending counted for 30 pictures a second | Depends on the frame rate | 24 Dec 2026 | `Ribbon.ts`, `ClipPlayer.ts` |
 | Touch controls | None | before | `ui/TouchControls.ts` |
 | Default keys M, N, B, X, F, G, V | Others | 24 Dec 2026 | `KeyBindings.ts` |
 

@@ -49,7 +49,9 @@ export interface PlayerBalance {
   maxHp: VerifiedNumber;
   walkSpeed: VerifiedNumber;
   runSpeed: VerifiedNumber;
+  /** The fastest moment of a stroke (m/s); on her back the second. */
   swimSpeed: VerifiedNumber;
+  swimBackSpeed?: VerifiedNumber;
   oxygenSeconds: VerifiedNumber;
   dodgeSpeed: VerifiedNumber;
   /** Length of the roll: the original roll clip's own length (s). */

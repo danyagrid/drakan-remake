@@ -1,0 +1,51 @@
+Assistant messages of 2026-12-25, in order.
+
+[00:00:37] One real finding: the Grotto's pressure plate no longer starts its fly-through scene. Checking whether that's my change or the test.
+
+[00:01:35] Two steps in Level 1 also fail: the way into the book and the temple's side plates. That's exactly why I run these. Looking at both.
+
+[00:02:58] So it's a real failure, not timing. Following the scene's chain.
+
+[00:03:34] The chain runs and asks for the scene, but it isn't played (or not recorded). Looking at the scene file and how it's routed.
+
+[00:06:18] Level 1 now 26/26, the Grotto 10/10. Next: the Mines with the stricter checks, then use-everything runs on Islands and Alwarren in parallel.
+
+[00:07:20] The strict check pays off: both objects fall 150 m. A bridge that drops through the world would be wrong, so I'm looking at what should stop it.
+
+[00:10:27] While those run, I'm starting the documentation (it doesn't touch the running game).
+
+[00:11:52] No errors, all exits reached in both, and the bell scene plays now. A few leftovers to look at: one Islands gate (portcullis 5), and Alwarren's lightning-dragon chain and goblin trigger.
+
+[00:12:01] Three of those are fine (view toggles that hide far-away decor). Two need live proof: the Islands' four-plate chain in order, and how the Bell Hammer in Alwarren is released.
+
+[00:14:19] Chain works and the gate opens. The giant is awake but reports "not visible": either just distance culling (Rynn stands far away in my test) or a real fault. Checking up close.
+
+[00:14:31] Real and visible; only distance culling. Step 10 done: every level now runs from start to exit, through to the credits. Now the visual checks and the regression set.
+
+[00:14:39] Running the move, reaction, bug-list and trap checks in one tab, and doors, levers, pieces and light in another level next to it.
+
+[00:15:21] All pass. Now goblins, blade blur and spell ribbons with pictures, and scene checks on the levels my creature-visibility rule touches.
+
+[00:16:55] Two things to check more closely: the queen after scenes 300 and 1_9_1, and a goblin that ended 2.7 m above where it started (though my test had dropped Rynn into the void there).
+
+[03:32:49] A simple file lookup took over two minutes, so the PC is probably loaded by the two running games. I'm closing one before continuing.
+
+[03:33:34] Rynn stands well lit and on the ground, but the goblin hasn't noticed her. Waking it with a light hit.
+
+[03:34:00] It hops in, shoots from a distance and retreats, as in the original's rules. One loose end: it was slowly rising at the end of the measurement. Checking it doesn't end up floating, with a picture.
+
+[03:35:47] The scene plays completely, with Delon in it now. It looks very dark, though. Before I accept that, I'm checking the light data of this level and whether our sum of ambient and direct light is right.
+
+[03:36:00] A clue: my notes say the original's default gamma is 1.2, which brightens dark places noticeably. Checking whether we apply it at all.
+
+[03:36:06] Already applied (gamma 1.2, plus our Brightness slider), so the last level simply is that dark in the original's data. Moving on: traps, walls, and saving and loading with moved groups.
+
+[03:37:59] Group positions survive saving and loading. Last trap check, and the production build at the same time.
+
+[03:38:21] Traps all correct. Now stopping the test server, clearing the test files out of the export, and building release b10 in the background.
+
+[03:38:37] While it builds, the documentation. First the exact spots.
+
+[03:40:23] Release b10 passes: menu, music in menu, scene and game, no errors. Now the remaining documents; first the exact names of the new data fields.
+
+[03:40:30] Writing the rest: contract, checks list, owner's questions, plans, status, the start page for other developers, and the full process record.
