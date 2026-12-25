@@ -600,3 +600,6 @@ Ground           EnemyAI.ts ontoFloor, deadly fall, step limit
 Scenes           ScenePlayer.ts playClips: blended head and neck clips show
 Lights           LevelLogicSystem.ts stepGroups -> RendererManager.moveTorch
 Tests            routes.js, routefilm.js, onfloor.js, overlays.js
+25 DEC 2026, NIGHT: HANGING SPIDERS, NERVE, STEEP GROUND
+========================================================
+Asked: "do open tasks now". Export v23, release b13. Rules with addresses: guide 4.69 to 4.71. The way there: debug/2026-12-25_hanging_spiders/PROCESS.txt.

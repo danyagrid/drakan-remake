@@ -809,3 +809,15 @@ lines), picture 0x2266, text 0x2265; starts 500 px down, climbs 15 px/s (constan
 
 Way point fields (class 0x70, by slot): 0 when, 1 by, 2 idling %, 3 ignore player, 4 ignore collisions (not built), 5 ignore damage, 6 stay until seen, 7 seconds after that, 8 sleep, 9 clips,
 0xa sounds, 0xb choice, 0xc seconds, 0xd plus or minus, 0xe times, 0xf sequence, 0x10 message.
+Added 25 Dec 2026, night: no read of slot 4 "Ignore Collisions?" was found; the function at 0x1011b8d5 belongs to another class (guide 4.71).
+
+| Rule (25 Dec 2026, night) | Address |
+|---|---|
+| Hanging spider: set-up, ceiling walk, let go, sink, land, strike | 0x100e5020, 0x100e58f0, 0x100e6030, 0x100e6480, 0x100e6890, 0x100e6ce0 |
+| Hanging spider struck, killed | 0x100e7a20, 0x100e7bc0 |
+| Losing nerve: when, the roll, cower, run, cover | 0x1010f070, 0x1010f2e0, 0x1010f3e0, 0x1010f550 / 0x1010f8c0, 0x10113390 (not built) |
+| Running from dragon breath | 0x100f5580, 0x1010ef90, list filled at 0x10048640 |
+| Turning on whoever struck it, and back | 0x101148e0, 0x101184f0, 0x100ead80 |
+| Burning cry, lost limb cry | 0x100b4290 -> 0x101164a0, 0x101148e0 |
+| Drops its weapon with a limb | 0x1010ffb0 (not built) |
+| Listens while walking | 0x101175d0 -> 0x1010f070 -> 0x10116d30 |

@@ -12,6 +12,7 @@ import { AudioManager } from '../audio/AudioManager';
 import { CutscenePlayer } from '../cutscene/CutscenePlayer';
 import { CombatSystem } from '../gameplay/CombatSystem';
 import { EnemyManager, type EnemyActor } from '../gameplay/EnemyAI';
+import { CeilingCrawlers } from '../gameplay/CeilingCrawlers';
 import { EnemyPowers } from '../gameplay/EnemyPowers';
 import { EnemyRoutes } from '../gameplay/EnemyRoutes';
 import { Noises } from '../gameplay/Noises';
@@ -477,6 +478,9 @@ export class Engine {
       rynnVelocity: (out) => out.copy(this.onFootMode.getVelocity()),
     });
     this.enemyManager.setPowers(this.enemyPowers);
+    this.enemyManager.setCrawlers(new CeilingCrawlers(this.collisionWorld, this.animationSystem,
+      async (path) => (await this.assetProvider.loadGltf(path))?.scene.clone() ?? null));
+    this.gore.onLimbLost = (id) => this.ownSound(id, 'Chopped off limb sound');
     this.noises = new Noises((file) => this.audioManager.record(file));
     this.enemyRoutes = new EnemyRoutes({
       clipFor: (id, source) => this.animationSystem.clipFrom(id, source),
@@ -594,6 +598,7 @@ export class Engine {
         toast: (text) => this.hud.showToast(text, 1.6),
         model: async (id) => (await this.assetProvider.loadGltf(this.itemModels[id] ?? `models/${id}.glb`))?.scene.clone() ?? null,
         burn: (id, seconds, dps, sound) => {
+          if (!this.burning.has(id)) this.ownSound(id, 'Being burnt sound');
           if (sound && !this.burning.has(id)) this.audioManager.playFile(sound, this.enemyManager.getEnemies().find((e) => e.id === id)?.position ?? null);
           this.burning.set(id, { left: seconds, tick: 1, dps, flame: sound ? 0 : Infinity });
         },
@@ -2176,6 +2181,7 @@ export class Engine {
       const isOnFoot = this.controlModes.getActiveModeId() === 'on_foot';
       this.enemyManager.setRiding(!isOnFoot);
       this.fireballs.fixedUpdate(dt);
+      this.fireballs.forEachFlying((at) => this.enemyManager.missileNear(at));
       this.updateBurning(dt);
       if (!isOnFoot) {
         this.flightMode.getPosition(this._playerPos);
@@ -2323,6 +2329,7 @@ export class Engine {
       }
       this.enemyManager.applyDamage(e.id, damage, 'player', dir.x * 0.3, dir.z * 0.3);
       if (burn && e.hp > 0 && !this.burning.has(e.id)) {
+        this.ownSound(e.id, 'Being burnt sound');
         this.burning.set(e.id, { left: burn.seconds, tick: 1, dps: burn.damagePerSecond, flame: 0 });
         if (burn.sound) {
           this.audioManager.playFile(burn.sound, e.position);
@@ -2348,6 +2355,12 @@ export class Engine {
     }
   }
   private readonly _flame = new THREE.Vector3();
+
+  /** One of a creature's own sounds, by its class's field. */
+  private ownSound(id: string, field: string): void {
+    const e = this.enemyManager.getEnemies().find((x) => x.id === id);
+    if (e && e.state !== 'dead') this.enemyPowers.sound(e, field);
+  }
 
   private updateBurning(dt: number): void {
     for (const [id, b] of this.burning) {
@@ -2439,6 +2452,7 @@ export class Engine {
         this.enemyManager.applyDamage(e.id, damage, 'player', dx, dz, false, this.fireballPierces);
         // The retail breath sets what it hits on fire ("Small Fire Effect").
         if (burn && e.state !== 'dead') {
+          this.ownSound(e.id, 'Being burnt sound');
           this.burning.set(e.id, { left: burn.seconds, tick: 1, dps: burn.damagePerSecond, flame: 0 });
           if (burn.sound) {
             this.audioManager.playFile(burn.sound, e.position);

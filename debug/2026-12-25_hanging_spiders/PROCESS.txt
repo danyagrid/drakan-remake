@@ -1,0 +1,26 @@
+THE OPEN POINTS OF 25 DEC 2026: HANGING SPIDERS, NERVE, STEEP GROUND
+====================================================================
+For a person or an AI without context. Addresses are dragon.rfl (retail). Export v23, release b13. Every rule: guide sections 4.69 to 4.71. Results: RESULTS.txt beside this file.
+"Read" = in the program, "data" = in the level files, "measured" = by a script.
+
+1. WHAT WAS ASKED
+   "do open tasks now": the open points at the end of the plans file that need no decision of the owner.
+
+2. SPIDERS
+   Read the class 0x28 from its set-up on, then one function per stage. Which spiders hang follows from the nearest layer, so the exporter works it out (hangsFrom).
+   Checked by hanging.js: all 16 spiders. A film strip was looked at: the stages come in the right order; the cave is very dark, so the thread itself could hardly be judged.
+
+3. NERVE, MISSILES, FOES, CRIES
+   Older notes said "no read found" for "Flee %" and "Seek Cover %". They are read at 0x1010f2e0. Corrected with a date, the old lines stay.
+   nerves.js: running inside 6 m and not outside, about 5 % cower, blows land on the other creature, both cries play. One troll ran off an edge while fleeing and died [measured].
+
+4. WHO DOES NOT ARRIVE
+   First belief about knight 413: original data. Wrong: the ground is whole. Traced step by step: the collision answer pushed the body sideways off a steep flank.
+   First try: put it back after the push. Not enough. Second: follow steep ground instead of pushing. It arrives now.
+   First belief about troll 109: no fault, it only waits for its gate. With the real trigger it starts, hears that gate, looks there and stays. The original's walkers listen too, so nothing was changed.
+   A change that ended the search when the message comes was tried and taken back: it did not help and the original does not do it.
+
+   routes.js went on calling it a fall: it compared the height with the start. Seen only because the raw numbers were read before writing "fixed". The rule looks at the speed of falling now.
+
+5. NOT DONE
+   Cover behind things; dropping the weapon with a lost limb; wartok_plate_07 between its barrels. Not tested: a real phone, sounds by ear, whole levels by hand.

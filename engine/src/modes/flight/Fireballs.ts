@@ -324,6 +324,11 @@ export class Fireballs {
     }
   }
 
+  /** Every ball in the air, whoever breathed it. */
+  forEachFlying(visit: (position: THREE.Vector3) => void): void {
+    for (const b of this.balls) if (b.sprite.visible && b.burst < 0) visit(b.sprite.position);
+  }
+
   /** Every ball of Rynn's and Arokh's that is in the air. */
   forEachOwn(visit: (position: THREE.Vector3, velocity: THREE.Vector3) => void): void {
     for (const b of this.balls) if (b.sprite.visible && b.owner === 'player' && b.burst < 0) visit(b.sprite.position, b.velocity);

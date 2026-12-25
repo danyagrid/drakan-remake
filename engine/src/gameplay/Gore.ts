@@ -31,6 +31,9 @@ export class Gore {
   private readonly _still = new THREE.Vector3();
   private readonly _turn = new THREE.Quaternion();
 
+  /** A limb came off. */
+  onLimbLost: ((id: string) => void) | null = null;
+
   constructor(private readonly effects: EffectSystem) {}
 
   /** Loads what a class can bleed before it is needed. */
@@ -85,6 +88,7 @@ export class Gore {
       this.effects.spawn(cls, this._p, this._v.set(side(), (1500 + Math.random() * 2500) * WU * wild, side()), this._turn);
     }
     for (const cls of classes(fields['Amputation Blood Gen.'])) this.effects.spawn(cls, this._p, this._still, this._turn);
+    this.onLimbLost?.(who.id);
   }
 
   /** Keeps the lost limbs away: after the animations have posed the bodies. */

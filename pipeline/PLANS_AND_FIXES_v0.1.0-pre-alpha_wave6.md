@@ -948,3 +948,15 @@ Whole way: guide sections 4.62 to 4.67. Tests: `routes.js`, `routefilm.js`, `onf
 - **Not tested:** a real phone, sounds by ear, whole levels by hand.
 - **Added 25 Dec, later:** the endurance run that stopped answering: repeated, no endless loop found; the page waits for the picture when the processor has to draw too much (guide 4.68). The first stop itself was not recorded, its cause stays unknown.
 - **Added 25 Dec, later:** release b12 built and tested from file://. Open, new: knight `ebon_knight_11` (Volcano) drops 5.5 m at way point 420, unharmed; in the Mines `troll_leather_06` and `wartok_plate_07` do not arrive when sent (gate, barrels beside them; cause not proven).
+- **Correction, 25 Dec, night:** "Flee %" and "Seek Cover %" are read after all (0x1010f2e0); the drop of `ebon_knight_11` was a fault of ours, see below.
+
+## Wave 6, open points (25 Dec 2026, night; release b13, export v23)
+
+Whole way: guide sections 4.69 to 4.71, `debug/2026-12-25_hanging_spiders/`. Tests: `hanging.js`, `nerves.js`.
+
+- **Done:** 16 spiders of the Wartok Canyons hang from the ceiling, sink on a thread, strike, land; orcs and trolls lose their nerve as in the original (cower or run) and run from dragon breath; creatures turn on whoever
+  struck them ("Retaliate"); cries when burning and when losing a limb; `ebon_knight_11` (Volcano) walks its way to the end: steep ground no longer pushes creatures off it.
+- **Closed, original data or rules:** goblin 392 (Islands), knight 385 (Volcano, no ground under its way), steps in one picture, "Ignore Collisions?" (no read found), `troll_leather_06` (Mines: hears its gate and looks there).
+- **Open:** `wartok_plate_07` (Mines) is wedged between a crate and three barrels, how the original treats that was not found; hiding behind a big thing ("Seek Cover %" runs only); a creature that loses a limb drops its weapon
+  (0x1010ffb0), not built.
+- **Not tested:** a real phone, sounds by ear, whole levels by hand.

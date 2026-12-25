@@ -93,3 +93,12 @@ R7. FAULTS THAT CAME BACK (test them first after any rewrite)
 R8. OUTSIDE THE GAME ITSELF
   - It runs from a folder without a server (file://), on a phone as an app, and in a browser. Sound starts only after a key or a touch.
   - No picture, sound, model or build of the original goes to GitHub (owner). The exporter makes them on the player's machine.
+23. STEP 19 - HANGING SPIDERS, NERVE, STEEP GROUND (25 DEC 2026, NIGHT)
+-----------------------------------------------------------------------
+By time in REVERSE_ENGINEERING_GUIDE_CHRONOLOGICAL.txt, sections 4.69 to 4.71.
+Hanging          exporter hangs_from (hangsFrom, web); gameplay/CeilingCrawlers.ts: hang, let go, sink, strike, land, fall
+Nerve            EnemyAI.ts panic, stepPanic; missileNear for dragon breath only, fed by modes/flight/Fireballs.ts forEachFlying
+Foe              EnemyAI.ts foe: the last striker, kept by "Retaliate"; CombatSystem.ts lets the blow land
+Ground           EnemyAI.ts overLand: a creature on its rounds follows the ground however steep, objects still stop it
+Not built        seeking cover behind a thing; dropping the weapon with a lost limb
+Tests            hanging.js, nerves.js

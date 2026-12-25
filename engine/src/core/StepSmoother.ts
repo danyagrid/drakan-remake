@@ -61,7 +61,9 @@ export class StepSmoother {
       this.settle(t);
       const o = t.object;
       if (same(o, t.before)) continue;
-      if (o.position.distanceToSquared(t.before.pos) > SNAP_DISTANCE * SNAP_DISTANCE) {
+      // `cut`: its model was put elsewhere together with a new pose (a spider turning over): no in-between.
+      if (o.userData.cut || o.position.distanceToSquared(t.before.pos) > SNAP_DISTANCE * SNAP_DISTANCE) {
+        o.userData.cut = false;
         t.before.pos.copy(o.position);
         t.before.quat.copy(o.quaternion);
         continue;

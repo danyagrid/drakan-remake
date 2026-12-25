@@ -1,0 +1,16 @@
+CLOSING RUN, 25 DEC 2026, NIGHT (export v23, code of release b13)
+Hidden browsers, two at a time. No page error in any run.
+Export            13 levels, 2823 files, 1015 glb, 0 errors
+Engine build      0 errors
+Regression set    owner list 10, reactions 10, levers 4, doors 1; ground 31, special attacks 10, guard 16, stairs 2, walls 5, mash 1; pieces 8, corpses 1, neck 58: no failure
+Playthroughs      Level 2 21, Level 3 15, Level 4 10: no failure. Levers and traps of Canyons, Mines, Alwarren, Islands, Volcano, Lair: no failure
+Endurance         Ruined Village, Islands, Volcano: 7656 steps each, no fault
+hanging.js        16 spiders hang, 0 faults (after the last code change)
+nerves.js         run within 6 m, not at 7 m; both cries; foe kept and left (share that cowers in an earlier run: 4.6 %, 5 % set)
+routes.js         10 levels: nothing new; still named: leaps of 0.5 m, goblin_29 (Islands, falls at a gap), ebon_knight_09 (Volcano, stops at the edge);
+                  by message: troll_leather_16 and _17, scavenger_02 (Canyons), troll_leather_06, wartok_plate_07 (Mines), wartok_leather_04 (Lair) do not arrive
+onfloor.js        nothing new
+ebon_knight_11    way points 414 to 426, no drop; before: fell from 319 to 308 m at 420
+                  routes.js still said "fell" at first: its rule was 15 m below the start, and this way leads down 31 m. It now looks for falling faster than 8 m/s
+Release b13       opened from file://: menu, music, first scene, Canyons, no errors
+Not run again after the last change to the walking code: Level 1 playthrough beyond the owner list. Not tested: phone, sound by ear, levels by hand.

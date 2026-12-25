@@ -1003,6 +1003,40 @@ ORIGINAL_SCRIPTS_REFERENCE.md and ORIGINAL_ENGINE_NOTES.md. More detail on each 
     ebon_knight_11 (Volcano) drops 5.5 m at way point 420, unharmed. [measured]
   - The release test had stopped at the new opening logos ("no menu"); it was the test. It presses Esc now. b12: menu, music and game from file://, no errors.
 
+4.69 25 Dec, night: spiders that hang from the ceiling (class 0x28, export v23)
+  Asked: "do open tasks now" (the open points at the end of the plans file).
+  - Set-up [binary 0x100e5020]: size at random 0.9 to 1.1, nearest layer by 0x10002c60; if that is a ceiling it hangs there, slightly tilted (0.1). "Drop Radius" is kept squared.
+  - Stages [binary]: walks on the ceiling (0x100e58f0, 0x100e5bd0); lets go (0x100e52b0, 0x100e6030); sinks on its thread at 25 to 100 % of "Drop Speed", turning up to 0.4, then 0.8 rad/s, new values
+    every 0.75 to 3 s (0x100e6480); strikes while hanging with "Hanging Attack" (0x100e6ce0); lands (0x100e6890); struck 0x100e7a20; killed 0x100e7bc0; curls up after an attack 0x100e78e0.
+  - Dead data [binary, data]: a jump that clings to a wall (0x100e6ed0, 0x100e7060); no model has the clip "Jump".
+  - Where [data]: 16 spiders of the Wartok Canyons (01, 02, 06, 11, 13, 24, 25, 38, 39, 40, 42, 43, 44, 48, 49, 50). 04, 05, 07 and spider 14 of the Ruined Village are nearer to a floor. No tick hangs.
+  - Built: exporter hangs_from (params "hangsFrom", "web"), engine/src/gameplay/CeilingCrawlers.ts. Ours, not read: 1 s between two hanging strikes; one struck while landing goes on landing; the curling up is
+    still rolled for each hit.
+  - Mistakes on the way: spider 11 hangs 0.5 m above ground and found none, because the floor was looked up from its body; now from just under the ceiling. A struck one leapt 0.8 m, because the thread's end was
+    moved by the whole body length.
+4.70 25 Dec, night: losing nerve, missiles, turning on each other, two cries
+  - Losing nerve [binary 0x1010f2e0], when health is at or below "Flee Health Limit" or Rynn sits on Arokh (0x1010f070): one roll 0 to 100; below "Cower %" it cowers at once (0x1010f3e0), then "Flee %" runs, then
+    "Seek Cover %" runs with the cover flag; whatever is left runs too. Running 0x1010f550, 0x1010f8c0; it cowers on arrival or when stuck.
+  - CORRECTION to 4.63 and the plans file ("Flee %" and "Seek Cover %": no read found): they are read at 0x1010f2e0.
+  - Cover [binary 0x10113390]: with the flag, the first thing it bumps into with at least 1/8 of its own volume is its cover; it goes to the side away from Rynn and cowers. Not built.
+  - "Missile Reaction Dist" [binary 0x100f5580, 0x1010ef90]: the list 0x1017a968 is filled only by dragon breath (0x10048640). Only orcs and trolls (0x31) within 1.5 LU = 6 m run. Other classes read it without effect.
+  - "Retaliate" [binary 0x101148e0, 0x101184f0, 0x100ead80]: whoever struck last becomes the target; after each blow at another creature this chance keeps it, else it turns back to Rynn.
+  - Cries [binary]: "Being burnt sound" by message 0x1087 from the fire effect 0x100b4290, handled at 0x101164a0; "Chopped off limb sound" 0x101148e0. Only trolls have both [data].
+  - "Drop Weapon?" is 0 everywhere [data]. New and open: a creature that loses a limb drops its weapon (0x1010ffb0; giants 0x100fc2c0, knights 0x10103110 stop something): not built.
+  - Built: engine/src/gameplay/EnemyAI.ts (foe, panic, stepPanic, missileNear).
+4.71 25 Dec, night: creatures that did not arrive
+  - Knight 413 (ebon_knight_11, Volcano) fell 5.5 m at way point 420. Its ground is continuous [data, and probed in our collision]. It leads through a crease with a flank too steep to stand on: our body slid
+    off sideways, over the edge. The original only sets a creature onto the height of its layer (0x1011afc0), however steep. Ours does so now for creatures on their rounds, on the ground itself, not on objects
+    (EnemyAI.ts overLand). It walks its way to the end [measured].
+  - Dead end: putting it back AFTER the body had been pushed out of the ground was not enough; the push itself carried it off. Steep land is now followed instead of pushed.
+  - Knight 385 (ebon_knight_09): from x 546.5 to 531 there is no ground under the line to way point 386, neither a layer nor an object [data, probed]. It stops at the edge. Original data.
+  - Troll 109 (troll_leather_06, Mines): timer 108 opens gate 73, timer 799 sends it one second later [data]. In the game it starts, hears the gate, looks there and stays [measured]. The original listens while walking
+    too (0x101175d0 -> 0x1010f070 -> 0x10116d30 -> 0x101169e0), doors are heard (0x10040bb0), and the search replaces the walk (0x10112560). So it follows from the rules; not compared with a running original.
+  - wartok_plate_07 (Mines): wedged between a crate and three barrels on a ledge. Whether creatures of the original push or break them was not found. Open.
+  - Goblin 392 (Islands): the original steers straight at the way point too (0x10117490, 0x101175d0, 0x100f4310, 0x100f45d0, 0x10112c70). Original data.
+  - Steps in one picture: the original does it too (0x10070cd0 Rynn, 0x1011afc0 creatures). Closed.
+  - CORRECTION to 4.62 (way point field 4 "Ignore Collisions?"): the function around 0x1011b8d5, taken for its reader, belongs to another object class. No read of field 4 of a way point was found.
+
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------
 Each line: when, the mistake or question that taught it, the rule kept (TESTING_GUIDE.txt numbers where they exist).

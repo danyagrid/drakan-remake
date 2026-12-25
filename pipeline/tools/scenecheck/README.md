@@ -99,3 +99,5 @@ The owner's finds of 25 Dec 2026 (most need `moves.js`):
 - `overlays.js` (`await __overlays(level, [...scenes])`, rows in `window.__ov`): head, neck and arm clips of scenes that never show.
 - `headless.mjs` (Node 22; usage at the top of the file): one check in a hidden browser of its own, with memory and time limit; `stalls` holds the call stack of a page that does not answer. Two at a time at most.
 - `freeze.js` (`await __freeze()` in the first tab, `__frozenAt()` in a second one): which code ran when a page stopped answering.
+- `hanging.js` (`await __hanging()`, needs `goto.js`, Wartok Canyons): every hanging spider: hangs, lets go, sinks, strikes, lands; one struck and one killed on its thread.
+- `nerves.js` (`await __nerves('mines')`, needs `goto.js`): running from dragon breath inside and outside 6 m, share that cowers, turning on another creature and back, the two cries.

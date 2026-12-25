@@ -985,3 +985,7 @@ PART 10. KNOWN TRAPS (each cost a run once)
      it waits for the picture or the browser has paused it; the same function each time = an endless loop. A recorder must have a limit of its own: mine filled 10 GB and looked like the fault it was looking for.
 20qqqq. A run with 0 steps is not a pass (25 Dec 2026), universal. Every check says how much it did (steps, places, clips), and nothing done is a fault. soak.js had counted levels it never ran.
 20rrrr. Long sets run in hidden browsers, two at a time (headless.mjs, --draw 30 where the processor draws): 14 to 16 s for a level that took over 100 s in two drawn pages. What the picture looks like still needs a drawn page.
+20ssss. A body that leaves its way (25 Dec 2026), universal. Log each step twice: before and after the collision answer. If the ground under the line is whole but the body drifts, the answer itself pushes it (stuck
+     knight: a flank too steep to stand on). Probe the ground along the line first, so that a hole in the data is not mistaken for a fault.
+20tttt. Prove it with the real trigger (25 Dec 2026), universal. Send the message to the switch that sends it in the level, not to the creature: gate, timer and noise belong to the scene (troll 109).
+20uuuu. A check that says BAD on its first run may be wrong (25 Dec 2026): a leap in an attack and the fall of a dead spider were first counted as slips; routes.js called a way that leads downhill a fall.

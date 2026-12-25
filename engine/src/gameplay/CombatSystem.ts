@@ -555,7 +555,8 @@ export class CombatSystem {
     }
 
     // 2. Friendly fire (e.g. Wartoks accidentally hitting nearby enemies or smashing barrels).
-    if (!attacker.friendlyFire) {
+    const foe = attacker.foe?.id ?? null; // one that struck it: it means to hit it
+    if (!attacker.friendlyFire && !foe) {
       return;
     }
 
@@ -563,7 +564,7 @@ export class CombatSystem {
     const enemies = this.enemyManager.getEnemies();
     for (let i = 0; i < enemies.length; i += 1) {
       const other = enemies[i];
-      if (other.id === attacker.id || other.state === 'dead') {
+      if (other.id === attacker.id || other.state === 'dead' || (!attacker.friendlyFire && other.id !== foe)) {
         continue;
       }
       const dx = other.position.x - attacker.position.x;
@@ -578,6 +579,7 @@ export class CombatSystem {
         }
       }
     }
+    if (!attacker.friendlyFire) return;
 
     const destructibles = this.interactables.getDestructibles();
     for (let i = 0; i < destructibles.length; i += 1) {

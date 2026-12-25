@@ -303,3 +303,11 @@ All in the guide, 4.62 to 4.66, with the addresses. In short:
 - [binary 0x101169e0, 0x10112560] It hears steps, voices, doors, boulders and explosions, more likely the nearer; it walks or runs there and looks for up to 15 s.
 - [binary 0x10119fa0] Asleep it hears but does not see.
 - [binary 0x1011afc0] Below its ground it is set onto it. Landing faster than 12 m/s costs 100 health.
+## Hanging spiders, nerve, steep ground (25 Dec 2026, night)
+
+All in the guide, 4.69 to 4.71, with the addresses. In short:
+- [binary 0x100e5020, 0x100e6030, 0x100e6480, 0x100e6890] A spider whose nearest layer is a ceiling hangs there, lets go when Rynn is inside "Drop Radius", sinks on a thread, strikes while hanging, lands.
+- [binary 0x1010f2e0] Low health, or Rynn on Arokh: "Cower %", "Flee %", "Seek Cover %" in one roll; the rest runs too.
+- [binary 0x10048640, 0x1010ef90] Only dragon breath makes orcs and trolls run, within 6 m.
+- [binary 0x101148e0, 0x101184f0] The last striker becomes the target; "Retaliate" is the chance to stay with it after each blow.
+- [binary 0x1011afc0] Ground is never too steep for a creature: it is set onto its layer's height.

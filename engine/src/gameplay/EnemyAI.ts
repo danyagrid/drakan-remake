@@ -1,3 +1,4 @@
+import type { CeilingCrawlers, Hanging } from './CeilingCrawlers';
 import * as THREE from 'three';
 import type { EventBus } from '../core/EventBus';
 import type {
@@ -42,6 +43,8 @@ export interface EnemyActor {
   readonly moveClip: string;
   readonly kind: EnemyKind | null;
   readonly runningStrike: { left: number; at: number } | null;
+  /** Another creature that struck it and that it fights now, instead of Rynn. */
+  readonly foe: { readonly id: string } | null;
 }
 
 export type EnemyAttackCallback = (attacker: EnemyActor) => void;
@@ -68,6 +71,8 @@ function readEvents(raw: unknown): Map<number, PathEvent> | null {
 const RYNN_BODY = 0.35;
 const CLAW_SIZE = 0.25;
 const CRAWLER_CLASS = 0x28;
+/** Orcs and trolls. */
+const ORC_CLASS = 0x31;
 
 /** Looking for what it heard (0x10112560): in all this long, and until it is this close to the place. */
 const SEARCH_S = 15;
@@ -87,6 +92,11 @@ interface Search {
 }
 
 interface EnemyInternal extends EnemyActor {
+  foe: EnemyInternal | null;
+  /** A crawler on a ceiling or on its thread, or null. */
+  hang: Hanging | null;
+  /** An orc's flight: where to, until it thinks again, and how long it has got nowhere. */
+  flight: { x: number; z: number; again: number; stuck: number } | null;
   search: Search | null;
   /** Seconds until it looks for a way point again. */
   lookAgain: number;
@@ -352,6 +362,11 @@ export class EnemyManager {
   /** The class rules of the walking enemies (EnemyPowers). */
   setPowers(powers: EnemyPowers): void {
     this.powers = powers;
+  }
+
+  private crawlers: CeilingCrawlers | null = null;
+  setCrawlers(crawlers: CeilingCrawlers): void {
+    this.crawlers = crawlers;
   }
 
   private routes: EnemyRoutes | null = null;
@@ -715,11 +730,14 @@ export class EnemyManager {
         : null;
 
       const pos = new THREE.Vector3(def.position[0], def.position[1], def.position[2]);
-      this.nudgeOutOfDeepWater(pos, defaults.capsuleRadius, defaults.capsuleHeight);
-      this.ontoFloor(pos);
+      const hangs = typeof def.params.hangsFrom === 'number' && kind?.rfl === CRAWLER_CLASS && this.crawlers !== null;
+      if (!hangs) {
+        this.nudgeOutOfDeepWater(pos, defaults.capsuleRadius, defaults.capsuleHeight);
+        this.ontoFloor(pos);
+      }
 
       const zeroVel = new THREE.Vector3(0, 0, 0);
-      this.collisionWorld.resolveCapsule(
+      if (!hangs) this.collisionWorld.resolveCapsule(
         pos,
         zeroVel,
         defaults.capsuleRadius,
@@ -773,6 +791,9 @@ export class EnemyManager {
         hitHeight: defaults.hitHeight,
 
         root: spawned.root,
+        foe: null,
+        hang: null,
+        flight: null,
         search: null,
         lookAgain: 0,
         stood: 0,
@@ -848,6 +869,11 @@ export class EnemyManager {
 
       this.enemies.push(enemy);
       this.enemiesById.set(enemy.id, enemy);
+      if (kind?.rfl === CRAWLER_CLASS) spawned.root.scale.multiplyScalar(0.9 + Math.random() * 0.2); // 0x100e5020: no two alike
+      if (hangs && this.crawlers) {
+        enemy.hang = this.crawlers.start(def.params, kind?.fields ?? null, enemy.id, pos.x, pos.z);
+        if (enemy.hang) this.crawlers.pose(enemy, enemy.hang);
+      }
       if (kind) this.powers?.dressWeapon(enemy, () => this.enemiesById.get(enemy.id) === enemy && enemy.state !== 'dead', () => enemy.state === 'attack' || enemy.runningStrike !== null);
     }
   }
@@ -911,6 +937,13 @@ export class EnemyManager {
       enemy.search = null;
     }
     enemy.ignoringPlayer = false;
+    if (enemy.hang?.phase === 'fall') return false; // dead already, it only has to land
+    // 0x101148e0: whoever struck it last is the one it fights.
+    if (enemy.kind && !unmoved) {
+      const by = this.enemiesById.get(sourceId);
+      if (by && by !== enemy && by.state !== 'dead') enemy.foe = by;
+      else if (sourceId === 'player') enemy.foe = null;
+    }
     if (enemy.duckTimer > 0) {
       enemy.duckTimer = 0; // struck anyway (from behind, or by another): the duck ends
       this.animationSystem.setGuarding(enemy.id, false);
@@ -943,6 +976,11 @@ export class EnemyManager {
 
     if (enemy.hp <= 0) {
       if (this.frozen.delete(enemyId)) this.animationSystem.setFrozen(enemyId, false);
+      if (enemy.hang && this.crawlers) {
+        if (!torn && this.crawlers.killed(enemy, enemy.hang, sourceId)) return true;
+        this.crawlers.drop(enemy.hang);
+        enemy.hang = null;
+      }
       enemy.state = 'dead';
       enemy.stateTimer = 0;
       enemy.velocity.set(0, 0, 0);
@@ -972,6 +1010,13 @@ export class EnemyManager {
 
     if (unmoved) {
       if (enemy.kind && this.powers) this.powers.hurtSound(enemy, scaled);
+      return true;
+    }
+    if (enemy.hang && this.crawlers) {
+      this.powers?.hurtSound(enemy, scaled);
+      enemy.state = 'chase';
+      enemy.stateTimer = 0;
+      this.crawlers.struck(enemy, enemy.hang);
       return true;
     }
     if (routes && scaled > 3) this.noises?.make(enemy.position, 'alarm', null, enemy.id); // 0x101148e0: its cry brings others
@@ -1007,10 +1052,12 @@ export class EnemyManager {
 
   fixedUpdate(
     dt: number,
-    playerPos: THREE.Vector3,
-    playerAlive: boolean,
+    rynnPos: THREE.Vector3,
+    rynnAlive: boolean,
     onAttack: EnemyAttackCallback,
   ): void {
+    let playerPos = rynnPos; // whom each of them is after: Rynn, or another creature that struck it
+    let playerAlive = rynnAlive;
     const count = this.enemies.length;
     // How fast Rynn moves: running, jumping and fighting are heard, walking and standing are not.
     if (this.lastPlayerPos) {
@@ -1024,6 +1071,8 @@ export class EnemyManager {
     this.noises?.step(dt);
     for (let i = 0; i < count; i += 1) {
       const enemy = this.enemies[i];
+      playerPos = rynnPos;
+      playerAlive = rynnAlive;
 
       if (enemy.hpBarGroup.visible) {
         enemy.hpBarGroup.rotation.y =
@@ -1036,12 +1085,13 @@ export class EnemyManager {
         continue;
       }
 
-      const dx = playerPos.x - enemy.position.x;
-      const dz = playerPos.z - enemy.position.z;
-      const distSq = dx * dx + dz * dz;
+      let dx = playerPos.x - enemy.position.x;
+      let dz = playerPos.z - enemy.position.z;
+      let distSq = dx * dx + dz * dz;
 
       if (distSq > this.cullDistSq) {
         enemy.root.visible = false;
+        if (enemy.hang) this.crawlers?.hide(enemy.hang);
         continue;
       }
       enemy.root.visible = true;
@@ -1056,6 +1106,33 @@ export class EnemyManager {
         }
         this.frozen.delete(enemy.id);
         this.animationSystem.setFrozen(enemy.id, false);
+      }
+
+      if (enemy.hang && this.crawlers) {
+        const hang = enemy.hang;
+        const after = playerAlive && (enemy.state === 'chase' || enemy.state === 'attack');
+        const now = this.crawlers.step(enemy, hang, dt, playerPos, after, () => this.touches(enemy, playerPos), () => onAttack(enemy));
+        if (now === 'busy') continue;
+        if (now !== 'hang') {
+          enemy.hang = null;
+          enemy.stateTimer = 0;
+          enemy.state = playerAlive ? 'chase' : 'idle';
+          if (now === 'dead') {
+            this.applyDamage(enemy.id, 1, hang.killer, 0, 0, false, true);
+            continue;
+          }
+        }
+      }
+
+      if (enemy.foe) {
+        if (enemy.foe.state === 'dead' || !enemy.foe.root.visible) enemy.foe = null;
+        else {
+          playerPos = enemy.foe.position;
+          playerAlive = true;
+          dx = playerPos.x - enemy.position.x;
+          dz = playerPos.z - enemy.position.z;
+          distSq = dx * dx + dz * dz;
+        }
       }
 
       const routes = this.guided(enemy);
@@ -1167,9 +1244,9 @@ export class EnemyManager {
           enemy.velocity.z = 0;
           // 0x1011a860: it has beaten her.
           if (!playerAlive && this.rynnHealth() <= 0 && this.powers?.begin(enemy, 'cheer')) enemy.state = 'special';
-        } else if (this.scare(enemy)) {
+        } else if (!enemy.foe && this.scare(enemy)) {
           // it runs from Arokh
-        } else if (this.powers && enemy.kind && this.powers.consider(enemy, playerPos, dist, Math.sqrt(enemy.aggroRadiusSq), () => this.hasLineOfSight(enemy, playerPos),
+        } else if (!enemy.foe && this.powers && enemy.kind && this.powers.consider(enemy, playerPos, dist, Math.sqrt(enemy.aggroRadiusSq), () => this.hasLineOfSight(enemy, playerPos),
           () => !this.isDeepWaterAhead(enemy.position, this._moveDir.copy(this._toPlayer).normalize(), 5))) {
           enemy.state = 'special';
           enemy.runningStrike = null;
@@ -1251,6 +1328,11 @@ export class EnemyManager {
         if (enemy.stateTimer >= enemy.attackDuration) {
           // A2: the class's perturbation spreads the delay between swings (inferred use; the delay itself is an estimate).
           enemy.attackCooldownTimer = enemy.attackCooldown * (1 + (Math.random() * 2 - 1) * enemy.attackCooldownJitter);
+          // 0x101184f0: after each blow at another creature "Retaliate" is the chance that it stays with it; else back to Rynn.
+          if (enemy.foe && Math.random() > num0(enemy.kind?.fields['Retaliate (0-1)'])) {
+            enemy.foe = null;
+            playerAlive = rynnAlive;
+          }
           enemy.state = playerAlive ? 'chase' : 'idle';
           enemy.stateTimer = 0;
           if (!playerAlive && this.rynnHealth() <= 0 && this.powers?.begin(enemy, 'cheer')) enemy.state = 'special';
@@ -1283,16 +1365,26 @@ export class EnemyManager {
           if (playerAlive && this.wantsToFlee(enemy)) this.runAway(enemy);
         }
       } else if (enemy.state === 'flee') {
-        movingSpeed = this.stepFlee(enemy, i, dist, dt);
+        movingSpeed = this.stepFlee(enemy, i, dist, dt, playerPos);
       }
 
-      enemy.velocity.y -= ENEMY_GRAVITY * dt;
-      const falling = enemy.velocity.y;
       const fromX = enemy.position.x;
       const fromZ = enemy.position.z;
+      if (enemy.hang && this.crawlers) {
+        this.crawlers.creep(enemy, enemy.hang, dt);
+        movingSpeed = dt > 0 ? Math.hypot(enemy.position.x - fromX, enemy.position.z - fromZ) / dt : 0;
+        this.animationSystem.setLocomotion(enemy.id, movingSpeed <= 0.35 ? 'idle' : enemy.state === 'chase' || running ? 'run' : 'walk', movingSpeed / Math.max(0.1, enemy.moveSpeed));
+        continue;
+      }
+      enemy.velocity.y -= ENEMY_GRAVITY * dt;
+      const falling = enemy.velocity.y;
+      const fromY = enemy.position.y;
+      const goX = enemy.velocity.x * dt;
+      const goZ = enemy.velocity.z * dt;
       enemy.position.addScaledVector(enemy.velocity, dt);
 
-      this.collisionWorld.resolveCapsule(
+      const onLand = enemy.state === 'idle' && movingSpeed > 0.35 && enemy.stood > 1 && this.overLand(enemy, fromX, fromY, fromZ, goX, goZ);
+      if (!onLand) this.collisionWorld.resolveCapsule(
         enemy.position,
         enemy.velocity,
         enemy.capsuleRadius,
@@ -1318,6 +1410,12 @@ export class EnemyManager {
 
       enemy.root.position.copy(enemy.position);
       enemy.root.rotation.set(0, enemy.facingYaw, 0);
+
+      if (enemy.state === 'flee' && enemy.flight && dt > 0) {
+        const went = Math.hypot(enemy.position.x - fromX, enemy.position.z - fromZ) / dt;
+        enemy.flight.stuck = went < 0.35 ? enemy.flight.stuck + dt : 0;
+        if (went < 0.35) movingSpeed = 0;
+      }
 
       // The legs follow how far it really went, not where it wanted to go: pressed against a wall or Rynn, it does
       // not run on the spot.
@@ -1492,6 +1590,7 @@ export class EnemyManager {
   clear(): void {
     this.lastPlayerPos = null;
     this.playerNoisy = false;
+    this.crawlers?.clear();
     this.dormant.clear();
     this.triggerTargets.clear();
     this.triggerMessages.clear();
@@ -1647,13 +1746,40 @@ export class EnemyManager {
   /** Rynn comes on Arokh: orcs and trolls run (0x1010f070). */
   private scare(enemy: EnemyInternal): boolean {
     if (!this.arokhComes || !this.powers || !this.powers.fearsArokh(enemy.kind) || !enemy.kind) return false;
-    enemy.state = 'flee';
+    this.panic(enemy, true);
+    return true;
+  }
+
+  /**
+   * An orc or troll loses its nerve (0x1010f2e0): with its "Cower Percentage" it cowers where it stands, else it runs
+   * (0x1010f550). The third share, "Seek Cover Percentage", lets it hide behind a big thing it runs into: not built.
+   */
+  private panic(enemy: EnemyInternal, mayCower: boolean): void {
+    if (!this.powers || !enemy.kind) return;
     enemy.stateTimer = 0;
-    enemy.scaredFor = this.powers.fleeSeconds(enemy.kind);
     enemy.runningStrike = null;
+    enemy.flight = null;
+    if (mayCower && Math.random() * 100 < num0(enemy.kind.fields['Cower Percentage(0-100)']) && this.powers.begin(enemy, 'cringe')) {
+      enemy.velocity.x = 0;
+      enemy.velocity.z = 0;
+      enemy.state = 'special';
+      return;
+    }
+    enemy.state = 'flee';
+    enemy.scaredFor = this.powers.fleeSeconds(enemy.kind);
     this.powers.sound(enemy, 'Flee Sound');
     if (this.guided(enemy)?.begin(enemy.id, WHEN.fleeing)) this.toRoute(enemy);
-    return true;
+  }
+
+  /** A ball of a dragon's breath flies here: orcs and trolls within "Missile Reaction Dist" run (0x100f5580, 0x1010ef90). */
+  missileNear(at: THREE.Vector3): void {
+    for (const enemy of this.enemies) {
+      if (enemy.kind?.rfl !== ORC_CLASS || enemy.state === 'dead' || enemy.scaredFor > 0 || this.frozen.has(enemy.id) || !enemy.root.visible) continue;
+      const reach = num0(enemy.kind.fields['Missile Reaction Dist (lu)']) * 4;
+      if (enemy.position.distanceToSquared(at) >= reach * reach || this.guided(enemy)?.occasion(enemy.id) === WHEN.fleeing) continue;
+      if (enemy.state === 'special') this.powers?.end(enemy);
+      this.panic(enemy, false);
+    }
   }
 
   private arokhComes = false;
@@ -1772,6 +1898,10 @@ export class EnemyManager {
   /** It runs from her: by its "Fleeing" way points if it has any (0x1010f550). */
   private runAway(enemy: EnemyInternal): void {
     enemy.stateTimer = 0;
+    if (enemy.kind?.rfl === ORC_CLASS && this.powers) {
+      this.panic(enemy, true);
+      return;
+    }
     if (this.guided(enemy)?.begin(enemy.id, WHEN.fleeing)) this.toRoute(enemy);
     else enemy.state = 'flee';
   }
@@ -1897,7 +2027,45 @@ export class EnemyManager {
   }
 
   /** Runs straight away from Rynn until she is FLEE_SAFE away; then it stands, watching her. */
-  private stepFlee(enemy: EnemyInternal, selfIndex: number, dist: number, dt: number): number {
+  /**
+   * 0x1010f8c0: away from her, as far again as she is, with a random "Flee Pertubation" to the side, thought over every
+   * "Flee Perturb Period". There, or stuck for 0.3 s, it cowers; after its "Flee Time Limit" it comes to its senses.
+   */
+  private stepPanic(enemy: EnemyInternal, f: Record<string, unknown>, dt: number, from: THREE.Vector3): number {
+    enemy.scaredFor -= dt;
+    if (enemy.scaredFor <= 0) {
+      enemy.scaredFor = 0;
+      enemy.flight = null;
+      enemy.state = 'idle';
+      enemy.stateTimer = 0;
+      this.halt(enemy);
+      return 0;
+    }
+    if (!enemy.flight || enemy.flight.again <= 0) {
+      const wild = num0(f['Flee Pertubation (lu)']) * 4;
+      enemy.flight = {
+        x: 2 * enemy.position.x - from.x + (Math.random() * 2 - 1) * wild,
+        z: 2 * enemy.position.z - from.z + (Math.random() * 2 - 1) * wild,
+        again: num0(f['Flee Perturb Period(s)']) || 1, stuck: enemy.flight?.stuck ?? 0,
+      };
+    }
+    const flight = enemy.flight;
+    flight.again -= dt;
+    const left = Math.hypot(flight.x - enemy.position.x, flight.z - enemy.position.z);
+    if (left < 0.25 || flight.stuck > 0.3) {
+      enemy.flight = null;
+      enemy.scaredFor = 0;
+      enemy.stateTimer = 0;
+      this.halt(enemy);
+      enemy.state = this.powers?.begin(enemy, 'cringe') ? 'special' : 'idle';
+      return 0;
+    }
+    return this.goTo(enemy, this._fleeTo.set(flight.x, enemy.position.y, flight.z), left > 4, dt);
+  }
+  private readonly _fleeTo = new THREE.Vector3();
+
+  private stepFlee(enemy: EnemyInternal, selfIndex: number, dist: number, dt: number, from: THREE.Vector3): number {
+    if (enemy.kind?.rfl === ORC_CLASS && this.powers) return this.stepPanic(enemy, enemy.kind.fields, dt, from);
     if (enemy.scaredFor > 0) {
       enemy.scaredFor -= dt;
       if (enemy.scaredFor <= 0 || dist >= FLEE_SAFE) {
@@ -2012,6 +2180,29 @@ export class EnemyManager {
       pos.y = above.y;
       return;
     }
+  }
+
+  /**
+   * On its rounds the ground itself is never too steep: the original only sets a creature onto its layer's height
+   * (0x1011afc0). Ours slid off sideways where a way leads through a crease of the land (knight 413 of the Volcano).
+   */
+  private overLand(enemy: EnemyInternal, x: number, y: number, z: number, goX: number, goZ: number): boolean {
+    const step = Math.hypot(goX, goZ);
+    if (step < 1e-4) return false;
+    const ground = this.collisionWorld.footing(x + goX, y, z + goZ, 0.5, 1);
+    if (!ground || !ground.steep || !this.collisionWorld.lastHitLand()) return false;
+    const at = ground.y;
+    this._rayDir.set(goX / step, 0, goZ / step);
+    for (const up of [0.45, enemy.capsuleHeight * 0.6]) {
+      this._rayOrigin.set(x, y + up, z);
+      this.collisionWorld.raycast(this._rayOrigin, this._rayDir, enemy.capsuleRadius + step, this._rayHit);
+      if (this._rayHit.hit && !this.collisionWorld.lastHitLand()) return false; // a thing stands there
+    }
+    enemy.position.set(x + goX, Math.max(at, y - 6 * step), z + goZ); // down a flank it goes with the ground
+    enemy.velocity.y = 0;
+    this._capsuleResult.grounded = true;
+    this._capsuleResult.hitWall = false;
+    return true;
   }
 
   private nudgeOutOfDeepWater(pos: THREE.Vector3, radius: number, height: number): void {

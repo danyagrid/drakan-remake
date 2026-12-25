@@ -3,7 +3,7 @@ REWRITE INVENTORY - every named constant of the engine (made by pipeline/tools/r
 Labels: original = the comment names an address in the retail game; owner = the owner's decision; estimate = the comment says so;
 source not named = the comment does not say where it comes from: look it up before relying on it.
 
-Constants: 552. source not named 387, original 77, estimate 61, owner 27
+Constants: 561. source not named 396, original 77, estimate 61, owner 27
 
 == assets/EmbeddedBundle.ts
   EMBEDDED_BASE = 'https://embedded.invalid/'  [source not named] line 8
@@ -65,23 +65,23 @@ Constants: 552. source not named 387, original 77, estimate 61, owner 27
   SILENT = -5000  [source not named] line 11
 
 == core/Engine.ts
-  SAFE_PLACES = 16  [source not named] line 82
-  RABBIT_SEAT = [445.6, 403.8, 378.42]  [source not named] line 84
+  SAFE_PLACES = 16  [source not named] line 83
+  RABBIT_SEAT = [445.6, 403.8, 378.42]  [source not named] line 85
       Where the owl's feet hold the branch in the title scene, and the way it faces.
-  RABBIT_SCALE = 2.6  [source not named] line 86
+  RABBIT_SCALE = 2.6  [source not named] line 87
       The owl is one and a half metres tall there, so is he.
-  RABBIT_YAW = Math.PI  [source not named] line 87
+  RABBIT_YAW = Math.PI  [source not named] line 88
       The owl is one and a half metres tall there, so is he.
-  AROKH_AWAKENING_SCENE = '201_arokh_awakening'  [source not named] line 89
+  AROKH_AWAKENING_SCENE = '201_arokh_awakening'  [source not named] line 90
       The scene in which Arokh wakes up and joins Rynn (Ruined Village); after it she can call him.
-  AROKH_TOUCH_RADIUS = 2.5  [estimate] line 91
+  AROKH_TOUCH_RADIUS = 2.5  [estimate] line 92
       Arokh's body for touching power-ups, m around his middle (estimate from his model's chest and shoulders).
-  FLAME_TICK = 0.25  [source not named] line 93
+  FLAME_TICK = 0.25  [source not named] line 94
       Seconds between two damage steps of Arokh's flame breath (the damage per second is the original's).
-  DEFAULT_BALANCE = {  [source not named] line 95
-  ATMOSPHERE_FULL = 0.7  [source not named] line 179
+  DEFAULT_BALANCE = {  [source not named] line 96
+  ATMOSPHERE_FULL = 0.7  [source not named] line 180
       Full sound volume keeps the mix there was; full music is louder: the default 60 of 100 is the level there was (0.55).
-  MUSIC_FULL = 0.55 / 0.6  [source not named] line 180
+  MUSIC_FULL = 0.55 / 0.6  [source not named] line 181
       Full sound volume keeps the mix there was; full music is louder: the default 60 of 100 is the level there was (0.55).
 
 == core/FixedLoop.ts
@@ -129,56 +129,56 @@ Constants: 552. source not named 387, original 77, estimate 61, owner 27
       The least time (s) a song fades when its scene is skipped.
   STAYS = /julian|villager|slave|tuiri|lady/i  [source not named] line 180
       Friendly people who stay where the last scene of a chain leaves them (Julian in Ruined Village, the slaves...).
-  ONGROUND = /rynn|delon|julian|heuge|huege|wartok|wartock|villager|slave|knight|scavenger|orc_/i  [source not named] line 1020
+  ONGROUND = /rynn|delon|julian|heuge|huege|wartok|wartock|villager|slave|knight|scavenger|orc_/i  [source not named] line 1023
       Scene actor classes that walk on the ground (not Arokh, who flies and lands, nor objects).
-  GROUNDED = /idle|walk|run|ready|wait|crch|combat|stand|step|strafe|listen|talk|attack|handed|slash|swing|block|hit|recoil  [source not named] line 1023
+  GROUNDED = /idle|walk|run|ready|wait|crch|combat|stand|step|strafe|listen|talk|attack|handed|slash|swing|block|hit|recoil  [source not named] line 1026
       Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height.
-  MIN_DROP_GROUNDED = 0.1  [source not named] line 1024
+  MIN_DROP_GROUNDED = 0.1  [source not named] line 1027
       Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height. m: a standing person this little above the floor stays as keyed
-  MAX_DROP_GROUNDED = 1.0  [source not named] line 1025
+  MAX_DROP_GROUNDED = 1.0  [source not named] line 1028
       Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height. m: more than this above the floor is a real height (a ledge, a scene prop), kept
-  LIFT_SPEED = 2  [source not named] line 1026
+  LIFT_SPEED = 2  [source not named] line 1029
       Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height. m/s: a lift eases in instead of popping
-  KEY_WALK_SPEED = 0.5  [source not named] line 1027
+  KEY_WALK_SPEED = 0.5  [source not named] line 1030
       Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height. m/s: keys moving an actor faster than this, with a walk or run clip, count as travelling
-  KEY_TRAVEL_CLIP = /walk|run/i  [source not named] line 1028
+  KEY_TRAVEL_CLIP = /walk|run/i  [source not named] line 1031
       Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height.
-  TRAVEL_SEARCH_UP = 1.5  [source not named] line 1029
+  TRAVEL_SEARCH_UP = 1.5  [source not named] line 1032
       Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height. m above the current feet where a travelling actor's floor search starts
-  TRAVEL_FOLLOW_MAX = 60  [source not named] line 1030
+  TRAVEL_FOLLOW_MAX = 60  [source not named] line 1033
       Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height. m/s: a travelling actor's feet follow the ground up at once up to this vertical speed (12 let 1.2a Heuge Y3, keyed down a slope at 16 m/s, hang 3 m over it; A6)
-  MAX_LIFT = 0.8  [source not named] line 1044
-  MAX_FALL_SETTLE = 6  [source not named] line 1047
+  MAX_LIFT = 0.8  [source not named] line 1047
+  MAX_FALL_SETTLE = 6  [source not named] line 1050
       m: a falling or lying body this far above the floor under it still comes down (gravity); the floor is searched from just above the body, so a ledge or prop under it counts. Further is a parked or hidden actor, left alone.
-  MAX_SNAP_CLIPLESS = 6  [source not named] line 1049
+  MAX_SNAP_CLIPLESS = 6  [source not named] line 1052
       Farthest a clipless person is moved onto the floor (more: no floor under it, keep the keys).
-  MIN_DROP_CLIPLESS = 1.5  [source not named] line 1051
+  MIN_DROP_CLIPLESS = 1.5  [source not named] line 1054
       Nearest a person with no clip playing is lowered onto the floor from (closer: possibly on a prop, keep the keys).
-  CUT_SYNC = 0.1  [owner] line 1109
+  CUT_SYNC = 0.1  [owner] line 1112
       The original shows an actor's jump (a `cut` key) and a camera cut close to it in the same frame: in 1.1 at 39.78 s Huege Y1's cut key comes 44 ms before the camera's, and the video goes straight from the close-up to the next shot with no frame of him jumped. Played as keyed, our 60 fps showed him jump 0.9 m in the close-up for 2-3 frames. An actor cut key within CUT_SYNC of a camera cut therefore takes the camera cut's time (never past the actor's next key or before its previous one). Changes only the loaded copy; applying it twice changes nothing. All of an actor's cut keys in that window go (owner's retest: Rynn stood in the wrong place for a frame, sometimes: in 1.3 her keys at 10.404 and 10.418 s straddle the cut at 10.41 s; only the first moved, so the second jump came a frame after the cut whenever a frame boundary fell between). The later keys win: the earlier ones are dropped (they held for a few ms). A clip that starts with no blend within CUT_CLIP_NEAR of a moved key starts with it (awakening 107.650 s: "1_6y" moved her body a frame before the cut at 107.656 s). s
-  CUT_SYNC_FAR = 0.3  [owner] line 1110
+  CUT_SYNC_FAR = 0.3  [owner] line 1113
       The original shows an actor's jump (a `cut` key) and a camera cut close to it in the same frame: in 1.1 at 39.78 s Huege Y1's cut key comes 44 ms before the camera's, and the video goes straight from the close-up to the next shot with no frame of him jumped. Played as keyed, our 60 fps showed him jump 0.9 m in the close-up for 2-3 frames. An actor cut key within CUT_SYNC of a camera cut therefore takes the camera cut's time (never past the actor's next key or before its previous one). Changes only the loaded copy; applying it twice changes nothing. All of an actor's cut keys in that window go (owner's retest: Rynn stood in the wrong place for a frame, sometimes: in 1.3 her keys at 10.404 and 10.418 s straddle the cut at 10.41 s; only the first moved, so the second jump came a frame after the cut whenever a frame boundary fell between). The later keys win: the earlier ones are dropped (they held for a few ms). A clip that starts with no blend within CUT_CLIP_NEAR of a moved key starts with it (awakening 107.650 s: "1_6y" moved her body a frame before the cut at 107.656 s). s: the same for a jump of over FAR_JUMP metres (nobody means to show one in the middle of a shot)
-  FAR_JUMP = 0.5  [owner] line 1111
+  FAR_JUMP = 0.5  [owner] line 1114
       The original shows an actor's jump (a `cut` key) and a camera cut close to it in the same frame: in 1.1 at 39.78 s Huege Y1's cut key comes 44 ms before the camera's, and the video goes straight from the close-up to the next shot with no frame of him jumped. Played as keyed, our 60 fps showed him jump 0.9 m in the close-up for 2-3 frames. An actor cut key within CUT_SYNC of a camera cut therefore takes the camera cut's time (never past the actor's next key or before its previous one). Changes only the loaded copy; applying it twice changes nothing. All of an actor's cut keys in that window go (owner's retest: Rynn stood in the wrong place for a frame, sometimes: in 1.3 her keys at 10.404 and 10.418 s straddle the cut at 10.41 s; only the first moved, so the second jump came a frame after the cut whenever a frame boundary fell between). The later keys win: the earlier ones are dropped (they held for a few ms). A clip that starts with no blend within CUT_CLIP_NEAR of a moved key starts with it (awakening 107.650 s: "1_6y" moved her body a frame before the cut at 107.656 s).
-  FAR_KEY = 1.8  [owner] line 1112
+  FAR_KEY = 1.8  [owner] line 1115
       The original shows an actor's jump (a `cut` key) and a camera cut close to it in the same frame: in 1.1 at 39.78 s Huege Y1's cut key comes 44 ms before the camera's, and the video goes straight from the close-up to the next shot with no frame of him jumped. Played as keyed, our 60 fps showed him jump 0.9 m in the close-up for 2-3 frames. An actor cut key within CUT_SYNC of a camera cut therefore takes the camera cut's time (never past the actor's next key or before its previous one). Changes only the loaded copy; applying it twice changes nothing. All of an actor's cut keys in that window go (owner's retest: Rynn stood in the wrong place for a frame, sometimes: in 1.3 her keys at 10.404 and 10.418 s straddle the cut at 10.41 s; only the first moved, so the second jump came a frame after the cut whenever a frame boundary fell between). The later keys win: the earlier ones are dropped (they held for a few ms). A clip that starts with no blend within CUT_CLIP_NEAR of a moved key starts with it (awakening 107.650 s: "1_6y" moved her body a frame before the cut at 107.656 s). m: a key jump up to this in the middle of a shot is glided over (SeamSmoother)
-  CUT_CLIP_NEAR = 0.02  [owner] line 1113
+  CUT_CLIP_NEAR = 0.02  [owner] line 1116
       The original shows an actor's jump (a `cut` key) and a camera cut close to it in the same frame: in 1.1 at 39.78 s Huege Y1's cut key comes 44 ms before the camera's, and the video goes straight from the close-up to the next shot with no frame of him jumped. Played as keyed, our 60 fps showed him jump 0.9 m in the close-up for 2-3 frames. An actor cut key within CUT_SYNC of a camera cut therefore takes the camera cut's time (never past the actor's next key or before its previous one). Changes only the loaded copy; applying it twice changes nothing. All of an actor's cut keys in that window go (owner's retest: Rynn stood in the wrong place for a frame, sometimes: in 1.3 her keys at 10.404 and 10.418 s straddle the cut at 10.41 s; only the first moved, so the second jump came a frame after the cut whenever a frame boundary fell between). The later keys win: the earlier ones are dropped (they held for a few ms). A clip that starts with no blend within CUT_CLIP_NEAR of a moved key starts with it (awakening 107.650 s: "1_6y" moved her body a frame before the cut at 107.656 s). s: a no-blend clip this close to a moved cut key belongs to the same jump
-  NEXT_SHOT_CLIP = 0.5  [owner] line 1114
+  NEXT_SHOT_CLIP = 0.5  [owner] line 1117
       The original shows an actor's jump (a `cut` key) and a camera cut close to it in the same frame: in 1.1 at 39.78 s Huege Y1's cut key comes 44 ms before the camera's, and the video goes straight from the close-up to the next shot with no frame of him jumped. Played as keyed, our 60 fps showed him jump 0.9 m in the close-up for 2-3 frames. An actor cut key within CUT_SYNC of a camera cut therefore takes the camera cut's time (never past the actor's next key or before its previous one). Changes only the loaded copy; applying it twice changes nothing. All of an actor's cut keys in that window go (owner's retest: Rynn stood in the wrong place for a frame, sometimes: in 1.3 her keys at 10.404 and 10.418 s straddle the cut at 10.41 s; only the first moved, so the second jump came a frame after the cut whenever a frame boundary fell between). The later keys win: the earlier ones are dropped (they held for a few ms). A clip that starts with no blend within CUT_CLIP_NEAR of a moved key starts with it (awakening 107.650 s: "1_6y" moved her body a frame before the cut at 107.656 s). s: a no-blend clip begun this long before a cut that also moves the actor belongs to the next shot
-  CUT_CLIP_SYNC = 0.12  [owner] line 1115
+  CUT_CLIP_SYNC = 0.12  [owner] line 1118
       The original shows an actor's jump (a `cut` key) and a camera cut close to it in the same frame: in 1.1 at 39.78 s Huege Y1's cut key comes 44 ms before the camera's, and the video goes straight from the close-up to the next shot with no frame of him jumped. Played as keyed, our 60 fps showed him jump 0.9 m in the close-up for 2-3 frames. An actor cut key within CUT_SYNC of a camera cut therefore takes the camera cut's time (never past the actor's next key or before its previous one). Changes only the loaded copy; applying it twice changes nothing. All of an actor's cut keys in that window go (owner's retest: Rynn stood in the wrong place for a frame, sometimes: in 1.3 her keys at 10.404 and 10.418 s straddle the cut at 10.41 s; only the first moved, so the second jump came a frame after the cut whenever a frame boundary fell between). The later keys win: the earlier ones are dropped (they held for a few ms). A clip that starts with no blend within CUT_CLIP_NEAR of a moved key starts with it (awakening 107.650 s: "1_6y" moved her body a frame before the cut at 107.656 s). s: a no-blend body clip this close to a camera cut starts with the cut (Rynn hopped 1.3 m mounting Arokh)
-  DOWN = /death|die|dead|fall|lie|lying|knock|down|collapse/i  [source not named] line 1234
+  DOWN = /death|die|dead|fall|lie|lying|knock|down|collapse/i  [source not named] line 1237
       Clips in which a body falls or lies: its posed lowest point is kept on the floor (see keepOnGround).
-  NO_GRAVITY_CLIP = /jump|leap|fly|flight|hover|swim|thrown|launch|magic|spell|cast|levitat|float|teleport|soul|spirit|ride|mount/  [source not named] line 1236
+  NO_GRAVITY_CLIP = /jump|leap|fly|flight|hover|swim|thrown|launch|magic|spell|cast|levitat|float|teleport|soul|spirit|ride|mount/  [source not named] line 1239
       Clips allowed to carry a body into the air (no gravity rule inside the clip).
-  MAX_KEY_TRAVEL_LIFT = 4  [estimate] line 1238
+  MAX_KEY_TRAVEL_LIFT = 4  [estimate] line 1241
       m: the most a key-walking actor's feet are moved off its keys to follow the ground (inferred, see the travel branch).
-  FALL_MIN = 0.15  [source not named] line 1240
+  FALL_MIN = 0.15  [source not named] line 1243
       m: a clip that ends this much higher or lower only shifted the body (drawing the sword 1 cm, a crouch 4 cm): that is no fall.
-  CARRIED_ABOVE = 0.5  [source not named] line 1242
+  CARRIED_ABOVE = 0.5  [source not named] line 1245
       m: a clip whose lowest point stays this far above the ground is no stance on it (a carried body)
-  POSE_RISE_FREE = 0.04  [source not named] line 1243
+  POSE_RISE_FREE = 0.04  [source not named] line 1246
       m a pose may rise over its clip's deepest stance (a stride's flight phase)
 
 == cutscene/SeamSmoother.ts
@@ -205,6 +205,23 @@ Constants: 552. source not named 387, original 77, estimate 61, owner 27
 
 == dev/Cheats.ts
   CHEAT_KEYS = [  [source not named] line 6
+
+== gameplay/CeilingCrawlers.ts
+  LU = 4  [source not named] line 7
+  BODY = 0.62  [source not named] line 9
+      How far the body reaches down from the ceiling (m).
+  JOINT = 0.32  [source not named] line 11
+      Read from the spider's own clips (m): the body's joint over its feet, where "Let Go" leaves it, how far "Land" goes.
+  LET_GO_DOWN = 1.13  [source not named] line 12
+      Read from the spider's own clips (m): the body's joint over its feet, where "Let Go" leaves it, how far "Land" goes.
+  LAND_DOWN = 1.27  [source not named] line 13
+      Read from the spider's own clips (m): the body's joint over its feet, where "Let Go" leaves it, how far "Land" goes.
+  LAND_FORWARD = 0.23  [source not named] line 14
+      Read from the spider's own clips (m): the body's joint over its feet, where "Let Go" leaves it, how far "Land" goes.
+  WEB_LENGTH = 0.581  [source not named] line 16
+      The thread's model is this long (m).
+  GRAVITY = 11.7188  [source not named] line 17
+      The thread's model is this long (m).
 
 == gameplay/CombatSystem.ts
   BODY_TOP = 0.5  [source not named] line 13
@@ -236,66 +253,68 @@ Constants: 552. source not named 387, original 77, estimate 61, owner 27
   BEYOND = 2  [source not named] line 27
 
 == gameplay/EnemyAI.ts
-  SHOW_FLOATING_HP_BARS = false  [source not named] line 19
+  SHOW_FLOATING_HP_BARS = false  [source not named] line 20
       Floating 3D health bars over enemies (not in the original; off).
-  RYNN_BODY = 0.35  [estimate] line 68
+  RYNN_BODY = 0.35  [estimate] line 71
       Rynn's own half width, and how big a crawler's claw is round its joint (m; the second is an estimate).
-  CLAW_SIZE = 0.25  [estimate] line 69
+  CLAW_SIZE = 0.25  [estimate] line 72
       Rynn's own half width, and how big a crawler's claw is round its joint (m; the second is an estimate).
-  CRAWLER_CLASS = 0x28  [estimate] line 70
+  CRAWLER_CLASS = 0x28  [estimate] line 73
       Rynn's own half width, and how big a crawler's claw is round its joint (m; the second is an estimate).
-  SEARCH_S = 15  [original] line 73
+  ORC_CLASS = 0x31  [source not named] line 75
+      Orcs and trolls.
+  SEARCH_S = 15  [original] line 78
       Looking for what it heard (0x10112560): in all this long, and until it is this close to the place.
-  FOLLOW_S = 10  [original] line 74
+  FOLLOW_S = 10  [original] line 79
       Looking for what it heard (0x10112560): in all this long, and until it is this close to the place.
-  SEARCH_NEAR = 2  [original] line 75
+  SEARCH_NEAR = 2  [original] line 80
       Looking for what it heard (0x10112560): in all this long, and until it is this close to the place.
-  LOOK_AGAIN_S = 3  [original] line 77
+  LOOK_AGAIN_S = 3  [original] line 82
       Without anything to do it looks again for a way point after this long (0x1011a530).
-  UNREACHABLE_S = 2  [estimate] line 79
+  UNREACHABLE_S = 2  [estimate] line 84
       In a chase that gets nowhere for this long, Rynn counts as out of its reach (estimate).
-  ARCHETYPE_DEFAULTS = {  [source not named] line 210
-  SPECIES_SIZE = [  [source not named] line 271
+  ARCHETYPE_DEFAULTS = {  [source not named] line 220
+  SPECIES_SIZE = [  [source not named] line 281
       Bodies of the later creatures, measured on their models (radius, height, metres); the others keep the Wartok's.
-  ENEMY_GRAVITY = 11.7188  [estimate] line 275
+  ENEMY_GRAVITY = 11.7188  [estimate] line 285
       6000 wu/s² as in 21 of the 23 levels' own "Gravity" (was 20, an estimate).
-  DEADLY_FALL_MS = 12  [original] line 277
+  DEADLY_FALL_MS = 12  [original] line 287
       Landing faster than 6144 wu/s costs a creature 100 health (0x1011afc0).
-  DEADLY_FALL_DAMAGE = 100  [original] line 278
+  DEADLY_FALL_DAMAGE = 100  [original] line 288
       Landing faster than 6144 wu/s costs a creature 100 health (0x1011afc0).
-  FLOOR_ABOVE_M = 10  [source not named] line 280
+  FLOOR_ABOVE_M = 10  [source not named] line 290
       How far above a creature placed under its floor that floor is looked for (m; the original has no limit; goblin_12 of the Islands needs 6.7 m).
-  CREATURE_STEP_M = 0.42  [estimate] line 282
+  CREATURE_STEP_M = 0.42  [estimate] line 292
       Highest step a creature gets onto (estimate): a goblin's rounds in the Islands lead over a ledge of 0.40 m.
-  HOLD_FRACTION = 0.85  [estimate] line 284
+  HOLD_FRACTION = 0.85  [estimate] line 294
       An enemy closes in to this share of its attack radius and stops there (estimate).
-  NOISY_SPEED = 3.2  [source not named] line 286
+  NOISY_SPEED = 3.2  [source not named] line 296
       Rynn is heard (inside hearingRadius, from any side) when she moves faster than a walk, or always this close.
-  ALWAYS_NOTICED = 2.2  [source not named] line 287
+  ALWAYS_NOTICED = 2.2  [source not named] line 297
       Rynn is heard (inside hearingRadius, from any side) when she moves faster than a walk, or always this close.
-  WAYPOINT_REACHED = 0.7  [source not named] line 288
+  WAYPOINT_REACHED = 0.7  [source not named] line 298
       Rynn is heard (inside hearingRadius, from any side) when she moves faster than a walk, or always this close.
-  MSG_MOVE_TO_WAYPOINT = 7  [source not named] line 291
+  MSG_MOVE_TO_WAYPOINT = 7  [source not named] line 301
       The original's detector message "Move to WayPoint" (its message list: Off, On, Lock, Unlock, Play Sequence, Blow Up, Triggered, Move to WayPoint, ...).
-  MSG_DESTROY = 5  [source not named] line 292
+  MSG_DESTROY = 5  [source not named] line 302
       The original's detector message "Move to WayPoint" (its message list: Off, On, Lock, Unlock, Play Sequence, Blow Up, Triggered, Move to WayPoint, ...).
-  MSG_GIB = 9  [source not named] line 293
+  MSG_GIB = 9  [source not named] line 303
       The original's detector message "Move to WayPoint" (its message list: Off, On, Lock, Unlock, Play Sequence, Blow Up, Triggered, Move to WayPoint, ...).
-  CORPSE_TOP = 0.3  [source not named] line 295
+  CORPSE_TOP = 0.3  [source not named] line 305
       A lying body is solid, but never higher than this (m): everybody can step over it, so none can close a way.
-  CORPSE_ROOT = 0.25  [source not named] line 297
+  CORPSE_ROOT = 0.25  [source not named] line 307
       How far the mound goes into the ground (m), and how steep its sides are (rise over run; walkable up to 1).
-  CORPSE_SIDE = 0.55  [source not named] line 298
+  CORPSE_SIDE = 0.55  [source not named] line 308
       How far the mound goes into the ground (m), and how steep its sides are (rise over run; walkable up to 1).
-  PATROL_WALK_SHARE = 0.42  [source not named] line 300
+  PATROL_WALK_SHARE = 0.42  [source not named] line 310
       Patrol pace as a share of its chase speed when walking its waypoints.
-  FLEE_SAFE = 16  [source not named] line 313
+  FLEE_SAFE = 16  [source not named] line 323
       A fleeing enemy stops once Rynn is this far away, and runs again when she comes closer than FLEE_AGAIN.
-  FLEE_AGAIN = 9  [source not named] line 314
+  FLEE_AGAIN = 9  [source not named] line 324
       A fleeing enemy stops once Rynn is this far away, and runs again when she comes closer than FLEE_AGAIN.
-  LOS_CHECK_INTERVAL = 0.25  [source not named] line 315
+  LOS_CHECK_INTERVAL = 0.25  [source not named] line 325
       A fleeing enemy stops once Rynn is this far away, and runs again when she comes closer than FLEE_AGAIN.
-  HP_BAR_WIDTH = 0.95  [source not named] line 316
+  HP_BAR_WIDTH = 0.95  [source not named] line 326
       A fleeing enemy stops once Rynn is this far away, and runs again when she comes closer than FLEE_AGAIN.
 
 == gameplay/EnemyPowers.ts
@@ -857,20 +876,20 @@ Constants: 552. source not named 387, original 77, estimate 61, owner 27
       Pushing the stick past this share of its radius runs instead of walking.
 
 == world/AmbientSystem.ts
-  FLOCK = 0x41  [source not named] line 9
-  SHIP = 0x82  [source not named] line 10
-  DROPLET = 0x90  [source not named] line 11
-  LU = 4  [source not named] line 12
-  WU = LU / 2048  [source not named] line 13
-  PERCHING = 2  [source not named] line 15
+  FLOCK = 0x41  [source not named] line 10
+  SHIP = 0x82  [source not named] line 11
+  DROPLET = 0x90  [source not named] line 12
+  LU = 4  [source not named] line 13
+  WU = LU / 2048  [source not named] line 14
+  PERCHING = 2  [source not named] line 16
       Behaviour types of class Boids, field 9.
-  BATS = 3  [source not named] line 16
+  BATS = 3  [source not named] line 17
       Behaviour types of class Boids, field 9.
-  FISH = 4  [source not named] line 17
+  FISH = 4  [source not named] line 18
       Behaviour types of class Boids, field 9.
-  NEAR_M = 160  [source not named] line 19
+  NEAR_M = 160  [source not named] line 20
       A flock is calculated only this near the camera (the original likewise only updates what is in range).
-  MAX_LOOPS = 6  [source not named] line 20
+  MAX_LOOPS = 6  [source not named] line 21
       A flock is calculated only this near the camera (the original likewise only updates what is in range).
 
 == world/CollisionWorld.ts
@@ -1082,7 +1101,7 @@ Constants: 552. source not named 387, original 77, estimate 61, owner 27
   WU = 4 / 2048  [source not named] line 37
 
 == world/WorldManager.ts
-  TREES = /^(large|med|small) ?tree/i  [owner] line 74
+  TREES = /^(large|med|small) ?tree/i  [owner] line 75
       Standing trees: she cannot climb them (owner, 24 Dec 2026). A felled one ("push tree", "Log") is a way across.
 
 == Addresses of the original named in the code, and where
@@ -1222,6 +1241,14 @@ Constants: 552. source not named 387, original 77, estimate 61, owner 27
   0x100dee50  gameplay/EnemyPowers.ts, gameplay/Inventory.ts
   0x100e2580  gameplay/Noises.ts, world/EffectSystem.ts
   0x100e2680  gameplay/Noises.ts
+  0x100e5020  gameplay/CeilingCrawlers.ts, gameplay/EnemyAI.ts
+  0x100e52b0  gameplay/CeilingCrawlers.ts
+  0x100e6030  gameplay/CeilingCrawlers.ts
+  0x100e6480  gameplay/CeilingCrawlers.ts
+  0x100e6890  gameplay/CeilingCrawlers.ts
+  0x100e6ce0  gameplay/CeilingCrawlers.ts
+  0x100e7a20  gameplay/CeilingCrawlers.ts
+  0x100e7bc0  gameplay/CeilingCrawlers.ts
   0x100e8500  gameplay/EnemyPowers.ts
   0x100e9d00  gameplay/EnemyPowers.ts
   0x100ea030  gameplay/EnemyPowers.ts
@@ -1229,6 +1256,7 @@ Constants: 552. source not named 387, original 77, estimate 61, owner 27
   0x100eab90  gameplay/EnemyPowers.ts
   0x100ead80  gameplay/EnemyPowers.ts
   0x100f4d60  gameplay/EnemyAI.ts
+  0x100f5580  gameplay/EnemyAI.ts
   0x100f5a90  core/Engine.ts, gameplay/EnemyAI.ts, gameplay/EnemyDragons.ts, world/LevelLogicSystem.ts
   0x100f6590  gameplay/CreatureVoices.ts
   0x100f7050  gameplay/EnemyPowers.ts
@@ -1251,10 +1279,12 @@ Constants: 552. source not named 387, original 77, estimate 61, owner 27
   0x101024f0  gameplay/EnemyPowers.ts
   0x10102df0  gameplay/EnemyPowers.ts
   0x10103880  gameplay/EnemyPowers.ts
+  0x1010ef90  gameplay/EnemyAI.ts
   0x1010f070  gameplay/EnemyAI.ts, gameplay/EnemyPowers.ts
+  0x1010f2e0  gameplay/EnemyAI.ts
   0x1010f3e0  gameplay/EnemyAI.ts
   0x1010f550  gameplay/EnemyAI.ts
-  0x1010f8c0  gameplay/EnemyPowers.ts
+  0x1010f8c0  gameplay/EnemyAI.ts, gameplay/EnemyPowers.ts
   0x10112560  gameplay/EnemyAI.ts
   0x101148e0  gameplay/EnemyAI.ts, gameplay/EnemyPowers.ts
   0x10114c86  gameplay/EnemyAI.ts
@@ -1266,6 +1296,7 @@ Constants: 552. source not named 387, original 77, estimate 61, owner 27
   0x10117890  gameplay/EnemyRoutes.ts
   0x10117b90  gameplay/EnemyRoutes.ts
   0x10118100  gameplay/EnemyAI.ts
+  0x101184f0  gameplay/EnemyAI.ts
   0x10118640  gameplay/EnemyAI.ts, gameplay/EnemyPowers.ts
   0x10118c30  gameplay/EnemyAI.ts, gameplay/EnemyPowers.ts
   0x1011a160  gameplay/EnemyPowers.ts

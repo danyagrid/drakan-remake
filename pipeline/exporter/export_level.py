@@ -685,6 +685,36 @@ class Exporter:
                 out["seenPath"]["events"] = events(path)
         return out
 
+    def hangs_from(self, pos):
+        """Height (LU) of the ceiling a crawler is placed at, or None. The original (0x100e5020, layer finder 0x10002c60 with
+        0x11) asks for the layer nearest to it, up or down, without water layers and holes; a ceiling: it hangs there."""
+        x, y, z = pos
+        col, row = math.floor(x), math.floor(z)
+        fx, fz, best = x - col, z - row, None
+        for layer in self.layers:
+            c, r = col - layer.x, row - layer.z
+            if layer.kind == srsc.LAYER_BETWEEN or not (0 <= c < layer.width and 0 <= r < layer.height):
+                continue
+            cell = layer.cells[r * layer.width + c]
+            i = r * (layer.width + 1) + c
+            a, b, d, e = layer.verts[i], layer.verts[i + 1], layer.verts[i + layer.width + 1], layer.verts[i + layer.width + 2]
+            if cell.flip:  # diagonal a-e
+                left, h = fz >= fx, (a + (e - d) * fx + (d - a) * fz) if fz >= fx else (a + (b - a) * fx + (e - b) * fz)
+            else:  # diagonal b-d
+                left, h = fx + fz <= 1, (a + (b - a) * fx + (d - a) * fz) if fx + fz <= 1 else (e + (d - e) * (1 - fx) + (b - e) * (1 - fz))
+            if (cell.left if left else cell.right)[0] == 0xFFFF:
+                continue
+            if best is None or abs(h - y) < abs(best[0] - y):
+                best = (h, layer.kind)
+        return best[0] if best and best[1] == srsc.LAYER_CEILING else None
+
+    def web_model(self, db, ref):
+        """The thread a crawler comes down on ("Web Object"), written once; its own size, origin as in the original."""
+        wdb, wid = db.follow(ref) if isinstance(ref, tuple) and ref[0] else (None, 0)
+        cls = wdb.classes().get(wid) if wdb and wid else None
+        mdb, mid = wdb.follow(cls.model) if cls else (None, 0)
+        return self.model_file(cls, mdb, mdb.model(mid))[0] if mdb and mid else None
+
     def build_entities(self):
         ents, ids, count = [], {}, Counter()
         lights = [(o.pos, f) for o, c, f, _, _ in self.items if c.rfl == LIGHT]
@@ -729,6 +759,11 @@ class Exporter:
                     if isinstance(f.get(field), (int, float)) and f[field] >= 0:
                         p[key] = conv(f[field])
                 p.update(self.patrol(o))
+                if cls.rfl == SPIDER and "Let Go" in f and (above := self.hangs_from(o.pos)) is not None:
+                    p["hangsFrom"] = m(above)
+                    web = self.web_model(self.dbs[o.cls[1]], f.get("Web Object"))
+                    if web:
+                        p["web"] = web
                 if hp <= 0:  # placed already dead (Ruined Village's wartok_plate_22 has -50): a corpse, not an enemy
                     base = cls.fields.get("Initial Health", 0)
                     p.update({"hp": 0, "maxHp": base if isinstance(base, (int, float)) and base > 0 else 1, "startDead": True})

@@ -309,6 +309,11 @@ export class CollisionWorld {
     return f;
   }
 
+  /** Whether the last ray met the ground itself (a layer), not an object. */
+  lastHitLand(): boolean {
+    return this._hitLand;
+  }
+
   private readonly _footing = { y: 0, normal: new THREE.Vector3(), steep: false };
   private _hitLand = false;
   private _hitMound = false;

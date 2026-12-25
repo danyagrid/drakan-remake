@@ -499,7 +499,7 @@ export class AnimationSystem {
   /**
    * One of her own moves, once, in `seconds` (its recorded length if left out); `reverse` plays it from its end. The last
    * pose stays for `tail` seconds, so the next step of a chain (a ladder) follows without a frame of something else.
-   * Returns false when the model has no such clip.
+   * Returns false when the model has no such clip. `blend` below 0: cut, for a model that is put elsewhere in the same step.
    */
   playMove(id: string, clip: string, seconds?: number, reverse = false, tail = 0.05, blend = 0): boolean {
     const entry = this.actors.get(id);
@@ -508,6 +508,7 @@ export class AnimationSystem {
     const length = seconds ?? source.duration;
     this.playAction(id, 'dodge', length, clip);
     if (blend > 0 && entry.blend?.pending) entry.blend.seconds = blend; // a slow change of pose
+    if (blend < 0) this.endBlend(entry);
     const action = entry.activeMixerAction;
     if (action) {
       action.timeScale = (source.duration / Math.max(0.05, length)) * (reverse ? -1 : 1);
@@ -564,10 +565,15 @@ export class AnimationSystem {
     this.clearUpperBody(entry);
   }
 
-  /** Ends a one-off move early. */
-  endMove(id: string): void {
+  /** Ends a one-off move early; `cut`: straight into its idle pose. */
+  endMove(id: string, cut = false): void {
     const entry = this.actors.get(id);
-    if (entry && entry.action === 'dodge') entry.action = null;
+    if (!entry || entry.action !== 'dodge') return;
+    entry.action = null;
+    if (!cut || !entry.mixer) return;
+    entry.locomotion = 'idle';
+    this.syncMixerClip(entry, 'idle', true);
+    this.endBlend(entry);
   }
 
   /**

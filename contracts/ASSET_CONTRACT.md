@@ -353,3 +353,6 @@ keyed height.
 
 - Animations of creatures: `doze_in`, `doze`, `doze_out` (sleep), `rise_up` (getting up from a way point's pose), `act_1`, `act_2`, ... (clips of way points; `extras.source` is the original's
   name, as in the way point's "Anim to Play", `extras.loop` its loop flag). Without them the creature stands still there.
+## Optional additions, 25 Dec 2026 (export v23)
+
+- `params` of spiders that hang from a ceiling at the start: `hangsFrom` (height of the ceiling in metres, +Y up) and `web` (path of the thread's model, `models/web.glb`). Without them they stand on the floor.
