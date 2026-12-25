@@ -103,3 +103,4 @@ The owner's finds of 25 Dec 2026 (most need `moves.js`):
 - `nerves.js` (`await __nerves('mines')`, needs `goto.js`): running from dragon breath inside and outside 6 m, share that cowers, turning on another creature and back, the two cries.
 - `dropped.js` (`await __dropped(['mines', 'volcano'])`, `await __covers('mines')`, needs `goto.js`): weapons that fall with a limb or at death, where they lie, their sound, what Rynn is offered, what a saved game keeps; orcs
   behind cover (`side` -1: right behind it, seen from Rynn).
+- `weaponnames.js` (`await __weaponNames(['ruined_village', 'volcano'])`, needs `goto.js`): every weapon and bow shows the original's name, in her hand, when taken and on the ground.

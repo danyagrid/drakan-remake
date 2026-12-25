@@ -33,11 +33,22 @@ export const UNARMED_WEAPON_STATS: ResolvedWeaponStats = {
   verticalReachLow: 1.15,
 };
 
-/** The knights' blades by the original's "DisplayName": their class names say whose they are, not what they are. */
-const KNIGHTS_BLADES: Record<string, string> = { ebon_knight_r: 'Dark Scimitar', 'resources.flaming_sword.3091': 'Flaming Sword' };
+/** Weapons and bows by the name the original shows ("DisplayName"): Mithril Axe, where its class is called Magic Axe. */
+const weaponNames = new Map<string, string>();
+
+export function setWeaponNames(classes: Record<string, { kind?: string; fields?: Record<string, unknown> }>): void {
+  weaponNames.clear();
+  for (const [id, cls] of Object.entries(classes)) {
+    const raw = cls.kind === 'weapon' || cls.kind === 'bow' ? cls.fields?.DisplayName : null;
+    // The number in front is the entry of the original's text table.
+    const name = typeof raw === 'string' ? raw.replace(/^<0x[0-9a-f]+>/i, '').trim() : '';
+    if (name) weaponNames.set(id, name);
+  }
+}
 
 export function formatItemName(rawId: string): string {
-  if (KNIGHTS_BLADES[rawId]) return KNIGHTS_BLADES[rawId];
+  const own = weaponNames.get(rawId);
+  if (own) return own;
   const cleaned = rawId
     .replace(/^(weapon|pickup|key|item|prop)_/i, '')
     .replace(/[_-]+/g, ' ')

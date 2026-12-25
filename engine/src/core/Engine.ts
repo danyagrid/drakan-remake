@@ -18,7 +18,7 @@ import { EnemyRoutes } from '../gameplay/EnemyRoutes';
 import { Noises } from '../gameplay/Noises';
 import { EnemyDragons } from '../gameplay/EnemyDragons';
 import { InteractableSystem } from '../gameplay/InteractableSystem';
-import { formatItemName, Inventory } from '../gameplay/Inventory';
+import { formatItemName, Inventory, setWeaponNames } from '../gameplay/Inventory';
 import { QuestTracker } from '../gameplay/QuestTracker';
 import { ControlModeManager } from '../modes/ControlModeManager';
 import { AmbientSystem } from '../world/AmbientSystem';
@@ -923,6 +923,7 @@ export class Engine {
     };
     const doc = await this.assetProvider.loadJson<{ classes: Record<string, { fields: Record<string, Sounds> }> }>('classes.json');
     const classes = doc?.classes ?? {};
+    setWeaponNames(classes as Record<string, { kind?: string; fields?: Record<string, unknown> }>);
     const swooshes: Record<string, string[]> = {};
     for (const [id, cls] of Object.entries(classes)) {
       const list = files(cls.fields['Swoosh Sounds']);

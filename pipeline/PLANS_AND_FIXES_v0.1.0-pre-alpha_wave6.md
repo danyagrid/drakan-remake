@@ -970,3 +970,4 @@ Whole way: guide section 4.72. Tests: `dropped.js`, `routes.js`, `nerves.js`.
 - **Closed, original data:** `troll_leather_16` and `_17` (Canyons): their gate shuts in front of them.
 - **Open:** nothing known that can be done here. A question for the owner: other weapons show our class names ("Magic Axe") where the original shows its own ("Mithril Axe").
 - **Not tested:** a real phone, sounds by ear, whole levels by hand.
+- **Answered by the owner, 25 Dec 2026:** the original's weapon names everywhere (built, release b15, test `weaponnames.js`, guide 4.73). They stay until the owner says otherwise.

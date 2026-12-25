@@ -3,7 +3,7 @@ REWRITE INVENTORY - every named constant of the engine (made by pipeline/tools/r
 Labels: original = the comment names an address in the retail game; owner = the owner's decision; estimate = the comment says so;
 source not named = the comment does not say where it comes from: look it up before relying on it.
 
-Constants: 565. source not named 398, original 79, estimate 61, owner 27
+Constants: 564. source not named 397, original 79, estimate 61, owner 27
 
 == assets/EmbeddedBundle.ts
   EMBEDDED_BASE = 'https://embedded.invalid/'  [source not named] line 8
@@ -443,9 +443,7 @@ Constants: 565. source not named 398, original 79, estimate 61, owner 27
   RED_POTION_HEAL = 25  [source not named] line 13
   BLUE_POTION_HEAL = 100  [source not named] line 14
   UNARMED_WEAPON_STATS = {  [source not named] line 26
-  KNIGHTS_BLADES = { ebon_knight_r: 'Dark Scimitar', 'resources.flaming_sword.3091': 'Flaming Sword' }  [source not named] line 37
-      The knights' blades by the original's "DisplayName": their class names say whose they are, not what they are.
-  ARMOR_POINTS = 100  [source not named] line 55
+  ARMOR_POINTS = 100  [source not named] line 66
       "Total Durability Points" of all five armours.
 
 == gameplay/ItemPowers.ts

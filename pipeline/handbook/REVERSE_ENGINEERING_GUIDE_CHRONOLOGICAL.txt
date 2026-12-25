@@ -1063,6 +1063,11 @@ ORIGINAL_SCRIPTS_REFERENCE.md and ORIGINAL_ENGINE_NOTES.md. More detail on each 
   - Measured after it: wartok_plate_07, troll_leather_06 (Mines), scavenger_02 (Canyons), wartok_leather_04 (Lair) arrive now. troll_leather_16 and _17 (Canyons) do not, and that is original data: timer 1983 opens
     trollgate_01 at the start, the detector that sends the trolls also starts timer 1982, which shuts it 0.1 s later at 8 m/s, before they are through.
 
+4.73 25 Dec, late night: the names of weapons
+  - [data] Weapons and bows carry the name that is shown in "DisplayName", with the number of its text in front (<0x830c>Mithril Axe). It differs from the name we showed for 14 of 29: Magic Axe is the Mithril Axe,
+    Flame Sword the Sword of Flame, Death Mace Altir's Mace, 2-Handed the Great Sword, the knights' blade the Dark Scimitar. Creatures' own weapons have none and keep the class name.
+  - Built: Inventory.ts setWeaponNames, formatItemName. Owner's decision. Ids, and so saved games, stay as they are.
+
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------
 Each line: when, the mistake or question that taught it, the rule kept (TESTING_GUIDE.txt numbers where they exist).

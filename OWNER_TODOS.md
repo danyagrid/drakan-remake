@@ -55,6 +55,7 @@ Sizes, shapes and rules: [FORMAT.txt](art_kit/FORMAT.txt). All templates in one 
 - 24 Dec 2026: ladders are climbed slowly and Arokh glides only while diving, as in the original. You will probably change this later.
 - 24 Dec 2026: keys 1 to 3 draw the first three weapons, 4 goes through the others.
 - 24 Dec 2026: when Arokh is shot down, Rynn dies too. No red flash when she is hit. Three difficulties.
+- 25 Dec 2026: weapons show the original's own names (Mithril Axe, not Magic Axe). You will say so if that changes.
 - All differences from the original are listed in [CREATIVE_ADDITIONS.md](pipeline/CREATIVE_ADDITIONS.md).
 
 ## Open since 24 Dec 2026
