@@ -45,6 +45,7 @@ export interface DestructibleTarget {
   readonly position: THREE.Vector3;
   readonly hitRadius: number;
   readonly height: number;
+  readonly root: THREE.Object3D;
   alive: boolean;
 }
 

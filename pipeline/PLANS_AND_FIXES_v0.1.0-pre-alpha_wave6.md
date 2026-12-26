@@ -1220,3 +1220,13 @@ Ours on purpose: she walks instead of being put there; creatures step 0.42 m up 
 
 Still open: creatures give up on reaching her after 2 s (ours); Arokh's take-off spots (table 0x1016c8bc); how fast necks turn; a boulder's pause of 1 s; the limit of her bag; troll_chain_02 at a 5 m wall in the Grotto; living things
 do not turn dark while they burn; whether the bricks of a blast hurt. Tested: 136 runs without errors, whole game 81 of 81; released in the new b16. Not tested: by hand, by ear, on a phone, traps on Hard and Impossible.
+
+### What was still open (26 Dec 2026, evening, fifth round)
+
+Owner: "find and fix what's still open". Addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, fifth round"; guide 4.95; check `lastopen.js`.
+
+Built: creatures plan their way round (out of dead ends too) and see at once when there is none; rocks bounce off what they hit; Arokh needs room over head and tail root; creatures, Rynn and breakable things burn and turn dark. New: fire sets Rynn alight (5 a second for 3 or 6 s).
+
+Settled, ours on purpose: her bag holds everything (owner, 23 Dec); necks turn in a moment instead of at once; creatures go on moving while they plan; 6 s between taunts; one hit per meeting with a rock; water puts Rynn out.
+
+Still open: whether the bricks of a blast hurt (ours do). Results: 146 runs on the final build, no page errors, no failed check; whole game (Normal, by script) 81 of 81 steps with credits; ways round a wall 120 of 120 (before: 118; the check now counts a hit past the edge as arrived).

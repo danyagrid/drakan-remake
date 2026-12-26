@@ -860,3 +860,7 @@ Added 25 Dec 2026, late night. Correction: slot 4 "Ignore Collisions?" of a way 
 
 Rules and addresses in guide 4.83. Engine: `EnemyAI.stepMeal`, `EnemyDragons.bodyAct`, `OnFootMode.lookAlong`. Checks: `feeding.js`, `queenmoves.js`, `bowview.js`.
 Later the same day: cave entrances (Detector Task 7), breaking floors (0x2C) and bleeding: rules and addresses in guide 4.84. Checks: `caves.js`, `floors.js`, `bleeding.js`.
+
+### Ways round and burning (26 Dec 2026, fifth round)
+
+Rules and addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, fifth round"; guide 4.95. "Player Unreachable" (occasion 4) comes when the planner finds no way, not after a time. Message 0x1087 asks "do you burn?", 0x1086 is the yes. Engine: `WayPlanner`, `Scorch`, `Engine.setAlight`.

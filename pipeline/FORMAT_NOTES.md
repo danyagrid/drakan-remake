@@ -275,3 +275,4 @@ counts over all 11 songs and their 11 instrument collections) [M]:
 - **Dark ground [I]:** near Julian (1.3) the textures are normal and there are no vertex colours; the original bakes its static lamps into the level surfaces, which we do not do yet.
 - **Body spheres [M, 25 Dec 2026]:** record 0x0208 goes on after the channels: `u16 LODs`, then for each LOD `u16 n` + n x (`u16 first child, u16 next sibling, u32 vertex, f32 radius, u32 joint`). A tree; entries without a
   child are the body. The original adds up their volumes (0x10110810). Read by `characters.body_volume`.
+- **Body spheres, used by number [M, 26 Dec 2026, fifth round]:** Arokh's 12 is his head (joint 21), 17 the root of his tail (joint 35), 28 and 9 the outer wings (joints 6 and 12). Table 0x1016c8bc names them.

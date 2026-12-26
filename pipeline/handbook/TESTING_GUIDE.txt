@@ -1095,3 +1095,6 @@ Rules added 26 Dec 2026, third part, after "regressions are CLEARLY NOT being de
 22h. A change of a speed, size or time is followed to everything that reckons with it (Arokh's help in aiming reckoned with the old speed of his fire).
 22i. A value that is asked for twice may be the same object both times (CollisionWorld.footing): copy it before comparing, or the check tests nothing.
 22j. "none" in a check's answer means: not tested here. Look for a level where it is tested before calling it passed (loose.js: steep land, a loose rock, walking up to a thing).
+22k. A creature that hunts is tested in a dead end and with Rynn walled in, not only before a wall: a short wall is passed by luck (lastopen.js).
+22l. A place the check calls open is looked at from the side too (upright walls), and a way past an obstacle is tested with slow, heavy creatures: they hang on corners first.
+22m. A check of a message asks everybody who can get it: Rynn, creatures, things, Arokh, dragons.

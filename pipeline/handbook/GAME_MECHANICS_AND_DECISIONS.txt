@@ -290,3 +290,10 @@ UPDATE 26 Dec 2026, fourth round (owner: "These differences are known and still 
 - Rynn walks up to a thing, to 0.64 m, before she takes it (corrects the line above: "here she does not"). The original puts her there at once; ours walks, a decision. Any movement key calls it off. If something is in the way she takes it
   from where she stands.
 - Creatures: a fast one goes round one that stands, one as fast as the other stays behind it. Steep land stops no creature any more, also when it hunts. Up things (stairs, boards) 0.42 m stays our own value.
+
+UPDATE 26 Dec 2026, fifth round (owner: "find and fix what's still open"; addresses in ORIGINAL_ENGINE_NOTES.md):
+- Creatures find their way out of dead ends and round long walls. If there is no way to Rynn, they stand and taunt her, or go to a place of their own (5 creatures). Once she has moved 8 m they try again.
+- A creature with a long weapon no longer stops before a wall that Rynn stands behind.
+- Fire sets Rynn alight: 5 damage a second for 3 s, 6 s with the bigger fires (fire balls, fiery blasts, flaming arrows). Water puts her out (ours). Creatures and breakable things burn too. All turn dark and get their colour back.
+- Arokh and the dragons never burn. Arokh cannot take off with low rock over his head or the root of his tail; his wings do not matter.
+- A rock bounces off whoever it hits, at 65% of its speed, and hurts once per meeting.

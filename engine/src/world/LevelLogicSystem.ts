@@ -225,8 +225,7 @@ interface Boulder {
   /** Health left; Infinity: cannot break. 0: broken to pieces. */
   health: number;
   /** Enemies it hit a moment ago -> seconds until it can hit them again. */
-  struck?: Map<string, number>;
-  hitCooldown: number;
+  struck?: Set<string>;
   soundLeft: number;
   still: number;
 }
@@ -442,8 +441,13 @@ const BODY_HEIGHT = 1.8;
 const TRAP_EVERY_S = 1 / 30;
 /** How far a body is moved ahead to see whether it presses against a trap (m). */
 const TRAP_PRESS_M = 0.07;
-/** Our pause between two hits of the same boulder (its own rule: 0x10044b40). */
-const BOULDER_HIT_PAUSE_S = 1;
+/**
+ * 0x10045260, 0x10021940: a rock that meets a body leaves it with this share of its speed; one faster than 1000 wu/s that hardly heads into it
+ * (cosine up to 0.1) rolls on as it was.
+ */
+const BOULDER_BOUNCE = 0.65;
+const BOULDER_FAST = 1000 / 512;
+const BOULDER_GRAZES = 0.1;
 /** Nobody further away than this from a trap's origin is tested against its shape. */
 const TRAP_REACH_M = 24;
 
@@ -667,7 +671,7 @@ export class LevelLogicSystem {
         localCenter: ent.root.worldToLocal(center.clone()), center, vel: new THREE.Vector3(),
         waiting: roll.waitForTrigger === true, resting: true, friction: Math.max(0, roll.friction ?? 0.2),
         elasticity: Math.max(1, roll.elasticity ?? 1), damagePerMps: Math.max(0, roll.damagePerMps ?? 0), health: Infinity,
-        hitCooldown: 0, soundLeft: 0, still: 0,
+        soundLeft: 0, still: 0,
       });
       const made = this.boulders[this.boulders.length - 1];
       const health = made.node ? this.num(made.node, 'Health (-1 = immortal)', -1) : -1;
@@ -1891,7 +1895,6 @@ export class LevelLogicSystem {
   private updateBoulders(dt: number, player: THREE.Vector3 | null, moveDir: THREE.Vector3 | null, wantedSpeed = 0): void {
     for (const b of this.boulders) {
       if (b.health <= 0 || !b.ent.root.visible || b.held) continue;
-      b.hitCooldown = Math.max(0, b.hitCooldown - dt);
       b.soundLeft = Math.max(0, b.soundLeft - dt);
       if (b.waiting) continue;
       if (player && moveDir && wantedSpeed > 0.1 && moveDir.lengthSq() > 0.25) {
@@ -1966,32 +1969,26 @@ export class LevelLogicSystem {
       const speed = b.vel.length();
       // The original's rule (dragon.rfl 0x10044b40): speed (lu/s) x "Damage (per lu/s)", without a limit, to whoever it
       // rolls towards; Rynn only with "Damage Player". One she pushes rolls away from her and does not hurt her.
-      if (player && b.damagePerMps > 0 && b.hitCooldown <= 0) {
+      const struck = (b.struck ??= new Set());
+      if (player && b.damagePerMps > 0 && this.meetsAnew(b, struck, '', player)) {
         const amount = Math.floor(b.damagePerMps * speed);
-        if (amount > 0 && this.rollsInto(b, player)) {
+        this.bounceOff(b, player);
+        if (amount > 0) {
           this.hooks.hurtPlayer(amount, b.ent.def.id);
-          b.hitCooldown = BOULDER_HIT_PAUSE_S;
           if (this.hurtBoulder(b.ent.def.id, Math.trunc(amount * BOULDER_SELF_SHARE))) continue;
         }
       }
       const dragon = this.hooks.arokh?.();
-      if (dragon && b.damagePerMps > 0 && b.hitCooldown <= 0) {
+      if (dragon && b.damagePerMps > 0 && this.meetsAnew(b, struck, 'arokh', dragon.feet, dragon.radius, dragon.height)) {
         const amount = Math.floor(b.damagePerMps * speed);
-        if (amount > 0 && this.rollsInto(b, dragon.feet, dragon.radius, dragon.height)) {
-          this.hooks.hurtArokh?.(amount, b.ent.def.id);
-          b.hitCooldown = BOULDER_HIT_PAUSE_S;
-        }
+        this.bounceOff(b, dragon.feet);
+        if (amount > 0) this.hooks.hurtArokh?.(amount, b.ent.def.id);
       }
       const crush = Math.floor((b.node ? this.num(b.node, 'Damage (per lu/s)', 0) / 4 : b.damagePerMps) * speed);
-      const struck = (b.struck ??= new Map());
-      for (const [id, left] of struck) {
-        if (left > dt) struck.set(id, left - dt);
-        else struck.delete(id);
-      }
       if (crush > 0 && this.hooks.enemies) {
         for (const enemy of this.hooks.enemies()) {
-          if (enemy.state === 'dead' || struck.has(enemy.id) || this.hiddenIds.has(enemy.id) || !this.rollsInto(b, enemy.position)) continue;
-          struck.set(enemy.id, BOULDER_HIT_PAUSE_S);
+          if (enemy.state === 'dead' || this.hiddenIds.has(enemy.id) || !this.meetsAnew(b, struck, enemy.id, enemy.position)) continue;
+          this.bounceOff(b, enemy.position);
           this.hooks.hurtEnemy?.(enemy.id, crush);
           if (this.hurtBoulder(b.ent.def.id, Math.trunc(crush * BOULDER_SELF_SHARE))) break;
         }
@@ -2095,6 +2092,24 @@ export class LevelLogicSystem {
   }
 
   /** Does this boulder touch a body standing at `feet`, and roll towards it? */
+  private meetsAnew(b: Boulder, met: Set<string>, id: string, feet: THREE.Vector3, radius?: number, height?: number): boolean {
+    if (!this.rollsInto(b, feet, radius, height)) {
+      met.delete(id);
+      return false;
+    }
+    if (met.has(id)) return false; // still the same meeting
+    met.add(id);
+    return true;
+  }
+
+  /** What it has rolled into throws it back. */
+  private bounceOff(b: Boulder, feet: THREE.Vector3): void {
+    const dx = b.center.x - feet.x, dz = b.center.z - feet.z, l = Math.hypot(dx, dz) || 1, speed = Math.hypot(b.vel.x, b.vel.z);
+    if (speed > BOULDER_FAST && (b.vel.x * dx + b.vel.z * dz) / (l * speed) > -BOULDER_GRAZES) return;
+    b.vel.x = (dx / l) * speed * BOULDER_BOUNCE;
+    b.vel.z = (dz / l) * speed * BOULDER_BOUNCE;
+  }
+
   private rollsInto(b: Boulder, feet: THREE.Vector3, radius = RYNN_RADIUS, height = BODY_HEIGHT): boolean {
     const dx = feet.x - b.center.x, dz = feet.z - b.center.z;
     return Math.hypot(dx, dz) < b.radius + radius && b.vel.x * dx + b.vel.z * dz > 0

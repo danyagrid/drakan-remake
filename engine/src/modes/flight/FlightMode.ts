@@ -23,7 +23,8 @@ const FLIGHT_CLIPS = new Set(['fly', 'soar', 'hover', 'hover_back', 'air_strafe_
 /** With less than this over him (landscape or roof) he does not take off (class "No-Fly Headroom", 6000 wu, 0x10049e30). */
 const NO_FLY_HEADROOM = 6000 / 512;
 /** The outer bones of his wings (0x10049e30 takes parts 12 and 17 of a table, 0x1016c8bc; which spots those are is not settled, these are its own bones). */
-const WING_ENDS = /^j_\d+_[rl]wing4$/;
+/** The two of his body's balls (12 and 17 of 0x1016c8bc) over which 0x10049e30 looks for a roof: head and root of the tail. */
+const ROOF_SPOTS = /^j_\d+_(head|tail)$/;
 const HER_CALL = 'Dragon Call Sound';
 /** 0x1004ca40, 0x1004b650, 0x1004cbf0: her call and 0.2 s more, at least 1.2 s; then he answers. One second earlier he sets off. */
 const ANSWER_AFTER = 0.2, ANSWER_LEAST = 1.2, SETS_OFF_BEFORE = 1;
@@ -1751,16 +1752,16 @@ export class FlightMode implements IControlMode {
   }
 
   /** Arokh as he is drawn, and Rynn in his saddle (the quickening takes him apart). */
-  /** 0x10049e30: free over his back and over either wing. */
+  /** 0x10049e30: no roof of rock too low over his head or over the root of his tail. */
   private roomAbove(): boolean {
-    const over = [this._a.copy(this.pos).clone()];
+    const over: THREE.Vector3[] = [];
     this.root?.traverse((o: THREE.Object3D) => {
-      if (WING_ENDS.test(o.name)) over.push(o.getWorldPosition(new THREE.Vector3()).setY(this.pos.y));
+      if (ROOF_SPOTS.test(o.name)) over.push(o.getWorldPosition(new THREE.Vector3()).setY(this.pos.y));
     });
     return over.every((p) => {
       this._hit.hit = false;
       this.collision.raycast(p.setY(p.y + 2), this._up, NO_FLY_HEADROOM - 2, this._hit);
-      return !this._hit.hit;
+      return !this._hit.hit || !this.collision.lastHitLand();
     });
   }
 

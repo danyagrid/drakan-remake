@@ -1002,3 +1002,120 @@ The new check finds 10 faults in the old build and none in the new one. It also 
 [18:33:26] Built. Now testing it the way a player starts it, straight from the folder. I'm also confirming the new code is really inside.
 
 [18:37:05] The release starts from its folder with music, all four difficulties and no errors, and it contains the new code. Next come the logs.
+
+[18:37:52] The new release is ready. All five differences you listed are fixed except stairs and boards, where creatures' step height is still our own value. The logs are complete, and everything is committed and pushed.
+
+**Release:** `pipeline/dist/drakan_remake_v0.1.0-pre-alpha_b16`. Double-click `index.html` to play. The previous b16 is kept as `superseded_26dec_v37_b16`. You can also play at http://localhost:5191/.
+
+**Tests:**
+- **Full test run:** 136 runs on this code, with no page errors and no failed checks.
+- **Whole game:** a script played it on Normal, 81 of 81 steps, up to the credits.
+- **Release:** I opened it from its folder like a player would. Menu, music, difficulty choice, first scene and Wartok Canyons all work without errors.
+
+**You may notice:** creatures now hunt you, or run away, over steep ground that used to stop them. In the Mines, two panicking trolls got 16–17 m away; before it was 6–10 m.
+
+**Different from the original on purpose:**
+- Rynn walks up to an item; the original moves her there in one step.
+- Creatures step up to 0.42 m onto stairs and boards. The original has no such number.
+
+**Still open:**
+- how long creatures try before they give up reaching Rynn (2 s is our value)
+- where Arokh can take off
+- how fast creatures turn their necks
+- how long boulders pause
+- how much Rynn's bag holds
+- one troll in the Grotto that doesn't always get around a 5 m wall
+- living things don't turn dark while they burn
+- whether bricks thrown by a blast should hurt
+
+**Not tested:** playing by hand, sound by ear, a real phone, and traps on Hard and Impossible. The Android app was built but never started.
+
+**Disk space:** drive C: has only about 1.2 GB left. That's enough for one more release (about 0.7 GB), but not two. I haven't deleted any old releases.
+
+[18:47:56] The boulder code has no pause at all: every contact hurts, and the rock then bounces off. The neck code also differs from ours in more than speed. I need its callers and a few more functions.
+
+[18:48:14] Understood: E: is free for me to use any time. I'll see what's on it, then move the old releases there so C: has room again.
+
+[18:50:19] E: already holds the archive from the earlier move, each folder with its checksum list. I'll add to it the same way: copy, verify every file, and only then remove the copy on C:.
+
+[18:52:04] The archive move is going well. For Arokh, the table 12, 28, 9, 17 isn't his joint numbers: entries 28 and 9 are the mirrored pair. I'll work out from the model format what it indexes.
+
+[18:55:55] The last thing to read is whether the blast bricks can hurt anyone. I'm checking what kind of object they are in the game files, and whether the engine reports contacts with that kind.
+
+[18:56:13] The move to E: is finished. One last look at the bricks, then I build.
+
+[18:57:41] I need two details for the planner before I write it: whether "arrived" counts height, and how the taunt repeats.
+
+[18:58:17] The cost counts height too, so Rynn standing on a rock counts as "no way", which is why the village's special way points work. I'm writing the planner now.
+
+[19:03:51] The full regression is running in the background. Meanwhile I'm preparing the logs.
+
+[19:04:45] Alwarren shows two misses. I'm tracing those two creatures step by step.
+
+[19:05:44] None of my test browsers are left over. First the new check in five levels, then the full run.
+
+[19:08:07] The new build passes every line now, and the old one still fails. Starting the full run.
+
+[19:08:16] The eight open points are read, and all the fixes are built. The full test run (147 runs, including the whole game) is going now, and I'll carry on when it reports.
+
+**Built so far:**
+- **Finding a way:** creatures plan a route around obstacles and out of dead ends. If there is no way to Rynn, they stop and taunt her instead of running against the wall.
+- **Boulders:** they bounce off whoever they hit, at 65% of their speed.
+- **Arokh's take-off:** low rock above his head or the base of his tail keeps him down; his wings no longer count.
+- **Fire:** burning creatures, crates and barrels turn dark, then get their colour back.
+- **New find:** in the original, Rynn catches fire too, losing 5 health a second for 3 or 6 seconds. We never had that, and it's in now.
+
+**Staying as it is:** her bag holds everything, as you decided. Creatures' heads still turn quickly rather than snapping round at once, because a snap would look like a glitch.
+
+**Not settled:** I couldn't prove whether bricks thrown by a blast hurt in the original. In our game they do.
+
+The old releases and exports are now on E:, and every file was compared before it left C:. After the tests come the new release, the logs, and the commit and push.
+
+[19:09:53] The knight snags on the corner because the planned route passes too close to it. The original keeps more room there, so I'm giving the planner that clearance too.
+
+[19:10:11] I stopped the full run because the build changed. The dead-end and wall checks are now running on the corrected build in every level that has them. If they pass, the full run starts again.
+
+[19:12:13] The grid is better, but there are three misses in Alwarren that weren't there before, and two in the Grotto. I'm tracing them.
+
+[19:13:48] The wartok does get round the wall. He stops to strike as soon as his spear reaches her, and the check didn't count that. Now the two trolls:
+
+[19:14:21] Planned routes now keep the same room around each creature as the original does. The wall and dead-end checks are running again on that build.
+
+[19:15:59] Yes. The old versions are now on E:, in `E:\drakan-remake-archive`:
+
+- **Exports:** v9 to v34
+- **Releases:** the early builds up to b15, plus the four earlier versions of b16
+
+Every file moved this time was compared with its copy before I removed it from C:. All of them matched, and nothing already on E: was overwritten or deleted.
+
+| Drive | Free now | Size |
+|---|---|---|
+| C: | 11 GB (was about 7 GB partway through the move) | 63 GB |
+| E: | 8.7 GB | 30 GB |
+
+The current release (b16), exports v35 to v37 and the project itself are still on C:, because I'm working with them. When the new release is ready, today's b16 will go to E: as well.
+
+The wall and dead-end checks are still running. If they pass, the full test run comes next.
+
+[19:16:23] All 120 ways round a wall now succeed (it was 118), and every dead-end check passes in all 11 levels. The rest of the full run starts on this same build.
+
+[19:16:32] Creatures now get round every test wall: 120 of 120, up from 118 in the last full run. That includes the troll in the Grotto that used to get stuck, and they're faster too. They also find their way out of dead ends in every level I could test. One fair note: I changed the check to count a creature as arrived once its weapon reaches Rynn past the edge of the wall.
+
+The remaining 130 runs, including the whole game, are now going on this build. If they come back clean, I'll make the new release, finish the logs, commit and push.
+
+[19:16:37] No data was lost. Since you gave me drive E: this is all that was removed:
+
+- **Old exports and releases:** they're gone from C: because they moved to `E:\drakan-remake-archive`. Each file was copied and compared first, and only removed from C: once it matched.
+- **Test leftovers:** a few empty lock folders my test runner makes, and its short to-do list, which I emptied.
+
+New test runs do overwrite the result files of earlier runs with the same names. I copied the last full run's results to `pipeline/tmp/hl/before_fin7` first. Results from today's stopped, half-finished runs were not kept.
+
+I haven't deleted anything that was already on E:, any browser profiles, recordings or logs, or any of your own files.
+
+[19:37:36] This older check still expects my earlier reading, that rock over a wing keeps Arokh down. The original's code shows it's his head and the base of his tail, so I'm correcting the check, not the game.
+
+[19:38:02] The only failure so far was an outdated check, not the game. It now matches the original's take-off rule and passes. 116 runs are done, and the rest are still going.
+
+[19:43:44] 146 runs, no errors and no failed checks. Now I'm building the release, with today's earlier b16 kept.
+
+[19:45:02] The whole game passed: 81 of 81 steps, with credits. Now I'm testing the release and moving the old one to E: at the same time.

@@ -2,6 +2,7 @@ import type { CeilingCrawlers, Hanging } from './CeilingCrawlers';
 import * as THREE from 'three';
 import { clawParts, type ClawPart } from './ClawParts';
 import type { Watcher } from './HeadTurn';
+import { PLANS_ANEW_FROM, WayPlanner, type Way } from './WayPlanner';
 import type { EventBus } from '../core/EventBus';
 import type {
   CoverDef,
@@ -137,8 +138,13 @@ const FOLLOW_S = 10;
 const SEARCH_NEAR = 2;
 /** Without anything to do it looks again for a way point after this long (0x1011a530). */
 const LOOK_AGAIN_S = 3;
-/** In a chase that gets nowhere for this long, Rynn counts as out of its reach (estimate). */
-const UNREACHABLE_S = 2;
+/** 0x101170e0: something in its way: it plans a way round, unless she is this near. */
+const PLANS_FROM = 2;
+/** On its planned way it takes a point as reached this near, and gives the way up after so long without getting on (ours). */
+const WAY_POINT_NEAR = 0.2;
+const WAY_STUCK_S = 1;
+/** There is no way to her: it taunts her again after this long (ours; the original does so without a pause). */
+const TAUNTS_AGAIN_S = 6;
 
 interface Search {
   at: THREE.Vector3;
@@ -199,6 +205,10 @@ interface EnemyInternal extends EnemyActor {
   clawParts: ClawPart[] | null;
   /** It runs along something in its way: which way, and how much longer. */
   detour: { x: number; z: number; left: number; chosen: number };
+  /** The way it has planned to what it is after, or that there is none. */
+  way: Way | null;
+  /** On its way it has just brushed against something. */
+  brushed: boolean;
   contact: 'swing' | 'touched' | null;
   weapon: HeldWeapon | null | undefined;
   velocity: THREE.Vector3;
@@ -541,6 +551,7 @@ export class EnemyManager {
     this.worldManager = worldManager;
     this.animationSystem = animationSystem;
     this.eventBus = eventBus;
+    this.planner = new WayPlanner(collisionWorld, (x, y, z) => this.isDeepWaterAhead(this._planned.set(x, y, z), this._planned, 0));
     this.unsubTrigger = this.eventBus.on('trigger:entered', ({ triggerId }) => this.wakeTargets(triggerId));
 
     this.hpFillGeo = new THREE.PlaneGeometry(HP_BAR_WIDTH - 0.06, 0.07);
@@ -1004,6 +1015,8 @@ export class EnemyManager {
         claws: Array.isArray(kind?.fields['Dmg Inflicting Chans']) ? (kind?.fields['Dmg Inflicting Chans'] as number[]) : [],
         clawParts: null,
         detour: { x: 0, z: 0, left: 0, chosen: 0 },
+        way: null,
+        brushed: false,
         contact: null,
         weapon: undefined,
         byTouch: hurtsBy === 'body',
@@ -1399,7 +1412,9 @@ export class EnemyManager {
       } else if (enemy.state === 'chase') {
         if (playerAlive && this.wantsToFlee(enemy)) {
           this.runAway(enemy);
-        } else if (enemy.blocked > UNREACHABLE_S && routes?.begin(enemy.id, WHEN.unreachable)) {
+        } else if (playerAlive && this.keepWay(enemy, playerPos, dist) === 'none' && routes?.begin(enemy.id, WHEN.unreachable)) {
+          // 0x1011ab20: there is no way to her: its "Player Unreachable" way points, at once.
+          enemy.way = null;
           enemy.blocked = 0;
           this.toRoute(enemy);
         } else if (!playerAlive || distSq > enemy.leashRadiusSq) {
@@ -1456,13 +1471,24 @@ export class EnemyManager {
           // Inside its attack radius it has nothing to gain by pushing on: it stands, faces Rynn and waits for its
           // next swing (it ran on the spot against her, or into her, while the cooldown ran).
           enemy.detour.chosen += dt;
-          if (enemy.detour.left > 0) {
+          const point = enemy.way?.state === 'found' ? enemy.way.points[enemy.way.at] : undefined;
+          const stands = enemy.way?.state === 'none';
+          if (stands && enemy.way && (enemy.way.quiet -= dt) <= 0) {
+            enemy.way.quiet = TAUNTS_AGAIN_S;
+            if (this.powers?.begin(enemy, 'taunt')) enemy.state = 'special';
+          }
+          if (point) {
+            enemy.detour.left = 0;
+            this._moveDir.set(point.x - enemy.position.x, 0, point.z - enemy.position.z).normalize();
+            if (enemy.brushed) this.steerOff(enemy, this._moveDir);
+          } else if (enemy.detour.left > 0) {
             enemy.detour.left -= dt;
             if (enemy.detour.left > DETOUR_PAST_S && this.freeAhead(enemy, dist)) enemy.detour.left = DETOUR_PAST_S;
             this._moveDir.set(enemy.detour.x, 0, enemy.detour.z);
           }
-          const inReach = dist <= (enemy.reaches ? Math.min(enemy.attackRange, Math.max(0.8, Math.min(...Object.values(enemy.reaches)))) : enemy.attackRange) * HOLD_FRACTION;
-          if (inReach || this.isDeepWaterAhead(enemy.position, this._moveDir, enemy.capsuleRadius + 0.55)) {
+          const inReach = dist <= (enemy.reaches ? Math.min(enemy.attackRange, Math.max(0.8, Math.min(...Object.values(enemy.reaches)))) : enemy.attackRange) * HOLD_FRACTION
+            && (dist < PLANS_FROM || this.hasLineOfSight(enemy, playerPos)); // (a long weapon does not reach through a wall)
+          if (inReach || stands || this.isDeepWaterAhead(enemy.position, this._moveDir, enemy.capsuleRadius + 0.55)) {
             this.accelerateTo(enemy, 0, 0, dt);
           } else {
             const pace = dist < EASE_IN_FIGHT ? Math.min(enemy.moveSpeed, dist * EASE_IN) : enemy.moveSpeed;
@@ -1470,12 +1496,11 @@ export class EnemyManager {
           }
           this.stepRunningStrike(enemy, dist, playerPos, dt, onAttack);
 
-          const around = enemy.detour.left > 0 && !inReach;
-          const targetYaw = around ? Math.atan2(-enemy.detour.x, -enemy.detour.z) : Math.atan2(-this._toPlayer.x, -this._toPlayer.z);
+          const around = (enemy.detour.left > 0 || !!point) && !inReach && !stands;
+          const targetYaw = around ? Math.atan2(-this._moveDir.x, -this._moveDir.z) : Math.atan2(-this._toPlayer.x, -this._toPlayer.z);
           this.turnToward(enemy, targetYaw, 9.0, dt);
 
-          // 0x1011ab20: it cannot get at her: its "Player Unreachable" way points.
-          pressing = !inReach;
+          pressing = !inReach && !stands;
         }
       } else if (enemy.state === 'attack') {
         if (!this.followClip(enemy, enemy.attackDuration, dt, dist)) {
@@ -1574,9 +1599,11 @@ export class EnemyManager {
         if (this.hasDied(enemy)) continue;
       }
 
+      enemy.brushed = this._capsuleResult.hitWall;
       // Its step was turned aside: along what stands in its way it goes on, the way the step was turned.
-      if (enemy.state === 'chase' && this._capsuleResult.hitWall) {
+      if (enemy.state === 'chase' && this._capsuleResult.hitWall && enemy.way?.state !== 'found') {
         const x = enemy.position.x - fromX, z = enemy.position.z - fromZ, went = Math.hypot(x, z), meant = Math.hypot(goX, goZ);
+        if (meant > 1e-4 && went < meant * 0.9 && !enemy.way && enemy.kind && dist > PLANS_FROM) enemy.way = this.planner.start(enemy.position, playerPos, Math.sqrt(enemy.aggroRadiusSq), enemy.capsuleRadius);
         if (meant > 1e-4 && went <= meant * 0.3) {
           if (enemy.detour.left <= 0 || enemy.detour.chosen > 0.25) this.chooseSide(enemy, i); // head-on; a side just chosen is kept
         } else if (meant > 1e-4 && went < meant * 0.9) {
@@ -1903,6 +1930,27 @@ export class EnemyManager {
     enemy.velocity.z = z * speed;
   }
 
+  private readonly planner: WayPlanner;
+  private readonly _planned = new THREE.Vector3();
+
+  /** What has become of its way to her (0x101066f0): the search goes on, points are reached, and when she has moved far off it plans anew. */
+  private keepWay(enemy: EnemyInternal, goal: THREE.Vector3, dist: number): Way['state'] | null {
+    let way = enemy.way;
+    if (!way) return null;
+    if (way.goal.distanceTo(goal) >= PLANS_ANEW_FROM) {
+      way = enemy.way = this.planner.start(enemy.position, goal, Math.sqrt(enemy.aggroRadiusSq), enemy.capsuleRadius);
+    }
+    if (way.state === 'searching') this.planner.search(way);
+    if (way.state === 'found') {
+      let to = way.points[way.at];
+      while (to && Math.hypot(to.x - enemy.position.x, to.z - enemy.position.z) < WAY_POINT_NEAR) to = way.points[way.at += 1];
+      if (!to || enemy.blocked > WAY_STUCK_S) enemy.way = null; // from there it goes straight at her
+    }
+    // She has come where nothing is between them: the way is of no use any more.
+    if (enemy.way && dist < 4 && Math.abs(goal.y - enemy.position.y) < 0.6 && this.freeAhead(enemy, dist, dist)) enemy.way = null;
+    return enemy.way?.state ?? null;
+  }
+
   /** It stands before something: off to the side on which the way to her is free sooner. */
   private chooseSide(enemy: EnemyInternal, index: number): void {
     const l = Math.hypot(this._toPlayer.x, this._toPlayer.z) || 1;
@@ -1934,14 +1982,27 @@ export class EnemyManager {
     enemy.detour.chosen = 0;
   }
 
+  /** A corner is before one of its shoulders: a little to the other side. */
+  private steerOff(enemy: EnemyInternal, way: THREE.Vector3): void {
+    const { x, z } = way, r = enemy.capsuleRadius;
+    let off = 0;
+    for (const side of [-1, 1]) {
+      this._freeFrom.set(enemy.position.x - z * r * side, enemy.position.y + CREATURE_STEP_M + 0.2, enemy.position.z + x * r * side);
+      this._freeHit.hit = false;
+      this.collisionWorld.raycast(this._freeFrom, this._freeWay.set(x, 0, z), r + 0.3, this._freeHit);
+      if (this._freeHit.hit) off -= side;
+    }
+    if (off) way.set(x - z * off, 0, z + x * off).normalize();
+  }
+
   /** Nothing is right before it on the straight way to her. */
-  private freeAhead(enemy: EnemyInternal, dist: number): boolean {
+  private freeAhead(enemy: EnemyInternal, dist: number, far = enemy.capsuleRadius + 0.8): boolean {
     const l = Math.hypot(this._toPlayer.x, this._toPlayer.z) || 1;
     const x = this._toPlayer.x / l, z = this._toPlayer.z / l, r = enemy.capsuleRadius;
     for (const side of [-1, 1]) {
       this._freeFrom.set(enemy.position.x - z * r * side, enemy.position.y + CREATURE_STEP_M + 0.2, enemy.position.z + x * r * side);
       this._freeHit.hit = false;
-      this.collisionWorld.raycast(this._freeFrom, this._freeWay.set(x, 0, z), Math.min(dist, r + 0.8), this._freeHit);
+      this.collisionWorld.raycast(this._freeFrom, this._freeWay.set(x, 0, z), Math.min(dist, far), this._freeHit);
       if (this._freeHit.hit) return false;
     }
     return true;
@@ -2318,6 +2379,7 @@ export class EnemyManager {
     enemy.state = 'chase';
     enemy.stateTimer = 0;
     enemy.blocked = 0;
+    enemy.way = null;
   }
 
   /** It runs from her: by its "Fleeing" way points if it has any (0x1010f550). */

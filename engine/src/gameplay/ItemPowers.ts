@@ -271,7 +271,9 @@ export class ItemPowers {
     }
     for (const b of this.things.getDestructibles()) {
       const hit = b.alive ? share(b.position.distanceTo(at) - b.hitRadius, b.id) : 0;
-      if (hit > 0) this.things.damageDestructible(b.id, hit);
+      if (hit <= 0) continue;
+      this.things.damageDestructible(b.id, hit);
+      if (effect && this.classes[effect]?.rfl === BURN) this.afflict(b.id, effect);
     }
     this.flyers.damageAround(at, radius, amount, by, share);
     this.turrets.damageAround(at, radius, amount, share);

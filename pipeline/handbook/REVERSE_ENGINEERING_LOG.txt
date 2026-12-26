@@ -1325,6 +1325,21 @@ ORIGINAL_SCRIPTS_REFERENCE.md and ORIGINAL_ENGINE_NOTES.md. More detail on each 
   - Mistakes of the check, not of the build: a board that lived shorter than its fire; Rynn riding Arokh in the Mines; CollisionWorld.footing gives back one shared object, so two calls compared a value with itself.
   - A ball round a body measured from boxes in the world was up to twice too big for a body that stood turned. Measured from its points it fits.
 
+4.95 26 Dec, evening, fifth round: "find and fix what's still open"
+  Owner: "find and fix what's still open"; and "but you have to use disc E. you can always use it. There's no my data. You can use it regardless"
+  - Addresses and results: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, fifth round".
+  - Giving up after 2 s and the 5 m wall were ONE question. We had looked for a time; the original has a planner that ends by itself, with a way or without one.
+  - Its arrival test counts height. So Rynn on a rock is "no way" even when the creature stands at its foot. That is why such way points exist in the Ruined Village.
+  - The numbers of the take-off table are balls of the body (record 0x0208), not joints. Listed with their joints, two are head and tail root and two the wings. The guess "both wings" of 4.90 had read the flight's use into the take-off.
+  - "Do living things turn dark?" was answered by listing everybody who answers message 0x1087. The list held Rynn. So a question about looks found a missing danger: fire never set her alight here.
+  - Who is NOT in the list counts as well: Arokh and the dragons do not answer.
+  - Not settled: bricks of a blast. The filter of the contact manager is filled at run time through functions whose table was not found.
+  - Room round a way matters more than the search. With only the body's width free, trolls (slow to speed up) hung on the corner of a wall for seconds. With the original's 0.875 m they do not.
+  - A plan must also begin when a creature only brushes along a wall; begun only on a head-on hit, one ran to and fro for 11 s.
+  - Seen on the way: a creature with a long weapon stood still before a wall because she was in its reach behind it. Mended.
+  - Mistakes of the check: real house walls stood in the "open" place in Alwarren; a knight cast spells instead of walking; a wartok that struck her with its spear past the edge was not counted; others.js still wanted
+    the wings for the take-off; and a village slave stood among the hunters, who never hunts.
+
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------
 Each line: when, the mistake or question that taught it, the rule kept (TESTING_GUIDE.txt numbers where they exist).
@@ -2908,3 +2923,5 @@ CONTINUED (23 to 25 Dec 2026)
 - 26 Dec, third round: the properties were read, but with a straight line where the original has a curve -> compare the result (speed after a second), not only which fields are read.
 - 26 Dec, fourth round: the push of a blast is not in the damage message -> when no receiver reads a value, look for a second way the same event is sent (contact manager in drakan.exe).
 - 26 Dec, fourth round: "which number is the step height?" had no answer -> read what the code does with the height; the rule may need no number.
+- 26 Dec, fifth round: "after how long does it give up?" had no answer -> look for the thing that decides (a planner), not for the number we made up.
+- 26 Dec, fifth round: who burns -> list all receivers of a message before building for one of them; those missing from the list are a result too.

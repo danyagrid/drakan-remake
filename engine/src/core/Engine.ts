@@ -16,6 +16,7 @@ import { EnemyManager, type EnemyActor } from '../gameplay/EnemyAI';
 import { CeilingCrawlers } from '../gameplay/CeilingCrawlers';
 import { EnemyPowers } from '../gameplay/EnemyPowers';
 import { HeadTurn } from '../gameplay/HeadTurn';
+import { Scorch } from '../gameplay/Scorch';
 import { Throwing } from '../gameplay/Throwing';
 import { EnemyRoutes } from '../gameplay/EnemyRoutes';
 import { Noises } from '../gameplay/Noises';
@@ -186,6 +187,9 @@ export interface EngineOptions {
 /** Full sound volume keeps the mix there was; full music is louder: the default 60 of 100 is the level there was (0.55). */
 const ATMOSPHERE_FULL = 0.7;
 const MUSIC_FULL = 0.55 / 0.6;
+
+/** The original's burning (what a "Damage Effect" sets going). */
+const FIRE_CLASS = 5;
 
 export class Engine {
   private readonly eventBus = new EventBus();
@@ -429,7 +433,10 @@ export class Engine {
     this.map = createMapOverlay(elements.hudRoot, this.assetProvider);
     this.sky = new SkySystem(this.rendererManager.scene, (color) => this.rendererManager.setFogTint(color));
     this.effects = new EffectSystem(this.rendererManager.scene, this.collisionWorld, {
-      hurtPlayer: (amount, source) => this.combatSystem.hurt(amount, source),
+      hurtPlayer: (amount, source) => {
+        this.combatSystem.hurt(amount, source);
+        this.burnRynn(source);
+      },
       playAt: (file, at, rate?: number) => this.audioManager.playFile(file, at, rate),
       alarm: (file, at) => this.noises.make(at, 'alarm', file),
       loopSound: (file, at) => this.audioManager.playLoop(file, at),
@@ -698,9 +705,7 @@ export class Engine {
         toast: (text) => this.hud.showToast(text, 1.6),
         model: async (id) => (await this.assetProvider.loadGltf(this.itemModels[id] ?? `models/${id}.glb`))?.scene.clone() ?? null,
         burn: (id, seconds, dps, sound) => {
-          if (!this.burning.has(id)) this.ownSound(id, 'Being burnt sound');
-          if (sound && !this.burning.has(id)) this.audioManager.playFile(sound, this.enemyManager.getEnemies().find((e) => e.id === id)?.position ?? null);
-          this.burning.set(id, { left: seconds, tick: 1, dps, flame: sound ? 0 : Infinity });
+          this.setAlight(id, seconds, dps, sound, !!sound);
         },
         camera: () => this.rendererManager.camera,
       },
@@ -2044,6 +2049,7 @@ export class Engine {
     this.enemyDragons.clear();
     this.fireballs.clear();
     this.burning.clear();
+    this.scorch.clear();
     if (!keepInventory) {
       this.inventory.reset();
       this.bodyModel = null;
@@ -2562,13 +2568,7 @@ export class Engine {
         continue;
       }
       this.enemyManager.applyDamage(e.id, damage, 'arokh', dir.x * 0.3, dir.z * 0.3);
-      if (burn && e.hp > 0 && !this.burning.has(e.id)) {
-        this.ownSound(e.id, 'Being burnt sound');
-        this.burning.set(e.id, { left: burn.seconds, tick: 1, dps: burn.damagePerSecond, flame: 0 });
-        if (burn.sound) {
-          this.audioManager.playFile(burn.sound, e.position);
-        }
-      }
+      if (burn && e.hp > 0 && !this.burning.has(e.id)) this.setAlight(e.id, burn.seconds, burn.damagePerSecond, burn.sound);
     }
     const burnt = new Set<string>();
     for (let d = 2; d <= reach; d += 4) {
@@ -2585,6 +2585,7 @@ export class Engine {
         if (box.alive && !burnt.has(box.id) && box.position.distanceTo(this._flameEnd) < 0.8 + d * 0.075) {
           burnt.add(box.id);
           this.interactableSystem.damageDestructible(box.id, damage);
+          if (burn && box.alive && !this.burning.has(box.id)) this.setAlight(box.id, burn.seconds, burn.damagePerSecond, burn.sound);
         }
       }
     }
@@ -2597,11 +2598,50 @@ export class Engine {
     if (e && e.state !== 'dead') this.enemyPowers.sound(e, field);
   }
 
+  /**
+   * Fire asks what it touches (message 0x1087); creatures, Rynn and breakable things burn (0x101164a0, 0x100861d0, 0x1002b0a0), Arokh and the
+   * dragons do not answer. `glows`: with flames, and it turns dark (gas only hurts).
+   */
+  private setAlight(id: string, seconds: number, dps: number, sound?: string | null, glows = true): void {
+    const enemy = this.enemyManager.getEnemies().find((x) => x.id === id);
+    const thing = enemy || id === 'player' ? null : this.interactableSystem.getDestructibles().find((x) => x.id === id && x.alive && x.root.visible);
+    if (!enemy && !thing && id !== 'player') return;
+    if (!this.burning.has(id)) {
+      this.ownSound(id, 'Being burnt sound');
+      if (sound) this.audioManager.playFile(sound, enemy?.position ?? thing?.position ?? null);
+    }
+    this.burning.set(id, { left: seconds, tick: 1, dps, flame: glows ? 0 : Infinity });
+    if (!glows) return;
+    this.scorch.burn(id, seconds, seconds, enemy ? enemy.root : thing ? thing.root : () => {
+      const all: THREE.Material[] = [];
+      this.onFootMode.forEachMaterial((m) => all.push(m));
+      return all;
+    });
+  }
+
+  /** What hurt her carries fire ("Damage Effect"): she burns. */
+  private burnRynn(source: string): void {
+    const effect = (this.effectClasses[source]?.fields?.['Damage Effect'] as { class?: string } | null | undefined)?.class;
+    const fire = effect ? this.effectClasses[effect] : undefined;
+    if (fire?.rfl !== FIRE_CLASS || this.combatSystem.isDead() || !this.combatSystem.canBeGrabbed() || this.onFootMode.isSwimming()) return;
+    const f = fire.fields ?? {}, sound = f['Burning Sound'] as { sound?: string } | { sound?: string }[] | undefined;
+    const file = (Array.isArray(sound) ? sound[0] : sound)?.sound;
+    this.setAlight('player', Number(f['Maximum Burning Time'] ?? 3), Number(f['Damage / sec'] ?? 5), file ?? null);
+  }
+
+  private readonly scorch = new Scorch();
+
   private updateBurning(dt: number): void {
+    this.scorch.step(dt);
     for (const [id, b] of this.burning) {
-      const e = this.enemyManager.getEnemies().find((x) => x.id === id);
-      if (!e || e.state === 'dead' || b.left <= 0) {
+      const rynn = id === 'player';
+      const e = rynn ? null : this.enemyManager.getEnemies().find((x) => x.id === id);
+      const thing = rynn || e ? null : this.interactableSystem.getDestructibles().find((x) => x.id === id);
+      // (Water puts her out: ours.)
+      const over = rynn ? this.combatSystem.isDead() || this.onFootMode.isSwimming() || this.controlModes.getActiveModeId() !== 'on_foot' : e ? e.state === 'dead' : !thing?.alive;
+      if (over || b.left <= 0) {
         this.burning.delete(id);
+        this.scorch.out(id);
         continue;
       }
       b.left -= dt;
@@ -2609,15 +2649,15 @@ export class Engine {
       b.flame -= dt;
       if (b.tick <= 0) {
         b.tick += 1;
-        this.enemyManager.applyDamage(id, b.dps, 'player', 0, 0);
+        if (rynn) this.combatSystem.hurt(b.dps, 'fire');
+        else if (e) this.enemyManager.applyDamage(id, b.dps, 'player', 0, 0);
+        else this.interactableSystem.damageDestructible(id, b.dps);
       }
       if (b.flame <= 0) {
         b.flame = 0.12;
-        this._flame.set(
-          e.position.x + (Math.random() - 0.5) * e.hitRadius * 2,
-          e.position.y + Math.random() * e.hitHeight,
-          e.position.z + (Math.random() - 0.5) * e.hitRadius * 2,
-        );
+        const at = rynn ? this._playerPos : (e ?? thing)!.position;
+        const wide = rynn ? 0.3 : (e ?? thing)!.hitRadius, high = rynn ? 1.6 : e ? e.hitHeight : thing!.height;
+        this._flame.set(at.x + (Math.random() - 0.5) * wide * 2, at.y + Math.random() * high, at.z + (Math.random() - 0.5) * wide * 2);
         this.fireballs.smallFire(this._flame);
       }
     }
@@ -2687,18 +2727,13 @@ export class Engine {
       if (Math.hypot(dx, e.position.y + e.hitHeight * 0.5 - point.y, dz) < blast + e.hitRadius) {
         this.enemyManager.applyDamage(e.id, damage, 'arokh', dx, dz, false, this.fireballPierces);
         // The retail breath sets what it hits on fire ("Small Fire Effect").
-        if (burn && e.state !== 'dead') {
-          this.ownSound(e.id, 'Being burnt sound');
-          this.burning.set(e.id, { left: burn.seconds, tick: 1, dps: burn.damagePerSecond, flame: 0 });
-          if (burn.sound) {
-            this.audioManager.playFile(burn.sound, e.position);
-          }
-        }
+        if (burn && e.state !== 'dead') this.setAlight(e.id, burn.seconds, burn.damagePerSecond, burn.sound);
       }
     }
     for (const d of this.interactableSystem.getDestructibles()) {
       if (d.alive && d.position.distanceTo(point) < blast) {
         this.interactableSystem.damageDestructible(d.id, damage);
+        if (burn && d.alive) this.setAlight(d.id, burn.seconds, burn.damagePerSecond, burn.sound);
       }
     }
   }

@@ -1,0 +1,16 @@
+WHAT WAS STILL OPEN (26 Dec 2026, evening, fifth round)
+
+Owner: "find and fix what's still open"
+Owner: "but you have to use disc E. you can always use it. There's no my data. You can use it regardless"
+
+1. EIGHT POINTS READ FIRST (addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, fifth round"; the way there: guide 4.95)
+   giving up on Rynn, Arokh's take-off spots, speed of necks, pause of boulders, size of her bag, the troll at the 5 m wall, colour of living things that burn, bricks of a blast.
+2. BUILT: planner, rocks, take-off, burning of Rynn, creatures and things. NOTHING TO BUILD: necks, bag (owner's decision). NOT SETTLED: bricks.
+3. CHECK lastopen.js. Old build (8a8ce4c): Ruined Village 8 wrong, Grotto 4. New build, first run: 2 wrong in the village (a slave who never hunts was among the hunters: the check's fault), Grotto 0. Then, level by level: faults of ours (standing before a wall with a long weapon; hanging on corners; planning too late) and of the check (guide 4.95). Final build: 11 levels, 0 wrong.
+4. FULL RUN
+   The run was stopped and begun again three times because the build changed. Two runs give no value, as always (bld_wartok_canyons, bld_islands: no breakable boulders there). One older check (others.js) was corrected and passed.
+   146 runs on the final build, no page errors, no failed check; whole game (Normal, by script) 81 of 81 steps with credits; ways round a wall 120 of 120 (before: 118; the check now counts a hit past the edge as arrived).
+5. RELEASE
+   Opened from file://: menu, music, difficulty, first scene, Wartok Canyons, no errors. The APK was built, not started. The one before is `superseded_26dec_night_b16` in the archive on E:.
+6. DISK: old releases and exports v23 to v34 moved to E:/drakan-remake-archive, compared file by file.
+7. NOT TESTED: by hand, by ear, on a phone, traps on Hard and Impossible, the APK.
