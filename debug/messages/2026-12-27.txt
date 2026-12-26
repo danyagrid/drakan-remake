@@ -1,0 +1,17 @@
+Assistant messages of 2026-12-27, in order.
+
+[00:05:05] She isn't even visible in that shot, so no harm there. And Rynn's own step (0x10069500) returns right at the start when a flag is set. Quick check that a scene sets this flag:
+
+[00:14:37] Stopping the test run now and preparing the release.
+
+[00:20:09] The number counts up by itself, so it'll be b18. Clearing the remaining test scripts out of the export, then building:
+
+[00:21:59] The engine build step usually takes about 15 seconds and has now been at it for minutes. Checking whether it's stuck:
+
+[00:22:11] Not stuck, it's packing now. But my mistake: the test run **was not** really stopped. Its child processes kept going and took the computer's power (99% load). Ending them now; they're all mine:
+
+[00:22:28] Now it's really stopped, and the build has the computer to itself.
+
+[00:22:43] **b18 is built.** Opening it the way you do, straight from the file, and writing the logs at the same time:
+
+[00:24:13] b18 opens from the file with menu, music, first scene and Wartok Canyons, no errors. Now the logs, then commit and push.

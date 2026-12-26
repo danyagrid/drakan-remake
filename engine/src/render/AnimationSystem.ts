@@ -453,6 +453,13 @@ export class AnimationSystem {
     entry.speedNorm = normalizedSpeed;
   }
 
+  /** Whether a creature walks and runs with one and the same clip of the original (spiders, some mages). */
+  oneGait(id: string): boolean {
+    const clips = this.actors.get(id)?.clipActions;
+    const name = (state: 'walk' | 'run') => (clips?.[state]?.getClip().userData as { source?: string } | undefined)?.source;
+    return name('walk') !== undefined && name('walk') === name('run');
+  }
+
   /** How fast a creature's walking and running clips go (EnemyAI's stride, 0x101131f0); 0: at the clip's own pace. */
   setPace(id: string, tempo: number): void {
     const entry = this.actors.get(id);

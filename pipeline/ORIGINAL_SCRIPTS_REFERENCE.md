@@ -869,3 +869,7 @@ Rules and addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, fifth round"; 
 ### Bow, rest and Arokh's footing (26 Dec 2026, sixth round)
 
 Rules and addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, sixth round"; guide 4.96. Engine: `AnimationSystem.setLook` and `drawBow`, `OnFootMode.lookAndHold`, `EnemyAI.getsUp`, `FlightMode.stepFooting` and `pushOut`, `AtmospherePlayer.ambience`.
+
+### Scene figures (26 Dec 2026, seventh round)
+
+Rules and addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, seventh round"; guide 4.97. Engine: `KeyPath.ts`, `ScenePlayer.moveByClip`; exporter: `characters.close_loop`.

@@ -307,3 +307,8 @@ UPDATE 26 Dec 2026, sixth round (owner: "Not proven from the original's code the
 - A save keeps the song, the background noise and the loops a message has started. In saves from before, all waiting loops play, as they did then.
 - Every sound with a place has a side. Rivers and waterfalls are heard from their nearest point. Sounds of the surroundings are as loud as all others (before: 70%).
 - Surfaces do not shine unless their material asks for it (skins, some debris).
+
+UPDATE 26 Dec 2026, seventh round (owner: "the big wartok is still gliding / you can go through the wall in the celler behind the unreachable lever if you jump / WD looking left animation is still stuttery / the victim in the 1 cutscene goes under the floor, / others are jumping / note: 144 hz"):
+- Scenes: nobody is lifted or lowered to the floor any more; the scene's own path counts, with its curves. One exception, for the owner: Heuge Y4 in 1.2a stays on the ground.
+- Rynn never ends a step beyond a wall, floor or roof.
+- Spiders and others with one clip for walking and running go by speed / walking speed.

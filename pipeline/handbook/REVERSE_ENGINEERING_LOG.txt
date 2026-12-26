@@ -1376,6 +1376,24 @@ ORIGINAL_SCRIPTS_REFERENCE.md and ORIGINAL_ENGINE_NOTES.md. More detail on each 
   - "Pivot Point": an address with the right field number was another class's reader (0x10041a70). The class's own start code (0x10043690) gave the answer. First ask whose code it is.
   - CORRECTION to 4.95: the bricks of a blast are settled (they hurt).
 
+4.97 26 Dec, night, seventh round: five faults the tests had not seen, at 144 Hz
+  Owner: "the big wartok is still gliding / you can go through the wall in the celler behind the unreachable lever if you jump / WD looking left animation is still stuttery / the victim in the 1 cutscene goes under the floor, / others are jumping / note: 144 hz"; then, while it went on:
+    "did the test found any bugs?"
+    "no, its smooth it only jumps to the left"
+    "how long will it take?"
+    "stop current test, go straight to build, you ll test later"
+    "how long will it take now?"
+  - All five were real and none was found by our checks. Each now has a check that fails on b17. Addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, seventh round".
+  - Victim under the floor, others jumping: our own floor rule for scenes. The original has none (Snap Mode 0). It lifted and dropped people by up to 3.4 m, slowly enough that a check for leaps in ONE picture saw nothing. asdrawn.js looks at what WE add to the scene's own path within 0.6 s.
+  - The gliding big wartok: his running clip is asked for twice. We kept the rounds of the first request, the clip stopped at 16.9 s and he slid on to 21 s. 39 figures in 24 scenes ask again. The old check compared paces and never asked whether the clip still ran.
+  - "WD": I took the owner's "stuttery" for a stutter of pictures and looked for parts moved only 60 times a second. The owner put it right: "its smooth it only jumps to the left". Her body crept 13 cm to the right in each round of the clip and was taken back in its last frame.
+  - That fault was mine, of 22 Dec: a rule made for one scene clip ("1_4down") applied to every clip whose root travels over 0.4 m, 83 of them, her run and backward run as well. A rule for one case is checked against ALL cases it now touches (clipdrift.py does that without the game).
+  - The cellar: I looked for a face she passes (0 in 800 tries, my jumps were too tame), then for walls that are drawn and not solid (none), then let random keys play for 100 minutes of game time: 29 times through the vault over the gates.
+  - Cause: "the height at which her round body rests on a slope" is radius x (1/n - 1). On a nearly upright face that is metres. It stood in TWO places. I mended the one I saw first, wrote it down as the cause, and the counter-check showed the same 38 breaks: wrong. The other one (OnFootMode.checkSlope) was it.
+  - The same random play in the rooms of all levels found two more holes: Alwarren (532, 98, 976) and Grotto (540, 73, 650): wedged between two faces she is pushed out on the far side of one, 0.7 to 0.9 m in a step. Now no step ends beyond a face; she is put back where her body last stood free.
+  - The first version of that put her back one step: set down inside the lever she could not get out (838 steps in a row). The check counts that too (`heldRunning`).
+  - asdrawn.js first reported "0 wrong" for nearly every scene: it only looked at people of the ground class. It now says how many pictures of how many figures it saw; 0 seen is no pass.
+
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------
 Each line: when, the mistake or question that taught it, the rule kept (TESTING_GUIDE.txt numbers where they exist).
@@ -2965,3 +2983,6 @@ CONTINUED (23 to 25 Dec 2026)
 - 26 Dec, sixth round: "it is broken" and the check says 0 wrong -> the check asks the wrong question; look at pictures first, then add what the eye saw.
 - 26 Dec, sixth round: a sound is there -> that proves nothing; measure how loud, from where, when, against the original's formula.
 - 26 Dec, sixth round: sound missing in one level -> test beginning, loading and the save at the level's start apart.
+- 26 Dec, seventh round: the owner's word for a fault ("stuttery") is a clue, not a measurement: ask or record what moves where before looking for a cause.
+- 26 Dec, seventh round: "I jump and get through" -> random keys for a long time beat every clever plan of mine.
+- 26 Dec, seventh round: a found cause is only the cause when the counter-check goes to 0.

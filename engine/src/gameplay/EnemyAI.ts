@@ -263,6 +263,8 @@ interface EnemyInternal extends EnemyActor {
   settled: boolean;
   /** Patrol walking speed, m/s (the class's "Walk Speed (lps)"), or null: a share of moveSpeed (old bundles). */
   walkSpeed: number | null;
+  /** Tempo of its walking and running clips (0x101131f0). */
+  tempo: number;
   attackWindup: number;
   attackDuration: number;
   staggerDuration: number;
@@ -981,6 +983,7 @@ export class EnemyManager {
         turnClipLeft: 0,
         turnClip: 'turn_l',
         walkSpeed: num(def.params.walkSpeed),
+        tempo: 1,
         attackWindup: defaults.windup,
         attackDuration: defaults.duration,
         staggerDuration: defaults.stagger,
@@ -1683,7 +1686,13 @@ export class EnemyManager {
       if (!still) {
         const walk = enemy.walkSpeed;
         const fast = walk !== null ? movingSpeed > walk * RUNS_ABOVE : enemy.state === 'chase' || enemy.state === 'flee' || running;
-        if (walk !== null) this.animationSystem.setPace(enemy.id, Math.max(0.8, (1.2 * movingSpeed) / Math.max(0.1, movingSpeed <= walk ? walk : enemy.moveSpeed)));
+        if (walk !== null) {
+          // 0x101131f0. Faster than its walk with one clip for both gaits: its speed by its walking speed, nothing else. The tempo comes round to it by its difference a second.
+          const slow = movingSpeed <= walk;
+          const tempo = !slow && this.animationSystem.oneGait(enemy.id) ? movingSpeed / Math.max(0.1, walk) : Math.max(0.8, (1.2 * movingSpeed) / Math.max(0.1, slow ? walk : enemy.moveSpeed));
+          enemy.tempo += (tempo - enemy.tempo) * Math.min(1, dt);
+          this.animationSystem.setPace(enemy.id, enemy.tempo);
+        }
         this.animationSystem.setLocomotion(enemy.id, fast ? 'run' : 'walk', normSpeed);
       } else if (enemy.turnClipLeft > 0) {
         this.animationSystem.setLocomotion(enemy.id, enemy.turnClip, 0);

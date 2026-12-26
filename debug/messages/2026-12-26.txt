@@ -1434,3 +1434,101 @@ These are measurements, not ears. If something at http://localhost:5191 still so
 [22:37:26] Both passed: the whole game is 81 of 81 steps, and saves remember the loops. Now I'm building b17.
 
 [22:39:44] The release works. Now the logs: writing all prepared entries, then regenerating the generated ones.
+
+[22:40:12] The logs are written. A few last corrections to the status file and my memory notes, then the checks before the commit.
+
+[22:40:24] No private data, no decompiled code, and the build passed. Committing and pushing.
+
+[22:40:49] b17 is built, and everything is logged, committed and pushed. The release is in `pipeline/dist/drakan_remake_v0.1.0-pre-alpha_b17`, and you can play the same version at http://localhost:5191.
+
+**Fixed in b17, following the original's code**
+- **Environment sounds:**
+  - Volume now drops with distance as in the original, so fires no longer drown out everything else.
+  - You hear rivers from their nearest spot, and sounds come from the left or right.
+  - Triggered sounds wait for their trigger.
+- **Rift Crystal:** the music and background noise are back, in old saves too.
+- **Bow:** Rynn holds it drawn and aims straight ahead.
+- **Arokh:** you can't walk through him, and he stands properly on slopes. A low roof over Rynn's head no longer stops him from taking off.
+- **Movement and picture:** no more drifting when you run and turn. The false shine from the canyon picture is gone.
+- **Creatures** that sit or sleep get up first before they act.
+
+**Same as the original, so nothing changed**
+- Arokh has no armour on any level.
+- The first level's lift does no damage itself; the death zone under it kills you.
+- Rynn falls when she dies in every situation I tried. If you see her stay standing again, tell me how she died.
+
+**Tests:** all 169 regression runs were done before the last two changes (Arokh's take-off and the sounds). After those I only repeated what they touched, as you asked, plus the whole game by script: 81 of 81 steps. b17 also opens by double-click without errors.
+
+**Not tested:** listening by ear, playing by hand, a real phone, and the Android app, which is built but was never started.
+
+The [test guide](pipeline/handbook/TESTING_GUIDE.txt) now has rules for environment sounds, and the full process is in the [log of this round](debug/2026-12-26_proving/PROCESS.txt). b16 and the exports v35 and v36 are on drive E:; nothing was deleted.
+
+The original also had echo in caves, but only on some sound cards of the time. Ours has none.
+
+Do you want me to add the cave echo?
+
+[22:49:25] These will be fixed. You've reported some of them before and my tests passed anyway, so I first need to see them the way you do: at 144 Hz, in the real picture. I'm starting with how the game draws between its 60 steps per second.
+
+[22:51:21] Going on with the check itself.
+
+[22:53:21] Now the class of those figures itself (0x100ebd80), and where the travel gets applied.
+
+[22:53:32] The class number is 0x11, not 0x24 (that was the field after it). Spears are the same class. Reading that one.
+
+[22:53:45] There it is: field "Snap Mode", and at spawn the class stores how high the figure stands over the ground. Reading what each mode does every picture.
+
+[22:55:37] The hops are gone, all of them, with **less** code. The scenes' own data fits the ground to within a toe's depth. Remaining: a few figures dipping. Let me look at those in pictures, old next to new.
+
+[22:56:13] Both victims now stand on the floor to the centimetre for the whole scene, straight from the original's data. Now the pictures, new and old.
+
+[22:59:42] Two film runs at once was one too many (my own rule says one). I'll look at how I ran them before.
+
+[23:00:11] Fifteen seconds instead of never. The old one for comparison:
+
+[23:00:36] The victim now kneels on the grass and is lifted on the spear. The old build, and one thing I don't recognise: the green object.
+
+[23:01:34] One figure stays odd: Heuge Y4 climbs into the air on a repeating clip that rises 0.54 m per round. I need to know from the original's code whether that clip really repeats there.
+
+[23:01:52] The repeat flag is real, so by the original's code he does run up into the air along the cliff. Closer look at those seconds, and at whoever else stands clearly above the ground while in view.
+
+[23:05:52] Got him. **Wartock Plate1 slides at 4.58 m/s on a path of 4.6 m/s, so his legs stand still while he moves.** That's the big wartok, for almost three seconds. Why do his legs stop?
+
+[23:08:00] Clean those out, and give the camera the same exact curves (same function in the original).
+
+[23:09:23] The frozen run is halved, but my measurement still counts running feet in the air. Making it strict (only joints at their lowest), so the number means something.
+
+[23:10:45] The big wartok's feet now hold: **4.58 → 0.5 m/s and 3.43 → 0.4 m/s**, and the old build fails the check. Next, the remaining large ones (Heuge Y1/Y2, Scavenger):
+
+[23:11:47] That runs by itself. Meanwhile the W+D stutter: which parts of her pose are only set 60 times a second?
+
+[23:13:49] Thanks, that narrows it down: smooth, then a snap to the left. I'm recording W+D with the view turning left, picture by picture at 144 Hz, to see what moves left and when.
+
+[23:17:46] Found it: the body creeps 12 cm to the right during each sidestep round, then snaps back left in the last picture. This comes from our exporter, so I'm checking the cause there.
+
+[23:21:31] Exporting v40 now; meanwhile I'll stop the scene run (it would test the old export) and look for the cellar lever.
+
+[23:22:54] No face crossed. But if a wall has no collision at all, my check can't see it. So it must compare against the *drawn* walls. First, a look at the place itself.
+
+[23:23:46] Two suspects: a drawn slab next to the second lever (`objects_41`, x 420, z 328) and pieces of the vault with **nothing solid** behind them. I'll look, then jump there harder.
+
+[23:25:15] Every drawn wall there is solid, so she must be squeezed through. Next: wild play around both levers (jumps, rolls, key mashing), counting vaults and slopes too.
+
+[23:26:37] Reproduced: jumping, she goes up through the **sloping vault above the doorway** and ends up over the gate, inside the wall (feet at 30 m, right above it). Now, how our body handles vaults:
+
+[23:30:13] My explanation was wrong: she still goes through, so that line wasn't the cause. Reading the push-out per face and the slope rule itself:
+
+[23:30:22] There it is: the slope rule in her own step has the same line. Fixing that one as well and re-testing before I claim anything.
+
+[23:32:06] **The cellar wall is closed**: 29 breakthroughs on b17, 0 on the new build, each in about 180,000 steps of wild play. Next, the same wild play in the indoor rooms of all 13 levels.
+
+[23:43:05] **No breakthrough left** in Alwarren, Grotto or the cellar, and she doesn't get stuck. Now the scenes that couldn't be measured, and the results so far:
+
+[23:43:22] Zero findings nearly everywhere is good only if the check really measures there. Counter-check on b17 follows. First, unplayable scenes get skipped instead of stopping a whole lot:
+
+[23:46:58] My doubt was right: the check skipped everyone not in the "stands on the ground" list, dragons included. Widened to every figure with bones, and every lot runs again on both builds:
+
+[23:47:16] Your test server gets the new export now, so W+D is right there too:
+
+[23:47:34] It's running, only 18 s old. In between I'm pushing in the wartoks *in play* (not the scene), on both builds:
+
+[23:53:07] The speed here is over-counted (positions step at 60 Hz, pictures at 144). Fixing the measure to use the drawn body; at the same time checking on the scene run:

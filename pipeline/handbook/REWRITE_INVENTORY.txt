@@ -3,7 +3,7 @@ REWRITE INVENTORY - every named constant of the engine (made by pipeline/tools/r
 Labels: original = the comment names an address in the retail game; owner = the owner's decision; estimate = the comment says so;
 source not named = the comment does not say where it comes from: look it up before relying on it.
 
-Constants: 754. source not named 516, original 187, estimate 33, owner 18
+Constants: 732. source not named 495, original 187, estimate 32, owner 18
 
 == assets/EmbeddedBundle.ts
   EMBEDDED_BASE = 'https://embedded.invalid/'  [source not named] line 8
@@ -132,83 +132,37 @@ Constants: 754. source not named 516, original 187, estimate 33, owner 18
       Further than this in one game step (m) is a teleport: shown at once, not as a slide.
 
 == cutscene/ScenePlayer.ts
-  OVERLAY_WEIGHT = 40  [source not named] line 192
+  OVERLAY_WEIGHT = 40  [source not named] line 165
       A clip on a higher channel (Rynn's "1_1rynntalk": head and hair only) lies over the body clip of channel 0 and wins on the bones it moves. three.js averages by weight, so the overlay weighs much more than the body.
-  MAX_POSE_LIFT = 0.25  [source not named] line 194
-      How far (m) a pose may reach under the floor and still be held up on it; more is a fall or a wrong key.
-  SKIP_FADE = 0.6  [source not named] line 196
+  SKIP_FADE = 0.6  [source not named] line 167
       The least time (s) a song fades when its scene is skipped.
-  ONGROUND = /rynn|delon|julian|heuge|huege|wartok|wartock|villager|slave|knight|scavenger|orc_/i  [source not named] line 1191
+  ONGROUND = /rynn|delon|julian|heuge|huege|wartok|wartock|villager|slave|knight|scavenger|orc_/i  [source not named] line 850
       Scene actor classes that walk on the ground (not Arokh, who flies and lands, nor objects).
-  GROUNDED = /idle|walk|run|ready|wait|crch|combat|stand|step|strafe|listen|talk|attack|handed|slash|swing|block|hit|recoil  [source not named] line 1194
-      Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height.
-  MIN_DROP_GROUNDED = 0.1  [source not named] line 1195
-      Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height. m: a standing person this little above the floor stays as keyed
-  MAX_DROP_GROUNDED = 1.0  [source not named] line 1196
-      Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height. m: more than this above the floor is a real height (a ledge, a scene prop), kept
-  LIFT_SPEED = 2  [source not named] line 1197
-      Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height. m/s: a lift eases in instead of popping
-  KEY_WALK_SPEED = 0.5  [source not named] line 1198
-      Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height. m/s: keys moving an actor faster than this, with a walk or run clip, count as travelling
-  KEY_TRAVEL_CLIP = /walk|run/i  [source not named] line 1199
-      Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height.
-  KEYED_FLOOR = 0.35  [source not named] line 1200
-      Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height. m: a floor this near to the feet as keyed is the one he walks on
-  TRAVEL_SEARCH_UP = 1.5  [source not named] line 1201
-      Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height. m above the current feet where a travelling actor's floor search starts
-  TRAVEL_FOLLOW_MAX = 60  [source not named] line 1202
-      Body clips that stand or move on the feet (kept on the floor), and the largest lift for a wrong key height. m/s: a travelling actor's feet follow the ground up at once up to this vertical speed (12 let 1.2a Heuge Y3, keyed down a slope at 16 m/s, hang 3 m over it; A6)
-  MAX_LIFT = 0.8  [source not named] line 1216
-  RIDE_SPEED = 0.3  [source not named] line 1217
-      m/s
-  EDGE = 1.5  [source not named] line 1218
-      m the ground falls away at once
-  HILL_MEETS = 0.15  [source not named] line 1219
-      m between a keyed path and the ground: they have met
-  HILL_STEADY = 0.3  [source not named] line 1220
-      m/s
-  MAX_POSE_DROP = 0.5  [source not named] line 1221
-      m
-  MAX_FALL_SETTLE = 6  [source not named] line 1224
-      m: a falling or lying body this far above the floor under it still comes down (gravity); the floor is searched from just above the body, so a ledge or prop under it counts. Further is a parked or hidden actor, left alone.
-  MAX_SNAP_CLIPLESS = 6  [source not named] line 1226
-      Farthest a clipless person is moved onto the floor (more: no floor under it, keep the keys).
-  MIN_DROP_CLIPLESS = 1.5  [source not named] line 1228
-      Nearest a person with no clip playing is lowered onto the floor from (closer: possibly on a prop, keep the keys).
-  CUT_SYNC = 0.12  [owner] line 1286
+  AXES = ['x', 'y', 'z'] as const  [source not named] line 877
+  RUNS = 1  [source not named] line 878
+      m a round: a clip that carries him over the ground
+  CUT_SYNC = 0.12  [owner] line 937
       The original shows an actor's jump (a `cut` key) and a camera cut close to it in the same frame: in 1.1 at 39.78 s Huege Y1's cut key comes 44 ms before the camera's, and the video goes straight from the close-up to the next shot with no frame of him jumped. Played as keyed, our 60 fps showed him jump 0.9 m in the close-up for 2-3 frames. An actor cut key within CUT_SYNC of a camera cut therefore takes the camera cut's time (never past the actor's next key or before its previous one). Changes only the loaded copy; applying it twice changes nothing. All of an actor's cut keys in that window go (owner's retest: Rynn stood in the wrong place for a frame, sometimes: in 1.3 her keys at 10.404 and 10.418 s straddle the cut at 10.41 s; only the first moved, so the second jump came a frame after the cut whenever a frame boundary fell between). The later keys win: the earlier ones are dropped (they held for a few ms). A clip that starts with no blend within CUT_CLIP_NEAR of a moved key starts with it (awakening 107.650 s: "1_6y" moved her body a frame before the cut at 107.656 s). s (1.1, 19.77 s: Rynn's key came 0.103 s after the cut and she hopped 8 cm aside in view)
-  CUT_SYNC_FAR = 0.3  [owner] line 1287
+  CUT_SYNC_FAR = 0.3  [owner] line 938
       The original shows an actor's jump (a `cut` key) and a camera cut close to it in the same frame: in 1.1 at 39.78 s Huege Y1's cut key comes 44 ms before the camera's, and the video goes straight from the close-up to the next shot with no frame of him jumped. Played as keyed, our 60 fps showed him jump 0.9 m in the close-up for 2-3 frames. An actor cut key within CUT_SYNC of a camera cut therefore takes the camera cut's time (never past the actor's next key or before its previous one). Changes only the loaded copy; applying it twice changes nothing. All of an actor's cut keys in that window go (owner's retest: Rynn stood in the wrong place for a frame, sometimes: in 1.3 her keys at 10.404 and 10.418 s straddle the cut at 10.41 s; only the first moved, so the second jump came a frame after the cut whenever a frame boundary fell between). The later keys win: the earlier ones are dropped (they held for a few ms). A clip that starts with no blend within CUT_CLIP_NEAR of a moved key starts with it (awakening 107.650 s: "1_6y" moved her body a frame before the cut at 107.656 s). s: the same for a jump of over FAR_JUMP metres (nobody means to show one in the middle of a shot)
-  FAR_JUMP = 0.5  [owner] line 1288
+  FAR_JUMP = 0.5  [owner] line 939
       The original shows an actor's jump (a `cut` key) and a camera cut close to it in the same frame: in 1.1 at 39.78 s Huege Y1's cut key comes 44 ms before the camera's, and the video goes straight from the close-up to the next shot with no frame of him jumped. Played as keyed, our 60 fps showed him jump 0.9 m in the close-up for 2-3 frames. An actor cut key within CUT_SYNC of a camera cut therefore takes the camera cut's time (never past the actor's next key or before its previous one). Changes only the loaded copy; applying it twice changes nothing. All of an actor's cut keys in that window go (owner's retest: Rynn stood in the wrong place for a frame, sometimes: in 1.3 her keys at 10.404 and 10.418 s straddle the cut at 10.41 s; only the first moved, so the second jump came a frame after the cut whenever a frame boundary fell between). The later keys win: the earlier ones are dropped (they held for a few ms). A clip that starts with no blend within CUT_CLIP_NEAR of a moved key starts with it (awakening 107.650 s: "1_6y" moved her body a frame before the cut at 107.656 s).
-  FAR_KEY = 1.8  [owner] line 1289
+  FAR_KEY = 1.8  [owner] line 940
       The original shows an actor's jump (a `cut` key) and a camera cut close to it in the same frame: in 1.1 at 39.78 s Huege Y1's cut key comes 44 ms before the camera's, and the video goes straight from the close-up to the next shot with no frame of him jumped. Played as keyed, our 60 fps showed him jump 0.9 m in the close-up for 2-3 frames. An actor cut key within CUT_SYNC of a camera cut therefore takes the camera cut's time (never past the actor's next key or before its previous one). Changes only the loaded copy; applying it twice changes nothing. All of an actor's cut keys in that window go (owner's retest: Rynn stood in the wrong place for a frame, sometimes: in 1.3 her keys at 10.404 and 10.418 s straddle the cut at 10.41 s; only the first moved, so the second jump came a frame after the cut whenever a frame boundary fell between). The later keys win: the earlier ones are dropped (they held for a few ms). A clip that starts with no blend within CUT_CLIP_NEAR of a moved key starts with it (awakening 107.650 s: "1_6y" moved her body a frame before the cut at 107.656 s). m: a key jump up to this in the middle of a shot is glided over (SeamSmoother)
-  CUT_CLIP_NEAR = 0.02  [owner] line 1290
+  CUT_CLIP_NEAR = 0.02  [owner] line 941
       The original shows an actor's jump (a `cut` key) and a camera cut close to it in the same frame: in 1.1 at 39.78 s Huege Y1's cut key comes 44 ms before the camera's, and the video goes straight from the close-up to the next shot with no frame of him jumped. Played as keyed, our 60 fps showed him jump 0.9 m in the close-up for 2-3 frames. An actor cut key within CUT_SYNC of a camera cut therefore takes the camera cut's time (never past the actor's next key or before its previous one). Changes only the loaded copy; applying it twice changes nothing. All of an actor's cut keys in that window go (owner's retest: Rynn stood in the wrong place for a frame, sometimes: in 1.3 her keys at 10.404 and 10.418 s straddle the cut at 10.41 s; only the first moved, so the second jump came a frame after the cut whenever a frame boundary fell between). The later keys win: the earlier ones are dropped (they held for a few ms). A clip that starts with no blend within CUT_CLIP_NEAR of a moved key starts with it (awakening 107.650 s: "1_6y" moved her body a frame before the cut at 107.656 s). s: a no-blend clip this close to a moved cut key belongs to the same jump
-  SHORT_RESTART = 0.12  [owner] line 1291
+  SHORT_RESTART = 0.12  [owner] line 942
       The original shows an actor's jump (a `cut` key) and a camera cut close to it in the same frame: in 1.1 at 39.78 s Huege Y1's cut key comes 44 ms before the camera's, and the video goes straight from the close-up to the next shot with no frame of him jumped. Played as keyed, our 60 fps showed him jump 0.9 m in the close-up for 2-3 frames. An actor cut key within CUT_SYNC of a camera cut therefore takes the camera cut's time (never past the actor's next key or before its previous one). Changes only the loaded copy; applying it twice changes nothing. All of an actor's cut keys in that window go (owner's retest: Rynn stood in the wrong place for a frame, sometimes: in 1.3 her keys at 10.404 and 10.418 s straddle the cut at 10.41 s; only the first moved, so the second jump came a frame after the cut whenever a frame boundary fell between). The later keys win: the earlier ones are dropped (they held for a few ms). A clip that starts with no blend within CUT_CLIP_NEAR of a moved key starts with it (awakening 107.650 s: "1_6y" moved her body a frame before the cut at 107.656 s). s: a round of a clip shorter than this before the next clip is not begun
-  LEAP = 0.1  [owner] line 1292
+  LEAP = 0.1  [owner] line 943
       The original shows an actor's jump (a `cut` key) and a camera cut close to it in the same frame: in 1.1 at 39.78 s Huege Y1's cut key comes 44 ms before the camera's, and the video goes straight from the close-up to the next shot with no frame of him jumped. Played as keyed, our 60 fps showed him jump 0.9 m in the close-up for 2-3 frames. An actor cut key within CUT_SYNC of a camera cut therefore takes the camera cut's time (never past the actor's next key or before its previous one). Changes only the loaded copy; applying it twice changes nothing. All of an actor's cut keys in that window go (owner's retest: Rynn stood in the wrong place for a frame, sometimes: in 1.3 her keys at 10.404 and 10.418 s straddle the cut at 10.41 s; only the first moved, so the second jump came a frame after the cut whenever a frame boundary fell between). The later keys win: the earlier ones are dropped (they held for a few ms). A clip that starts with no blend within CUT_CLIP_NEAR of a moved key starts with it (awakening 107.650 s: "1_6y" moved her body a frame before the cut at 107.656 s). rad between a clip's last and first pose: less than this and starting over is not seen
-  NEXT_SHOT_CLIP = 0.5  [source not named] line 1307
+  NEXT_SHOT_CLIP = 0.5  [source not named] line 958
       s: a no-blend clip begun this long before a cut that also moves the actor belongs to the next shot
-  CUT_CLIP_SYNC = 0.12  [source not named] line 1308
+  CUT_CLIP_SYNC = 0.12  [source not named] line 959
       s: a no-blend body clip this close to a camera cut starts with the cut (Rynn hopped 1.3 m mounting Arokh)
-  SHORTEST_SHOT = 0.034  [source not named] line 1314
+  SHORTEST_SHOT = 0.034  [source not named] line 965
       s: one picture of the original
-  EVENT_SYNC = 0.1  [source not named] line 1315
+  EVENT_SYNC = 0.1  [source not named] line 966
       s: showing, hiding, taking or letting go this close to a cut goes with it
-  DOWN = /death|die|dead|fall|lie|lying|knock|down|collapse/i  [source not named] line 1476
-      Clips in which a body falls or lies: its posed lowest point is kept on the floor (see keepOnGround).
-  NO_GRAVITY_CLIP = /^run|\dland|jump|leap|fly|flight|hover|swim|thrown|launch|magic|spell|cast|levitat|float|teleport|soul|spirit  [source not named] line 1478
-      Clips allowed to carry a body into the air (no gravity rule inside the clip).
-  MAX_KEY_TRAVEL_LIFT = 4  [estimate] line 1480
-      m: the most a key-walking actor's feet are moved off its keys to follow the ground (inferred, see the travel branch).
-  FALL_MIN = 0.15  [source not named] line 1482
-      m: a clip that ends this much higher or lower only shifted the body (drawing the sword 1 cm, a crouch 4 cm): that is no fall.
-  CARRIED_ABOVE = 0.5  [source not named] line 1484
-      m: a clip whose lowest point stays this far above the ground is no stance on it (a carried body)
-  POSE_RISE_FREE = 0.04  [source not named] line 1485
-      m a pose may rise over its clip's deepest stance (a stride's flight phase)
 
 == cutscene/SeamSmoother.ts
   SECONDS = 0.15  [source not named] line 4
@@ -247,15 +201,17 @@ Constants: 754. source not named 516, original 187, estimate 33, owner 18
       m: a foot joint this little over its least height is on the ground.
   LEAST = 0.4  [source not named] line 22
       m/s: slower feet than this are no walk; and so much less sliding is worth another pace.
-  NOT_SEEN = 0.08  [source not named] line 23
+  LEAST_WAY = LEAST  [source not named] line 23
       m/s: slower feet than this are no walk; and so much less sliding is worth another pace.
-  SLOWEST = 0.55, FASTEST = 1.8  [source not named] line 25
+  NOT_SEEN = 0.08  [source not named] line 24
+      m/s: slower feet than this are no walk; and so much less sliding is worth another pace.
+  SLOWEST = 0.55, FASTEST = 1.8  [source not named] line 26
       The legs are never slowed or hurried more than this.
-  SHORT = 0.12  [source not named] line 27
+  SHORT = 0.12  [source not named] line 28
       s: walking on the spot for less than this stays.
-  TO_STAND = 0.3  [source not named] line 28
+  TO_STAND = 0.3  [source not named] line 29
       s: walking on the spot for less than this stays.
-  SET_OFF = 0.4  [source not named] line 29
+  SET_OFF = 0.4  [source not named] line 30
       s: walking on the spot for less than this stays.
 
 == cutscene/WideShots.ts
@@ -382,60 +338,60 @@ Constants: 754. source not named 516, original 187, estimate 33, owner 18
       On its planned way it takes a point as reached this near, and gives the way up after so long without getting on (ours).
   TAUNTS_AGAIN_S = 6  [source not named] line 147
       There is no way to her: it taunts her again after this long (ours; the original does so without a pause).
-  ARCHETYPE_DEFAULTS = {  [source not named] line 333
-  AROKH_BALL_M = 8.12  [source not named] line 394
+  ARCHETYPE_DEFAULTS = {  [source not named] line 335
+  AROKH_BALL_M = 8.12  [source not named] line 396
       The ball round all of Arokh (record 0x0208 of model 3471: 2.03 LU).
-  SPECIES_SIZE = [  [source not named] line 397
+  SPECIES_SIZE = [  [source not named] line 399
       Bodies of the later creatures, measured on their models (radius, height, metres); the others keep the Wartok's.
-  ENEMY_GRAVITY = 11.7188  [estimate] line 401
+  ENEMY_GRAVITY = 11.7188  [estimate] line 403
       6000 wu/s² as in 21 of the 23 levels' own "Gravity" (was 20, an estimate).
-  DEADLY_FALL_MS = 12  [original] line 403
+  DEADLY_FALL_MS = 12  [original] line 405
       Landing faster than 6144 wu/s costs a creature 100 health (0x1011afc0).
-  DEADLY_FALL_DAMAGE = 100  [original] line 404
+  DEADLY_FALL_DAMAGE = 100  [original] line 406
       Landing faster than 6144 wu/s costs a creature 100 health (0x1011afc0).
-  FLOOR_ABOVE_M = 10  [source not named] line 406
+  FLOOR_ABOVE_M = 10  [source not named] line 408
       How far above a creature placed under its floor that floor is looked for (m; the original has no limit; goblin_12 of the Islands needs 6.7 m).
-  CREATURE_STEP_M = 0.42  [estimate] line 408
+  CREATURE_STEP_M = 0.42  [estimate] line 410
       Highest step a creature gets onto (estimate): a goblin's rounds in the Islands lead over a ledge of 0.40 m.
-  HOLD_FRACTION = 0.85  [estimate] line 410
+  HOLD_FRACTION = 0.85  [estimate] line 412
       An enemy closes in to this share of its attack radius and stops there (estimate).
-  NOISY_SPEED = 3.2  [source not named] line 412
+  NOISY_SPEED = 3.2  [source not named] line 414
       Rynn is heard (inside hearingRadius, from any side) when she moves faster than a walk, or always this close.
-  ALWAYS_NOTICED = 2.2  [source not named] line 413
+  ALWAYS_NOTICED = 2.2  [source not named] line 415
       Rynn is heard (inside hearingRadius, from any side) when she moves faster than a walk, or always this close.
-  WAYPOINT_REACHED = 0.7  [source not named] line 414
+  WAYPOINT_REACHED = 0.7  [source not named] line 416
       Rynn is heard (inside hearingRadius, from any side) when she moves faster than a walk, or always this close.
-  MSG_MOVE_TO_WAYPOINT = 7  [source not named] line 417
+  MSG_MOVE_TO_WAYPOINT = 7  [source not named] line 419
       The original's detector message "Move to WayPoint" (its message list: Off, On, Lock, Unlock, Play Sequence, Blow Up, Triggered, Move to WayPoint, ...).
-  MSG_DESTROY = 5  [source not named] line 418
+  MSG_DESTROY = 5  [source not named] line 420
       The original's detector message "Move to WayPoint" (its message list: Off, On, Lock, Unlock, Play Sequence, Blow Up, Triggered, Move to WayPoint, ...).
-  MSG_GIB = 9  [source not named] line 419
+  MSG_GIB = 9  [source not named] line 421
       The original's detector message "Move to WayPoint" (its message list: Off, On, Lock, Unlock, Play Sequence, Blow Up, Triggered, Move to WayPoint, ...).
-  CORPSE_TOP = 0.3  [source not named] line 421
+  CORPSE_TOP = 0.3  [source not named] line 423
       A lying body is solid, but never higher than this (m): everybody can step over it, so none can close a way.
-  LOOK_AROUND_S = 0.6  [source not named] line 423
+  LOOK_AROUND_S = 0.6  [source not named] line 425
       Up from its resting pose, a creature looks round this long before it may settle again (s, ours).
-  CORPSE_ROOT = 0.25  [source not named] line 425
+  CORPSE_ROOT = 0.25  [source not named] line 427
       How far the mound goes into the ground (m), and how steep its sides are (rise over run; walkable up to 1).
-  CORPSE_SIDE = 0.55  [source not named] line 426
+  CORPSE_SIDE = 0.55  [source not named] line 428
       How far the mound goes into the ground (m), and how steep its sides are (rise over run; walkable up to 1).
-  PATROL_WALK_SHARE = 0.42  [source not named] line 428
+  PATROL_WALK_SHARE = 0.42  [source not named] line 430
       Patrol pace as a share of its chase speed when walking its waypoints.
-  FLEE_SAFE = 16  [source not named] line 441
+  FLEE_SAFE = 16  [source not named] line 443
       A fleeing enemy stops once Rynn is this far away, and runs again when she comes closer than FLEE_AGAIN.
-  FLEE_AGAIN = 9  [source not named] line 442
+  FLEE_AGAIN = 9  [source not named] line 444
       A fleeing enemy stops once Rynn is this far away, and runs again when she comes closer than FLEE_AGAIN.
-  ATTACK_CLIPS = ['attack_1', 'attack_2', 'attack_3', 'attack_4', 'attack_5', 'attack_6'] as const  [source not named] line 443
+  ATTACK_CLIPS = ['attack_1', 'attack_2', 'attack_3', 'attack_4', 'attack_5', 'attack_6'] as const  [source not named] line 445
       A fleeing enemy stops once Rynn is this far away, and runs again when she comes closer than FLEE_AGAIN.
-  TURN_STEPS_FROM = 0.025 * Math.PI * 2  [original] line 445
+  TURN_STEPS_FROM = 0.025 * Math.PI * 2  [original] line 447
       0x1011ac40: turning faster than 0.025 (read as rot/s) it steps round with its "Turn Left / Right" clips, each to its end.
-  RUNS_ABOVE = 1.1  [original] line 447
+  RUNS_ABOVE = 1.1  [original] line 449
       0x1011ac40: it runs from 1.1 times its walking speed on, and stands below the square root of 0.125 of it.
-  STANDS_BELOW = Math.sqrt(0.125)  [original] line 448
+  STANDS_BELOW = Math.sqrt(0.125)  [original] line 450
       0x1011ac40: it runs from 1.1 times its walking speed on, and stands below the square root of 0.125 of it.
-  LOS_CHECK_INTERVAL = 0.25  [original] line 449
+  LOS_CHECK_INTERVAL = 0.25  [original] line 451
       0x1011ac40: it runs from 1.1 times its walking speed on, and stands below the square root of 0.125 of it.
-  HP_BAR_WIDTH = 0.95  [original] line 450
+  HP_BAR_WIDTH = 0.95  [original] line 452
       0x1011ac40: it runs from 1.1 times its walking speed on, and stands below the square root of 0.125 of it.
 
 == gameplay/EnemyDragons.ts
@@ -1521,7 +1477,7 @@ Constants: 754. source not named 516, original 187, estimate 33, owner 18
   0x10029c10  world/LevelLogicSystem.ts
   0x1002a150  world/LevelLogicSystem.ts
   0x1002a270  world/LevelLogicSystem.ts
-  0x1002a530  gameplay/InteractableSystem.ts, world/LevelLogicSystem.ts
+  0x1002a530  cutscene/ScenePlayer.ts, gameplay/InteractableSystem.ts, world/LevelLogicSystem.ts
   0x1002b0a0  core/Engine.ts, world/LevelLogicSystem.ts
   0x10032340  modes/flight/FlightMode.ts
   0x10032810  world/SkySystem.ts
@@ -1826,7 +1782,7 @@ Constants: 754. source not named 516, original 187, estimate 33, owner 18
   0x1010ffb0  gameplay/EnemyAI.ts
   0x10112560  gameplay/EnemyAI.ts
   0x10112c70  gameplay/EnemyAI.ts
-  0x101131f0  render/AnimationSystem.ts
+  0x101131f0  gameplay/EnemyAI.ts, render/AnimationSystem.ts
   0x10113390  gameplay/EnemyAI.ts, gameplay/EnemyRoutes.ts
   0x10113db0  gameplay/EnemyAI.ts
   0x10114430  gameplay/EnemyAI.ts

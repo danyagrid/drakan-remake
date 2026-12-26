@@ -284,14 +284,10 @@ def local_keys(joints, i, track, scale):
     return out
 
 
-def _travels(k_first, k_last):
-    """True when a root key pair (3x3 rows and translation, LU) differs by more than 0.1 LU (0.4 m) in height or
-    horizontal place, or by more than 30 degrees in heading: a clip that moves its actor somewhere, not a cycle."""
-    d_xz = math.hypot(k_last[9] - k_first[9], k_last[11] - k_first[11])
-    d_y = abs(k_last[10] - k_first[10])
-    dot = sum(k_first[i] * k_last[i] for i in (0, 2, 6, 8))  # x and z axes of the two frames, ground plane only
-    norm = math.sqrt(sum(k_first[i] ** 2 for i in (0, 2, 6, 8)) * sum(k_last[i] ** 2 for i in (0, 2, 6, 8))) or 1.0
-    return d_y > 0.1 or d_xz > 0.1 or dot / norm < math.cos(math.radians(30))
+def _comes_round(k_first, k_last):
+    """True when the root ends as it began but for its way along the ground: the same height (within 0.1 LU, 0.4 m) and turned by no
+    more than 30 degrees. A step, a run, a sidestep; not a walk down stairs or a turn."""
+    return abs(k_last[10] - k_first[10]) <= 0.1 and _turn(k_first, k_last) <= LOOP_TURN_MAX
 
 
 LOOP_GAP_MAX = 0.07  # s: the one-frame gap (0.033-0.067 s) a looping clip's tracks end before the clip
@@ -323,23 +319,24 @@ def close_loop(track, duration, root):
         return track
     if duration - t_last > LOOP_GAP_MAX:
         return track + [(duration, k_last)]
-    if root and _travels(track[0][1], k_last):
-        # A root that ends far from where it starts (Rynn's "1_4down" walks 2.4 m down the temple stairs and turns
-        # 145 degrees): interpolating back to the first key over the last frame lifted her 1.4 m into the air in
-        # "Book 1B" at each repeat (owner: "rynn is jumping randomly and flying in the church cutscene"). Its repeat
-        # starts with a cut: the last pose holds to the end of the clip.
-        return track + [(duration, k_last)]
+    if root and len(track) > 1:
+        # The original carries a travelling root on by its last step over that frame (0x0041d9b0). Held instead, as every root with more than
+        # 0.4 m of way was from 22 to 26 Dec 2026, a clip played in place crept 13 cm along and was taken back in its last frame: Rynn "only
+        # jumps to the left" with W + D, 83 clips in all, her run and the creatures' steps among them (clipdrift.py).
+        t_prev, k_prev = track[-2]
+        step = (duration - t_last) / max(1e-6, t_last - t_prev)
+        round_ = _comes_round(track[0][1], k_last)
+        # Rynn's "1_4down" walks 2.4 m down the temple stairs and turns 145 degrees: led back to its first key it lifted her 1.4 m into the air at
+        # each repeat (owner: "rynn is jumping randomly and flying in the church cutscene"). Such a clip keeps its last turn and goes on down.
+        k = list(track[0][1] if round_ else k_last)
+        for a in ((9, 11) if round_ else (9, 10, 11)):
+            k[a] = k_last[a] + (k_last[a] - k_prev[a]) * step
+        return track + [(duration, tuple(k))]
     if not root and _turn(track[0][1], k_last) > LOOP_TURN_MAX:
         # No cycle: the limb ends far from where it starts (Julian's "1_3z2" ends with his hand turned 150 degrees), and
         # each scene goes on with another clip there. Closed, the arm snapped back within the last frame (owner, 25 Dec 2026).
         return track + [(duration, k_last)]
-    k = list(track[0][1])
-    if root and len(track) > 1:
-        t_prev, k_prev = track[-2]
-        step = (duration - t_last) / max(1e-6, t_last - t_prev)
-        for a in (9, 11):
-            k[a] = k_last[a] + (k_last[a] - k_prev[a]) * step
-    return track + [(duration, tuple(k))]
+    return track + [(duration, track[0][1])]
 
 
 # Rynn's moves that carry her: how far, how high and how much they turn her comes from the clip's own root.

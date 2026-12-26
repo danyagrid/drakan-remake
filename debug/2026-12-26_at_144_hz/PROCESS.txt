@@ -1,0 +1,19 @@
+FIVE FAULTS AT 144 HZ (26 Dec 2026, night, seventh round)
+
+Owner: "the big wartok is still gliding / you can go through the wall in the celler behind the unreachable lever if you jump / WD looking left animation is still stuttery / the victim in the 1 cutscene goes under the floor, / others are jumping / note: 144 hz"
+Owner: "did the test found any bugs?"
+Owner: "no, its smooth it only jumps to the left"
+Owner: "how long will it take?"
+Owner: "stop current test, go straight to build, you ll test later"
+Owner: "how long will it take now?"
+
+1. WHAT THE ORIGINAL DOES: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, seventh round". The way there and the mistakes: guide 4.97.
+2. WHAT WAS CHANGED: PLANS_AND_FIXES, "seventh round".
+3. COUNTER-CHECKS (b17 with export v39 -> new build with export v40)
+   scene 1.2a: 35 findings -> only what the scene itself holds; 1.1: 39 -> the same; big wartok's feet 4.58 -> 0.5 m/s
+   all scenes: all scenes of 10 levels, every figure at 144 Hz (two long ones at 72 Hz): the hops and slides our rules added are gone, among them the end scene (6.4 m), Islands 1_stomp5_1 (3.2 m), Grotto 1_41 (2.8 m), Riftworld 280_10_2a (1.7 m); left over 0.15 m: seven places where the scene itself jumps and SeamSmoother spreads it. NOT compared: Wartok Canyons, the last two groups of Volcano and one group of Succubus Lair (run stopped); four scenes do not start by themselves in the check
+   W + D, W + A, W, S with the view turning: 31, 31, 31, 32 jumps in 8 s -> 0 (two readings are the start of the turn itself; running once met a slope)
+   cellar: 29 breaks -> 0; Alwarren 3 and Grotto 2 through walls -> 0
+4. EXPORT v40: 2938 files, 0 errors; only clips differ.
+5. RESULTS: each fault has a check that fails on b17 and passes now (random play in rooms: the cellar, Alwarren and Grotto 0 on the build with the guard; the other levels were 0 on the build just before it). THE WHOLE-GAME RUN (reg_fin9, 183 runs) IS STILL TO DO: the owner stopped the tests to get the release first Not measured yet on the new build: Arokh at 144 Hz, spiders' new tempo, stairs, slopes and ladders after the change in checkSlope.
+6. NOT DONE: by hand, on the owner's 144 Hz screen; the whole-game run (list reg_fin9, 183 runs) was stopped before it began, on the owner's word.

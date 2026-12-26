@@ -1314,6 +1314,9 @@ export class OnFootMode implements IControlMode {
     return true;
   }
   private readonly prevFeet = new THREE.Vector3();
+  /** Steps that would have ended beyond a wall (for checks). */
+  heldBack = 0;
+  private readonly freeFeet = new THREE.Vector3(1e9, 0, 0);
 
   /**
    * She takes something that lies `height` metres above her feet: her own pickup clip, kneeling for what lies low. Returns
@@ -1456,7 +1459,9 @@ export class OnFootMode implements IControlMode {
       if (f < 0.98 && dt > 0) { s.x = this.velocity.x; s.z = this.velocity.z; }
     }
     s.n.copy(g.normal);
-    p.y = g.y + (g.normal.y < 0.47 ? CAPSULE_RADIUS * (1 / g.normal.y - 1) : 0);
+    // Only ever down to it: on a nearly upright face (a torch bracket under the cellar's vault) the height at which her round body rests is metres up, and
+    // she stood 0.9 to 3.7 m higher in one step, above the gate and inside the wall (owner, 26 Dec 2026: "you can go through the wall in the celler").
+    p.y = Math.min(p.y, g.y + (g.normal.y < 0.47 ? CAPSULE_RADIUS * (1 / g.normal.y - 1) : 0));
     if (g.normal.y < 0.47) s.steepFrom ??= p.clone();
     else this.endSteep();
     this.grounded = false;
@@ -2129,6 +2134,17 @@ export class OnFootMode implements IControlMode {
     );
     this.grounded = this._capsuleResult.grounded;
     const steep = !flying && this.checkSlope(wasGrounded, dt);
+    const face = this.collisionWorld.passed(this._before, this.feetPos, CAPSULE_RADIUS, CAPSULE_HEIGHT);
+    if (!face) {
+      if (this.collisionWorld.standsFree(this.feetPos, CAPSULE_RADIUS, CAPSULE_HEIGHT)) this.freeFeet.copy(this.feetPos);
+    } else if (this.freeFeet.distanceToSquared(this._before) < 1 && this.collisionWorld.standsFree(this.freeFeet, CAPSULE_RADIUS, CAPSULE_HEIGHT)) {
+      // No step ends beyond a face of the world: she is back where her body last stood free, and what drove her against the face is gone. (Without such a
+      // place, set down inside a thing or shut in by a door, she gets out as before.)
+      this.heldBack += 1;
+      const into = this.velocity.dot(face);
+      if (into < 0) this.velocity.addScaledVector(face, -into);
+      this.feetPos.copy(this.freeFeet);
+    }
     if (this.travel?.air) {
       // Touching ground ends a cartwheel or flip, but not in its first 0.3 s (0x10060fc0).
       if (this.grounded && this.travel.t > 0.3 && this.velocity.y <= 0.01) {

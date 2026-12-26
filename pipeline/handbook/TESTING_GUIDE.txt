@@ -1108,3 +1108,11 @@ Rules added 26 Dec 2026, third part, after "regressions are CLEARLY NOT being de
 22v. SOUNDS OF THE SURROUNDINGS, on every level (placed.js): (a) loudness of loops at the edge of their box and at half their range, within 1.5 dB of the original's formula; (b) single sounds with their own file's volume, never two of one object at once; (c) loops that wait for a message: silent, On, Off; (d) 12 m to the right: 20 dB less in the left ear. "Something plays" is not a result.
 22w. A check that cannot read its data fails; it does not skip.
 22r. Creatures leave their rest in more ways than by a fight: path, noise, fright (poses.js).
+22x. Scenes are checked at 144 Hz for what WE add to the scene's own path within 0.6 s, not only for leaps in one picture (asdrawn.js). Slow hops of 3 m went unseen for days.
+22y. Is the clip still playing? A figure on a path with a stopped clip glides; comparing paces does not show it (asdrawn.js `feet`: slide of the foot that carries him).
+22z. After every change of the exporter's clips: clipdrift.py. A creep that is taken back in the last frame shows once a round, sideways, in every moving clip.
+23a. Every moving key with the view turning left, right and still, for 10 rounds of the clip (wdleft.js).
+23b. Walls: random keys beat a plan. wallpass.js `__wallAbuse(null)` in the rooms of every level after each change of collision, slopes or steps; `heldRunning` over 60 means she is stuck.
+23c. A check says how much it looked at. "0 wrong" with 0 seen is no pass.
+23d. A formula with 1/x is tried with x near 0 (rest on a slope: 3.7 m through the roof).
+23e. The same line may stand twice: search for it before calling a fault mended, and run the counter-check before writing the cause down.

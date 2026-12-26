@@ -1231,6 +1231,22 @@ Settled, ours on purpose: her bag holds everything (owner, 23 Dec); necks turn i
 
 Still open: whether the bricks of a blast hurt (ours do). Results: 146 runs on the final build, no page errors, no failed check; whole game (Normal, by script) 81 of 81 steps with credits; ways round a wall 120 of 120 (before: 118; the check now counts a hit past the edge as arrived).
 
+### Five faults at 144 Hz (26 Dec 2026, night, seventh round)
+
+Owner: "the big wartok is still gliding / you can go through the wall in the celler behind the unreachable lever if you jump / WD looking left animation is still stuttery / the victim in the 1 cutscene goes under the floor, / others are jumping / note: 144 hz". Addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, seventh round"; guide 4.97; export v40.
+
+| Report | Result |
+|---|---|
+| "the big wartok is still gliding" | FIXED: his clip had stopped; feet slide 4.6 -> 0.5 m/s (asdrawn.js, `feet`) |
+| "you can go through the wall in the celler" | FIXED: 29 breaks -> 0 in about 360,000 steps of random play; two more holes (Alwarren, Grotto) closed (wallpass.js) |
+| "WD looking left ... stuttery", "only jumps to the left" | FIXED: 31 jumps in 8 s -> 0; also W + A, running, backwards; 83 clips (wdleft.js, clipdrift.py) |
+| "the victim in the 1 cutscene goes under the floor" | FIXED: stands on the floor to the centimetre |
+| "others are jumping" | FIXED: 1.2a 35 findings, up to 3.4 m; all scenes of 10 levels, every figure at 144 Hz (two long ones at 72 Hz): the hops and slides our rules added are gone, among them the end scene (6.4 m), Islands 1_stomp5_1 (3.2 m), Grotto 1_41 (2.8 m), Riftworld 280_10_2a (1.7 m); left over 0.15 m: seven places where the scene itself jumps and SeamSmoother spreads it. NOT compared: Wartok Canyons, the last two groups of Volcano and one group of Succubus Lair (run stopped); four scenes do not start by themselves in the check |
+
+Ours, not the original's: in 1.2a one running villager (Heuge Y4) keeps to the ground where his clip lifts him in the original too (owner: flying figures). A jump of up to 1.8 m the scene itself makes in mid-shot is spread over 0.55 s (SeamSmoother, older; Tuiri in 6.2, 1.1 m). Results: each fault has a check that fails on b17 and passes now (random play in rooms: the cellar, Alwarren and Grotto 0 on the build with the guard; the other levels were 0 on the build just before it). THE WHOLE-GAME RUN (reg_fin9, 183 runs) IS STILL TO DO: the owner stopped the tests to get the release first
+
+STILL TO DO, first thing next: the whole-game run (`bash pipeline/tmp/hl/run2.sh < pipeline/tmp/hl/reg_fin9.txt`, 183 runs, build d48 = b18) and the scenes of Wartok Canyons, Volcano (2 groups), Succubus Lair (1 group) in asdrawn.js. When stopping such a run, end its `xargs` too: stopping the task alone left it running for 8 minutes beside the release build.
+
 ### Proving what was not proven, and the owner's new reports (26 Dec 2026, evening, sixth round)
 
 Owner: "Not proven from the original's code then find it / Arokh on the Islands i don't know yet, test is running. But there should be armor yes". Addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, sixth round"; guide 4.96; export v38.

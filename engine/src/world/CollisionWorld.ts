@@ -536,7 +536,8 @@ export class CollisionWorld {
         // round bottom, which holds its centre radius * (1 / normal y - 1) higher: added so the distances match.
         const rest = radius * (1 / this._downHit.normal.y - 1);
         if (drop >= -0.02 && drop <= (wasGrounded ? GROUND_FOLLOW_M : AIR_LAND_M) + rest) {
-          feetPos.y = this._downHit.point.y + rest;
+          // Only ever down to it: on a nearly upright face `rest` is metres (as in OnFootMode.checkSlope, where it took her through a vault).
+          feetPos.y = Math.min(feetPos.y, this._downHit.point.y + rest);
           outResult.slideContact = true;
           outResult.groundNormal.copy(this._downHit.normal);
           if (velocity) {
@@ -584,6 +585,31 @@ export class CollisionWorld {
     this._ray.origin.copy(origin);
     this._ray.direction.copy(direction);
     this.raycastInternal(this._ray, maxDistance, outHit);
+  }
+
+  /**
+   * Whether the middle line of a body that went from `from` to `to` in one step passed a face of the world; its normal, against her way, or null. Wedged
+   * between two faces she was pushed out on the far side of one of them (0.7 to 0.9 m in a step: Alwarren, Grotto, found 26 Dec 2026).
+   */
+  passed(from: THREE.Vector3, to: THREE.Vector3, radius: number, height: number): THREE.Vector3 | null {
+    this._ray.direction.subVectors(to, from);
+    const far = this._ray.direction.length();
+    if (far < 1e-4 || far > 3) return null;
+    this._ray.direction.divideScalar(far);
+    for (let k = 0; k < 3; k += 1) {
+      this._ray.origin.copy(from);
+      this._ray.origin.y += radius + ((height - 2 * radius) * k) / 2;
+      this.raycastInternal(this._ray, far, this._probeHit);
+      if (this._probeHit.hit) return this._probeHit.normal;
+    }
+    return null;
+  }
+
+  /** Whether a body stands free there: nothing would push it further than 2 cm. */
+  standsFree(feet: THREE.Vector3, radius: number, height: number): boolean {
+    this._candidateFeet.copy(feet);
+    this.depenetrateCapsule(this._candidateFeet, null, radius, height, MAX_SOLVE_ITERATIONS, this._stepSolveResult);
+    return this._candidateFeet.distanceToSquared(feet) < 0.0004;
   }
 
   private depenetrateCapsule(

@@ -1,0 +1,5 @@
+window.__legs = async (id, name, from, to) => { const e = window.__engine, c = e.cutscenePlayer, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), out = [];
+  e.scenesSeen.delete(id); void e.playScene(id); for (let i = 0; i < 300 && !(c.isPlaying() && c.activeTrack && c.actors); i++) await sleep(30); const tr = c.activeTrack; e.setPaused(true); e.render = () => {}; let n = 0; const a = c.actors.actors.find((x) => x.data.name === name);
+  const clips = a.data.clips.map((k) => [k.time, k.clip, k.speed, k.blend, k.givesWay ?? null, k.ours ? 'ours' : '', k.duration]);
+  while (c.activeElapsed < to) { c.update(1 / 144); if (++n % 150 === 0) await sleep(0); if (c.activeElapsed > from && n % 24 === 0) out.push([+c.activeElapsed.toFixed(2), a.body?.getClip().name, +a.body?.time.toFixed(2), a.body?.timeScale, a.body?.paused, a.body?.repetitions, a.body?.getEffectiveWeight().toFixed(2), a.keyIndex, a.root.position.toArray().map((x) => +x.toFixed(1)).join()]); }
+  delete e.render; e.setPaused(false); return { clips, out }; };

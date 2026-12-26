@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { catmullRom } from './CutscenePlayer';
+import { placeAt, turnAt } from './KeyPath';
 import type { SceneData } from './ScenePlayer';
 
 type SceneActor = SceneData['actors'][number];
@@ -32,7 +32,7 @@ export class LiveScenes {
   private running: Running[] = [];
   private readonly _p = new THREE.Vector3();
   private readonly _q = new THREE.Quaternion();
-  private readonly _r = new THREE.Quaternion();
+
   private readonly _e = new THREE.Euler();
 
   constructor(private readonly hooks: LiveSceneHooks) {}
@@ -118,14 +118,9 @@ export class LiveScenes {
     const k0 = keys[i];
     const k1 = keys[Math.min(i + 1, keys.length - 1)];
     const u = k1 === k0 || k1.curve === 'cut' ? 0 : Math.min(1, Math.max(0, (t - k0.time) / Math.max(1e-4, k1.time - k0.time)));
-    if (k1.curve === 'spline' || k1.curve === 'spline_in') {
-      catmullRom(this._p, keys[Math.max(0, i - 1)].position, k0.position, k1.position, keys[Math.min(keys.length - 1, i + 2)].position, u);
-    } else {
-      this._p.set(...k0.position).lerp(new THREE.Vector3(...k1.position), u);
-    }
+    placeAt(this._p, keys, i, u);
     if (!k0.rotation) return false;
-    this._q.set(...k0.rotation);
-    if (k1.rotation) this._q.slerp(this._r.set(...k1.rotation), u);
+    turnAt(this._q, k0, k1, u);
     return true;
   }
 }

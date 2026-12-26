@@ -20,9 +20,10 @@ const SAMPLES = 48;
 const ON_GROUND = 0.04;
 /** m/s: slower feet than this are no walk; and so much less sliding is worth another pace. */
 const LEAST = 0.4;
+export const LEAST_WAY = LEAST;
 const NOT_SEEN = 0.08;
 /** The legs are never slowed or hurried more than this. */
-const SLOWEST = 0.55, FASTEST = 1.8;
+export const SLOWEST = 0.55, FASTEST = 1.8;
 /** s: walking on the spot for less than this stays. */
 const SHORT = 0.12;
 const TO_STAND = 0.3;
@@ -138,7 +139,7 @@ export function matchStrides(actor: { clips?: Clip[]; keys?: Key[] }, root: THRE
     if (until - path.last <= SHORT) return;
     // Arrived: he stands, in a pose he takes in this scene anyway.
     const near = body.filter((o) => STANDS.test(o.clip)).sort((a, b) => Math.abs(a.time - path.last) - Math.abs(b.time - path.last))[0];
-    const name = near?.clip; // none in this scene: he goes on as the original has it (a borrowed one threw the scavenger of 1.3 half a metre)
+    const name = near?.clip ?? ['ready', 'idle'].find((n) => clips.has(n)); // (none in this scene: his model's own)
     const clip = name ? clips.get(name) : undefined;
     if (!name || !clip) return;
     const last = path.last;

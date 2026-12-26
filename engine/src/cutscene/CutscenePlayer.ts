@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { turnShare } from './KeyPath';
 import type { IAssetProvider } from '../assets/IAssetProvider';
 import type { EventBus } from '../core/EventBus';
 import type {
@@ -388,8 +389,11 @@ export class CutscenePlayer {
     this._posB.set(k1.position[0], k1.position[1], k1.position[2]);
     if (original && (k1.curve === 'spline' || k1.curve === 'spline_in')) {
       const p0 = (frames[Math.max(0, i0 - 1)] as SceneCameraKey).position;
-      const p3 = (frames[Math.min(frames.length - 1, i1 + 1)] as SceneCameraKey).position;
-      catmullRom(this._interpPos, p0, k0.position, k1.position, p3, u);
+      // The neighbour behind is the next key itself: before a cut it is not the same place held until the cut (1 ms before it). After the last
+      // key there is none: a straight line (drakan.exe 0x0042dac0, see KeyPath.ts).
+      const held = frames[i1 + 2] && frames[i1 + 2].time - frames[i1 + 1].time < 0.0015, p3 = frames[held ? i1 + 2 : i1 + 1] as SceneCameraKey | undefined;
+      if (p3 && !(i1 + 1 === frames.length - 1 && same(p3.position, k1.position))) catmullRom(this._interpPos, p0, k0.position, k1.position, p3.position, u);
+      else this._interpPos.lerpVectors(this._posA, this._posB, u);
     } else {
       this._interpPos.lerpVectors(this._posA, this._posB, u);
     }
@@ -399,7 +403,7 @@ export class CutscenePlayer {
       // The original's own camera rotation (with its roll), not a look-at point with a forced upright view.
       _qa.set(...k0.rotation!);
       _qb.set(...k1.rotation!);
-      this.camera.quaternion.slerpQuaternions(_qa, _qb, u);
+      this.camera.quaternion.slerpQuaternions(_qa, _qb, turnShare(k1.curve, u));
     } else {
       this._lookA.set(k0.lookAt[0], k0.lookAt[1], k0.lookAt[2]);
       this._lookB.set(k1.lookAt[0], k1.lookAt[1], k1.lookAt[2]);
@@ -472,6 +476,8 @@ const _qa = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 
 /** Centripetal-free uniform Catmull-Rom between b and c (a and d the neighbours), u in 0..1. */
+const same = (a: readonly number[], b: readonly number[]): boolean => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+
 export function catmullRom(
   out: THREE.Vector3,
   a: readonly number[],
