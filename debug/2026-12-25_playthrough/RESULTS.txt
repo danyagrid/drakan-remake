@@ -17,3 +17,10 @@ NEW CHECKS, SAME DAY
 
 NOT TESTED
   A real phone, a real graphics card on this computer, sounds by ear, whole levels walked by hand.
+
+LATER ON 26 DEC 2026: EXPORT V35, RELEASE B16 BUILT ANEW
+  Whole game by script, Normal: 81 of 81 steps, credits, no errors, 305 s. Regression set (14 runs): the same as before. All 85 cutscenes started: no errors; those without figures are not measured.
+  Cave entrances: every one of 7 levels right, by the same and by the next entrance. Breaking floors: 70 single ones right; the 8 of several bricks fall brick by brick.
+  Bleeding: 5 kinds of creature (3 levels) die at the class's rate. Trees in Grotto, Mines, Islands, Canyons: none holds her (few places could be tried in Mines and Grotto: 0 and 2).
+  Export: 2924 files, 0 errors. Release opened from the disk: 8 of 8 (menu, music, difficulty, first scene, second level, no errors).
+  Not tested: as above; the APK was built, not started.

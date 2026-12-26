@@ -73,12 +73,12 @@ try {
   const report = (name, ok, info) => { if (!ok) failed += 1; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${JSON.stringify(info)}`); };
 
   const NEW_GAME = `[...document.querySelectorAll('button')].find((b) => /new game/i.test(b.textContent + (b.ariaLabel ?? '')))`;
-  const SCENE = `/Skip/.test(document.body.innerText)`;
-  const LOADING = `/Loading|Initializing|Preparing|Spawning/.test(document.body.innerText)`;
+  const SCENE = `/Skip/.test((document.body?.innerText ?? ""))`;
+  const LOADING = `/Loading|Initializing|Preparing|Spawning/.test((document.body?.innerText ?? ""))`;
   const heard = (m) => m.rms > 0.002;
   // Since 25 Dec 2026 logos and the title scene come first: Esc goes past them, as for a player.
   // Since b16 a card asks for the first click or key, so that the intros may sound.
-  const asked = await until(`/Click or press any key/i.test(document.body.innerText)`, 20);
+  const asked = await until(`/Click or press any key/i.test((document.body?.innerText ?? ""))`, 20);
   report('the first card asks for a click', asked, asked);
   await click(480, 270);
   await wait(3000);
