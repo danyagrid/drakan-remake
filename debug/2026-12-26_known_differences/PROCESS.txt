@@ -1,0 +1,33 @@
+THE FIVE KNOWN DIFFERENCES, AND THE ROUND BEFORE THEM (26 Dec 2026, night)
+
+Owner: "Do you want me to build a new release with these changes? - yes, and find and fix any differences"
+Owner: "so it's complete now?"  (answer: no; a list of what was still open)
+Owner: "These differences are known and still open: find and fix em"
+
+1. THIRD ROUND: shots, sounds of shots, panic, slaves, snow, push blocks. Guide 4.93, check shots.js (old build: 10 wrong in the Mines and in the Ruined Village; new build: 0).
+
+2. FOURTH ROUND. Guide 4.94, addresses in ORIGINAL_ENGINE_NOTES.md, check loose.js.
+   Read first, all five, then built:
+   - fire on wood, limbs and gibs; their health
+   - what a blast throws (loose things and rocks only)
+   - a thrown axe off rock
+   - Rynn goes up to a thing before she takes it
+   - distance between creatures; steep land stops no creature
+
+3. HOW THE CHECK WENT
+   Old build, Mines: 10 wrong. New build, first run: 3 wrong in the Mines, 2 in the Volcano. Of those:
+   - "the fire is out": the board's own life (5.5 s) was shorter than the fire (6 s). The check's fault.
+   - "walks up": in the Mines she rides Arokh. The check's fault. In the Volcano rocks stood between: she stopped there and took it, as built; the check now picks free places.
+   - sizes of bodies up to twice too big: OUR fault (boxes measured in the world), mended.
+   - steep land: first "none", then 12 places and 0 climbed. Three faults of the check: one shared object compared with itself, walls instead of slopes, a place set after the counter was changed. Then 10 of 12 and 12 of 12.
+   - one potion in Alwarren was never taken: OUR fault. Down a small step she was in the air for a moment and that called the walk off. Now only after 0.3 s. Hits of creatures also stopped her there: as it should be.
+   A full regression of the third round alone was stopped at 60 of 127 without errors, because the code had changed.
+
+4. RESULTS
+   Full regression on the final build: 136 runs, no page errors, no check failed on it (lo_old is the build before, kept as the counter-check: it must fail). Two runs give no value, as always (bld_wartok_canyons, bld_islands:
+   no breakable boulders there).
+   Whole game by script (Normal): 81 of 81 steps, credits.
+   loose.js: 8 levels, 0 wrong. Ways of creatures round a wall: 118 of 120 reached, the same number as in the round before.
+   Creatures that panic in the Mines run farther than before (17 and 15.6 m, before 10.4 and 6.1): steep land no longer stops them.
+   Release b16 built anew from export v37; the one before is kept as superseded_26dec_v37_b16. Opened from file://: menu, music, difficulty, first scene, Wartok Canyons, no errors. The APK was built, not started.
+   Not tested: by hand, by ear, on a phone, traps on Hard and Impossible.

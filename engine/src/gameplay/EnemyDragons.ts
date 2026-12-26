@@ -127,7 +127,8 @@ export type FlyerShot = (from: THREE.Vector3, direction: THREE.Vector3, damage: 
 export interface FlyerHooks {
   /** The class's fields of a placed creature. */
   fields(id: string): Record<string, unknown> | null;
-  shoot(cls: string, from: THREE.Vector3, direction: THREE.Vector3, by: string, at: string | null): void;
+  /** `carried`: its own speed, all of it along the shot (0x10123f30). */
+  shoot(cls: string, from: THREE.Vector3, direction: THREE.Vector3, by: string, at: string | null, carried: THREE.Vector3): void;
   /** A creature on the ground that it fights: its middle and half its width; null when it is dead or gone. */
   other(id: string): { at: THREE.Vector3; radius: number } | null;
   hurtOther(id: string, amount: number, by: string, dir: THREE.Vector3): void;
@@ -714,7 +715,7 @@ export class EnemyDragons {
           this._want.set(pos.x, pos.y + 1.4, pos.z);
           this._dir.subVectors(target, this._want).normalize();
           this._want.addScaledVector(this._dir, 0.8);
-          this.hooks.shoot(cls, this._want.clone(), this._dir.clone(), f.id, f.foe === null ? 'rynn' : this.hooks.other(f.foe) ? f.foe : null);
+          this.hooks.shoot(cls, this._want.clone(), this._dir.clone(), f.id, f.foe === null ? 'rynn' : this.hooks.other(f.foe) ? f.foe : null, this._dir.clone().multiplyScalar(f.velocity.length()));
         }
         if (f.left <= 0) this.begin(f, 'rise', 'Take Off', 0.2);
         return true;
@@ -780,7 +781,7 @@ export class EnemyDragons {
     if (k.weapons.length) {
       const cls = k.weapons[Math.floor(Math.random() * k.weapons.length)];
       f.reload = Math.max(0.1, this.reloadOf(cls));
-      this.hooks.shoot(cls, this._want.clone(), this._dir.clone(), f.id, f.foe === null ? 'rynn' : this.hooks.other(f.foe) ? f.foe : null);
+      this.hooks.shoot(cls, this._want.clone(), this._dir.clone(), f.id, f.foe === null ? 'rynn' : this.hooks.other(f.foe) ? f.foe : null, this._dir.clone().multiplyScalar(f.velocity.length()));
     } else {
       f.reload = 2.4;
       shoot(this._want, this._dir, f.damage);

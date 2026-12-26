@@ -121,6 +121,7 @@ const DRAW_SOUND = 'audio/sword_draw.wav';
 const DRAW_SOUND_S = 0.14;
 /** What lies lower than this is picked up kneeling (m, an estimate); her hand is there about halfway through the clip. */
 const REACH_LOW_M = 0.6;
+const TAKE_FROM_M = 327.68 / 512; // 0x1016c9c4: from so far off she takes a thing
 const REACH_THERE = 0.5;
 const LANDING_POSE_S = 0.6;
 /** Damage field of Rynn's class for each special attack. */
@@ -1260,6 +1261,47 @@ export class OnFootMode implements IControlMode {
     this.avatarGroup.visible = false;
   }
 
+  /** On her way to a thing she is about to take. */
+  private goingTo: { x: number; z: number; for: number; stuck: number; air: number; done: (there: boolean | null) => void } | null = null;
+
+  /**
+   * She goes up to a thing before she takes it, 327.68 wu from it (0x1006c190 puts her there in one step; here she walks). False: near enough, or
+   * she cannot now. `done`: true there, false something is in the way, null she thought better of it.
+   */
+  goUpTo(x: number, z: number, done: (there: boolean | null) => void): boolean {
+    if (this.goingTo || this.dead || !this.grounded || this.takeOff > 0 || this.inWater || this.dodgeTimer > 0 || this.travel || this.attackTimer > 0 || this.climb || this.slideState || this.crouched) return false;
+    if (this._moveInput.lengthSq() > 0 || Math.hypot(x - this.feetPos.x, z - this.feetPos.z) <= TAKE_FROM_M) return false;
+    this.goingTo = { x, z, for: 0, stuck: 0, air: 0, done };
+    return true;
+  }
+
+  /** One step of that walk; false when it is over. */
+  private stepGoing(dt: number, pace: number): boolean {
+    const g = this.goingTo;
+    if (!g) return false;
+    const end = (there: boolean | null): false => {
+      this.goingTo = null;
+      this.velocity.x = this.velocity.z = 0;
+      g.done(there);
+      return false;
+    };
+    const dx = g.x - this.feetPos.x, dz = g.z - this.feetPos.z, left = Math.hypot(dx, dz);
+    if (left <= TAKE_FROM_M) return end(true);
+    if (left > 4) return end(null); // a scene or a script has put her elsewhere
+    g.for += dt;
+    if (g.for > 0.25 && Math.hypot(this.feetPos.x - this.prevFeet.x, this.feetPos.z - this.prevFeet.z) < pace * dt * 0.3) g.stuck += dt;
+    if (g.stuck > 0.15 || g.for > 2.5) return end(false);
+    this.facingYaw += shortestAngleDiff(this.facingYaw, Math.atan2(-dx, -dz)) * Math.min(1, 14 * dt);
+    const v = Math.min(pace, (left - TAKE_FROM_M) / dt + 0.05);
+    this.velocity.x = (dx / left) * v;
+    this.velocity.z = (dz / left) * v;
+    this.wantedSpeed = pace;
+    this.moveSide = 'fwd';
+    this.prevFeet.copy(this.feetPos);
+    return true;
+  }
+  private readonly prevFeet = new THREE.Vector3();
+
   /**
    * She takes something that lies `height` metres above her feet: her own pickup clip, kneeling for what lies low. Returns
    * after how many seconds her hand is there, 0 when she takes it at once (moving, in the water, no such clip).
@@ -1435,6 +1477,8 @@ export class OnFootMode implements IControlMode {
   }
 
   enter(transfer?: ModeTransferState): void {
+    this.goingTo?.done(null);
+    this.goingTo = null;
     this.pendingFallImpactSpeed = 0;
     if (transfer) {
       this.feetPos.copy(transfer.position);
@@ -1508,6 +1552,12 @@ export class OnFootMode implements IControlMode {
       this._moveInput.divideScalar(Math.sqrt(inputLenSq));
     }
     if (this.fatalFall) this._moveInput.set(0, 0, 0);
+    if (this.goingTo) this.goingTo.air = this.grounded ? 0 : this.goingTo.air + dt; // (down a small step she is in the air for a moment)
+    if (this.goingTo && (this._moveInput.lengthSq() > 0 || this.dead || this.inWater || this.goingTo.air > 0.3 || this.takeOff > 0 || this.dodgeTimer > 0 || this.travel || this.attackTimer > 0 || this.blocking || this.slideState || this.climb || this.held)) {
+      const g = this.goingTo;
+      this.goingTo = null;
+      g.done(null);
+    }
 
     const headY = this.feetPos.y + HEAD_HEIGHT;
     this.lookForWater(headY);
@@ -1962,7 +2012,9 @@ export class OnFootMode implements IControlMode {
             ? runSpeed
             : walkSpeed;
       this.wantedSpeed = hasMoveInput ? targetSpeed : 0;
-      if (this.crouched && this.grounded) {
+      if (this.goingTo && this.stepGoing(dt, walkSpeed)) {
+        // (she walks up to what she is about to take)
+      } else if (this.crouched && this.grounded) {
         // Still, or waddling at the clip's own pace while sneaking (Shift + forward or back, 0x100603b0).
         const pace = walkHeld && !attacking && !this.blocking && this.crouchFor > 0.25 ? this.wantForward * Math.abs(this.balance.moves?.waddle?.z ?? 0.5) : 0;
         if (!attacking && !this.dead) this.followMouse(dt);

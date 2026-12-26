@@ -1,29 +1,38 @@
-// Pictures of a running level as one JPEG sheet (data URL in the result; shotsave.py writes it to a file). For looking at decorations, water, textures.
-//   await __shots([{ at: [x,y,z], look: [x,y,z], name }], { w: 480, h: 300, cols: 3, quality: 'high' })      views from given places
-//   await __texsheet({ size: 160, cols: 8 })      every texture of the level's meshes, with mesh name and way of blending
-window.__grid = (tiles, cols, w, h) => {
-  const s = document.createElement('canvas'), x = s.getContext('2d'); s.width = cols * w; s.height = Math.ceil(tiles.length / cols) * h; x.fillStyle = '#c0c'; x.fillRect(0, 0, s.width, s.height);
-  tiles.forEach((t, i) => { const X = (i % cols) * w, Y = Math.floor(i / cols) * h; try { x.drawImage(t.img, X, Y, w - 2, h - 2); } catch { /* no picture */ }
-    x.fillStyle = '#000a'; x.fillRect(X, Y, w - 2, 13); x.fillStyle = '#fff'; x.font = '11px sans-serif'; x.fillText(t.name, X + 3, Y + 10, w - 8); });
-  return s.toDataURL('image/jpeg', 0.8);
-};
-window.__shots = async (views, o = {}) => {
-  const e = __engine, m = e.rendererManager, cam = m.camera, w = o.w ?? 480, h = o.h ?? 300, tiles = [], V = cam.position.constructor;
-  if (o.quality) e.setQuality(o.quality);
-  const real = e.render, fixed = e.fixedUpdate; e.render = () => {}; if (o.still !== false) e.fixedUpdate = () => {};
+// 26 Dec 2026, third round ("find and fix any differences"): how fast shots get (0x100cc8a0), that they take their shooter's speed along (0x100cb3f0), their launch
+// sound's pitch (0x100c43c0), slaves that do not walk round each other (0x10115ca0), one roll for cower, run and cover (0x1010f2e0), her grunt at a push block
+// (0x100796a0), snow falling slantwise (0x10093c30). Levels: any; snow: grotto; slaves: mines.
+window.__shots = () => {
+  const e = window.__engine, E = e.effects, AI = e.enemyManager, C = e.effectClasses, L = e.levelLogic, V = e.onFootMode.feetPos.constructor, out = []; let bad = 0; const DT = 1 / 60;
+  const say = (ok, s) => { if (ok === false) bad++; out.push(`${ok === null ? 'none' : ok ? 'ok  ' : 'FAIL'} ${s}`); };
+  e.fixedUpdate = () => {};
+  const ray = E.collision.raycast; let heard = []; const play = E.hooks.playAt, start = e.fireballs.playSound;
   try {
-    for (const v of views) {
-      cam.position.set(...v.at); cam.up.set(0, 1, 0); cam.lookAt(new V(...v.look)); cam.updateMatrixWorld();
-      for (let i = 0; i < 3; i += 1) { m.cullFrameCounter = 0; m.cullIndexDirty = true; m.render(); await new Promise((r) => setTimeout(r, 60)); }
-      m.render(); const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(m.renderer.domElement, 0, 0, w, h);
-      tiles.push({ img: c, name: v.name ?? v.at.map(Math.round).join(',') });
-    }
-  } finally { delete e.render; delete e.fixedUpdate; if (e.render !== real) e.render = real; if (e.fixedUpdate !== fixed) e.fixedUpdate = fixed; }
-  return { sheet: __grid(tiles, o.cols ?? 3, w, h) };
-};
-window.__texsheet = async (o = {}) => {
-  const seen = new Map();
-  __engine.rendererManager.scene.traverse((n) => { if (!n.isMesh) return; for (const m of [n.material].flat()) if (m?.map?.image && !seen.has(m.map.uuid)) {
-    let p = n, top = n.name; while (p.parent && !top) { p = p.parent; top = p.name; } seen.set(m.map.uuid, { img: m.map.image, name: `${top} ${m.name} ${m.transparent ? 'blend' : m.alphaTest ? 'mask' : 'solid'} ${m.map.image.width}` }); } });
-  return { count: seen.size, sheet: __grid([...seen.values()].slice(o.from ?? 0, (o.from ?? 0) + (o.most ?? 64)), o.cols ?? 8, o.size ?? 160, (o.size ?? 160) + 12) };
+    E.collision.raycast = (o, d, m, h) => { h.hit = false; return h; };
+    E.hooks.playAt = (f, at, rate) => heard.push(rate ?? 1);
+    const high = new V(0, 900, 0), ahead = new V(0, 0, -1), n0 = (x) => (typeof x === 'number' ? x : 0);
+    const fly = (cls, carried, secs) => { const before = new Set(E.solids); E.shoot(cls, high.clone(), ahead.clone(), true, null, null, carried); const s = E.solids.find((x) => !before.has(x)); if (!s) return null; const seen = [s.velocity.clone()]; const f = C[cls].fields; s.gravity = 0; s.seek = 0; for (let t = 0; t < secs; t += DT) { E.stepSolids ? E.stepSolids(DT) : E.fixedUpdate(DT); seen.push(s.velocity.clone()); } return seen; };
+    const list = Object.keys(C).filter((c) => [8, 0x2a, 0x6c, 0x5f, 0x55].includes(C[c].rfl) && n0(C[c].fields?.['Top Speed (lu/s)']) > 0 && n0(C[c].fields['Life Time (sec)']) > 1.3);
+    const off = []; let tried = 0;
+    for (const c of list) { const f = C[c].fields, a = f['Acceleration'], T = f['Top Speed (lu/s)'], p = f['Acceleration Period(s)']; if (p > 1.05) continue; let v = 0; for (let t = p; t > 1e-6; t -= DT) v = Math.min(T, v + a * DT * (1 - v / T)); const r = fly(c, null, p + 0.05); if (!r) continue; tried++; const got = r[r.length - 1].length() / 4; if (Math.abs(got - v) > 0.05 * v + 0.05) off.push(`${c} ${(got * 4).toFixed(0)} not ${(v * 4).toFixed(0)}`); }
+    say(tried ? !off.length : null, `speed reached: ${tried} kinds of shot, ${off.length} wrong ${off.slice(0, 5).join(', ')}`);
+    const own = new V(12, 0, -20), quick = list.find((c) => n0(C[c].fields['Damping Time (0 - 100 secs)']) <= 0.05), slow = list.find((c) => { const d = n0(C[c].fields['Damping Time (0 - 100 secs)']); return d > 0.05 && d < 0.6; });
+    if (quick) { const r = fly(quick, own.clone(), 0.05); say(r[0].z < -19.9 && Math.abs(r[0].x) < 0.01, `${quick} fired at 20 m/s ahead and 12 aside begins with ${(-r[0].z).toFixed(1)} ahead, ${r[0].x.toFixed(1)} aside`); }
+    if (slow) { const d = C[slow].fields['Damping Time (0 - 100 secs)'], r = fly(slow, own.clone(), d + 0.1); say(Math.abs(r[0].x - 12) < 0.01 && Math.abs(r[r.length - 1].x) < 0.05, `${slow}, damping ${d} s: ${r[0].x.toFixed(1)} aside at first, ${r[r.length - 1].x.toFixed(2)} after it`); }
+    const F = e.fireballs, ball = F.balls.find((b) => !b.sprite.visible); F.playSound = null; F.launch(high.clone(), ahead.clone(), 60, 6, 0, 'player', own.clone()); const s0 = ball.speed; for (let i = 0; i < 12; i++) F.fixedUpdate(DT); const s1 = ball.speed; ball.sprite.visible = false; let w = 20; for (let i = 0; i < 6; i++) w += 960 * DT * (1 - w / 60); say(Math.abs(s0 - 20) < 0.01 && Math.abs(s1 - w) < 1, `Arokh's fire ball at 20 m/s: begins with ${s0.toFixed(1)}, gets to ${s1.toFixed(1)} m/s (${w.toFixed(1)})`);
+    const M = e.flightMode, keep = [M.state, M.velocity.clone()]; M.state = 'air'; M.velocity.set(3, 0, -30); const his = M.ownSpeed ? M.ownSpeed().length() : -1; M.state = keep[0]; M.velocity.copy(keep[1]); say(his > 30, `his own speed goes along in the air: ${his.toFixed(1)}`);
+    const loud = Object.keys(C).find((c) => list.includes(c) && n0(C[c].fields['Launch Snd Freq Shift Range (0.0 - 24.0 notes)']) >= 1 && (C[c].fields['Launch Sound'] ?? null));
+    if (!loud) say(null, 'a shot with a shifted launch sound'); else { const N = C[loud].fields['Launch Snd Freq Shift Range (0.0 - 24.0 notes)']; heard = []; for (let i = 0; i < 40; i++) { const n = new Set(E.solids); E.shoot(loud, high.clone(), ahead.clone(), true); for (const s of E.solids.filter((x) => !n.has(x))) { s.root.removeFromParent(); E.solids.splice(E.solids.indexOf(s), 1); } } const st = heard.map((x) => 12 * Math.log2(x)), lo = Math.min(...st), hi = Math.max(...st); say(heard.length === 40 && hi <= N + 1e-6 && lo >= -N - 1e-6 && hi - lo > N, `${loud}: ${heard.length} launch sounds from ${lo.toFixed(2)} to ${hi.toFixed(2)} notes (range ${N})`); }
+    const all = [...AI.enemiesById.values()], slave = all.find((n) => n.kind?.fields['Creature Avoidance Factor'] === 0), other = all.find((n) => n !== slave && n.state !== 'dead');
+    if (!slave || !other) say(null, 'a slave'); else { const p = other.position.clone(); other.position.copy(slave.position).x += 0.5; const v = new V(); AI.addEnemySeparation(slave, all.indexOf(slave), v); other.position.copy(p); say(v.length() === 0, `${slave.id} is ${v.length() ? 'pushed aside' : 'not pushed aside'} by one 0.5 m away`); }
+    const runner = all.find((n) => n.state !== 'dead' && n.kind?.fields['Flee Percentage(0-100)'] !== undefined && n.kind.fields['Seek Cover Percentage(0-100)'] > 0);
+    if (!runner) say(null, 'an orc or troll'); else { const f = runner.kind.fields, mind = [runner.state, runner.coverVolume, runner.seeks, runner.scaredFor, runner.flight, runner.cover]; const P = AI.powers, b = P.begin, so = P.sound, g = AI.guided; P.begin = () => true; P.sound = () => {}; AI.guided = () => null; runner.coverVolume = runner.coverVolume ?? {}; const K = 6000; let cower = 0, cover = 0; for (let i = 0; i < K; i++) { AI.panic(runner, true); if (runner.state === 'special') cower++; else if (runner.seeks) cover++; } P.begin = b; P.sound = so; delete AI.guided; if (AI.guided !== g) AI.guided = g; [runner.state, runner.coverVolume, runner.seeks, runner.scaredFor, runner.flight, runner.cover] = mind;
+      const a = f['Cower Percentage(0-100)'], c = Math.min(100 - a - f['Flee Percentage(0-100)'], f['Seek Cover Percentage(0-100)']); say(Math.abs(cower / K * 100 - a) < 2 && Math.abs(cover / K * 100 - c) < 2, `${runner.id}: cowers ${(cower / K * 100).toFixed(1)} % (${a}), runs for cover ${(cover / K * 100).toFixed(1)} % (${c})`); }
+    const block = L.pushables.find((x) => x.ent.root.visible);
+    if (!block) say(null, 'a push block'); else { const root = block.ent.root, was = root.position.clone(), box = L._box.setFromObject(root), x = box.min.x - 0.4, z = (box.min.z + box.max.z) / 2, y = box.min.y + 0.1; let n = 0, at = -1; const cb = L.onPush; L.onPush = () => { n++; at = tick; }; let tick = 0; const one = (dir) => { L.leans = false; L.updatePushables(DT, new V(root.position.x - was.x + x, y, z), dir, 2); if (!L.leans) L.leaning = 0; tick++; }; for (let i = 0; i < 60; i++) one(new V(1, 0, 0)); const first = n, when = at; for (let i = 0; i < 5; i++) one(new V()); for (let i = 0; i < 60; i++) one(new V(1, 0, 0)); L.onPush = cb; root.position.copy(was); root.updateMatrixWorld(true); const id = `prop_${block.ent.def.id}`; L.collisionWorld.removeChunk(id); L.collisionWorld.addChunk(id, root); say(first === 1 && n === 2 && !!cb, `push block: ${first} grunt in a second (after ${((when + 1) * DT).toFixed(2)} s), ${n - first} more after letting go`); }
+    const snow = [...E.weather.values()].find((w) => n0(w.fields['Horizontal Force (0-1)']) > 0);
+    if (!snow) say(null, 'snow'); else { const amt = snow.amount; snow.amount = 1; const d0 = snow.drops.slice(); E.stepWeather(snow, 0.01); const near = (a) => a - Math.round(a); let ok = 0, m = 0; const rate = new Set(); for (let i = 0; i < d0.length; i += 4) { const x = near(snow.drops[i] - d0[i]), y2 = near(snow.drops[i + 1] - d0[i + 1]), z = near(snow.drops[i + 2] - d0[i + 2]); m++; rate.add(Math.round(y2 * 1e6)); if (y2 < 0 && Math.abs(x / y2 - 0.5) < 0.05 && Math.abs(z / y2 - 0.5) < 0.05) ok++; } snow.amount = amt; say(ok === m && rate.size > 20, `snow: ${ok} of ${m} flakes fall slantwise at half their fall, ${rate.size} different speeds`); }
+    const I = e.interactableSystem, item = I.pickups.find((p) => !p.collected && p.root.visible && p.params.takeable !== false && !I.insideIntactProp(p.root) && !I.pickups.some((q) => q !== p && q.root.position.distanceTo(p.root.position) < 5));
+    if (!item) say(null, 'a thing to pick up'); else { const cb = [I.onCannotReach, I.onCannotUse], cr = I.canReach, crl = I.canReachLever, crd = I.canReachDoor; let n = 0, u = 0; I.onCannotReach = () => n++; I.onCannotUse = () => u++; I.canReach = I.canReachLever = I.canReachDoor = () => false; const at = item.root.position.clone().add(new V(0, 0, 1)), key = { wasKeyPressed: () => true }; I.fixedUpdate(DT, at, new V(0, 0, -1), key); const a = n; I.fixedUpdate(DT, at, new V(0, 0, 1), key); const b = n; I.fixedUpdate(DT, at.clone().add(new V(0, 0, 9)), new V(0, 0, -1), key); I.canReach = cr; I.canReachLever = crl; I.canReachDoor = crd; [I.onCannotReach, I.onCannotUse] = cb; say(a === 1 && n === b && !!cb[0], `${item.id} before her behind a wall: "can't reach" ${a} time; 9 m further off: ${n - b}`); }
+  } catch (x) { bad++; out.push('     ' + (x.stack ?? x)); } finally { E.collision.raycast = ray; E.hooks.playAt = play; e.fireballs.playSound = start; delete e.fixedUpdate; }
+  return `${bad ? 'FAIL' : 'ok'}: ${bad} wrong\n` + out.join('\n');
 };

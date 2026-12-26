@@ -2,11 +2,21 @@ import * as THREE from 'three';
 import type { CollisionWorld } from './CollisionWorld';
 import type { RaycastHit } from '../core/types';
 
+const WU = 4 / 2048;
 const DOWN = new THREE.Vector3(0, -1, 0);
 const FRICTION = 0.55;
 const RESTING_SPEED = 0.25; // m/s and
 const RESTING_TURN = 1; // rad/s under which a piece that touches the ground comes to rest
 const REST_S = 0.25;
+
+/**
+ * Metres per second a blast gives a loose thing with a ball of this radius (0x1008f37c, 0x10021940): 2000 wu/s times 1 - min(1, 489 / radius x
+ * nearness), so what is small and close stays; then 0.65 of that or of its own speed, whichever is more. 0: it is not moved.
+ */
+export function blastThrow(share: number, ball: number, own: number): number {
+  const push = (1 - Math.min(1, (489 / Math.max(1, ball / WU)) * share)) * 2000 * WU;
+  return push > 1e-6 ? 0.65 * Math.max(push, own) : 0;
+}
 
 /**
  * One broken-off piece (a stave, a lid, a board) as a box that tumbles, lands on its corners and lies down flat. The
@@ -45,6 +55,14 @@ export class PieceBody {
   private spin(v: THREE.Vector3): THREE.Vector3 {
     this.back.copy(this.root.quaternion).invert();
     return v.applyQuaternion(this.back).multiply(this.inverse).applyQuaternion(this.root.quaternion);
+  }
+
+  /** Thrown: it goes this way and rolls with it. */
+  fling(v: THREE.Vector3): void {
+    this.velocity.copy(v);
+    this.turning.set(v.z, 0, -v.x).divideScalar(Math.max(0.1, this.half.length()));
+    this.resting = false;
+    this.slow = this.look = 0;
   }
 
   step(dt: number, gravity: number, world: CollisionWorld): void {

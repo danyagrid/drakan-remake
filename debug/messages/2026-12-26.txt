@@ -813,3 +813,192 @@ It contains all the fixes from today. The number is still b16, the same as the p
 [17:07:07] The logs are written except for the final test numbers. I'll add those, commit and push once the creature checks and the whole game finish on this last build.
 
 [17:16:23] Whole game 81 of 81 with the final boss, 110 of 110 regression runs, and 118 of 120 wall tries (released build, same check: 54 of 72). Recording the numbers, then building, committing and pushing.
+
+[17:17:18] I found the original's rules for most of the values that were still ours, and built them. A few stay open; they're listed below. The logs are complete, and everything is committed and pushed to `main`. You can play it at http://localhost:5191/. Release b16 doesn't have these changes yet.
+
+**Correction:** I told you that in the released build a creature never got round a 1.5 m wall. That was wrong, because the wall in my test was broken. With a real wall, the released build got round in 54 of 72 tries. The new one manages 118 of 120.
+
+**Now like the original**
+- **Traps:** they hurt all the time, about 30 times a second instead of once. Standing in spikes is far deadlier.
+- **Trees, pillars and bricks:** they fall from the first touch, at the original's speed.
+- **Creatures:**
+  - They speed up and stop like the original's, and turn their heads after Rynn.
+  - They hurt with the right body parts and go round obstacles.
+  - Scavengers have their quick bite.
+- **Explosions:** they weaken with distance and spare whoever fired, or hurt them less.
+- **Arokh:** he lands by himself under low rock.
+- **Rynn:** she says "I can't use that" when you press E at a creature's own weapon.
+
+**Nothing to build:** the original's own data never uses these:
+- spiders and ticks clinging to Rynn
+- her "I get the point" line
+- storms
+- flickering torch light
+
+**Still open**
+- How a thrown axe flies on after it hits rock; ours vanishes.
+- The push from an explosion.
+- The highest step a creature can climb, and when it gives up on reaching Rynn.
+- Which spots on Arokh need free space for take-off.
+- "No room" in the bag, because our bag has no limit.
+- One Grotto troll that still doesn't get round a 5 m wall.
+
+A few smaller values also stay ours; they're listed in the plans file.
+
+**Tests:** all 110 regression runs finished without errors, and the scripted whole game reached the end, 81 of 81 steps. After one last fix to how creatures go round walls, I repeated only the creature runs and the whole game, also without errors. I haven't tested by hand, by ear, on a phone, or the new traps on Hard and Impossible.
+
+Kneeling to pick things up is our own addition; the original's Rynn has no such animation. I left it in.
+
+Do you want me to build a new release with these changes? The current b16 would be kept under another name.
+
+[17:19:54] I'll look for differences first, so the release includes the fixes.
+
+[17:20:50] Concrete leads. Reading the exact rules for avoidance, launch pitch, damping, that door, and the tornado.
+
+[17:21:43] Two already match: the door that locks itself and the tornado's slope rule. What's left is a missile taking on its shooter's speed, and the launch pitch. Checking both.
+
+[17:22:14] Settled: every launch sound shifts by up to the class's number of notes, up or down. Now whether a shot starts with its shooter's speed:
+
+[17:22:51] Progress: I'm still comparing code. Settled so far: launch sounds vary in pitch in the original, and ours don't. Now checking whether Arokh's shots start with his flying speed.
+
+[17:23:38] Fireballs already shift their pitch; the other shots don't. Checking what speed dragons and Rynn's bow pass on, then I'll build it.
+
+[17:23:55] The shots differ by up to 27 % in speed (ice 72 against 53 m/s, fire 60 against 48). Building the original's law, the shooter's speed and the pitch.
+
+[17:24:45] Shots are built and type-check. Next is how closely creatures avoid each other.
+
+[17:25:03] Only the three slave classes have factor 0, meaning they never sidestep each other, so I'll build that. Now a batch look at the remaining unread properties.
+
+[17:25:14] These look visible to the player: fleeing and cowering, glowing eyes, push sounds, burning wood, the lightning crystal's charge and passing-through shots. Checking which are really missing.
+
+[17:25:35] The eyes are already there. Reading the flee chance, the burning wood and the crystal's charging.
+
+[17:25:40] The crystal's charging is already there too. Reading the flee decision itself.
+
+[17:25:53] One roll decides all three in the original, while ours rolls twice. Fixing that, then on to burning wood and pushing.
+
+[17:26:22] A clear one: 0.2 s into pushing a block, Rynn grunts with one of two sounds. Ours has none. Finding our push code.
+
+[17:26:33] Building that, then checking other shots' "Detect Objects 0" and the rest of the smaller ones at once.
+
+[17:26:55] The bricks thrown by blasts carry 75 damage but have "Detect Objects" 0. Do they hurt anyone in the original?
+
+[17:27:26] That only switches an extra check between two steps, so it's no proof that bricks are harmless. I'll leave them as they are. Four more small ones.
+
+[17:27:45] Ducking speed varies by ±0.1, a one-line fix. Checking its formula and the snow's sideways force.
+
+[17:28:02] Settled: a snowflake falls slantwise, half its fall speed along both x and z, each at 0.7 to 1.3 times the speed. Comparing ours.
+
+[17:28:20] The export doesn't flip z, so I'm correcting that sign. Then I'll freeze the build and write one check for all of this.
+
+[17:31:33] The new check is clean on both. Now the full regression and the whole playthrough, in the background, two pages at a time as the computer allows.
+
+[17:31:43] An earlier note of ours says "pushing sounds: nothing to build". That contradicts what I just built, so I'm checking the reason before trusting either.
+
+[17:32:02] That settles it: the old note used the wrong slot (0xd3 is "Can't Use Sound"), so the push grunt is right. The same list shows three more of Rynn's lines: "Can't Reach", "Huh?" and slot 0xda.
+
+[17:32:58] The code has changed, so the running regression would be for the wrong build. I'm stopping it, finishing the remaining search and then running it once on the final build.
+
+[17:33:24] No test pages left over. Serving the final build and trying the new check first, before the long run.
+
+[17:34:09] The new build has 0 wrong on both levels, and the old one 10. Now the complete run, and the logs while it goes.
+
+[17:35:01] Writing the logs while the tests run.
+
+[17:36:13] The final build is frozen and its full regression is running, along with a scripted playthrough of the whole game. That takes about half an hour, and four runs have finished without a crash so far. The new release isn't built yet: I'll start it once the results are clean, and today's b16 will be kept under another name.
+
+I found and fixed these differences from the original this round:
+
+- **Shots were too fast:** 41 of the 59 kinds I checked. Arokh's ice now flies at about 53 m/s instead of 72, and his fire at about 48 instead of 60 when he is standing still.
+- **Shots keep the shooter's speed:** Arokh's and the other dragons' shots now carry their own flying speed with them.
+- **Launch sounds:** they now vary slightly in pitch each time, as in the original.
+- **Rynn's voice:** she grunts when she starts pushing a block. She also says "I can't reach that" when something in front of her is behind a wall.
+- **Creatures:** panicking orcs and trolls now choose between cowering, running and hiding the way the original does. Slaves no longer step around each other, and ducking speed varies a little.
+- **Snow** falls at a slant.
+
+I had earlier written that no pushing sounds were missing. That was wrong, and the notes are corrected.
+
+The new check for these changes finds nothing wrong in the new build on two levels. The previous build fails 10 points on each.
+
+[17:40:33] No, not yet. The fixes are built, but three things are still to do:
+
+1. **Tests:** 13 of 127 runs have finished, with no errors or failures so far. The full playthrough is still running.
+2. **New release:** not built yet. I'll build it from this version once the tests are clean, then test it. The current b16 doesn't have these fixes, and I'll keep it under another name.
+3. **Saving the work:** nothing from this round is committed or pushed yet. The notes are mostly written, but the test results still have to go in.
+
+I'll carry on with these by myself when the tests finish.
+
+Even then, it won't match the original in every detail. These differences are known and still open:
+- Wood and severed limbs don't catch fire.
+- A thrown axe disappears when it glances off rock, instead of flying on.
+- Blasts don't push things away the way they do in the original.
+- Rynn doesn't walk up to an item before picking it up.
+- A few values are still our own, such as how high creatures can step and how much distance they keep from each other.
+
+I also haven't tested on a real phone, judged the sounds by ear, or played whole levels by hand.
+
+You can already try the fixes at http://localhost:5191/ (reload the page first).
+
+[17:42:14] On it: all five. The running tests can carry on meanwhile, since they already cover this round's shot changes. I'm starting with the original's code for each.
+
+[17:42:26] Reading the rest of the axe's bounce, and in machine code the part of the blast that the decompiler dropped.
+
+[17:43:00] The blast does hand its victims a push of up to 2000 wu/s. What matters is whether anyone uses it. Checking all who receive the hit message.
+
+[17:43:26] The receivers don't read any push from the message itself. The blast goes through a manager first, though, so I'm checking whether that one moves things.
+
+[17:44:25] The contact manager's entry for this is 0x00404430. I'll read that, plus where creatures meet the ground.
+
+[17:44:38] The manager only passes the push on as an ordinary contact event. So the answer is in how each kind of object takes a contact from a blast. Reading that end, and her walk.
+
+[17:45:10] Useful: the victim gets a contact from the blast with that speed in it. Creatures ignore that value. Two questions left: loose things, and Rynn. Also who carries creatures over steps.
+
+[17:46:25] Fire works the same way for everyone in the original: the fire asks, a "Burnable" thing answers yes, and then it burns. Now our side.
+
+[17:47:09] Severed limbs and broken boards run through the same system, so burning and blast push go in one place. One last detail: how fast the axe flies after glancing off.
+
+[17:47:55] Now our movement code for the walk to the item, the level's own boulders, and the last two values (axe speed, scorching).
+
+[17:48:54] Everything is read, so I'm starting to build. One more look at how her steps and walk clip are chosen, so the walk to an item uses the normal walk.
+
+[17:52:29] The regression on the previous build is out of date now that the code has changed. I'll stop it (I started it) and use the free slots for the new check.
+
+[17:55:38] All green on the new build and 10 failures on the old one. The steep-land part never found a spot, though, so it hasn't tested anything yet. Fixing that.
+
+[17:55:41] The footing result is one shared object, so my check was comparing it with itself. Copying the values fixes it.
+
+[17:56:42] The spots it picked are near-vertical cliffs, where nothing should climb. I'll restrict it to slopes too steep to walk but not walls.
+
+[17:57:07] My own slip in the check: it set `d = 99` before using it as the position. Fixing that.
+
+[17:57:55] The regression is running. Meanwhile, the logs.
+
+[18:00:05] Alwarren stopped her on the way to one item and then failed on every item after it. Something probably happened to her there, a hit or a scene, so I'm tracing it.
+
+[18:00:38] Confirmed: creatures were hitting her there. A hit rightly stops the walk, and pressing E again takes the item. The check should keep her safe while it tests this.
+
+[18:01:21] One potion is still not taken after she stops 1.14 m away. If she's losing her footing for a moment on a small step, that's a real fault in my walk, so I'm finding out which it is.
+
+[18:03:02] Fixed: all 5 taken from 0.64 m. Checking for leftovers from the stopped run, then restarting the full list.
+
+[18:03:08] No leftover browsers, just empty port locks, which my own test runner makes. Removing those and restarting.
+
+[18:03:23] Not finished yet. All five differences are built and pass their own check, but the final test run is still going, so there's no new release and nothing is committed.
+
+**Now in the game** (try it at http://localhost:5191/, reload the page first):
+- **Fire:** wood, severed limbs and gibs catch fire and turn dark. Limbs also burst from fire, blasts and blades.
+- **Thrown axe:** it glances off rock and flies on, 6 seconds in all.
+- **Blasts:** they throw loose things and rocks away. As in the original, they never push Rynn or creatures.
+- **Picking things up:** Rynn walks up to an item first. The original simply places her next to it in one step. I let her walk, because a 2 m leap would look like the hops you reported.
+- **Creatures' distance:** they now keep the original's distance. A fast one goes around one that stands still, and one of equal speed stays behind.
+- **Creatures' step height:** the original has no such number; creatures just follow the land. So steep ground no longer stops them, even when they're hunting you. For stairs and boards I kept our own 0.42 m, because creatures here can't pass through things as they do in the original.
+
+The new check finds 10 faults in the old build and none in the new one. It also caught a mistake of mine: a small step down could cancel the walk to an item. That's fixed.
+
+**Still to do:** 136 test runs, including the whole game from start to credits, are running now. I continue by myself when they finish: fix whatever they find, build and test the new release, finish the logs, then commit and push. The current b16 will be kept under another name.
+
+[18:32:22] 81 of 81 steps with credits, and creatures still get around walls in 118 of 120 tries, the same as before. Building the release now, with the current b16 set aside under another name first.
+
+[18:33:26] Built. Now testing it the way a player starts it, straight from the folder. I'm also confirming the new code is really inside.
+
+[18:37:05] The release starts from its folder with music, all four difficulties and no errors, and it contains the new code. Next come the logs.

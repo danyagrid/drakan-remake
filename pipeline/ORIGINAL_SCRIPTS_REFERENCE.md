@@ -806,6 +806,15 @@ lines), picture 0x2266, text 0x2265; starts 500 px down, climbs 15 px/s (constan
 | Fleeing; she cannot be reached | 0x1010f550; 0x1011ab20 |
 | Creature set onto the ground, deadly fall | 0x1011afc0 |
 | "Push Object Sounds" | 0x1006c488 (a throwing axe out of use), not the push blocks |
+| CORRECTION 26 Dec 2026: "Push Object Sounds" (slot 0xd9) | 0x100796a0, at the push blocks, after 0.2 s; 0x1006c488 is "Can't Use Sound" (0xd3) |
+| "Can't Reach Sound" (0xd2) | 0x1006c190, 0x1006d330, 0x1006d560 |
+| A shot: speed, step, making one | 0x100cc8a0; 0x100cba10; 0x100e1bc0 (callers 0x10048640 Arokh, 0x10123f30 dragons, 0x100f0390 other fliers) |
+| Panic: cower, run, cover | 0x1010f2e0 |
+| Fire on a thing: made, step, colours, asks | 0x100b2420; 0x100b4290, 0x100b3680; 0x100b34b0; message 0x1087 |
+| Loose thing: messages, contact, health, new speed | 0x10045a90; 0x10044b40; 0x10046080; 0x10021940 |
+| Thrown axe: step, contact | 0x100d9650; 0x100dabd0 |
+| Rynn is put next to what she takes | 0x1006c190 (from 0x1006c4cd), 0x1006e180 |
+| Creature: onto the land, against things, past others | 0x1011afc0; 0x10115780; 0x10115ca0 |
 
 Way point fields (class 0x70, by slot): 0 when, 1 by, 2 idling %, 3 ignore player, 4 ignore collisions (not built), 5 ignore damage, 6 stay until seen, 7 seconds after that, 8 sleep, 9 clips,
 0xa sounds, 0xb choice, 0xc seconds, 0xd plus or minus, 0xe times, 0xf sequence, 0x10 message.

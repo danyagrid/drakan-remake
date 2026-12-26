@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Ribbon, reachOf } from './Ribbon';
 import { breakApart } from './Pieces';
-import { PieceBody } from './PieceBody';
+import { blastThrow, PieceBody } from './PieceBody';
 import type { IAssetProvider } from '../assets/IAssetProvider';
 import type { RaycastHit } from '../core/types';
 import { SpriteBatch, type SpriteMode } from '../render/SpriteBatch';
@@ -45,7 +45,7 @@ export interface EffectNode {
 
 export interface EffectHooks {
   hurtPlayer(amount: number, source: string): void;
-  playAt(file: string, at: THREE.Vector3): void;
+  playAt(file: string, at: THREE.Vector3, rate?: number): void;
   loopSound(file: string, at: THREE.Vector3 | null): () => void;
   /** Creatures can hear this (0x100e2580: explosions). */
   alarm?(file: string | null, at: THREE.Vector3): void;
@@ -67,6 +67,8 @@ export interface EffectHooks {
   hurtBetween?(point: THREE.Vector3, from: number, to: number, height: number, amount: number, cls: string, already: Set<string>, by?: string): void;
   /** An explosion: hurts everybody but Rynn and Arokh within `radius`, less and less towards its edge. `spares`: not the one that fired it. */
   blast?(point: THREE.Vector3, radius: number, amount: number, cls: string, by: string, spares: boolean): void;
+  /** A small flame on a loose piece that burns. */
+  flame?(at: THREE.Vector3, size: number): void;
   /** Lightning of Rynn's or Arokh's: what it strikes within its reach, already hurt; empty: nothing. */
   strike?(from: THREE.Vector3, dir: THREE.Vector3, cls: string): THREE.Vector3[];
   /** Arokh with Rynn in the saddle: how far a point is from him (Infinity when she is on foot), and a hit on him. */
@@ -107,6 +109,7 @@ const SPARKS = 134;
 const MISSILE = 8;
 /** A throwing axe: a weapon that flies (class 0x71, only giants have one). */
 const THROWN_AXE = 0x71;
+const BURNING = 5;
 /** Arokh's breath weapons that fly: ice (0x2A), lightning ball (0x55), bouncing gas (0x46), and what flies beside a shot (0x7A). */
 const ICE_SHOT = 42;
 const LIGHTNING_BALL = 85;
@@ -217,6 +220,8 @@ interface Solid {
   spin: number;
   accel: number;
   accelLeft: number;
+  /** What it has of its shooter's speed across its way: gone after "Damping Time" (0x100cba10). */
+  drift: { speed: THREE.Vector3; seconds: number } | null;
   top: number;
   gravity: number;
   age: number;
@@ -247,6 +252,16 @@ interface Solid {
   angle: number;
   /** Broken pieces tumble as boxes; boulders and shots do not. */
   body: PieceBody | null;
+  /** The ball round the whole model. */
+  ball: number;
+  /** "Health" of a loose piece; Infinity: cannot break. */
+  health: number;
+  /** On fire: seconds left of so many, to the next damage and the next flame. */
+  fire: { left: number; total: number; dps: number; tick: number; flame: number } | null;
+  /** Glances off walls and flies on ("Ricochet Or Roll" of thrown axes). */
+  glances: boolean;
+  /** How dark the fire has made it: 1 as it was, 0.3 the most. */
+  scorch: number;
 }
 
 /** A stain on the ground. */
@@ -674,8 +689,13 @@ export class EffectSystem {
     e.stopSound = null;
   }
 
-  private playFrom(file: string | undefined, at: THREE.Vector3): void {
-    if (file) this.hooks.playAt(file, at);
+  private playFrom(file: string | undefined, at: THREE.Vector3, notes = 0): void {
+    if (file) this.hooks.playAt(file, at, notes ? 2 ** (((Math.random() * 2 - 1) * notes) / 12) : 1);
+  }
+
+  /** "Launch Sound", higher or lower by up to "Launch Snd Freq Shift Range" notes (0x100c43c0, 0x100cba10). */
+  private launchSound(f: Fields, at: THREE.Vector3): void {
+    this.playFrom(this.sounds(f['Launch Sound'])[0], at, this.num(f, 'Launch Snd Freq Shift Range (0.0 - 24.0 notes)'));
   }
 
   private stepEmitter(e: Emitter, dt: number): void {
@@ -1122,6 +1142,7 @@ export class EffectSystem {
       // a quarter.
       const damage = this.num(f, 'Damage'), spares = this.num(f, 'Damage Owner') === 0, own = owner === RYNNS_OWN;
       this.hooks.blast?.(at, radius, damage, cls, own ? 'player' : this.cause ?? 'blast', spares);
+      this.throwPieces(at, radius, damage, this.classRef(f['Damage Effect']));
       const amount = own ? (spares ? 0 : damage * 0.25) : damage;
       const off = this.hasPlayer
         ? Math.max(0, Math.hypot(at.x - this.player.x, at.y - this.player.y - RYNN_MIDDLE, at.z - this.player.z) - RYNN_MIDDLE)
@@ -1140,6 +1161,92 @@ export class EffectSystem {
     }
   }
 
+  /** A loose thing's class: pieces, limbs, and boulders a generator made. */
+  private loose(s: Solid): boolean {
+    return this.classes[s.cls]?.rfl === PUSHABLE;
+  }
+
+  /** A blast among loose things (0x1008ee80, 0x10044b40): it hurts them, sets fire to what burns, and throws them away from it. */
+  private throwPieces(at: THREE.Vector3, radius: number, damage: number, effect: string | null): void {
+    const fire = effect && this.classes[effect]?.rfl === BURNING ? this.classes[effect]?.fields ?? {} : null;
+    for (const s of this.solids.slice()) {
+      if (!this.loose(s)) continue;
+      const away = this._d.copy(s.root.position).sub(at), far = away.length();
+      const share = 1 - Math.max(0, far - s.ball) / radius;
+      if (share <= 0) continue;
+      const speed = blastThrow(share, s.ball, s.velocity.length());
+      if (speed > 0) {
+        away.divideScalar(Math.max(1e-4, far)).multiplyScalar(speed);
+        if (s.body) s.body.fling(away);
+        else s.velocity.copy(away);
+      }
+      if (fire) this.setAlight(s, fire);
+      this.hurtPiece(s, Math.trunc(damage * share));
+    }
+  }
+
+  /** Fire among loose things: Arokh's breath and fireballs. */
+  igniteNear(at: THREE.Vector3, reach: number, seconds: number, dps: number): void {
+    for (const s of this.solids) {
+      if (this.loose(s) && s.root.position.distanceTo(at) <= reach + s.radius) this.setAlight(s, { 'Maximum Burning Time': seconds, 'Damage / sec': dps });
+    }
+  }
+
+  /** The fire asks and only what is "Burnable?" answers (message 0x1087, 0x10045a90). */
+  private setAlight(s: Solid, fire: Fields): void {
+    if (s.fire || this.num(this.classes[s.cls]?.fields ?? {}, 'Burnable?') !== 1) return;
+    const total = this.num(fire, 'Maximum Burning Time', 3);
+    s.fire = { left: total, total, dps: this.num(fire, 'Damage / sec', 5), tick: 1, flame: 0 };
+    this.playFrom(this.sounds(fire['Burning Sound'])[0], s.root.position);
+  }
+
+  /** Its health used up it lets loose its "Explosion Generator" and is gone (0x10046080). */
+  private hurtPiece(s: Solid, amount: number): void {
+    if (amount <= 0 || s.health <= 0 || !Number.isFinite(s.health)) return;
+    s.health -= amount;
+    if (s.health > 0) return;
+    s.life = Math.min(s.life, s.age);
+    const burst = this.classRef(this.classes[s.cls]?.fields?.['Explosion Generator']);
+    if (burst) this.spawn(burst, s.root.position, this._w.set(0, 0, 0), s.root.quaternion, s.owner, 1);
+  }
+
+  /** Loose things that can break, for blades. */
+  cutPieces(touches: (at: THREE.Vector3, radius: number) => boolean, damage: number, already: Set<string>): void {
+    for (const s of this.solids.slice()) {
+      if (!this.loose(s) || !Number.isFinite(s.health) || s.health <= 0 || already.has(s.root.uuid) || !touches(s.root.position, s.radius)) continue;
+      already.add(s.root.uuid);
+      this.hurtPiece(s, damage);
+    }
+  }
+
+  /** 0x100b3680: damage every second, flames, and what burns turns darker, down to 0.3; afterwards the colour comes back. */
+  private stepFire(s: Solid, dt: number): void {
+    const f = s.fire;
+    let dark = 1;
+    if (f) {
+      f.left -= dt;
+      f.tick -= dt;
+      f.flame -= dt;
+      if (f.tick <= 0) {
+        f.tick += 1;
+        this.hurtPiece(s, f.dps);
+      }
+      if (f.flame <= 0) {
+        f.flame = 0.12;
+        this._v.set(Math.random() - 0.5, Math.random() - 0.2, Math.random() - 0.5).multiplyScalar(s.radius * 1.4).add(s.root.position);
+        this.hooks.flame?.(this._v, THREE.MathUtils.clamp(s.ball * 2, 0.3, 1.1));
+      }
+      dark = Math.max(0.3, f.left / f.total);
+      if (f.left <= 0) s.fire = null;
+    } else dark = Math.min(1, s.scorch + dt / 6);
+    if (dark === s.scorch) return;
+    s.scorch = dark;
+    for (const m of this.ownMaterials(s)) {
+      const c = (m as THREE.MeshStandardMaterial).color as THREE.Color | undefined;
+      if (c) c.copy((m.userData.plain as THREE.Color | undefined) ?? (m.userData.plain = c.clone())).multiplyScalar(dark);
+    }
+  }
+
   /** A hit on Rynn, or on Arokh when she rides him, if either is this near. */
   private hurtRynn(at: THREE.Vector3, reach: number, amount: number, cls: string): boolean {
     if (this.playerDistance(at) <= reach) {
@@ -1153,8 +1260,8 @@ export class EffectSystem {
     return false;
   }
 
-  /** Fires one missile, arrow or bolt of lightning. `own`: by Rynn; `target`: what a seeking one flies to. */
-  shoot(cls: string, at: THREE.Vector3, dir: THREE.Vector3, own: boolean, target: string | null = null, by: string | null = null): void {
+  /** Fires one missile, arrow or bolt of lightning. `own`: by Rynn; `target`: what a seeking one flies to; `carried`: the speed of who shoots. */
+  shoot(cls: string, at: THREE.Vector3, dir: THREE.Vector3, own: boolean, target: string | null = null, by: string | null = null, carried: THREE.Vector3 | null = null): void {
     const c = this.classes[cls];
     if (!c) return;
     const turn = new THREE.Quaternion().setFromUnitVectors(this._w.set(0, 0, -1), dir);
@@ -1165,6 +1272,15 @@ export class EffectSystem {
     const s = this.solid(cls, c.rfl ?? MISSILE, c.fields ?? {}, at, new THREE.Vector3(), turn, own ? RYNNS_OWN : -1);
     if (!s) return;
     s.dir.copy(dir);
+    if (carried) {
+      // 0x100cb3f0: what of it lies along its way stays, the rest is lost over "Damping Time" (at once under 0.05 s).
+      const along = carried.dot(dir), seconds = this.num(c.fields ?? {}, 'Damping Time (0 - 100 secs)');
+      s.velocity.copy(dir).multiplyScalar(along);
+      if (seconds > 0.05) {
+        s.drift = { speed: carried.clone().addScaledVector(dir, -along), seconds };
+        s.velocity.copy(carried);
+      }
+    }
     s.target = target;
     s.by = by;
     this.preload(cls);
@@ -1321,10 +1437,11 @@ export class EffectSystem {
       spin: missile ? this.num(f, 'Spin Speed (r/s)') * Math.PI * 2 : rfl === SMOKE ? THREE.MathUtils.degToRad(this.num(f, 'Rotation Speed (+/- degrees/s)')) : 0,
       accel: missile ? this.num(f, 'Acceleration') * LU : 0,
       accelLeft: missile ? this.num(f, 'Acceleration Period(s)') : 0,
+      drift: null,
       top: missile ? this.num(f, 'Top Speed (lu/s)', 10) * LU : 1e9,
       gravity: this.gravity * (missile ? this.num(f, 'Gravity Factor (0-1)') : rfl === SPLATTER ? this.num(f, 'Gravity Coefficient (0-1)', 1) : boulder ? 1 : 0),
       age: 0,
-      life: missile ? this.num(f, 'Life Time (sec)', 5) : boulder ? this.num(f, 'LifeTime (0=Forever)') || Infinity : rfl === SPLATTER ? this.num(f, 'Life Time', 1) : 2,
+      life: rfl === THROWN_AXE ? this.num(f, "Respawn time (into rynn's hand)", 6) : missile ? this.num(f, 'Life Time (sec)', 5) : boulder ? this.num(f, 'LifeTime (0=Forever)') || Infinity : rfl === SPLATTER ? this.num(f, 'Life Time', 1) : 2,
       ignore: missile ? this.num(f, 'Ignore Building & Ground Collisions (s)') : rfl === SMOKE ? Infinity : 0,
       damage: missile ? this.num(f, rfl === THROWN_AXE ? 'Damage Maximum' : 'Damage') : 0,
       damagePerSpeed: boulder && this.num(f, 'Damage Player', 1) ? this.num(f, 'Damage (per lu/s)') / LU : 0,
@@ -1342,17 +1459,20 @@ export class EffectSystem {
       owner,
       bounces: rfl === BOUNCER ? this.num(f, 'Max Bounces') : 0,
       carried: [], glow: null, leader: null, angle: 0, body: null,
+      ball: box ? box.getSize(this._w).length() / 2 : 0.1, fire: null, scorch: 1,
+      health: boulder && this.num(f, 'Health (-1 = immortal)', -1) > 0 ? this.num(f, 'Health (-1 = immortal)') : Infinity,
+      glances: rfl === THROWN_AXE && this.num(f, 'Ricochet Or Roll') === 1,
     };
     // A piece: a pushable with a "LifeTime". Only a round one that hurts is a boulder and rolls. (Eight of a crossbow's nine parts hurt too: as
     // boulders its boards hovered and rolled off; owner's find, 25 Dec 2026.)
-    if (boulder && box && Number.isFinite(made.life)) {
+    if (boulder && box && (Number.isFinite(made.life) || made.damagePerSpeed === 0)) {
       const size = box.getSize(this._w);
       const round = Math.min(size.x, size.y, size.z) > 0.7 * Math.max(size.x, size.y, size.z);
       if (made.damagePerSpeed === 0 || !round) made.body = new PieceBody(root, made.velocity, box);
     }
     this.solids.push(made);
     if (missile) {
-      if (rfl !== FOLLOWER) this.playFrom(this.sounds(f['Launch Sound'])[0], at);
+      if (rfl !== FOLLOWER) this.launchSound(f, at);
       this.carry(made, f, turn);
       this.wear(cls, root, () => this.solids.includes(made), () => true);
     }
@@ -1382,13 +1502,13 @@ export class EffectSystem {
     });
   }
 
-  /** The model gets materials of its own (the originals are shared) and turns see-through. */
-  private fadePiece(s: Solid, alpha: number): void {
+  /** The model's own copies of its materials (the originals are shared). */
+  private ownMaterials(s: Solid): THREE.Material[] {
     if (!s.fading) {
       const own: THREE.Material[] = [];
       const copy = (m: THREE.Material): THREE.Material => {
         const c = m.clone();
-        c.transparent = true;
+        c.userData = {};
         own.push(c);
         return c;
       };
@@ -1398,7 +1518,15 @@ export class EffectSystem {
       });
       s.fading = own;
     }
-    for (const m of s.fading) m.opacity = alpha;
+    return s.fading;
+  }
+
+  /** It turns see-through. */
+  private fadePiece(s: Solid, alpha: number): void {
+    for (const m of this.ownMaterials(s)) {
+      m.transparent = true;
+      m.opacity = alpha;
+    }
   }
 
   /** Did this shot, boulder or piece meet her (or her on Arokh) on this step's way? Then it hurts her, once. */
@@ -1475,11 +1603,13 @@ export class EffectSystem {
         }
         s.accelLeft = 0;
       }
-      if (s.accelLeft > 0) {
+      if (s.accelLeft > 1e-6) {
+        // The nearer to its top speed, the weaker it is pushed (0x100cc8a0); most never quite get there.
         s.accelLeft -= dt;
-        s.velocity.addScaledVector(s.dir, s.accel * dt);
+        s.velocity.addScaledVector(s.dir, s.accel * dt * (s.velocity.dot(s.dir) < 0 ? 1 : Math.max(0, 1 - s.velocity.length() / s.top)));
         if (s.velocity.length() > s.top) s.velocity.setLength(s.top);
       }
+      if (s.drift && s.age - dt < s.drift.seconds) s.velocity.addScaledVector(s.drift.speed, -Math.min(dt, s.drift.seconds - s.age + dt) / s.drift.seconds);
       if (s.target && s.seek > 0 && this.hooks.targetPlace?.(s.target, this._v)) {
         // A seeking arrow bends towards what it was aimed at.
         const speed = s.velocity.length();
@@ -1488,6 +1618,7 @@ export class EffectSystem {
         s.velocity.copy(s.dir).multiplyScalar(speed);
         s.root.quaternion.setFromUnitVectors(this._w.set(0, 0, -1), s.dir);
       }
+      if (s.fire || s.scorch < 1) this.stepFire(s, dt);
       if (s.body) {
         s.body.step(dt, s.gravity, this.collision);
         if (s.life - s.age < PIECE_FADE_S) this.fadePiece(s, Math.max(0, (s.life - s.age) / PIECE_FADE_S));
@@ -1524,6 +1655,18 @@ export class EffectSystem {
             const into = s.velocity.dot(this._hit.normal);
             if (into < 0) s.velocity.addScaledVector(this._hit.normal, -into * (1 + (into < -2 ? s.bounce : 0)));
             s.root.position.addScaledVector(this._hit.normal, 0.01);
+          } else if (s.glances) {
+            // 0x100dabd0: off a wall it flies on level, off a floor or ceiling at half the slant; it no longer spins and nothing pushes it.
+            const n = this._hit.normal, up = Math.abs(n.y), speed = s.velocity.length();
+            s.velocity.reflect(n);
+            s.velocity.y *= up < 0.71 ? 0 : up * 0.5;
+            if (s.velocity.lengthSq() < 1e-6) s.velocity.copy(n);
+            s.velocity.setLength(speed);
+            s.dir.copy(s.velocity).normalize();
+            s.root.position.addScaledVector(n, 200 * WU);
+            s.root.quaternion.setFromUnitVectors(this._w.set(0, 0, -1), s.dir);
+            s.accelLeft = s.spin = 0;
+            this.playFrom(this.sounds(this.classes[s.cls]?.fields?.['Bounce/Ricochet Sound'])[0], s.root.position);
           } else if (s.bounces > 0) {
             s.bounces -= 1;
             s.velocity.reflect(this._hit.normal);
@@ -1641,7 +1784,7 @@ export class EffectSystem {
       const way = velocity.lengthSq() > 1e-6 ? velocity.clone().normalize() : new THREE.Vector3(0, 0, -1).applyQuaternion(turn);
       const struck = this.hooks.strike(at, way, cls);
       if (struck.length) {
-        this.playFrom(this.sounds(f['Launch Sound'])[0], at);
+        this.launchSound(f, at);
         for (const p of struck) {
           this.bolt(cls, at, p);
           for (const next of this.classRefs(f['Strike Explosion'])) this.spawn(next, p, new THREE.Vector3(), turn, owner, 1);
@@ -1669,7 +1812,7 @@ export class EffectSystem {
       this.bolts.push({ sheet, points, width, age: 0, life: Math.max(1, this.num(f, 'Animation Frames', 1)) * every, frameEvery: every,
         color: new THREE.Color(String(f.Color ?? '#ffffff')) });
     }
-    this.playFrom(this.sounds(f['Launch Sound'])[0], at);
+    this.launchSound(f, at);
     if (owner !== RYNNS_OWN) for (const p of points) {
       if (this.hurtRynn(p, Math.max(width, length / n / 2), this.num(f, 'Damage'), cls)) break;
     }
@@ -1990,9 +2133,14 @@ export class EffectSystem {
     if (w.amount <= 0) return;
     const r = this.num(w.fields, 'Radius of sphere (wu)', 3000) * WU;
     const fall = (this.num(w.fields, 'Vertical Speed (wu/s)', -3000) * WU * dt) / (2 * r);
-    for (let i = 1; i < w.drops.length; i += 4) {
-      w.drops[i] += fall;
-      w.drops[i] -= Math.floor(w.drops[i]);
+    // 0x10093c30: "Horizontal Force" of that speed goes sideways too, along x and z alike; each drop flies at 0.7 to 1.3 times it.
+    const aside = fall * this.num(w.fields, 'Horizontal Force (0-1)');
+    for (let i = 0; i < w.drops.length; i += 4) {
+      const own = 0.7 + 0.6 * ((i * 0.1545085) % 1);
+      w.drops[i] += aside * own;
+      w.drops[i + 1] += fall * own;
+      w.drops[i + 2] += aside * own;
+      for (let k = i; k < i + 3; k += 1) w.drops[k] -= Math.floor(w.drops[k]);
     }
   }
 

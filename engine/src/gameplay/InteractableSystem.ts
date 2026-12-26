@@ -248,6 +248,8 @@ export class InteractableSystem {
   private _bestKind: InteractCandidateKind = 'none';
   /** She reaches for a creature's own club or axe ("Player Weapon" 0): she says that she can't use it (0x1006c190). */
   onCannotUse: (() => void) | null = null;
+  /** A thing before her that she cannot get at (0x1006c190, 0x1006d330: she walks up to it and gets stuck, or her hand does not get there). */
+  onCannotReach: (() => void) | null = null;
   private _bestIndex = -1;
 
   // Pooled temporaries for zero-allocation hot loops.
@@ -664,17 +666,28 @@ export class InteractableSystem {
     this.evaluateTriggers(playerPos, dt);
     this.selectBestInteractable(playerPos, playerForward);
 
-    if (this._promptState.visible && !this.reaching && input.wasKeyPressed('KeyE')) {
+    if (this.walking) {
+      // (on her way to it)
+    } else if (this._promptState.visible && !this.reaching && input.wasKeyPressed('KeyE')) {
       this.executeInteraction(this._bestKind, this._bestIndex);
       this.selectBestInteractable(playerPos, playerForward);
-    } else if (!this._promptState.visible && !this.reaching && this.onCannotUse && input.wasKeyPressed('KeyE')) {
-      for (const p of this.pickups) {
-        if (p.collected || !p.root.visible || p.params.takeable !== false) continue;
+    } else if (!this._promptState.visible && !this.reaching && input.wasKeyPressed('KeyE')) this.complain(playerPos, playerForward);
+  }
+
+  /** E with nothing to use: she says why, if something lies there after all. */
+  private complain(playerPos: THREE.Vector3, playerForward: THREE.Vector3): void {
+    const maxSq = INTERACT_RADIUS * INTERACT_RADIUS;
+    let behind = false;
+    for (const p of this.pickups) {
+      if (p.collected || !p.root.visible) continue;
+      if (p.params.takeable === false) {
         if (p.root.position.distanceToSquared(playerPos) > CANNOT_USE_M * CANNOT_USE_M) continue;
-        this.onCannotUse();
-        break;
+        this.onCannotUse?.();
+        return;
       }
+      behind ||= this.scoreCandidate(playerPos, playerForward, p.root.position, maxSq) < Infinity && !this.insideIntactProp(p.root);
     }
+    if (behind) this.onCannotReach?.();
   }
 
   fixedUpdateVisualsOnly(dt: number): void {
@@ -895,6 +908,7 @@ export class InteractableSystem {
 
   clear(): void {
     this.reaching = null;
+    this.walking = false;
     this.falling.length = 0;
     this.pickups.length = 0;
     this.levers.length = 0;
@@ -1458,6 +1472,14 @@ export class InteractableSystem {
   }
 
   private reaching: { index: number; left: number } | null = null;
+  private walking = false;
+  private approachHook: ((x: number, z: number, done: (there: boolean | null) => void) => boolean) | null = null;
+
+  /** `hook`: she goes up to a thing first; false: she stands near enough. */
+  setApproach(hook: (x: number, z: number, done: (there: boolean | null) => void) => boolean): void {
+    this.approachHook = hook;
+  }
+
   private reachHook: ((height: number) => number) | null = null;
 
   /** `hook`: she reaches for a thing this high above her feet; returns when her hand is there (s, 0 = at once). */
@@ -1483,6 +1505,14 @@ export class InteractableSystem {
       const p = this.pickups[index];
       if (!p || p.collected) {
         return;
+      }
+      if (!this.reaching && !this.walking && this.approachHook) {
+        // Something in her way: she takes it from where she stands, as far as she could until now.
+        this.walking = this.approachHook(p.root.position.x, p.root.position.z, (there) => {
+          if (there !== null) this.executeInteraction('pickup', index);
+          this.walking = false;
+        });
+        if (this.walking) return;
       }
       if (!this.reaching) {
         const wait = this.reachHook?.(p.root.position.y - (this.lastPlayerPos?.y ?? p.root.position.y)) ?? 0;

@@ -4,6 +4,7 @@ import type { CollisionWorld } from './CollisionWorld';
 import { hasNoFooting, type SpawnedEntity } from './WorldManager';
 import type { RaycastHit } from '../core/types';
 import { TouchShape } from './TouchShape';
+import { blastThrow } from './PieceBody';
 
 /**
  * The level's own scripting, from levels/<id>/logic.json: the original's placed objects and the messages they send
@@ -183,6 +184,7 @@ interface PushTree {
 const TOPPLE_GRAVITY = 6000 / 512;
 const TOPPLE_BOUNCE = 0.35;
 const TOPPLE_REST = 0.1;
+const PUSH_GRUNT_S = 0.2;
 const TOPPLE_BOUNCES = 5;
 const TOPPLE_PUSH_COS = 0.707;
 const TOPPLE_STEP = 1 / 60;
@@ -517,6 +519,10 @@ export class LevelLogicSystem {
   private pushables: Pushable[] = [];
   /** Rynn leans on a block and it moves (this step). */
   pushing = false;
+  /** She has leaned on a block for PUSH_GRUNT_S (0x100796a0): one of her "Push Object Sounds". */
+  onPush: (() => void) | null = null;
+  private leaning = 0;
+  private leans = false;
   private trees: PushTree[] = [];
   private boulders: Boulder[] = [];
   private hazards: Hazard[] = [];
@@ -914,7 +920,9 @@ export class LevelLogicSystem {
       this.showRooms(player);
       this.updateLocks(player);
       this.pushing = false;
+      this.leans = false;
       if (moveDir && grounded) this.updatePushables(dt, player, moveDir, wantedSpeed);
+      if (!this.leans) this.leaning = 0;
     }
     // These go on while she rides: a rock that rolls, a tree that falls, a plate under a crate.
     this.stepNo += 1;
@@ -1798,6 +1806,11 @@ export class LevelLogicSystem {
       if (gap > RYNN_RADIUS + 0.25 || gap < -0.05 || across > -0.05) continue;
       this._dir.set(alongX ? -Math.sign(dx) : 0, 0, alongX ? 0 : -Math.sign(dz));
       if (moveDir.dot(this._dir) < 0.7) continue;
+      if (!this.leans) {
+        this.leans = true;
+        this.leaning += dt;
+        if (this.leaning >= PUSH_GRUNT_S && this.leaning - dt < PUSH_GRUNT_S) this.onPush?.();
+      }
       const step = PUSH_VELOCITY_SCALE * wantedSpeed * dt;
       if (step <= 0) continue;
       const id = `prop_${b.ent.def.id}`;
@@ -2020,6 +2033,23 @@ export class LevelLogicSystem {
     if (cls) this.hooks.burst?.(cls, b.center.clone(), b.ent.root.quaternion.clone());
     this.removeBoulder(b);
     return true;
+  }
+
+  /** A blast among the loose rocks and blocks: damage and a throw, as for every loose thing (EffectSystem.throwPieces). */
+  blow(at: THREE.Vector3, radius: number, damage: number): void {
+    for (const b of [...this.boulders]) {
+      if (b.waiting || b.held || b.health <= 0 || !b.ent.root.visible) continue;
+      const away = this._dir.copy(b.center).sub(at), far = away.length();
+      const share = 1 - Math.max(0, far - b.radius) / radius;
+      if (share <= 0) continue;
+      const speed = blastThrow(share, b.radius, b.vel.length());
+      if (speed > 0) {
+        b.vel.copy(away).multiplyScalar(speed / Math.max(1e-4, far));
+        b.resting = false;
+        b.still = 0;
+      }
+      if (Number.isFinite(b.health)) this.hurtBoulder(b.ent.def.id, Math.trunc(damage * share));
+    }
   }
 
   private removeBoulder(b: Boulder): void {

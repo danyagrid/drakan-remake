@@ -1197,3 +1197,26 @@ the spots of Arokh's body that need room for the take-off; how fast heads turn; 
 Ours on purpose or because it cannot be seen: noises 30 times a second, menu crystals, day and night, the push of a door, 8 m to a cave, call distances, damage of bare hands, landing speed 6 m/s, the timing of Arokh's bite, thickness of Navaros.
 Kneeling to pick up is an addition of ours: her class in the original has no clip for it.
 Results: debug/2026-12-26_own_values/PROCESS.txt. Open from them: troll_chain_02 in the Grotto does not get round a 5 m wall in 11 s. Not in a release yet: b16 is older than these changes.
+
+### More differences, before the new release (26 Dec 2026, night, third round)
+
+Owner: "Do you want me to build a new release with these changes? - yes, and find and fix any differences". Addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, third round"; guide 4.93; check `shots.js`.
+
+Built: how fast shots get (41 of 59 kinds were too fast); shots take the speed of who fires along; launch sounds vary in pitch; one roll for panic; slaves do not go round each other; ducking speed varies; snow falls slantwise;
+Rynn grunts at a push block and says "I can't reach that".
+
+Corrects above: "Settled, nothing to build: ... pushing sounds" was wrong (a shifted slot number), and "Not proven: her words ... I can't reach that" is proven.
+
+Open from this round: wood and limbs that catch fire ("Burnable?", only for looks); whether the bricks of a blast hurt; the distance creatures keep is ours (the original: 0.85 of the bigger ball, spiders 0.45); she does not walk up to a thing
+before she takes it. The open points of the section before this one stay open.
+
+### The five known differences (26 Dec 2026, night, fourth round)
+
+Owner: "These differences are known and still open: find and fix em". Addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, fourth round"; guide 4.94; check `loose.js`.
+
+Built: burning wood and limbs, and their health; a thrown axe off rock; what blasts throw; Rynn walks up to a thing; creatures' distance; creatures on steep land.
+
+Ours on purpose: she walks instead of being put there; creatures step 0.42 m up things (the original has no such number: things never lift them, bodies pass through).
+
+Still open: creatures give up on reaching her after 2 s (ours); Arokh's take-off spots (table 0x1016c8bc); how fast necks turn; a boulder's pause of 1 s; the limit of her bag; troll_chain_02 at a 5 m wall in the Grotto; living things
+do not turn dark while they burn; whether the bricks of a blast hurt. Tested: 136 runs without errors, whole game 81 of 81; released in the new b16. Not tested: by hand, by ear, on a phone, traps on Hard and Impossible.

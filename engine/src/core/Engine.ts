@@ -430,7 +430,7 @@ export class Engine {
     this.sky = new SkySystem(this.rendererManager.scene, (color) => this.rendererManager.setFogTint(color));
     this.effects = new EffectSystem(this.rendererManager.scene, this.collisionWorld, {
       hurtPlayer: (amount, source) => this.combatSystem.hurt(amount, source),
-      playAt: (file, at) => this.audioManager.playFile(file, at),
+      playAt: (file, at, rate?: number) => this.audioManager.playFile(file, at, rate),
       alarm: (file, at) => this.noises.make(at, 'alarm', file),
       loopSound: (file, at) => this.audioManager.playLoop(file, at),
       flash: (color, alpha, seconds) => {
@@ -457,7 +457,11 @@ export class Engine {
         else this.powers.hurtTarget(id, amount, cls, dir, by);
       },
       hurtBetween: (...a) => this.powers.hurtBetween(...a),
-      blast: (...a) => this.powers.blast(...a),
+      blast: (...a) => {
+        this.powers.blast(...a);
+        this.levelLogic.blow(a[0], a[1], a[2]);
+      },
+      flame: (at, size) => this.fireballs.smallFire(at, size),
       riderDistance: (p) => {
         if (!this.flightMode.isActive()) return Infinity;
         this.flightMode.getPosition(this._rider);
@@ -472,6 +476,7 @@ export class Engine {
       return true;
     });
     this.interactableSystem.setReach((height) => this.onFootMode.reachFor(height));
+    this.interactableSystem.setApproach((x, z, done) => this.onFootMode.goUpTo(x, z, done));
     this.interactableSystem.setBodies(() => {
       this._bodies.length = 0;
       for (const e of this.enemyManager.getEnemies()) if (e.state !== 'dead') this._bodies.push(e.position);
@@ -495,7 +500,7 @@ export class Engine {
     };
     this.effects.setDensity(this.qualityManager.getPreset() === 'potato' ? 0.35 : 1);
     this.enemyPowers = new EnemyPowers(this.effects, this.collisionWorld, this.animationSystem, {
-      playAt: (file, at) => this.audioManager.playFile(file, at),
+      playAt: (file, at, rate?: number) => this.audioManager.playFile(file, at, rate),
       shake: (metres) => { this.enemyShake = Math.max(this.enemyShake, metres); },
       knockDown: () => this.combatSystem.heavyHit(),
       hold: (at) => this.onFootMode.hold(at),
@@ -585,7 +590,7 @@ export class Engine {
     });
     this.enemyDragons = new EnemyDragons(this.collisionWorld, this.eventBus, {
       fields: (id) => this.enemyPowers.fieldsFor(id),
-      shoot: (cls, from, dir, by, at) => this.effects.shoot(cls, from, dir, false, at, by),
+      shoot: (cls, from, dir, by, at, carried) => this.effects.shoot(cls, from, dir, false, at, by, carried),
       other: (id) => {
         const e = this.enemyManager.getEnemies().find((o) => o.id === id);
         return e && e.state !== 'dead' && e.root.visible ? { at: this._foe.copy(e.position).setY(e.position.y + e.hitHeight * 0.5), radius: e.hitRadius } : null;
@@ -613,7 +618,7 @@ export class Engine {
       {
         toast: (text) => this.hud.showToast(text, 2.4),
         rider: () => this.onFootMode.getRider(),
-        shoot: (from, dir, speed, life, damage) => this.fireballs.launch(from, dir, speed, life, damage, 'player'),
+        shoot: (from, dir, speed, life, damage, carried) => this.fireballs.launch(from, dir, speed, life, damage, 'player', carried),
         aimHelp: (origin, sight, from, speed) => this.aimHelp(origin, sight, from, speed),
         dismounted: () => this.controlModes.setMode('on_foot'),
         // The bond: when Arokh dies, Rynn dies too (owner's rule after the game's lore, 24 Dec 2026).
@@ -622,7 +627,7 @@ export class Engine {
           this.combatSystem.dieWithArokh();
         },
         waterSurfaceAt: (x, z, belowY) => this.worldManager.waterSurfaceAt(x, z, belowY),
-        breath: (cls, from, dir) => this.effects.shoot(cls, from.clone(), dir.clone(), true),
+        breath: (cls, from, dir, carried) => this.effects.shoot(cls, from.clone(), dir.clone(), true, null, null, carried),
         flame: (from, dir, dt, breath) => this.flameBreath(from, dir, dt, breath),
         foes: (visit) => {
           for (const e of this.enemyManager.getEnemies()) {
@@ -654,7 +659,7 @@ export class Engine {
       DEFAULT_BALANCE.player,
     );
     this.ambient = new AmbientSystem(this.rendererManager.scene, this.collisionWorld, {
-      playAt: (file, at) => this.audioManager.playFile(file, at),
+      playAt: (file, at, rate?: number) => this.audioManager.playFile(file, at, rate),
       loopSound: (file, at) => this.audioManager.playLoop(file, at),
       drop: (at) => this.effects.drop(at),
       send: (targets, message) => this.levelLogic.deliver(targets, message),
@@ -683,6 +688,7 @@ export class Engine {
       },
     });
     this.enemyDragons.boss = this.navaros;
+    this.combatSystem.cutPieces = (...a) => this.effects.cutPieces(...a);
     this.powers = new ItemPowers(
       this.input, this.onFootMode, this.inventory, this.combatSystem, this.enemyManager, this.enemyDragons, this.turrets,
       this.interactableSystem, this.effects, this.collisionWorld, this.animationSystem,
@@ -1051,10 +1057,10 @@ export class Engine {
     this.combatSystem.setHealthSteal(Object.fromEntries(Object.entries(classes).map(([id, cls]) =>
       [id, Number((cls.fields as Record<string, unknown>)['Health given to wielder (% damage inflicted)']) || 0])));
     this.onFootMode.slideSound = files(rynn['Slide Sound (looped)'])[0] ?? null;
-    const cannotUse = files(rynn["Can't Use Sound"]);
-    this.interactableSystem.onCannotUse = cannotUse.length
-      ? () => this.audioManager.playVoice(cannotUse[Math.floor(Math.random() * cannotUse.length)])
-      : null;
+    const says = (list: string[]): (() => void) | null => (list.length ? () => { this.audioManager.playVoice(list[Math.floor(Math.random() * list.length)]); } : null);
+    this.interactableSystem.onCannotUse = says(files(rynn["Can't Use Sound"]));
+    this.interactableSystem.onCannotReach = says(files(rynn["Can't Reach Sound"]));
+    this.levelLogic.onPush = says(files(rynn['Push Object Sounds']));
     this.combatSystem.drownSound = files(rynn['Drown Sound'])[0] ?? null;
     this.combatSystem.landingSound = files(rynn['Hard Landing Sound'])[0] ?? null;
     const share = (f: Record<string, unknown> | undefined): number => Number(f?.['Separated Sound Chance (0-100)']) || 0;
@@ -2567,6 +2573,7 @@ export class Engine {
     const burnt = new Set<string>();
     for (let d = 2; d <= reach; d += 4) {
       this._flameEnd.copy(from).addScaledVector(dir, d);
+      if (burn) this.effects.igniteNear(this._flameEnd, 0.4 + d * 0.075, burn.seconds, burn.damagePerSecond);
       this.enemyDragons.damageAround(this._flameEnd, 0.4 + d * 0.075, damage);
       this.turrets.forEach((id, p, radius) => {
         if (burnt.has(id) || p.distanceTo(this._flameEnd) > radius + 0.4 + d * 0.075) return;
@@ -2673,6 +2680,7 @@ export class Engine {
     this.turrets.damageAround(point, 1.0, damage);
     this.hurtBouldersNear(point, 1.0, damage);
     const burn = this.fireballs.getBurn();
+    if (burn) this.effects.igniteNear(point, blast, burn.seconds, burn.damagePerSecond);
     for (const e of this.enemyManager.getEnemies()) {
       const dx = e.position.x - point.x;
       const dz = e.position.z - point.z;

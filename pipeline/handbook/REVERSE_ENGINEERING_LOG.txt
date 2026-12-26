@@ -1302,6 +1302,29 @@ ORIGINAL_SCRIPTS_REFERENCE.md and ORIGINAL_ENGINE_NOTES.md. More detail on each 
     alone and is built now.
   - Dead end: a wall made for a check had no numbers in it (corners not a number), so every creature walked through it. "Never got round a 1.5 m wall (0 of 24)" was told to the owner from that. With a real wall the
     released build got round in 54 of 72 tries of 11 s. A thing made for a test is itself tested first: does a ray hit it?
+4.93 26 Dec, night, third round: "Do you want me to build a new release with these changes? - yes, and find and fix any differences"
+  Owner: "Do you want me to build a new release with these changes? - yes, and find and fix any differences"
+  - The addresses and results are in ORIGINAL_ENGINE_NOTES.md (rows "26 Dec 2026, third round"). Here is how they were found.
+  - Shots: a missile copies a speed out of the message that makes it. Who fills it in? Not the function that sends "fire" (0x100571b0): that is only a message. The way round: list every caller of the engine's "make an
+    object" (slot 0x18) with the size of a missile's message (0x22), then their callers. One helper (0x100e1bc0) with six callers was left; its third argument is the speed.
+  - While reading the step of a shot, a second difference fell out that no property names: the gain multiplies the push by (1 - speed / top speed). A property that our engine reads can still be used by the wrong law.
+    59 kinds of shot were computed by both laws; 41 differed.
+  - Correction to 4.56 and to ORIGINAL_SCRIPTS_REFERENCE.md: "Push Object Sounds" was called settled with "nothing is missing at the push blocks". That note had slot 0xd3, which is "Can't Use Sound"; the right slot is
+    0xd9, read in 0x100796a0. A result found with a slot number from the old, shifted list is to be looked at again. The new list was made on 26 Dec; the old conclusions had not been gone through with it.
+  - The decompiler dropped both comparisons of the panic roll (0x1010f2e0) as unreachable. Its warning "Removing unreachable block" means: read the machine code.
+  - A slower ball needs a longer lead: the help in aiming reckoned with "Top Speed". A change of a speed is followed to everybody who reckons with it.
+  - Not trusted at first: the check wanted 40 launch sounds and failed on the new build. It was the check: only so many shots may fly at once.
+4.94 26 Dec, night, fourth round: "These differences are known and still open: find and fix em"
+  Owner: "These differences are known and still open: find and fix em" (fire on wood and limbs; the axe off rock; what blasts push; going up to a thing; creatures' steps and distance)
+  - Addresses and results: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, fourth round".
+  - The blast: the damage message carries no push, and none of its eleven receivers reads one. The push goes a second way: through the contact manager (host +0x1bc), whose table lies in drakan.exe (0x00475374). So the
+    receivers of event 0x10 had to be read, not those of the damage. Only the loose things look at the speed in it, and only when the other side is an effect (type 0xd).
+  - The factor of the push was read the wrong way round at first (min(1, 489 / radius x nearness)). The machine code takes 1 minus it: small things close to a blast stay where they are. It looks odd and is so.
+  - "How high creatures step" was searched as a number and does not exist. A question can be wrong: the original asks for the land's height and sets the creature there.
+  - "She walks up to it" was wrong too (written in 4.93 and in the notes): she is put there in one step. Ours walks, because a leap of 2 m would look like the hops the owner reported.
+  - Mistakes of the check, not of the build: a board that lived shorter than its fire; Rynn riding Arokh in the Mines; CollisionWorld.footing gives back one shared object, so two calls compared a value with itself.
+  - A ball round a body measured from boxes in the world was up to twice too big for a body that stood turned. Measured from its points it fits.
+
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------
 Each line: when, the mistake or question that taught it, the rule kept (TESTING_GUIDE.txt numbers where they exist).
@@ -2881,3 +2904,7 @@ CONTINUED (23 to 25 Dec 2026)
       debug/2026-12-23_animation_combat_hud/PROCESS.txt, debug/2026-12-23_original_scripts/PROCESS.txt,
       debug/2026-12-24_owner_bug_list/PROCESS.txt, debug/2026-12-25_to_the_end/PROCESS.txt (the way there, with dead ends),
       debug/messages/ (my messages by time).
+- 26 Dec, third round: "Push Object Sounds" was settled wrongly from a shifted slot list -> when a table is corrected, every conclusion drawn with the old one is checked again.
+- 26 Dec, third round: the properties were read, but with a straight line where the original has a curve -> compare the result (speed after a second), not only which fields are read.
+- 26 Dec, fourth round: the push of a blast is not in the damage message -> when no receiver reads a value, look for a second way the same event is sent (contact manager in drakan.exe).
+- 26 Dec, fourth round: "which number is the step height?" had no answer -> read what the code does with the height; the rule may need no number.

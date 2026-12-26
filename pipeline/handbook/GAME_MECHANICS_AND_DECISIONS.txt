@@ -277,3 +277,16 @@ UPDATE 26 Dec 2026, night (owner: "Still our own values ... so search them"; add
 - Creatures go round what stands between them and Rynn, turn their heads after her, and hurt with the parts their class names.
 - Blasts weaken with distance; who fired gets a quarter or nothing, by class. Arokh lands by himself where rock hangs less than 11.7 m over the ground.
 - E beside a creature's own club or axe: "I can't use that". Kneeling to pick something up is an addition of ours.
+UPDATE 26 Dec 2026, third round (owner: "yes, and find and fix any differences"; addresses in ORIGINAL_ENGINE_NOTES.md):
+- Shots are slower than before, as in the original: Arokh's fire about 48 m/s from standing, 52 to 54 when he flies at 20 m/s; his ice 53. They take his flying speed along; dragons' shots take theirs.
+- Launch sounds differ a little in pitch each time. Snow falls slantwise.
+- Rynn grunts 0.2 s after she starts pushing a push block. E at a thing before her behind a wall: "I can't reach that" (in the original she first walks up to it; here she does not).
+- Slaves walk straight past each other. Orcs and trolls that panic decide by one roll: cower, run, or run for cover.
+
+UPDATE 26 Dec 2026, fourth round (owner: "These differences are known and still open: find and fix em"; addresses in ORIGINAL_ENGINE_NOTES.md):
+- Boards of barrels and crates, severed limbs and gibs catch fire from Arokh's breath, his fireballs and fiery blasts; they turn dark. Limbs have health: fire, blasts and blades burst them. Stone does not burn.
+- A blast throws loose things and rocks away, up to 2.5 m/s; small ones close to it stay. It never pushes Rynn or creatures (as in the original).
+- A thrown axe glances off walls and floors and flies on, 6 s in all.
+- Rynn walks up to a thing, to 0.64 m, before she takes it (corrects the line above: "here she does not"). The original puts her there at once; ours walks, a decision. Any movement key calls it off. If something is in the way she takes it
+  from where she stands.
+- Creatures: a fast one goes round one that stands, one as fast as the other stays behind it. Steep land stops no creature any more, also when it hunts. Up things (stairs, boards) 0.42 m stays our own value.

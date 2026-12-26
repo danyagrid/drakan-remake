@@ -241,12 +241,12 @@ export class Fireballs {
   }
 
   /** A small flame on something that burns after a hit. */
-  smallFire(at: THREE.Vector3): void {
+  smallFire(at: THREE.Vector3, size = 1.1): void {
     const sheet = this.sheets.get('fire_explosion');
     if (!sheet) {
       return;
     }
-    const puff = this.spawn(sheet, at, 1.1, (sheet.part.frames ?? 20) / (sheet.part.fps ?? 30));
+    const puff = this.spawn(sheet, at, size, (sheet.part.frames ?? 20) / (sheet.part.fps ?? 30));
     if (puff) {
       puff.velocity.set(0, 0.8, 0);
       puff.growTo = 1.4;
@@ -307,7 +307,8 @@ export class Fireballs {
     return reach;
   }
 
-  launch(from: THREE.Vector3, direction: THREE.Vector3, speed: number, life: number, damage: number, owner: FireballOwner): void {
+  /** `carried`: the speed of who breathes it; what of it lies along its way it keeps (0x100cb3f0). */
+  launch(from: THREE.Vector3, direction: THREE.Vector3, speed: number, life: number, damage: number, owner: FireballOwner, carried: THREE.Vector3 | null = null): void {
     const ball = this.balls.find((b) => !b.sprite.visible);
     if (!ball) {
       return;
@@ -318,8 +319,8 @@ export class Fireballs {
     ball.sprite.material.rotation = Math.random() * Math.PI * 2;
     ball.direction.copy(direction).normalize();
     ball.topSpeed = speed;
-    // The retail ball leaves slowly and reaches top speed within its acceleration period.
-    ball.speed = this.fx ? speed * 0.25 : speed;
+    // The retail ball begins with its shooter's speed and is pushed for its acceleration period only (0x100cc8a0): it does not get to its top speed.
+    ball.speed = this.fx ? THREE.MathUtils.clamp(carried ? carried.dot(ball.direction) : 0, -speed, speed) : speed;
     ball.velocity.copy(ball.direction).multiplyScalar(ball.speed);
     ball.owner = owner;
     ball.damage = damage;
@@ -350,6 +351,7 @@ export class Fireballs {
 
   fixedUpdate(dt: number): void {
     const accel = this.fx?.acceleration?.value ?? 0;
+    const pushed = this.fx?.accelerationTime?.value ?? 0.1;
     let brightest: Ball | null = null;
     for (const ball of this.balls) {
       if (!ball.sprite.visible) {
@@ -364,8 +366,8 @@ export class Fireballs {
         ball.sprite.visible = u < 1;
       } else {
         ball.age += dt;
-        if (ball.speed < ball.topSpeed) {
-          ball.speed = Math.min(ball.topSpeed, ball.speed + accel * dt);
+        if (ball.speed < ball.topSpeed && ball.age - dt < pushed - 1e-6) {
+          ball.speed = Math.min(ball.topSpeed, ball.speed + accel * dt * (ball.speed < 0 ? 1 : 1 - ball.speed / ball.topSpeed));
           ball.velocity.copy(ball.direction).multiplyScalar(ball.speed);
         }
         const speed = Math.max(1e-6, ball.speed);

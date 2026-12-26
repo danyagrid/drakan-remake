@@ -1090,3 +1090,8 @@ Rules added 26 Dec 2026, third part, after "regressions are CLEARLY NOT being de
 22c. A limit of time in a check is held against the slowest creature: heavy trolls need 4 s round a 5 m wall, then the way on. Look at the way itself (trace) before calling it stuck.
 22d. Changing a port in a list: every place on the line, not the first (sed with g). Ten runs went to a server that was no longer there; "connection refused" is a fault of the test.
 22e. Old and new build get the same version of a check, run after its last change. Numbers from two versions are not compared.
+22f. Compare what comes out, not only which numbers go in: every kind of shot is flown and its speed after the push held against the original's law (shots.js). Reading the right fields hid a wrong law for days.
+22g. When a table (slots, addresses) is corrected, every earlier conclusion drawn with the old one is looked at again.
+22h. A change of a speed, size or time is followed to everything that reckons with it (Arokh's help in aiming reckoned with the old speed of his fire).
+22i. A value that is asked for twice may be the same object both times (CollisionWorld.footing): copy it before comparing, or the check tests nothing.
+22j. "none" in a check's answer means: not tested here. Look for a level where it is tested before calling it passed (loose.js: steep land, a loose rock, walking up to a thing).

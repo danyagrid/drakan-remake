@@ -662,8 +662,13 @@ export class CombatSystem {
       this.interactables.damageDestructible(prop.id, damage);
     }
 
+    if (bladed) this.cutPieces?.((at, radius) => this.bladeTouches(at, radius), damage, this.swingHitIds);
+
     if (this.swingHitIds.size > hitsBefore) this.inventory.wearEquipped(this.swingHitIds.size - hitsBefore);
   }
+
+  /** Loose pieces and severed limbs in the blade's way. */
+  cutPieces: ((touches: (at: THREE.Vector3, radius: number) => boolean, damage: number, already: Set<string>) => void) | null = null;
 
   private resolveEnemyAttack(attacker: EnemyActor): void {
     const fwdX = -Math.sin(attacker.facingYaw);

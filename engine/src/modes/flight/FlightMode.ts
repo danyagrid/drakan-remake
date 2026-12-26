@@ -45,7 +45,7 @@ type State = 'waiting' | 'called' | 'mounting' | 'ground' | 'air' | 'landing' | 
 export interface FlightHooks {
   toast(text: string): void;
   rider(): { body: THREE.Object3D; clips: readonly THREE.AnimationClip[] } | null;
-  shoot(from: THREE.Vector3, direction: THREE.Vector3, speed: number, life: number, damage: number): void;
+  shoot(from: THREE.Vector3, direction: THREE.Vector3, speed: number, life: number, damage: number, carried: THREE.Vector3): void;
   /** The enemy closest to the line of sight, as the point a shot must aim at to meet it. */
   aimHelp(origin: THREE.Vector3, sight: THREE.Vector3, from: THREE.Vector3, speed: number): THREE.Vector3 | null;
   dismounted(): void;
@@ -54,7 +54,7 @@ export interface FlightHooks {
   waterSurfaceAt(x: number, z: number, belowY: number): number;
   /** One step of the flame breath from his jaw along `direction` (unit): draws the stream and burns what it reaches. */
   /** One shot of another power (a weapon class of the game) from his jaw. */
-  breath(cls: string, from: THREE.Vector3, direction: THREE.Vector3): void;
+  breath(cls: string, from: THREE.Vector3, direction: THREE.Vector3, carried: THREE.Vector3): void;
   flame(from: THREE.Vector3, direction: THREE.Vector3, dt: number, breath: FlameBreath): void;
   /** Every living creature he may fight, by its middle (the vector stays the same one as long as the creature lives). */
   foes(visit: (at: THREE.Vector3, key: object) => void): void;
@@ -220,6 +220,7 @@ export class FlightMode implements IControlMode {
   private readonly _right = new THREE.Vector3();
   private readonly _a = new THREE.Vector3();
   private readonly _b = new THREE.Vector3();
+  private readonly _carried = new THREE.Vector3();
   private readonly _m = new THREE.Matrix4();
   private readonly _q = new THREE.Quaternion();
   private readonly _up = new THREE.Vector3(0, 1, 0);
@@ -684,6 +685,16 @@ export class FlightMode implements IControlMode {
     else out.copy(this.pos).setY(this.pos.y + BODY_Y);
   }
 
+  /** How fast a shot of his gets (the law of 0x100cc8a0), for the aim ahead of what moves. */
+  private reached(top: number, accel: number, seconds: number): number {
+    return top - (top - Math.min(top, this.ownSpeed().length())) * Math.exp((-accel * seconds) / Math.max(1, top));
+  }
+
+  /** His own speed, which his shots take along (0x10048640). On the ground he stands or walks: none worth it. */
+  private ownSpeed(): THREE.Vector3 {
+    return this._carried.copy(this.velocity).multiplyScalar(this.state === 'air' ? 1 : 0);
+  }
+
   /** One breath of the power he has chosen, from `_a` along `_b`. */
   private breatheOut(): void {
     const p = this.powers[this.power];
@@ -692,7 +703,7 @@ export class FlightMode implements IControlMode {
       if (this.energy < cost) return;
       this.energy -= cost;
       this.fireTimer = this.stat('breathCooldown', 0.3);
-      this.hooks.shoot(this._a, this._b, this.stat('fireballSpeed', 60), this.stat('fireballLifetime', 6), this.stat('breathDamage', 15));
+      this.hooks.shoot(this._a, this._b, this.stat('fireballSpeed', 60), this.stat('fireballLifetime', 6), this.stat('breathDamage', 15), this.ownSpeed());
       return;
     }
     const f = this.classes[p.main]?.fields ?? {};
@@ -700,7 +711,7 @@ export class FlightMode implements IControlMode {
     if (this.energy < num('Energy Cost (0-100)', 5)) return;
     this.energy -= num('Energy Cost (0-100)', 5);
     this.fireTimer = num('Reloading Time (sec)', 0.5);
-    this.hooks.breath(p.main, this._a, this._b);
+    this.hooks.breath(p.main, this._a, this._b, this.ownSpeed());
   }
 
   /** Rynn's blade reached him: he complains (0x10058400). It costs him nothing (ours: her slip must not kill them both). */
@@ -1547,8 +1558,9 @@ export class FlightMode implements IControlMode {
     this.fireTimer = this.stat('breathCooldown', 0.3);
     this.energy -= cost;
     const speed = this.stat('fireballSpeed', 60);
-    this.aimFromJaw(speed);
-    this.hooks.shoot(this._a, this._b, speed, this.stat('fireballLifetime', 6), this.stat('breathDamage', 15));
+    const ball = this.classes.fire_ball?.fields ?? {};
+    this.aimFromJaw(this.reached(speed, Number(ball['Acceleration'] ?? 240) * 4, Number(ball['Acceleration Period(s)'] ?? 0.1)));
+    this.hooks.shoot(this._a, this._b, speed, this.stat('fireballLifetime', 6), this.stat('breathDamage', 15), this.ownSpeed());
   }
 
   /** Ice, lightning, magma, gas: each weapon class brings its own cost and reloading time; "Auto Fire" 0 asks for a new press. */
@@ -1567,8 +1579,8 @@ export class FlightMode implements IControlMode {
     if (this.energy < cost) return;
     this.energy -= cost;
     this.fireTimer = num('Reloading Time (sec)', 0.5);
-    this.aimFromJaw(num('Top Speed (lu/s)', 200) * 4);
-    this.hooks.breath(cls, this._a, this._b);
+    this.aimFromJaw(this.reached(num('Top Speed (lu/s)', 200) * 4, num('Acceleration', 240) * 4, num('Acceleration Period(s)', 0.1)));
+    this.hooks.breath(cls, this._a, this._b, this.ownSpeed());
   }
 
   /** From his jaw (_a) towards what the middle of the screen shows (_b), with the same help as for fireballs. */

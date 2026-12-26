@@ -1046,7 +1046,7 @@ export class EnemyManager {
       const clip = this.animationSystem.getClipDuration(enemy.id, 'block');
       const away = this.powers?.phaseOut(enemy) ?? null;
       if (away === null && (!clip || clip < 0.1)) continue;
-      enemy.duckTimer = away ?? (clip ?? 0) / enemy.defenseSpeed;
+      enemy.duckTimer = away ?? (clip ?? 0) / Math.max(0.2, enemy.defenseSpeed + (Math.random() * 2 - 1) * num0(enemy.kind?.fields['Defense Speed Perturbation'])); // 0x10119af0
       if (enemy.state === 'attack') enemy.state = 'chase'; // 0x10118c30: it breaks off its own swing to duck
       this.powers?.sound(enemy, 'Defense Sounds');
       enemy.velocity.x = 0;
@@ -1556,7 +1556,7 @@ export class EnemyManager {
       const goZ = enemy.velocity.z * dt;
       enemy.position.addScaledVector(enemy.velocity, dt);
 
-      const onLand = this.throughThings(enemy, fromY) || enemy.state === 'idle' && movingSpeed > 0.35 && enemy.stood > 1 && this.overLand(enemy, fromX, fromY, fromZ, goX, goZ);
+      const onLand = this.throughThings(enemy, fromY) || movingSpeed > 0.35 && enemy.stood > 1 && this.overLand(enemy, fromX, fromY, fromZ, goX, goZ);
       if (!onLand) this.collisionWorld.resolveCapsule(
         enemy.position,
         enemy.velocity,
@@ -1853,6 +1853,7 @@ export class EnemyManager {
     }
     this.enemies.length = 0;
     this.enemiesById.clear();
+    this.balls.clear();
   }
 
   dispose(): void {
@@ -2174,8 +2175,12 @@ export class EnemyManager {
     enemy.runningStrike = null;
     enemy.flight = null;
     enemy.cover = null;
-    enemy.seeks = mayCower && enemy.coverVolume !== null && Math.random() * 100 < num0(enemy.kind.fields['Seek Cover Percentage(0-100)']);
-    if (mayCower && Math.random() * 100 < num0(enemy.kind.fields['Cower Percentage(0-100)']) && this.powers.begin(enemy, 'cringe')) {
+    // One roll for all three: it cowers, just runs ("Flee Percentage") or runs for cover.
+    const roll = Math.random() * 100;
+    const cowers = num0(enemy.kind.fields['Cower Percentage(0-100)']);
+    const runs = cowers + num0(enemy.kind.fields['Flee Percentage(0-100)']);
+    enemy.seeks = mayCower && enemy.coverVolume !== null && roll >= runs && roll < runs + num0(enemy.kind.fields['Seek Cover Percentage(0-100)']);
+    if (mayCower && roll < cowers && this.powers.begin(enemy, 'cringe')) {
       enemy.velocity.x = 0;
       enemy.velocity.z = 0;
       enemy.state = 'special';
@@ -2761,7 +2766,36 @@ export class EnemyManager {
     return this._waterResult.inWater && this._waterResult.surfaceY - this._waterResult.bottomY > 0.8;
   }
 
+  /** Radius of the ball round a body as it was modelled (kept in the original's model at +0x34). */
+  private readonly balls = new Map<string, number>();
+  private ballOf(enemy: EnemyInternal): number {
+    const known = this.balls.get(enemy.id);
+    if (known !== undefined) return known;
+    enemy.root.updateWorldMatrix(true, true);
+    const back = new THREE.Matrix4().copy(enemy.root.matrixWorld).invert(), own = new THREE.Matrix4();
+    const box = new THREE.Box3(), at = new THREE.Vector3(), scale = enemy.root.getWorldScale(new THREE.Vector3()).x;
+    const eachPoint = (visit: () => void): void => enemy.root.traverse((o) => {
+      const m = o as THREE.SkinnedMesh;
+      if (!m.isSkinnedMesh) return;
+      own.multiplyMatrices(back, m.matrixWorld);
+      const p = m.geometry.getAttribute('position');
+      for (let i = 0; i < p.count; i += 1) {
+        at.fromBufferAttribute(p, i).applyMatrix4(own);
+        visit();
+      }
+    });
+    eachPoint(() => box.expandByPoint(at));
+    const middle = box.getCenter(new THREE.Vector3());
+    let most = 0;
+    if (!box.isEmpty()) eachPoint(() => { most = Math.max(most, at.distanceToSquared(middle)); });
+    const ball = most > 0 ? Math.sqrt(most) * scale : enemy.hitHeight / 2;
+    this.balls.set(enemy.id, ball);
+    return ball;
+  }
+
   private addEnemySeparation(enemy: EnemyInternal, selfIndex: number, outDir: THREE.Vector3): void {
+    const given = enemy.kind?.fields?.['Creature Avoidance Factor'], factor = typeof given === 'number' ? given : 0.85;
+    if (factor === 0) return; // 0x10115ca0: slaves go straight on past each other
     for (let j = 0; j < this.enemies.length; j += 1) {
       if (j === selfIndex) {
         continue;
@@ -2770,15 +2804,25 @@ export class EnemyManager {
       if (other.state === 'dead') {
         continue;
       }
-      const minDist = enemy.capsuleRadius + other.capsuleRadius + 0.3;
-      const sx = enemy.position.x - other.position.x;
-      const sz = enemy.position.z - other.position.z;
-      const sq = sx * sx + sz * sz;
-      if (sq > 1e-4 && sq < minDist * minDist) {
-        const d = Math.sqrt(sq);
-        const weight = (minDist - d) / minDist;
-        outDir.x += (sx / d) * weight * 1.1;
-        outDir.z += (sz / d) * weight * 1.1;
+      // 0x10115ca0: nearer than the factor times the bigger of the two bodies' balls, and only when it goes towards the other.
+      const minDist = factor * Math.max(this.ballOf(enemy), this.ballOf(other));
+      const tx = other.position.x - enemy.position.x;
+      const tz = other.position.z - enemy.position.z;
+      const sq = tx * tx + tz * tz;
+      if (sq < 1e-4 || sq >= minDist * minDist || Math.abs(other.position.y - enemy.position.y) > 2) continue;
+      const d = Math.sqrt(sq), towards = (outDir.x * tx + outDir.z * tz) / d;
+      if (towards <= 0) continue;
+      if (Math.hypot(enemy.velocity.x, enemy.velocity.z) >= 2 * Math.hypot(other.velocity.x, other.velocity.z)) {
+        // Twice as fast as the other, or that one stands: past it, 2.5 to the side for 1 ahead, on the side it is on already.
+        const side = outDir.x * tz - outDir.z * tx > 0 ? -1 : 1;
+        const x = outDir.x, z = outDir.z;
+        outDir.x += -z * side * 2.5;
+        outDir.z += x * side * 2.5;
+      } else {
+        // As fast as the other: it stays behind.
+        outDir.x -= (tx / d) * towards;
+        outDir.z -= (tz / d) * towards;
+        if (Math.hypot(outDir.x, outDir.z) < 0.2) outDir.x = outDir.z = 0;
       }
     }
   }
