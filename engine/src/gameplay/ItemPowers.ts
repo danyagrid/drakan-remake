@@ -24,7 +24,8 @@ const FIRE_RING = 0x5a;
 const LIGHTNING_POWER = 0x60;
 const ICE_SHIELD = 0x77;
 /** When in "Use Magic Crystal" the power leaves her hands: they are furthest out at 0.7 s (measured; the moment itself is an estimate). */
-const CAST_AT_S = 0.72;
+/** The power leaves her at this share of the pose (0x100b5250, 0x1005d990, tested in 0x10069500): a crystal's, a blade's fire ring, a blade's others. */
+const CRYSTAL_LEAVES_AT = 0.8, RING_LEAVES_AT = 0.3, BLADE_LEAVES_AT = 0.5;
 /** The hand is back at the bow with the next arrow at this share of the archer clip (measured from her hands). */
 const NEXT_ARROW_SHARE = 0.5;
 const NO_ARROWS_EVERY_S = 2;
@@ -101,18 +102,19 @@ export class ItemPowers {
 
   /**
    * Lightning of Rynn's or Arokh's looks for its targets itself: at most "Max Attractors" within its length and in front of
-   * it, the wider the larger its "Seek Factor" (the width of that cone is an estimate). They are hurt at once.
+   * it: the tangent of half the cone is its "Seek Factor", and within 8 m it is up to five times as wide (0x100c55e0). They are hurt at once.
    */
   strike(from: THREE.Vector3, dir: THREE.Vector3, cls: string): THREE.Vector3[] {
     const f = this.fields(cls);
     const reach = this.num(f, 'Max Length (lu)', 10) * LU;
-    const cos = 1 - 2 * Math.min(1, this.num(f, 'Seek Factor (0-1)'));
+    const cos = Math.cos(Math.atan(this.num(f, 'Seek Factor (0-1)')));
     const near: Array<{ id: string; d: number; p: THREE.Vector3 }> = [];
     const consider = (id: string, p: THREE.Vector3): void => {
       const d = p.distanceTo(from);
       if (d > reach || d < 0.01) return;
       this._d.copy(p).sub(from).divideScalar(d);
-      if (this._d.dot(dir) < cos) return;
+      const wider = d < 2 * LU ? 1 + 4 * (1 - (d / (2 * LU)) ** 2) : 1;
+      if (this._d.dot(dir) * wider < cos) return;
       this._hit.hit = false;
       this.collision.raycast(from, this._d, Math.max(0, d - 0.8), this._hit);
       if (!this._hit.hit) near.push({ id, d, p: p.clone() });
@@ -200,13 +202,24 @@ export class ItemPowers {
     return true;
   }
 
-  hurtTarget(id: string, amount: number, cls: string, dir: THREE.Vector3): void {
+  /** The creature that the shot of `by` meets. */
+  meets(p: THREE.Vector3, by: string): string | null {
+    for (const e of this.enemies.getEnemies()) {
+      if (e.state === 'dead' || e.id === by || !e.root.visible) continue;
+      if (Math.hypot(e.position.x - p.x, e.position.z - p.z) < e.hitRadius + 0.05 && p.y > e.position.y && p.y < e.position.y + e.hitHeight) return e.id;
+    }
+    const flyer = this.flyers.at(p, by);
+    return flyer && `flyer:${flyer}`;
+  }
+
+  hurtTarget(id: string, amount: number, cls: string, dir: THREE.Vector3, by = 'player'): void {
     if (id === 'flyer:') this.flyers.damageAround(this.lastPoint(id), 1, amount);
+    else if (id.startsWith('flyer:')) this.flyers.hurtOne(id.slice(6), amount, by);
     else if (id.startsWith('boss:')) this.flyers.boss?.hurt(id.slice(10), amount, id.startsWith('boss:head'));
     else if (id.startsWith('turret:')) this.turrets.hurt(id.slice(7), amount);
     else if (id.startsWith('thing:')) this.things.damageDestructible(id.slice(6), amount);
     else {
-      this.enemies.applyDamage(id, amount, 'player', dir.x, dir.z, false, !!this.fields(cls)['Armor Piercing']);
+      this.enemies.applyDamage(id, amount, by, dir.x, dir.z, false, !!this.fields(cls)['Armor Piercing']);
       const effect = this.ref(this.fields(cls)['Damage Effect']);
       if (effect) this.afflict(id, effect);
     }
@@ -219,14 +232,14 @@ export class ItemPowers {
   }
 
   /** A blast or ring of Rynn's: every enemy between two distances, each once. */
-  hurtBetween(at: THREE.Vector3, from: number, to: number, height: number, amount: number, cls: string, already: Set<string>): void {
+  hurtBetween(at: THREE.Vector3, from: number, to: number, height: number, amount: number, cls: string, already: Set<string>, by = 'player'): void {
     const effect = this.ref(this.fields(cls)['Damage Effect']);
     for (const e of this.enemies.getEnemies()) {
       if (e.state === 'dead' || already.has(e.id)) continue;
       const d = Math.hypot(e.position.x - at.x, e.position.z - at.z);
       if (d + e.hitRadius < from || d - e.hitRadius > to || at.y > e.position.y + e.hitHeight + height || at.y < e.position.y - height) continue;
       already.add(e.id);
-      this.enemies.applyDamage(e.id, amount, 'player', e.position.x - at.x, e.position.z - at.z, false, !!this.fields(cls)['Armor Piercing']);
+      this.enemies.applyDamage(e.id, amount, by, e.position.x - at.x, e.position.z - at.z, false, !!this.fields(cls)['Armor Piercing']);
       if (effect) this.afflict(e.id, effect);
     }
     for (const b of this.things.getDestructibles()) {
@@ -236,7 +249,7 @@ export class ItemPowers {
       this.things.damageDestructible(b.id, amount);
     }
     if (from <= 0) {
-      this.flyers.damageAround(at, to, amount);
+      this.flyers.damageAround(at, to, amount, by);
       this.turrets.damageAround(at, to, amount);
     }
   }
@@ -427,8 +440,9 @@ export class ItemPowers {
 
   private startCast(effect: string, clip: string): void {
     this.effects.prepare(effect);
-    this.animation.playUpperBody('player', clip, this.animation.getClipDuration('player', clip) ?? 1.9);
-    this.cast = { left: CAST_AT_S, effect };
+    const seconds = this.animation.getClipDuration('player', clip) ?? 1.9;
+    this.animation.playUpperBody('player', clip, seconds);
+    this.cast = { left: seconds * (clip === 'cast' ? CRYSTAL_LEAVES_AT : this.classes[effect]?.rfl === FIRE_RING ? RING_LEAVES_AT : BLADE_LEAVES_AT), effect };
     for (const key of ['Ground Lightning Object', 'Special Effect (lensflare)', 'Discharge Effect']) {
       const next = this.ref(this.fields(effect)[key]);
       if (next) this.effects.prepare(next);

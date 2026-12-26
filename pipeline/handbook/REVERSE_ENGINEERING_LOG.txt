@@ -1210,6 +1210,86 @@ ORIGINAL_SCRIPTS_REFERENCE.md and ORIGINAL_ENGINE_NOTES.md. More detail on each 
   - Looked at, nothing to build: throwing axes (only the giants have them), the slaves' "Flee Percentage", torches' own light (0), goblins' reload (part of the clip), "Push Object Sounds", Navaros's sectors
     (in the export under another name), the Tuiri lady's wandering (she is hidden, only scenes show her). Rynn's clips on stairs, "Can't Use", "Can't Reach": no reader found, not proven.
   - Tests: caves.js, cavesides.js, floors.js, bleeding.js, seamturn.js, zoneturn.js.
+4.85 26 Dec: the owner's second round of playing: health globe, jump, air, flame, scenes at 165 Hz and on a wide screen
+  - Health globe [binary 0x10133300 to 0x10133700]: the red ball lies in two halves, each turned by the health; retro.css has the rule at double size.
+  - Jump [binary 0x1005a6c0, 0x1005a830, 0x1005b310, 0x1005ce40, 0x1005d330, 0x10069500; clip call 0x10085a30]: which clip, when she leaves the ground, how fast and how the change is blended depend on her
+    speed ahead. Slower than 1000 wu/s "Jump" begins at once and unblended; a running jump plays "in air". jump.js: 4 of 7 cases wrong before, 0 after.
+  - Air [binary 0x1007a5e0, 0x100740d0, 0x10074140]: counts from her head (730 wu over her feet), wherever the camera is.
+  - Flame on Arokh [binary 0x10048c40]: it leaves along his head joint. Our view runs ahead of him, so it shot out of the side of his mouth. Aiming mark [binary 0x10032340, 0x10132930]: 8 lu ahead of his head.
+  - Head in scenes [binary 0x004167d0, 0x00416a10 of drakan.exe]: a clip on the head channel ends with the next whole-body clip. Ours went on: 45 figures in 26 scenes had a bent or turned head (Rynn in
+    381_1_1 from 18.7 s). CORRECTION: my first answer to the owner that close-ups of her head looked normal was about other moments.
+  - Judder at 165 Hz: positions were smoothed between two steps, lean and speed of Arokh were not. 375 jerks before, 0 after.
+  - Scenes were made for 4:3: beside that frame people jump and vanish in the original's own data (WideShots.ts, ours), and walk at another pace than their path (Strides.ts, ours).
+4.86 26 Dec: scenes move the level's own objects; Arokh in chains; slopes
+  - In the original a scene has no actors of its own: what it moves are the objects of the level, so everybody and everything stays where the scene leaves it. Ours kept a list of names (friendly people).
+    Now the rule: whoever is still seen at the end stays; things a scene moves are entities (export v36: ship and braces of the Volcano stood there twice); Arokh with his mind switched off can be neither
+    ridden nor called; one who sits on him at the end goes on riding. afterscene.js over every scene of every level: 23 faults in the Volcano before, 0 after.
+  - Slopes: things carry her up to 45 degrees [binary: square root of 0.7 for land, 0.7 for things]. Land stays at 45 (original 33, owner wants it looser). 80 degrees were never climbed: she hopped up sides of 45 to 62.
+  - Looked at, no fault: the Wartok that seemed headless in 1.1 bends 0.76 m forward; from behind his body hides the head. A view from behind proves nothing.
+4.87 26 Dec: water that never loaded, and what a blow does
+  - "texture not loading" (owner): water, lava and poison use class 0x72 "Blended Material" (First Texture, Second Texture, Direction of Flow, First Speed, Second Speed). The class has no code of its own.
+    [binary 0x10022c80]: a texture with such a material gets a painter, [0x100258b0] draws the texture anew for every picture: the first picture is copied in, shifted sideways by speed x 0.931 pictures a second;
+    the second is ADDED to it, shifted along by its speed. 16-bit numbers are added whole, opacity too. "Direction of Flow" is never read. The still picture the material names is only a stand-in: we showed that,
+    at 45% of its opacity, under a plain blue sheet of our own. Export v37 names both pictures (`extras.flow`), FlowingSurfaces.ts mixes them. watershots.js: 0 of the picture moved before, 23 to 43% after.
+    Low graphics swap every material for a cheap one: the flow had to be carried over there too (found only because the film said "nothing moves").
+    Also: a sheet of ice or rock between two layers is as opaque as its picture; ours were at 45%.
+  - "Battle Axe one shots everyone" (owner) [binary 0x100dee50, 0x100e11e0]: a blow does "Damage Maximum" times the special attack's factor, rounded down; no chance, no bonus. Ours gave the second and third of a
+    row 10 and 35% more. The axe's 25 kills a leather Wartok (20 health) at once in the original too; plate Wartoks, slaves and scavengers take two, giants 10 to 18, a Crimson Knight 34.
+  - Whom a blow meets [binary 0x100deac0]: the weapon is an object that collides with bodies while it is live, each body once a swing. Ours struck everybody in a wedge up to 3.4 m away; the axe's blade reaches
+    1.2 to 1.5 m, a two-handed sword's 1.8. So one swing could fell a group. Now the blade decides, also behind her in the spin, which struck nobody there before. blows.js, bladereach.js.
+    Ours: the height is not asked of the blade, so that a spider on the floor can be struck standing.
+  - Three more guesses of ours settled in the same code: blows between creatures do full damage (ours 85%); a hit gives Rynn no push [binary 0x1006b330, 0x1006b790, 0x10079cb0] (ours 4.2 m/s; the heavy flinch
+    clips step back 1.1 to 1.3 m themselves); off the ground she steers the same whether she jumped or walked over an edge [binary 0x10069500].
+  - Arokh: Shift for more speed and the limit of his turning are ours, no field or code found for them (unchecked: what the original does at the limit of the mouse).
+  - Tests: blows.js, bladereach.js, watershots.js, nopicture.js, afterscene.js, portraits.js, jump.js, headclips.js, widescene.js, arokhflame.js.
+4.88 26 Dec: our rules against the original's code, system by system: swimming, Arokh's flight, enemies, ladders
+  Owner: ""The original's movement rules are now complete" do this with other things? Why did you stop that yesterday?" and "while you are waiting for the long runs, you can analyse original game".
+  - Swimming [binary 0x10073970, 0x1007a5e0]: she begins to swim in 700 wu of water (1.37 m; ours 1.05), floats with her feet 705 wu down (ours 1.02 m at most: she stood half out of the water), and sinks into
+    that place slowly instead of being set there. Kept ours, owner's wish: air goes by her head. In the original swimming forward at the surface uses air too.
+    CORRECTION to earlier notes that called swimming against walls fixed: at 12 of 36 steep walls she still fell through the lake, because the water was asked for in the wrong column. Now the same surface is
+    looked for around her, and rock above it counts. River: 8 walls failed before, 2 after (a real weir among them).
+  - Arokh's flight [binary 0x10051370, 0x10081380, 0x10081300]. CORRECTION to 4.87, which said no rule was found for his speed and turning. Speed: climbing takes up to half of it, diving gives up to three times,
+    followed at half the way per second; the throttle closes 2.5 of the gap per second; sideways 18 m/s, up 16 m/s. Hovering he turns up to 360 degrees a second, the faster he flies the less. Leaning turns him by
+    pi/4 a second times the sine of the lean. Ours was slower to start and never faster than 18 m/s level. Shift (27 m/s level) stays ours and adds nothing in a steep dive. flyrules.js: old build 7 of 11 wrong,
+    now 0; 400 flights into walls at up to 51 m/s: none through.
+  - His walk springs in the original's own data: every joint ends the round where it began, only the right forearm is 31 degrees off, so his hand jumped 0.32 m every 1.25 s. Closed over the last 0.25 s.
+    Dead end: first blamed on the blending of two poses; built, measured, no change, taken out again.
+  - Enemies duck [binary 0x10118c30, 0x10119850, 0x10119af0]: at any swing of hers inside "Defend Radius" when they see her, whoever it is aimed at, and the chance is asked again in every picture of the swing: 50% is
+    as good as always. Ducking is no protection by itself: only a blade that passes over them misses. Ours asked once and made every blow miss. Now thrusts and cuts from a crouch hit a ducking Wartok.
+    "Hit Reaction Cutoff" [0x1011a160] is what we have. "Back Stab %" [0x10114b82] counts from behind while the creature has nobody in its sights: ours was the same, except that Arokh
+    [handler 0x1004ff90] never gets it.
+  - A blade also meets the bones of a creature, not only a post in its middle [binary 0x100deac0]. Our first version of the reach (4.87) was too strict: the scavenger's head is 1 m before its middle, and the run
+    through the whole game lost its first fight. Found by wholegame.js, by nothing else.
+  - Ladders [binary 0x100787a0, 0x10078fc0, 0x10079070]: rungs of 156 wu, clips at 2.5 times, hands in turn: ours was the same. Letting go was not: she is put 100 wu off the rungs and falls, drifting away with 307 wu/s.
+    Ours pushed her 3 m/s back and 2.5 up. ladders.js found more: at 2 of the 7 ladders of the Mines the ladder caught her again at once, so that she could not jump off at all.
+  - Rolls: the original has no pause between two; our 0.65 s never mattered, every roll clip is longer (0.82 s).
+  - Legs in 1.1: the charging Hueges are matched already; 1.05 is the best single pace, 1.1 m/s of sliding is left because their speed changes within the clip. (Suspected before: that they were skipped. Wrong.)
+  - Tests: swimtrace.js, swimshots.js, swinglog.js, bodysize.js, flyrules.js, duckhits.js, ladders.js, stridelist.js, legpace.js.
+4.89 26 Dec: what was still a guess of ours, value by value
+  Owner: "while you are waiting for the long runs, you can analyse original game", then "do everything in this regard".
+  - The way: list all lines marked "estimate"; list all fields our code never names (unused_data.py); then one table of which function of the original reads which field number (the number
+    is pushed just before the call of slot +4 of the object at +0xa4) and hold each field against the functions round its class's handler. What nobody there reads is no gap.
+  - A decompiler drops arguments and shows a wrong number now and then; the number in the disassembly decides. Disassemble from a function's start: from the middle the first lines are nonsense.
+  - A field that is read is not yet a rule: the goblins' "Reload Every X Rounds" is read, counted and set back to 0; nothing follows.
+  - Results with addresses: ORIGINAL_ENGINE_NOTES, rows "UPDATE 26 Dec 2026". The biggest: rolling rocks. Ours lost a fixed amount of speed each second; the original's drag grows with the
+    speed. The orc's boulder rolled 157 m in 30 s and was still going; now 38 m, then it lies.
+  - Trap of our own tools: two test pages were given the same port and one read the other's answer (empty result, or "the page does not answer"). Each page now takes a free port.
+4.90 26 Dec, evening: the differences that had only been listed
+  Owner: "can you fix every difference you found?"
+  - Before building a reaction, ask whether its cause can happen. "Attack Others" was readable for days, but no creature's shot could hit another creature in our engine. The missile's own contact
+    function (the "touched" message 0x10 of its handler goes to slot 0x14 of its class table) has no exception for creatures: that was the missing half.
+  - To find a class's contact function: read its message handler, see which slot of the table each message calls, read the table at the address the constructor writes (data section), not the decompiler's list.
+  - A field can be real and still do nothing: the flames flicker a light whose colour is 0, 0, 0. Look at the values, not only at the names.
+  - What did not settle is written down as open: the event that lets a crystal's power go, how often a trap's contact is reported, the crawler's wait. The field numbers of one class mean something else in
+    another (0x74 is the spider's "Hanging Attack" and a giant's camera shake): check the class of the function first.
+4.91 26 Dec, late: "all glitches and bugs you found, all differences"
+  Owner: "fix these glitches" and "all glitches and bugs you found, all differences".
+  - Correction to 4.90: the crystal's power, the lightning's cone and the spider's wait are settled. The event named there only cancels a spell. The way: start from the message a used thing gets (0x10CA), list who
+    receives it, read those handlers for a number written into Rynn, then find who compares that number. A bare 0.8 there is a share of the pose, not seconds: it is compared with the clip's position.
+  - 0x176 in a creature is the squared distance to its enemy, 0x96 its squared reach. Read as times they had looked like a pause between strikes.
+  - Small numbers in a list hide large faults. A row "0.06 m" was Rynn falling 13 m out of the picture, a row "glides 0.37 m" stood in the scene where she missed her lift. Each row was compared with the scene's
+    own keys first: a jump the keys have is the original's, every other one is ours.
+  - A floor rule of ours that helps in 80 scenes harms in the 81st: measure how far it moves someone from the scene's own height, everywhere (`__sceneLifts`), not only whether he jumps.
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------
 Each line: when, the mistake or question that taught it, the rule kept (TESTING_GUIDE.txt numbers where they exist).

@@ -614,3 +614,15 @@ Difficulties, guard with empty hands, waterfalls, swimming; then "you should do 
 ====================================================================
 Reports 45 to 61 (list in PLANS_AND_FIXES): swings and blades, landing, scenes, trees, cellar, fleeing. Export v33. Rules with addresses: guide 4.75 to 4.82. New testing rules 21g to 21v.
 Then the search for what the original has and ours had not: scavengers eat, the queen's own attacks, the succubus on the ground, the view along the bow (guide 4.83). List of what is still open: PLANS_AND_FIXES.
+Later that day, the owner's second round of playing (reports 62 to 78): globe, jump, air, flame, heads, wide screen and 165 Hz, slopes, the Volcano after its scene, water and lava, the Battle Axe. Exports v36 and v37.
+Guide 4.85 to 4.87, testing rules 21cc to 21jj. Why our checks had missed them: they ran at 60 Hz, at 4:3, or measured nothing without saying so.
+Then the systems one by one against the original's code (owner: "do this with other things? Why did you stop that yesterday?", "while you are waiting for the long runs, you can analyse original game"):
+swimming, Arokh's flight, enemies that duck, ladders. Guide 4.88, testing rules 21kk to 21qq.
+Then everything that was still a guess of ours (owner: "do everything in this regard"): rocks, creatures' pace, ducking behind armour, turrets, Arokh's take-off, turning feet.
+Guide 4.89, testing rules 21rr to 21tt. What stays ours is listed in PLANS_AND_FIXES.
+Owner: "can you fix every difference you found?" Built: shots between creatures, dragons that turn on each other, giants' feet, easing into way points, her 0.2 s, room over
+his wings, his answer and departure, floors that stay lying. Guide 4.90, testing rules 21uu and 21vv, check others.js.
+Owner: "fix these glitches", then "all glitches and bugs you found, all differences". Fixed: the ledge in the Grotto; six faults of our floor rules in scenes (the lift in 8.1, the leap off the ship in 9.1 and
+smaller ones); built: blasts, creatures against dragons, crystals, blades, lightning, the hanging spider. Guide 4.91, testing rules 21ww to 21yy, checks blasts.js, scenelifts.js, scenetrace.js, scenefloor.js.
+Final regression of 26 Dec: 110 runs, no errors. Whole game first 75 of 81: the test did not wait for the loading (same on the older build); mended, 81 of 81 with credits on both. 300 flights in the Grotto: none through rock.
+Boulders in Wartok Canyons and on the Islands: no breakable ones there, so nothing to check. Arokh's flame in a turn and the aiming mark looked at in pictures: right.

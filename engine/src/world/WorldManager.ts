@@ -10,6 +10,7 @@ import type {
 } from '../core/types';
 import { freeSkeletons } from '../render/AnimationSystem';
 import type { CollisionWorld } from './CollisionWorld';
+import { FlowingSurfaces } from './FlowingSurfaces';
 import { buildProceduralArena, type ProceduralArenaResult } from './ProceduralArena';
 
 export interface SpawnedEntity {
@@ -94,6 +95,7 @@ export class WorldManager {
   private readonly ownedMaterials: THREE.Material[] = [];
   private readonly loadedRoots: THREE.Object3D[] = [];
   private readonly waterMeshes: THREE.Mesh[] = [];
+  private flowing: FlowingSurfaces | null = null;
   private readonly animatedFlames: AnimatedFlame[] = [];
   private readonly torchSpecs: TorchLightSpec[] = [];
   private readonly spawnedEntities: SpawnedEntity[] = [];
@@ -142,6 +144,8 @@ export class WorldManager {
     this.activeLevel = level;
 
     let usedProceduralFallback = false;
+    let flows = false;
+    this.flowing ??= new FlowingSurfaces(this.assetProvider);
 
     for (let i = 0; i < level.chunks.length; i += 1) {
       const chunk = level.chunks[i];
@@ -164,6 +168,7 @@ export class WorldManager {
             }
           }
         });
+        if (await this.flowing.apply(chunkRoot)) flows = true;
         this.rootGroup.add(chunkRoot);
         this.loadedRoots.push(chunkRoot);
         if (chunk.collision) {
@@ -191,7 +196,8 @@ export class WorldManager {
       }
     }
 
-    if (!usedProceduralFallback && level.waterVolumes.some((v) => !v.unseen)) {
+    // (bundles before v37 do not say how the water flows: a plain sheet of our own stands in)
+    if (!usedProceduralFallback && !flows && level.waterVolumes.some((v) => !v.unseen)) {
       this.createWaterSurfaceVisuals(level);
     }
 
@@ -319,6 +325,7 @@ export class WorldManager {
   }
 
   update(elapsedSec: number): void {
+    this.flowing?.update(elapsedSec);
     for (let i = 0; i < this.animatedFlames.length; i += 1) {
       const flame = this.animatedFlames[i];
       if ((flame.mesh.layers.mask & 1) === 0) {
@@ -368,8 +375,14 @@ export class WorldManager {
     this.activeLevel = null;
   }
 
+  /** Water and lava under `root` start to flow, as the level's own do. */
+  setFlowing(root: THREE.Object3D): Promise<boolean> {
+    return this.flowing?.apply(root) ?? Promise.resolve(false);
+  }
+
   dispose(): void {
     this.clearLevel();
+    this.flowing?.dispose();
     this.scene.remove(this.rootGroup);
   }
 
@@ -490,6 +503,7 @@ export class WorldManager {
               child.receiveShadow = true;
             }
           });
+          await this.flowing?.apply(obj);
           bodyPivot.add(obj);
           clips = gltf.animations;
           loadedGltf = true;

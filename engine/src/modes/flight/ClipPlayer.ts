@@ -5,6 +5,29 @@ const _q = new THREE.Quaternion();
 
 type Sampler = { evaluate(t: number): ArrayLike<number> };
 
+/** s: over so long the end of a round is led to its beginning. */
+const LOOP_END = 0.25;
+
+/**
+ * A round that does not end as it began makes the joint spring once per round: in Arokh's walk every joint closes but his right forearm,
+ * 31 degrees off in the original's own data (his hand sprang 0.32 m every 1.25 s). Its last quarter second is led to the start.
+ */
+function closeRound(clip: THREE.AnimationClip): void {
+  const a = new THREE.Quaternion(), b = new THREE.Quaternion(), off = new THREE.Quaternion(), none = new THREE.Quaternion();
+  for (const track of clip.tracks) {
+    const { times, values } = track, last = times.length - 1;
+    if (!track.name.endsWith('.quaternion') || last < 3 || times[last] < clip.duration - 1e-3) continue;
+    a.fromArray(values, 0);
+    b.fromArray(values, last * 4);
+    if (a.angleTo(b) < 0.05) continue;
+    off.copy(b).invert().multiply(a);
+    for (let i = 1; i <= last; i += 1) {
+      const k = 1 - (times[last] - times[i]) / LOOP_END;
+      if (k > 0) b.fromArray(values, i * 4).multiply(a.copy(none).slerp(off, k * k * (3 - 2 * k))).toArray(values, i * 4);
+    }
+  }
+}
+
 /** Plays one named clip at a time with cross-fades. */
 export class ClipPlayer {
   public current = '';
@@ -20,6 +43,7 @@ export class ClipPlayer {
    * 26 Dec 2026: "arokhs wings are bugged after landing").
    */
   private readonly raw: Float32Array;
+  private readonly closed = new Set<string>();
   private blendFor = 0;
   private blendAt = 0;
   private readonly clips = new Map<string, THREE.AnimationClip>();
@@ -48,6 +72,10 @@ export class ClipPlayer {
     const next = this.actions.get(name);
     if (!next) {
       return false;
+    }
+    if (!once && !this.closed.has(name)) {
+      this.closed.add(name);
+      closeRound(next.getClip());
     }
     next.timeScale = speed;
     if (this.current === name) {

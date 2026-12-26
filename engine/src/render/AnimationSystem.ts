@@ -113,6 +113,8 @@ interface ActorAnimEntry {
 
   locomotion: LocomotionAnimState;
   speedNorm: number;
+  /** How long the change to this leg clip takes, where the original says so. */
+  locomotionBlend?: number;
   guarding: boolean;
   /** The arms' part of the guard while the legs step round, and the second at which the whole clip goes on afterwards. */
   guardArms?: THREE.AnimationAction | null;
@@ -419,12 +421,13 @@ export class AnimationSystem {
     }
   }
 
-  setLocomotion(id: string, state: LocomotionAnimState, normalizedSpeed = 0): void {
+  setLocomotion(id: string, state: LocomotionAnimState, normalizedSpeed = 0, blendSec?: number): void {
     const entry = this.actors.get(id);
     if (!entry || entry.dead) {
       return;
     }
     entry.locomotion = state;
+    entry.locomotionBlend = blendSec;
     entry.speedNorm = normalizedSpeed;
   }
 
@@ -1190,7 +1193,8 @@ export class AnimationSystem {
     const keepsStride = prev !== null && prev !== next && !forceRestart &&
       (desiredState === 'walk' || desiredState === 'run') && (entry.activeClipState === 'walk' || entry.activeClipState === 'run');
     const stride = keepsStride ? prev.time / prev.getClip().duration : 0;
-    this.changeClips(entry, ONE_SHOT_STATES.has(desiredState) || (desiredState === 'block' && entry.parry) ? ONE_SHOT_BLEND : LOCOMOTION_BLEND, () => {
+    this.changeClips(entry, ONE_SHOT_STATES.has(desiredState) || (desiredState === 'block' && entry.parry) ? ONE_SHOT_BLEND
+      : desiredState === entry.locomotion ? entry.locomotionBlend ?? LOCOMOTION_BLEND : LOCOMOTION_BLEND, () => {
       if (prev && prev !== next) prev.stop();
       next.reset();
       next.time = stride * next.getClip().duration;

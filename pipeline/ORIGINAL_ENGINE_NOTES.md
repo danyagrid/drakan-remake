@@ -184,6 +184,37 @@ finding replaces the estimate (or is recorded as an adaptation, with the origina
 | Enemy Defense % / duck (used since part 5: duck when it sees a swing inside Defend Radius, not attacking or flinching; a duck avoids a strike from the front), Hit Reaction Cutoff, Flee Time Limit, Back Stab % | which swings trigger a duck, and that it avoids the strike whole, are estimates | creature class code | to inspect |
 | Boulder rolling: friction meaning, Elasticity 1.5, damage rule | estimates (slowing 0.35 x Friction x g) | pushable class code | to inspect |
 | Combo damage steps 1.0 / 1.1 / 1.35, friendly-fire share 0.85 | engine values, no source | Rynn's / creature attack code | to inspect |
+| UPDATE 26 Dec 2026: combo steps, friendly-fire share | none: every blow does the full "Damage Maximum" | 0x100dee50 | found, both removed |
+| UPDATE 26 Dec 2026: metres per "Weapon Range" index | none: the weapon itself meets the bodies; "Weapon Speed" is the pace of the clip (0x100e12d0) | 0x100deac0 | found; `range` is only an outer limit now |
+| UPDATE 26 Dec 2026: knockback on Rynn | none: her speed is not touched; the heavy flinch clips carry her 1.1 to 1.3 m themselves | 0x1006b330, 0x1006b790, 0x10079cb0 | found, our 4.2 m/s removed |
+| UPDATE 26 Dec 2026: swimming depth | begins in 700 wu of water, floats 705 wu deep | 0x10073970, 0x1007a5e0 | found, built |
+| UPDATE 26 Dec 2026: Arokh's speed and turning | slope: x0.5 up, x3 down, eased 0.5/s; throttle 2.5/s; sideways 18 m/s, up 16 m/s; turns up to 360 degrees/s hovering | 0x10051370, 0x10081380, 0x10081300 | found, built |
+| UPDATE 26 Dec 2026: ducking | any swing in "Defend Radius" while they see her, asked every picture; only the blade's way decides whether it hits | 0x10118c30, 0x10119850, 0x10119af0 | found, built |
+| UPDATE 26 Dec 2026: jumping off a ladder | 100 wu off the rungs, 307 wu/s away, no push up | 0x10078a14 | found, built |
+| UPDATE 26 Dec 2026: pause between rolls | none | 0x10060bd0 | ours (0.65 s) is shorter than every roll: no effect |
+| UPDATE 26 Dec 2026: Armor Piercing | ignores "Armor %" altogether | 0x101148e0 | found 25 Dec |
+| UPDATE 26 Dec 2026: steering off the ground | the same after a jump and after walking over an edge: forward up to 1.35 of her pace at half the throttle, the mouse at 0.3, nothing sideways | 0x10069500 | found, built |
+| UPDATE 26 Dec 2026: rolling rocks | pull g x slope, no share for rolling; drag 6 x Friction x n.y^2 of the speed a second, at most 3.8, on slopes at most 0.8 of the pull; under 500 wu/s after a bounce it lies | 0x10020120 | found, built |
+| UPDATE 26 Dec 2026: pushed rocks | a free rock takes her own speed while it is ahead of her (cosine 0.1); blocks 0.2 of it | 0x10079380, 0x100796a0, 0x100459d0 | found, built |
+| UPDATE 26 Dec 2026: pace of creatures | "Max Speed" x 0.95 to 1.15, drawn once for each | 0x100f3716 | found, built |
+| UPDATE 26 Dec 2026: hit while ducking | "Defense Reduction %" off (75 for ebon_knight.3048, else 0) | 0x10114c3f | found, built |
+| UPDATE 26 Dec 2026: pause between a creature's blows | none but the clip | 0x10118640 | same as ours |
+| UPDATE 26 Dec 2026: turrets | turning speed closes 3 of its gap a second, stops under cosine 0.9999, fires over 0.999 (level) | 0x100276c0 | found, built |
+| UPDATE 26 Dec 2026: Arokh's take-off | needs "No-Fly Headroom" 6000 wu over him (the original looks over both wings too, ours over his back) | 0x10049e30 | found, built |
+| UPDATE 26 Dec 2026: turning on the spot | turn clips over 0.1 rad/s; the rate closes "Roll Damping" 8 of its gap a second; "Side Accel" is not read | 0x1006ae47, 0x10069b7e | found, built |
+| UPDATE 26 Dec 2026: shots of creatures | hurt whatever they meet, no exception for creatures; the shooter goes along as the attacker | 0x100cd2a0, 0x100d0040 | found, built |
+| UPDATE 26 Dec 2026: dragons hit by others | "Attack Others" 1: the attacker becomes the target; 0: ignored | 0x100eea10 | found, built |
+| UPDATE 26 Dec 2026: speed near a goal | 4 x the way left a second once that way is shorter than one second of its speed; in a fight only within 819 wu | 0x10112c70 | found, built (never above its own top speed: ours) |
+| UPDATE 26 Dec 2026: her speed on foot | from the clips, blended over 0.2 s | 0x10069500 | found, built (even change over the blend: inferred) |
+| UPDATE 26 Dec 2026: Arokh's answer | timer = length of her call + 0.2 s, at least 1.2 s; at 1.0 left he sets off, at 0 he speaks | 0x1004ca40, 0x1004b650, 0x1004cbf0, 0x10083230 | found, built |
+| UPDATE 26 Dec 2026: broken floors | fall to the ground and lie; over 45 degrees they slide on | 0x10028f00, 0x10029290, 0x1002a400 | found, built |
+| UPDATE 26 Dec 2026: flicker of torches | the flames' light is 0, 0, 0 in all three classes: nothing to flicker | class data 0x14 | settled, ours stays as an addition |
+| UPDATE 26 Dec 2026: blasts | after "Damage radius" is reached every creature and she inside get the damage; attacker: who caused it, else the blast | 0x100d2fd0 | found, built |
+| UPDATE 26 Dec 2026: powers of crystals and blades | the use sets a share of the pose (0.8; blades: 0x5A 0.3, others 0.5); past it message 0x10DA lets the power go. 0x1005d970 only cancels (corrects the guess above) | 0x100b5250, 0x1005d990, 0x10069500 | found, built |
+| UPDATE 26 Dec 2026: lightning's search | cos of the angle >= cos(atan(Seek Factor)); within 4096 wu the cosine counts up to 5 times | 0x100c55e0 | found, built |
+| UPDATE 26 Dec 2026: hanging spider | strikes when she is inside its attack radius; no timer | 0x100e6890, 0x100e6ce0 | found, built |
+| UPDATE 26 Dec 2026: Arokh's flame energy | "Energy Cost" x step, so 25 a second | 0x100d6f90 | confirms the estimate |
+| UPDATE 26 Dec 2026: traps | contact event 0x10 deals "Damage" at once, no pause of its own; how often the event comes is not known | 0x10038ef0, 0x100390f0 | open, 1 s is ours |
 
 ## Water (found 22 Dec 2026, dragon.rfl)
 - Layer finder `0x10002680(start, x, y, z, mode)`: walks the column's layers; mode bits 0x01 skip holes, 0x02 prefer the
@@ -346,3 +377,9 @@ Corrections: 0x10112560 is the reaction to noises and 0x101131f0 the tempo of wa
 
 - [binary 0x100046e0, 0x100089c0] Things are tested face by face; trees have no rule of their own. Remake: nobody stands on a tree (owner), `WorldManager.hasNoFooting`.
 - [binary 0x1010f070] "Flee Health Limit" makes only orcs and trolls run. Goblins, giants, scavengers, mages, knights and crawlers have the number and never read it. `EnemyAI.wantsToFlee`.
+## Water, blows and scenes (26 Dec 2026)
+
+- [binary 0x10022c80, 0x100258b0] "Blended Material" (0x72): two pictures added, one sliding sideways (x 0.931), one along. "Direction of Flow" is not read. `world/FlowingSurfaces.ts`.
+- [binary 0x100dee50, 0x100e11e0] Damage of a blow = "Damage Maximum" x the special attack's factor, rounded down. [0x100deac0] The weapon itself meets the bodies, each once a swing. `CombatSystem.traceBlade`.
+- Scenes move the level's own objects; everything stays where the scene leaves it. `ScenePlayer.stays`, `Engine.settleArokh`.
+- [binary 0x1005a6c0, 0x1005a830, 0x1005b310] Her jump. [0x1007a5e0] Air counts from her head. [0x10048c40] The flame leaves along Arokh's head.

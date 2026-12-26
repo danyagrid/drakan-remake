@@ -249,6 +249,10 @@ interface Floor {
   whole: Floor | null;
   solid: boolean;
   silent: boolean;
+  /** It has come to rest; sideways speed on a slope. */
+  lies: boolean;
+  vx: number;
+  vz: number;
 }
 
 /** A force field (class 0x4A): solid and glowing while up; Off lets it fade out. */
@@ -398,15 +402,17 @@ export interface LogicState {
  * too small to change that speed, so it no longer divides it.
  */
 const PUSH_VELOCITY_SCALE = 0.2;
-/** m/s: how fast Rynn's walk into a free boulder sets it rolling (estimate, no original reference). */
-const PUSH_SPEED = 2.0;
-/** Boulder estimates (no original reference): gravity, rolling share of it, how much of the friction slows it. */
-const BOULDER_GRAVITY = 9.8;
+/** A free rock takes her own speed when she walks into it, as long as it lies less than this cosine to the side of her way (0x100796a0, 0x100459d0). */
+const PUSH_ROCK_AHEAD = 0.1;
+/** How a rock rolls (0x10020120): the level's gravity pulls it along the slope, and its "Friction" takes FRICTION_RATE x Friction of its speed a second. */
+const BOULDER_GRAVITY = 6000 / 512;
 const BOULDER_HOP = (600 / 2048) * 4; // 600 wu/s upwards
-const BOULDER_LANDS = 0.6; // m/s up or down: slower than this it counts as rolling, not landing (frame step, not original)
+const BOULDER_LANDS = 500 / 512; // m/s up or down: slower than this after a bounce it lies on the ground (0x10020120)
 const BOULDER_SELF_SHARE = 0.125; // what hitting somebody costs the rock itself (0x10044e96, constant 0x1016c74c)
-const BOULDER_ROLL_SHARE = 5 / 7; // a solid ball rolling without slipping
-const BOULDER_FRICTION_SCALE = 0.35;
+const FRICTION_RATE = 0.001 * 6000;
+const FRICTION_RATE_MOST = 3.8; // per second
+const FRICTION_PULL_SHARE = 0.8; // on a slope that pulls harder than FRICTION_PULL_FROM the drag is never more than this share of the pull
+const FRICTION_PULL_FROM = 400 / 512; // m/s^2
 const RYNN_RADIUS = 0.35;
 const BODY_HEIGHT = 1.8;
 const TRAP_HIT_PAUSE_S = 1;
@@ -447,9 +453,12 @@ const TASK_TELEPORT_DRAGON = 9;
 /** Force field, confirmed in dragon.rfl: passable after half of its fade-out; collision colour 2 s, sound at most every 0.65 s. */
 const FIELD_FLASH_S = 2;
 const GRAVITY = 9.8;
-/** A broken floor falls at most 8192 wu/s (0x100287e0) and is gone after this long (estimate). */
+/** A broken floor falls at most 8192 wu/s (0x100287e0) until its middle meets the ground, and stays lying there; on a slope over 45 degrees it slides on (0x10029290). */
 const FLOOR_FALL_MAX = 16;
-const FLOOR_FALLS_S = 3;
+const FLOOR_GRAVITY = 6000 / 512;
+const FLOOR_LIES_COS = 0.70710677;
+/** Where there is no ground at all it is taken away after this long (ours). */
+const FLOOR_FALLS_S = 6;
 /** A dropped rope and its load are gone after falling this far, m. */
 const ROPE_GONE_M = 150;
 const FIELD_SOUND_S = 0.65;
@@ -874,7 +883,7 @@ export class LevelLogicSystem {
     }
     // These go on while she rides: a rock that rolls, a tree that falls, a plate under a crate.
     this.updateTrees(dt, player ?? NOBODY, player && grounded ? moveDir ?? null : null);
-    this.updateBoulders(dt, player, moveDir ?? null);
+    this.updateBoulders(dt, player, moveDir ?? null, wantedSpeed);
     this.updatePlates(dt, player ?? NOBODY, !!player && grounded);
     this.updateHazards(dt, player);
     if (this.led.size) this.stepLed(player, grounded);
@@ -1760,20 +1769,20 @@ export class LevelLogicSystem {
    * Boulders: Rynn walking into a free one sets it rolling; a rolling one follows the slope, bounces off walls and
    * hurts Rynn by its speed ("Damage (per lu/s)"). It turns solid again once it has stopped.
    */
-  private updateBoulders(dt: number, player: THREE.Vector3 | null, moveDir: THREE.Vector3 | null): void {
+  private updateBoulders(dt: number, player: THREE.Vector3 | null, moveDir: THREE.Vector3 | null, wantedSpeed = 0): void {
     for (const b of this.boulders) {
       if (b.health <= 0 || !b.ent.root.visible || b.held) continue;
       b.hitCooldown = Math.max(0, b.hitCooldown - dt);
       b.soundLeft = Math.max(0, b.soundLeft - dt);
       if (b.waiting) continue;
-      if (b.resting && player && moveDir && moveDir.lengthSq() > 0.25) {
+      if (player && moveDir && wantedSpeed > 0.1 && moveDir.lengthSq() > 0.25) {
         const dx = b.center.x - player.x, dz = b.center.z - player.z;
         const d = Math.hypot(dx, dz);
         if (d < b.radius + RYNN_RADIUS + 0.2 && player.y > b.center.y - b.radius - 0.6 && player.y < b.center.y + 0.3 &&
-            (moveDir.x * dx + moveDir.z * dz) / Math.max(1e-4, d) > 0.7) {
+            (moveDir.x * dx + moveDir.z * dz) / Math.max(1e-4, d) > PUSH_ROCK_AHEAD && b.vel.x * dx + b.vel.z * dz >= 0) {
           this.wakeBoulder(b);
-          b.vel.x += moveDir.x * PUSH_SPEED;
-          b.vel.z += moveDir.z * PUSH_SPEED;
+          b.vel.x = moveDir.x * wantedSpeed;
+          b.vel.z = moveDir.z * wantedSpeed;
         }
       }
       if (b.resting) continue;
@@ -1790,15 +1799,16 @@ export class LevelLogicSystem {
       }
       if (onGround) {
         const n = this._hit.normal;
-        // Downhill pull: gravity's share along the slope.
-        this._dir.set(-n.x * n.y, 1 - n.y * n.y, -n.z * n.y).multiplyScalar(-BOULDER_GRAVITY * BOULDER_ROLL_SHARE);
-        this._dir.y = 0;
-        b.vel.x += this._dir.x * dt;
-        b.vel.z += this._dir.z * dt;
+        // Downhill pull: gravity's share along the slope, and a drag that grows with its speed (0x10020120).
+        const pull = BOULDER_GRAVITY * n.y;
+        b.vel.x += n.x * pull * dt;
+        b.vel.z += n.z * pull * dt;
         const speed = Math.hypot(b.vel.x, b.vel.z);
-        const slow = b.friction * BOULDER_GRAVITY * BOULDER_FRICTION_SCALE * n.y * dt;
         if (speed > 1e-4) {
-          const k = Math.max(0, speed - slow) / speed;
+          const along = pull * Math.hypot(n.x, n.z);
+          let slow = Math.min(FRICTION_RATE_MOST, FRICTION_RATE * b.friction * n.y * n.y) * speed;
+          if (along > FRICTION_PULL_FROM) slow = Math.min(slow, FRICTION_PULL_SHARE * along);
+          const k = Math.max(0, speed - slow * dt) / speed;
           b.vel.x *= k;
           b.vel.z *= k;
         }
@@ -2253,7 +2263,7 @@ export class LevelLogicSystem {
     root.updateMatrixWorld(true);
     const middle = root.worldToLocal(this._box.setFromObject(root).getCenter(new THREE.Vector3()));
     return { id, ent, root, delay, onMessageOnly, timer: 0, fall: 0, speed: 0, broken: false, middle, axis: new THREE.Vector3(1, 0, 0),
-      pieces: [], whole: null, solid: true, silent: false };
+      pieces: [], whole: null, solid: true, silent: false, lies: false, vx: 0, vz: 0 };
   }
 
   /** Floors made of several bricks: each becomes an object of its own beside the floor, which keeps none (0x100287e0). */
@@ -2319,13 +2329,7 @@ export class LevelLogicSystem {
         f.root.visible = there && f.fall < FLOOR_FALLS_S;
       }
       if (f.broken) {
-        if (f.fall < FLOOR_FALLS_S) {
-          f.fall += dt;
-          f.speed += GRAVITY * (1 - f.speed / FLOOR_FALL_MAX) * dt;
-          f.root.position.y -= f.speed * dt;
-          this.tipFloor(f, (1 + 2 * Math.random()) * dt); // 0x10028f00
-          if (f.fall >= FLOOR_FALLS_S) f.root.visible = false;
-        }
+        if (!f.lies && f.fall < FLOOR_FALLS_S) this.dropFloor(f, dt);
         continue;
       }
       if (f.timer > 0) {
@@ -2347,6 +2351,40 @@ export class LevelLogicSystem {
     }
   }
 
+  private dropFloor(f: Floor, dt: number): void {
+    f.fall += dt;
+    f.speed += FLOOR_GRAVITY * (1 - f.speed / FLOOR_FALL_MAX) * dt;
+    f.root.updateMatrixWorld(true);
+    const c = this._v.copy(f.middle).applyMatrix4(f.root.matrixWorld), down = f.speed * dt;
+    this._floorHit.hit = false;
+    this.collisionWorld.raycast(c, this._down, down + 0.02, this._floorHit);
+    if (!this._floorHit.hit) {
+      f.root.position.x += f.vx * dt;
+      f.root.position.z += f.vz * dt;
+      f.root.position.y -= down;
+      this.tipFloor(f, (1 + 2 * Math.random()) * dt); // 0x10028f00
+      if (f.fall >= FLOOR_FALLS_S) f.root.visible = false;
+      return;
+    }
+    const n = this._floorHit.normal;
+    f.root.position.y -= Math.max(0, this._floorHit.distance - 0.02);
+    if (n.y > FLOOR_LIES_COS) {
+      f.lies = true;
+      f.speed = 0;
+      return;
+    }
+    // Down the slope: what is left of its speed and of the pull without the part into the ground.
+    const into = f.vx * n.x - f.speed * n.y + f.vz * n.z;
+    f.vx -= into * n.x;
+    f.vz -= into * n.z;
+    f.speed = Math.max(0, f.speed + into * n.y);
+    f.root.position.x += (f.vx + n.x * 0.1) * dt;
+    f.root.position.z += (f.vz + n.z * 0.1) * dt;
+  }
+
+  private readonly _down = new THREE.Vector3(0, -1, 0);
+  private readonly _floorHit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
+
   private breakNow(f: Floor, live = true): void {
     if (f.pieces.length) {
       for (const p of f.pieces) if (!p.broken) this.breakNow(p, live);
@@ -2355,11 +2393,17 @@ export class LevelLogicSystem {
     f.broken = true;
     f.timer = 0;
     f.speed = 0;
-    if (!live) {
-      f.fall = FLOOR_FALLS_S;
-      f.root.visible = false;
-    }
     this.collisionWorld.removeChunk(`prop_${f.id}`);
+    if (!live) {
+      // From a saved game: it lies where it fell to.
+      f.root.updateMatrixWorld(true);
+      this._floorHit.hit = false;
+      this.collisionWorld.raycast(this._v.copy(f.middle).applyMatrix4(f.root.matrixWorld), this._down, 80, this._floorHit);
+      if (this._floorHit.hit) f.root.position.y -= this._floorHit.distance;
+      else f.root.visible = false;
+      f.lies = this._floorHit.hit;
+      f.fall = f.lies ? 0 : FLOOR_FALLS_S;
+    }
     // As it falls it sends Triggered to its links (Rift Crystal's floor falls piece after piece this way). Not when a
     // saved game puts it back.
     const node = this.byEntity.get(f.ent.def.id);

@@ -57,6 +57,7 @@ class Shared:
         self.actors, self.actor_names, self.rests, self.channel_joints = {}, set(), {}, {}
         # texture digest -> surface name, and surface name -> its material class fields (fx.surfaces writes them out)
         self.surfaces, self.surface_classes = {}, {}
+        self.flows = {}  # (database, texture) -> its two flowing pictures (export_level.flow)
 
     def write(self, rel, data):
         if rel in self.files:
@@ -266,8 +267,10 @@ def is_machine(ex, item):
         return False
     if cls.rfl == 0x4A:
         return True  # a force field: scripts raise and drop it
-    if cls.rfl == 0x11 and o.id in ex.scene_moved():
-        return True  # a scene without a camera moves it while the game goes on
+    if cls.rfl in (0x11, 0x23) and o.id in ex.scene_moved():
+        return True  # a scene moves it: it is one thing, in the scene and after it
+    if cls.rfl == 0x75 and o.id in ex.scene_moved() and not o.links and not ex.incoming[o.index]:
+        return True  # a soul crystal that only a scene uses (Heron's, Tuiri's)
     if cls.rfl in (0x39, 0x8A):
         # A dragon power-up Arokh flies into. Those linked from Arokh are what he already has as the level starts.
         return not any(ex.by_index[i][1].rfl == 0x1C for i in ex.incoming[o.index] if i in ex.by_index)
@@ -337,7 +340,7 @@ def machine_params(ex, item):
         if not o.flags & srsc.OBJ_VISIBLE:
             p["hidden"] = True
         return p
-    if cls.rfl == 0x11:
+    if cls.rfl in (0x11, 0x75):
         p = {"collidable": not NOT_SOLID.search(cls.name)}
         if not o.flags & srsc.OBJ_VISIBLE:
             p["hidden"] = True  # shown by a visibility toggler

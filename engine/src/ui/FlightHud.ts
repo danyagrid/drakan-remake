@@ -9,6 +9,8 @@ export interface FlightHudHandle {
   /** Name of the power he breathes now (the game's own word: Fire, Ice, Lightning, ...). */
   setPower(name: string): void;
   setVisible(visible: boolean): void;
+  /** The original's aiming mark, at a place on the screen (0 to 1 from the left and the top); null: not shown. */
+  setMark(at: { x: number; y: number } | null): void;
   dispose(): void;
 }
 
@@ -59,10 +61,16 @@ export function createFlightHud(parent: HTMLElement): FlightHudHandle {
   element.append(header, hpRow, fireRow, hint);
   parent.appendChild(element);
 
+  const mark = document.createElement('div');
+  mark.className = 'arokh-mark';
+  mark.style.display = 'none';
+  parent.appendChild(mark);
+
   let lastHp = -1;
   let lastEnergy = -1;
   let lastLow = false;
   let lastVisible = false;
+  let marked = false;
 
   return {
     element,
@@ -95,9 +103,18 @@ export function createFlightHud(parent: HTMLElement): FlightHudHandle {
       }
       lastVisible = visible;
       element.style.display = visible ? '' : 'none';
+      if (!visible) this.setMark(null);
+    },
+    setMark(at): void {
+      if (marked !== !!at) {
+        marked = !!at;
+        mark.style.display = at ? '' : 'none';
+      }
+      if (at) mark.style.transform = `translate(${(at.x * 100).toFixed(2)}vw, ${(at.y * 100).toFixed(2)}vh) translate(-50%, -50%)`;
     },
     dispose(): void {
       element.remove();
+      mark.remove();
     },
   };
 }

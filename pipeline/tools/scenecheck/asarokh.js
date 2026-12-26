@@ -16,13 +16,14 @@ window.__asArokh = async (habit, o = {}) => {
   const rows = [], bad = [], count = { pop: 0, flicker: 0, jerk: 0, bank: 0, shake: 0, against: 0, slow: 0 }, bones = []; F.root.traverse((b) => { if (b.isBone && /head|wing|foot|hand|tail|chest|neck/i.test(b.name)) bones.push(b); });
   const home = F.pos.clone(); let over = 0, t = 0; const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), q = new V();
   const frame = () => { over += dt; while (over >= 1 / 60 - 1e-9) { step.call(e, 1 / 60); over -= 1 / 60; pressed.clear(); F.energy = 100; } paint.call(e, Math.min(1, over * 60), dt); F.root.updateMatrixWorld(true); cam.updateMatrixWorld(true);
-    const at = F.root.position.clone(); at.y += 1.5; at.applyMatrix4(cam.matrixWorldInverse); const j = bones.map((b) => F.rotor.worldToLocal(b.getWorldPosition(q)).toArray());
+    const at = F.root.position.clone(); at.y += 1.5; at.applyMatrix4(cam.matrixWorldInverse); const j = bones.map((b) => { const w = b.getWorldPosition(q).clone(), v = w.clone().applyMatrix4(cam.matrixWorldInverse); return [...F.rotor.worldToLocal(w).toArray(), v.x, v.y, v.z]; });
     rows.push({ t, j, yaw: F.root.rotation.y, bank: F.rotor.rotation.z, pitch: F.rotor.rotation.x, x: at.x, y: at.y, z: at.z, v: Math.hypot(F.velocity.x, F.velocity.z), clip: F.anim?.current ?? '', keys: [...held].join('+'), look: R.rate, state: F.state, aim: F.aimYaw }); };
   try {
     if (!o.ground) { F.state = 'air'; F.timer = 5; F.hoverFrom = -9; F.anim.play('hover', 0); F.pos.y = F.bounds.max.y + 40; F.prev.copy(F.pos); F.collision.resolveCapsule = (p, v, r, h, s, w, res) => { res.grounded = res.hitWall = res.hitCeiling = false; return res; }; } else F.state = 'ground';
     F.yaw = F.prevYaw = F.aimYaw = 0; F.velocity.set(0, 0, 0); F.throttle = F.strafe = F.climb = F.pitch = F.roll = F.aimPitch = 0;
     for (let i = 0; i < fps; i++) frame(); rows.length = 0; const press = window.__arokhHabits[habit], long = o.seconds ?? 5; let n = 0;
     for (; t < long; t += dt) { R.rate = 0; press(R, t); frame(); if (!o.ground) { F.pos.x = home.x + ((F.pos.x - home.x) % 60); } if (++n % 40 === 0) await new Promise((r) => setTimeout(r, 0)); }
+    if (!window.__judder) await __L('asplayer'); const judder = window.__judder(rows, bones.map((b) => b.name), [[0, 'body'], [3, 'screen']]); if (judder[0]?.[2] > (o.judder ?? 0.5)) bad.push(['judder', ...judder.slice(0, 3)]);
     const say = (k, r, ...x) => { count[k]++; if (bad.filter((b) => b[0] === k).length < 3) bad.push([k, +r.t.toFixed(2), ...x, r.clip, r.keys]); }, cl = [];
     for (let i = 4; i < rows.length - 4; i++) { const r = rows[i], p = rows[i - 1], near = rows.slice(i - 4, i + 5), even = near.every((x) => x.look === r.look && x.keys === r.keys);
       if (r.clip !== p.clip) cl.push([r.t, r.clip]);

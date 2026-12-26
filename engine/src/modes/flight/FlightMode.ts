@@ -14,9 +14,19 @@ import { createFlightHud, type FlightHudHandle } from '../../ui/FlightHud';
 import '../../ui/dragon.css';
 import { ClipPlayer } from './ClipPlayer';
 
+const M_PER_LU = 4;
+/** Shares per second (0x10081380 and its defaults 0x10081300). */
+const SLOPE_EASE = 0.5;
+const SIDE_EASE = 4;
+const CLIP_STEADY = 0.13;
+const FLIGHT_CLIPS = new Set(['fly', 'soar', 'hover', 'hover_back', 'air_strafe_l', 'air_strafe_r', 'air_strafe_up']);
+/** With less than this over him (landscape or roof) he does not take off (class "No-Fly Headroom", 6000 wu, 0x10049e30). */
+const NO_FLY_HEADROOM = 6000 / 512;
+/** The outer bones of his wings (which spots on the wings the original takes is not known; these are its own bones). */
+const WING_ENDS = /^j_\d+_[rl]wing4$/;
 const HER_CALL = 'Dragon Call Sound';
-/** Her calls last 0.8 to 1.6 s; when the original's answer comes is not traced (estimate). */
-const ANSWER_AFTER = 1.5;
+/** 0x1004ca40, 0x1004b650, 0x1004cbf0: her call and 0.2 s more, at least 1.2 s; then he answers. One second earlier he sets off. */
+const ANSWER_AFTER = 0.2, ANSWER_LEAST = 1.2, SETS_OFF_BEFORE = 1;
 const APART_FROM = 31.25, TOGETHER_UNDER = 7.8125, APART_SECONDS = 180;
 
 // Arokh on his own (0x1004b650): he looks for the nearest creature he can see within GUARD_SIGHT (4 lu on the ground), once a second, turns to it and
@@ -55,7 +65,7 @@ export interface FlightHooks {
 /**
  * The original's "Flame Breath Stream" (classes.json flame_breath_stream and its link): a stream that flies at
  * topSpeed and reaches `length`, a link every `linkEvery` seconds that does `linkDamage`. Defaults are the retail values
- * in metres (1 lu = 4 m); energyPerSecond reads the stream's "Energy Cost" per second (an estimate, see pipeline/PLANS_AND_FIXES_*.md).
+ * in metres (1 lu = 4 m); energyPerSecond reads the stream's "Energy Cost" per second (0x100d6f90 takes it times the step).
  */
 export interface FlameBreath {
   speed: number;
@@ -92,6 +102,8 @@ export interface ArokhSave {
   noFly?: boolean;
   /** The cave entrance he waits at (older saves: none). */
   cave?: number | null;
+  /** A scene left him with his mind off (the Volcano's chains). */
+  bound?: boolean;
 }
 
 /** 2048 world units, one length unit (0x10055fc0). */
@@ -111,6 +123,14 @@ const MOUNT_SPEED = 1.6; // the original clips are played a little faster
 const WATER_CLEARANCE = 1.2; // his feet stay this far above water; he cannot fly into it or under it
 /** Fireballs leave his jaws inside this cone around where his head points, never sideways or backwards. */
 const FIRE_CONE = THREE.MathUtils.degToRad(32);
+/**
+ * Sideways a breath leaves him where his head points, within what the aim help corrects. The original sends every breath along his head joint
+ * and nowhere else (0x10048c40), and he turns as fast as the mouse. Our view runs ahead of him: W+D, looking left, the flame shot out of the
+ * side of his mouth (owner, 26 Dec 2026).
+ */
+const FIRE_SIDE = THREE.MathUtils.degToRad(9);
+/** The aiming mark ("DrawCrosshair", on unless switched off): the camera class's "Cross-hair Distance" 8 LU ahead of his head, and it follows at 3 a second (0x10032340, 0x10132930). */
+const MARK_FAR = 32, MARK_FOLLOWS = 3;
 /**
  * Calling Arokh (T). Owner's retest (22 Dec 2026): "arokh teleporting to you every time": he always started 70 m
  * ahead and 30 m up, wherever he stood. Now, if he is in the world within CALL_FROM_MAX of the landing place, he takes
@@ -166,8 +186,14 @@ export class FlightMode implements IControlMode {
   private prevYaw = 0;
   private pitch = 0;
   private roll = 0;
+  /** Pitch, lean, roll and forward speed one step earlier: the pictures in between show what lies between (165 Hz, owner 26 Dec 2026). */
+  private readonly held = { pitch: 0, lean: 0, roll: 0, throttle: 0 };
   private yawRate = 0;
   private throttle = 0;
+  private wishClip = '';
+  private wishFor = 0;
+  /** What climbing and diving make of his speed (1: level). */
+  private slopeGain = 1;
   private strafe = 0;
   private climb = 0;
   private aimYaw = 0;
@@ -283,6 +309,7 @@ export class FlightMode implements IControlMode {
     this.initialMode = typeof def.params.initialMode === 'number' ? def.params.initialMode : 1;
     this.known = def.params.hidden !== true;
     this.captive = !this.known;
+    this.bound = false;
     this.noFly = false;
     this.caveId = null;
     root.visible = this.known;
@@ -330,6 +357,11 @@ export class FlightMode implements IControlMode {
 
   /** The level placed him hidden: Ruined Village before his awakening, and the Succubus Lair, where he is a prisoner all the time. */
   captive = false;
+  /**
+   * A scene left him with his mind off, until a later one gives it back (Volcano: chained from 9_1 to 9_6a). The scene's own figure of him
+   * stays there in the scene's pose; he himself is out of the game: not to be ridden, called or met.
+   */
+  bound = false;
 
   /** Where the level is: its layers' outlines, and the height nobody flies over (Level Properties "Flight Ceiling (wu)"). */
   private space: { x: number; z: number; w: number; h: number; cells: Uint8Array } | null = null;
@@ -364,7 +396,7 @@ export class FlightMode implements IControlMode {
   /** The story has shown him (game-wide: after Ruined Village's awakening he is with Rynn in every level). */
   reveal(): void {
     this.known = true;
-    if (this.root) this.root.visible = true;
+    if (this.root) this.root.visible = !this.bound;
   }
 
   isKnown(): boolean {
@@ -377,7 +409,7 @@ export class FlightMode implements IControlMode {
     }
     const riding = this.active ? (this.state === 'ground' || this.state === 'mounting' ? 'ground' : 'air') : null;
     return { position: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw, known: this.known, hp: this.hp, energy: this.energy, riding,
-      powers: this.powers.slice(1).map((p) => p.taken), power: this.power, noFly: this.noFly, cave: this.caveId };
+      powers: this.powers.slice(1).map((p) => p.taken), power: this.power, noFly: this.noFly, cave: this.caveId, bound: this.bound };
   }
 
   /** After attachLevel: put him where the save had him. With `riding`, the next enter() seats Rynn at once. */
@@ -389,7 +421,8 @@ export class FlightMode implements IControlMode {
     this.prev.copy(this.pos);
     this.yaw = this.prevYaw = Number.isFinite(save.yaw) ? save.yaw : this.yaw;
     this.known = save.known === true || this.known;
-    this.root.visible = this.known;
+    this.bound = save.bound === true;
+    this.root.visible = this.known && !this.bound;
     this.root.position.copy(this.pos);
     this.root.rotation.set(0, this.yaw, 0);
     this.fallen = false;
@@ -431,8 +464,26 @@ export class FlightMode implements IControlMode {
   /** Rynn calls or whistles (her field "Dragon Call Sound"); he answers once she has finished. */
   private herCall(): void {
     const list = this.sounds[HER_CALL];
-    if (list) this.audio.playFile(list[Math.floor(Math.random() * list.length)]);
+    this.callSaid = ANSWER_LEAST;
+    if (!list) return;
+    const file = list[Math.floor(Math.random() * list.length)];
+    this.audio.playFile(file);
+    const known = this.callLengths.get(file);
+    if (known !== undefined) this.callSaid = Math.max(ANSWER_LEAST, known + ANSWER_AFTER);
+    else
+      void this.audio.lengthOf(file).then((s) => {
+        if (s === null) return;
+        this.callLengths.set(file, s);
+        const more = Math.max(ANSWER_LEAST, s + ANSWER_AFTER) - ANSWER_LEAST;
+        if (this.pendingAnswer) this.pendingAnswer.wait += more;
+        if (this.state === 'called' && this.setsOff > 0) this.setsOff += more;
+      });
   }
+
+  private readonly callLengths = new Map<string, number>();
+  /** Seconds from her call until he answers, and until he sets off. */
+  private callSaid = ANSWER_LEAST;
+  private setsOff = 0;
 
   /** What Rynn says when they meet again, and how likely each of the two speaks (%, "Separated Sound Chance"). */
   greetings: { rynn: string[]; rynnPct: number; arokhPct: number } = { rynn: [], rynnPct: 0, arokhPct: 0 };
@@ -461,7 +512,7 @@ export class FlightMode implements IControlMode {
   private pendingAnswer: { field: string; wait: number; at: THREE.Object3D } | null = null;
 
   private answer(field: string): void {
-    if (this.sounds[HER_CALL] && this.root) this.pendingAnswer = { field, wait: ANSWER_AFTER, at: this.root };
+    if (this.sounds[HER_CALL] && this.root) this.pendingAnswer = { field, wait: this.callSaid, at: this.root };
     else this.say(field);
   }
 
@@ -475,7 +526,7 @@ export class FlightMode implements IControlMode {
   // -- while Rynn walks: prompt, mount, call --------------------------------
 
   canMount(playerPos: THREE.Vector3): boolean {
-    return this.root !== null && this.known && this.state === 'waiting' && playerPos.distanceTo(this.pos) < MOUNT_RANGE;
+    return this.root !== null && this.known && !this.bound && this.state === 'waiting' && playerPos.distanceTo(this.pos) < MOUNT_RANGE;
   }
 
   /** Let Arokh fly in and land near Rynn. Needs open sky above her. */
@@ -495,6 +546,7 @@ export class FlightMode implements IControlMode {
       return;
     }
     this.flyTo(place, playerYaw);
+    this.setsOff = this.callSaid - SETS_OFF_BEFORE;
     this.answer('Call Response Sounds');
     this.hooks.toast('Arokh is coming');
   }
@@ -523,6 +575,7 @@ export class FlightMode implements IControlMode {
     this.known = true;
     this.root.visible = true;
     this.state = 'called';
+    this.setsOff = 0;
     this.settle = -1;
     this.timer = 0;
     this.yaw = this.prevYaw = Math.atan2(-(place.x - this.callFrom.x), -(place.z - this.callFrom.z));
@@ -733,6 +786,7 @@ export class FlightMode implements IControlMode {
       return true;
     }
     this.known = true;
+    this.bound = false;
     this.root.visible = true;
     this.state = 'led';
     this.pos.copy(position);
@@ -750,7 +804,7 @@ export class FlightMode implements IControlMode {
       return;
     }
     if (!this.active) {
-      if (this.state === 'called') {
+      if (this.state === 'called' && (this.setsOff -= dt) <= 0) {
         this.timer += dt;
         const u = Math.min(1, this.timer / this.callTime);
         const k = u * u * (3 - 2 * u); // eases out of the start and into the landing
@@ -806,6 +860,7 @@ export class FlightMode implements IControlMode {
     this.state = 'mounting';
     this.timer = 0;
     this.throttle = this.strafe = this.climb = this.yawRate = this.pitch = this.roll = 0;
+    this.slopeGain = 1;
     this.velocity.set(0, 0, 0);
     this.aimYaw = this.yaw;
     this.aimPitch = 0.05;
@@ -986,7 +1041,7 @@ export class FlightMode implements IControlMode {
    * one: he stays as he is (original 0x1004fcb0, 0x1004fea0). With her on his back nothing happens.
    */
   cave(way: { id: number; inside: boolean; at: readonly [number, number, number]; comes: boolean; takesOff: boolean }, rynn: THREE.Vector3): void {
-    if (!this.root || !this.known || this.captive || this.active || this.fallen || this.state === 'mounting' || this.state === 'led') return;
+    if (!this.root || !this.known || this.captive || this.bound || this.active || this.fallen || this.state === 'mounting' || this.state === 'led') return;
     const at = new THREE.Vector3(way.at[0], way.at[1], way.at[2]);
     this.collision.raycast(this._a.copy(at).setY(at.y + 1), this._b.set(0, -1, 0), 60, this._hit);
     const grounded = this._hit.hit;
@@ -1031,6 +1086,7 @@ export class FlightMode implements IControlMode {
     }
     this.prev.copy(this.pos);
     this.prevYaw = this.yaw;
+    Object.assign(this.held, { pitch: this.pitch, lean: this.lean, roll: this.roll, throttle: this.throttle });
     this.timer += dt;
     if (!this.flameAsked) this.endFlame();
     this.flameAsked = false;
@@ -1130,10 +1186,10 @@ export class FlightMode implements IControlMode {
     if (!this.stepBite(dt)) this.breathe(dt);
 
     if (this.input.wasKeyPressed('Space')) {
-      this.collision.raycast(this._a.copy(this.pos).setY(this.pos.y + 2), this._up, 9, this._hit);
+      const room = this.roomAbove();
       if (this.noFly) {
         this.say("Can't Fly Sounds");
-      } else if (this._hit.hit) {
+      } else if (!room) {
         this.say("Can't Fly Sounds");
         this.hooks.toast('Not enough room to take off');
       } else {
@@ -1164,17 +1220,19 @@ export class FlightMode implements IControlMode {
     const lift = (input.isKeyDown('Space') ? 1 : 0) - (down ? 1 : 0);
     const boost = input.isKeyDown('ShiftLeft') || input.isTouchRunning();
 
-    // Climbing costs speed, diving adds it.
-    const rise = Math.sin(this.pitch);
-    const dive = this.stat('diveFactor', 3);
-    const cruise = boost ? this.stat('boostSpeed', 27) : this.stat('cruiseSpeed', 18);
-    const top = cruise * (rise > 0 ? 1 - (1 - this.stat('climbFactor', 0.5)) * rise : 1 - (dive - 1) * 0.3 * rise);
-    const want = ahead >= 0 ? ahead * top : ahead * this.stat('reverseSpeed', 13);
+    // 0x10081380: straight up "Climb Factor" (0.5) of his speed is left, straight down it is "Dive Factor" (3) times as much; that comes
+    // and goes by half each second. Every speed closes a share of what is missing per second (its "Accel" in lu/s^2 is that share).
+    const rise = Math.sin(this.pitch) * (ahead < 0 ? -1 : 1);
+    const slope = rise > 0 ? this.stat('climbFactor', 0.5) : this.stat('diveFactor', 3);
+    this.slopeGain += (1 + (slope - 1) * Math.abs(rise) - this.slopeGain) * Math.min(1, dt * SLOPE_EASE);
+    const plain = this.stat('cruiseSpeed', 18) * this.slopeGain;
+    // Shift is ours: a third gear on the level, which adds nothing to a steep dive.
+    const top = boost ? Math.max(plain, this.stat('boostSpeed', 27) * Math.min(1, this.slopeGain)) : plain;
+    const want = ahead >= 0 ? ahead * top : ahead * this.stat('reverseSpeed', 13) * this.slopeGain;
     const gain = Math.abs(want) > Math.abs(this.throttle) ? this.stat('throttleAccel', 10) : this.stat('throttleDecel', 10);
-    this.throttle = approach(this.throttle, want, (gain * (boost ? 1.6 : 1) + Math.max(0, -rise) * dive * 4) * dt);
-    const sideTop = this.stat('strafeSpeed', 18) * (this.throttle > 6 ? 0.45 : 0.7);
-    this.strafe = approach(this.strafe, side * sideTop, this.stat('strafeAccel', 60) * 0.5 * dt);
-    this.climb = approach(this.climb, lift * this.stat('hoverClimbSpeed', 16), this.stat('climbAccel', 40) * 0.5 * dt);
+    this.throttle += (want - this.throttle) * Math.min(1, (gain / M_PER_LU) * dt);
+    this.strafe += (side * this.stat('strafeSpeed', 18) - this.strafe) * Math.min(1, SIDE_EASE * dt);
+    this.climb += (lift * this.stat('hoverClimbSpeed', 16) - this.climb) * Math.min(1, (this.stat('climbAccel', 40) / M_PER_LU) * dt);
     if (this.settle >= 0) {
       if (this.state === 'landing' && lift <= 0 && ahead === 0 && side === 0) this.climb = this.sinkOn(dt);
       else {
@@ -1192,14 +1250,16 @@ export class FlightMode implements IControlMode {
     }
 
     const moving = Math.min(1, Math.abs(this.throttle) / 6);
-    this.turnTo(this.aimYaw, dt, 1);
+    // Hovering he turns up to "Roll Speed" (2 turns a second, by pi: 360 degrees), and the less so the faster he flies (0x10051370).
+    const free = Math.max(0, 1 - Math.abs(this.throttle) / this.stat('cruiseSpeed', 18));
+    this.turnTo(this.aimYaw, dt, 1 + free * (this.stat('rollSpeedTurns', 2) * 180 / (this.stat('turnRateDeg', 75) * 1.25) - 1));
     let wantPitch = this.throttle < 0 ? 0 : -this.aimPitch * moving;
     this.lean *= Math.exp(-6 * dt);
     this.skim = Math.max(0, this.skim - dt);
     const alongFloor = this.skim > 0 && wantPitch < this.floorPitch;
     if (alongFloor) wantPitch = this.floorPitch; // his nose follows the ground instead of boring into it
     this.pitch += (wantPitch - this.pitch) * (1 - Math.exp(-this.stat('pitchDamping', 6) * (alongFloor ? 2 : 0.6) * dt));
-    const bank = THREE.MathUtils.clamp(this.yawRate * 0.55 * moving - (this.strafe / 18) * 0.5, -0.95, 0.95);
+    const bank = THREE.MathUtils.clamp(this.yawRate * 0.55 * moving - (this.strafe / 18) * (this.throttle > 6 ? 0.225 : 0.35), -0.95, 0.95);
     this.roll += (bank - this.roll) * (1 - Math.exp(-this.stat('rollDamping', 8) * 0.5 * dt));
 
     const cp = Math.cos(this.pitch);
@@ -1306,6 +1366,11 @@ export class FlightMode implements IControlMode {
       else if (this.throttle < -0.1) clip = 'hover_back';
       else if (this.throttle < this.stat('hoverAnimSpeed', 2)) clip = now === 'hover' || slowing <= 0 ? 'hover' : 'fly_to_hover';
       else clip = now === 'fly' || now === 'soar' || now === 'hover' ? now : 'fly';
+      // Hammering the keys must not hammer his wings: another flight clip begins when it has been wanted for a moment (ours).
+      if (clip === now || clip !== this.wishClip) this.wishFor = 0;
+      this.wishClip = clip;
+      this.wishFor += dt;
+      if (clip !== now && this.wishFor < CLIP_STEADY && FLIGHT_CLIPS.has(now) && FLIGHT_CLIPS.has(clip)) clip = now;
       if (clip === 'fly_to_hover' && now !== clip) this.hoverFrom = this.timer;
       this.anim?.play(clip, clip === 'fly_to_hover' || now === 'fly_to_hover' ? 0.15 : 0.35, clip === 'fly_to_hover', clip === 'fly' && (boost || this.pitch > 0.3) ? 1.35 : 1);
       if (clip !== 'soar') {
@@ -1406,12 +1471,25 @@ export class FlightMode implements IControlMode {
     this.collision.resolveCapsule(this.pos, this.velocity, RADIUS, HEIGHT, walking ? 0.9 : 0, walking, this._solve);
     // Pushed out of a narrow place on its other side: he leapt through the wall (2 of 4,300 flights at full speed into the Grotto's rocks).
     const leap = this._leap.subVectors(this.pos, was), far = leap.length();
-    if (far > Math.max(1, this.velocity.length() * dt * 1.5 + 0.6)) {
-      this.collision.raycast(this._a.copy(was).setY(was.y + HEIGHT / 2), this._b.copy(leap).divideScalar(far), far, this._hit);
-      if (this._hit.hit) {
+    if (far > 0.25) {
+      // Fast past the edge of a thin ledge no single step is long enough to be a leap, yet his body was on its other side (Grotto, 446 146 325):
+      // looked for at two heights of his body, whatever the length of the step.
+      const leapt = far > Math.max(1, this.velocity.length() * dt * 1.5 + 0.6);
+      this._b.copy(leap).divideScalar(far);
+      for (const up of [1, HEIGHT / 2]) {
+        this._hit.hit = false;
+        this.collision.raycast(this._a.copy(was).setY(was.y + up), this._b, far, this._hit);
+        if (!this._hit.hit) continue;
         this.pos.copy(was);
-        this.velocity.set(0, 0, 0);
-        this.throttle = this.strafe = this.climb = 0;
+        if (leapt) {
+          this.velocity.set(0, 0, 0);
+          this.throttle = this.strafe = this.climb = 0;
+        } else {
+          const into = this.velocity.dot(this._hit.normal);
+          if (into < 0) this.velocity.addScaledVector(this._hit.normal, -into);
+          this._solve.hitWall = true;
+        }
+        break;
       }
     }
     // Outside every layer of the level he is put back where he last was inside (0x10053ea0).
@@ -1535,8 +1613,45 @@ export class FlightMode implements IControlMode {
     this.flameLoop = null;
   }
 
+  private readonly mark = { x: 0.5, y: 0.5, on: false };
+  private readonly _sight = new THREE.Vector3();
+  private readonly _muzzle = new THREE.Vector3();
+
+  /** Shows where a breath would go now. */
+  private showMark(camera: THREE.PerspectiveCamera, dt: number): void {
+    const mark = this.mark;
+    if (!this.active || this.fallen || (this.state !== 'air' && this.state !== 'ground' && this.state !== 'landing')) {
+      mark.on = false;
+      this.hud.setMark(null);
+      return;
+    }
+    const from = this._muzzle, dir = this._sight;
+    if (this.jaw) this.jaw.getWorldPosition(from);
+    else from.copy(this.pos);
+    camera.updateMatrixWorld();
+    camera.getWorldDirection(dir);
+    dir.multiplyScalar(120).add(camera.position).sub(from).normalize();
+    this.limitToHead(dir);
+    dir.multiplyScalar(MARK_FAR).add(from).project(camera);
+    if (dir.z > 1) {
+      mark.on = false;
+      this.hud.setMark(null);
+      return;
+    }
+    const x = (dir.x + 1) / 2, y = (1 - dir.y) / 2, k = mark.on ? 1 - Math.exp(-MARK_FOLLOWS * dt) : 1;
+    mark.on = true;
+    mark.x += (x - mark.x) * k;
+    mark.y += (y - mark.y) * k;
+    this.hud.setMark(mark);
+  }
+
   /** Turns a shot direction back into the cone in front of his head (his yaw and the body's pitch). */
   private limitToHead(dir: THREE.Vector3): void {
+    const flat = Math.hypot(dir.x, dir.z);
+    if (flat > 1e-4) {
+      const yaw = this.yaw + THREE.MathUtils.clamp(angle(this.yaw, Math.atan2(-dir.x, -dir.z)), -FIRE_SIDE, FIRE_SIDE);
+      dir.set(-Math.sin(yaw) * flat, dir.y, -Math.cos(yaw) * flat);
+    }
     const cp = Math.cos(this.pitch);
     const head = this._fwd.set(-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp).normalize();
     const cos = dir.dot(head);
@@ -1561,15 +1676,17 @@ export class FlightMode implements IControlMode {
     this.input.consumeMouseDelta(this._mouse);
     // He turns no faster than he can; the view runs ahead of him, but never so far that the shorter way round is the other one (he
     // turned back in the middle of a turn, Shift+W+D looking left, 25 Dec 2026). The original has no such lead: the mouse is his turning speed.
-    this.aimYaw = this.yaw + THREE.MathUtils.clamp(angle(this.yaw, this.aimYaw) - this._mouse.x * MOUSE, -VIEW_LEADS, VIEW_LEADS);
+    const yaw = this.prevYaw + angle(this.prevYaw, this.yaw) * alpha; // as he is drawn: led by the steps, the view went in jerks
+    this.aimYaw = yaw + THREE.MathUtils.clamp(angle(yaw, this.aimYaw) - this._mouse.x * MOUSE, -VIEW_LEADS, VIEW_LEADS);
     this.aimPitch = THREE.MathUtils.clamp(this.aimPitch + this._mouse.y * MOUSE, -MAX_PITCH, MAX_PITCH);
     this.zoom = THREE.MathUtils.clamp(this.zoom + this.input.consumeWheelDelta() * 0.0006, 0.7, 2.2);
 
     this.root.position.lerpVectors(this.prev, this.pos, alpha);
-    this.root.rotation.set(0, this.prevYaw + angle(this.prevYaw, this.yaw) * alpha, 0);
-    this.rotor.rotation.set(this.pitch, this.lean, this.roll);
+    this.root.rotation.set(0, yaw, 0);
+    const { lerp } = THREE.MathUtils, held = this.held;
+    this.rotor.rotation.set(lerp(held.pitch, this.pitch, alpha), lerp(held.lean, this.lean, alpha), lerp(held.roll, this.roll, alpha));
 
-    const dist = this.stat('cameraDistance', 8.44) * this.zoom * (1 + Math.max(0, this.throttle) / 90);
+    const dist = this.stat('cameraDistance', 8.44) * this.zoom * (1 + Math.max(0, lerp(held.throttle, this.throttle, alpha)) / 90);
     const pivot = this._a.copy(this.root.position);
     pivot.y += BODY_Y + this.stat('cameraHeight', 2.37) * 0.6;
     const cp = Math.cos(this.aimPitch);
@@ -1590,6 +1707,7 @@ export class FlightMode implements IControlMode {
     }
     this.renderer.setUnderwaterEffect(false);
     this.renderer.updateShadowFocus(this.root.position);
+    this.showMark(camera, frameDt);
   }
 
   getDebugInfo(out: ModeDebugInfo): void {
@@ -1607,6 +1725,19 @@ export class FlightMode implements IControlMode {
   }
 
   /** Arokh as he is drawn, and Rynn in his saddle (the quickening takes him apart). */
+  /** 0x10049e30: free over his back and over either wing. */
+  private roomAbove(): boolean {
+    const over = [this._a.copy(this.pos).clone()];
+    this.root?.traverse((o: THREE.Object3D) => {
+      if (WING_ENDS.test(o.name)) over.push(o.getWorldPosition(new THREE.Vector3()).setY(this.pos.y));
+    });
+    return over.every((p) => {
+      this._hit.hit = false;
+      this.collision.raycast(p.setY(p.y + 2), this._up, NO_FLY_HEADROOM - 2, this._hit);
+      return !this._hit.hit;
+    });
+  }
+
   getFigures(): { body: THREE.Object3D | null; rider: THREE.Object3D } {
     return { body: this.root, rider: this.riderGroup };
   }
@@ -1614,7 +1745,7 @@ export class FlightMode implements IControlMode {
   /** Hide the model while a scene shows its own actor in its place. */
   setHidden(hidden: boolean): void {
     if (this.root) {
-      this.root.visible = !hidden;
+      this.root.visible = !hidden && this.known && !this.bound; // (a scene's end showed the lair's prisoner too)
     }
   }
 

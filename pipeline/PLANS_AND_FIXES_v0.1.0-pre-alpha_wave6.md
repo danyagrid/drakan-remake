@@ -1106,6 +1106,62 @@ remove `zz_*` from exports; build and test b16; logs; commit and push.
 | 59 | "falling through the floor in the cellar". A house that is switched off took its floor with it: she fell 5.8 m from the back room of the village house into its cellar. Fixed: it is on while she is inside. `roomfloor.js`. The fall was set up by hand; that the owner fell at this very place is likely, not proven. |
 | 60 | "enemies are running away from you? original?". Half: orcs and trolls do run with little health left. Scavengers, goblins and giants did too in ours since 21 Dec, and never in the original. Fixed; `whoflees.js`. |
 | 61 | "how original game handles trees?". As solid things, face by face; no rule of their own. Guide 4.82. Our rule that nobody stands on a tree is stricter (owner's wish, 24 Dec). |
+| 62 | "165hz monitor, wartok still gliding, rynns brother dissappears on wide screen and jumps. Her head is bugged now". Fixed: legs go with the path, changes beside the old 4:3 picture wait for a cut, head clips end as in the original (45 figures in 26 scenes). |
+| 63 | "health bar is still broken". Fixed: the original's rule for the globe. |
+| 64 | "texture not loading". Water and lava: a still stand-in under a plain blue sheet. Now the original's two flowing pictures (export v37, guide 4.87). That the owner meant the water is likely, not confirmed. |
+| 65 | "jump animation still doesn't match original". Rebuilt by the original's code; 7 of 7 cases. |
+| 66 | "pressing WD and looking left causes stuttery animation". Fixed on Arokh (the check had skipped rates above 60 Hz). On Rynn nothing was found. |
+| 67 | "i mean, your test should've detected it, those aren't some specific unreproducable bugs mostly". Testing rules 21cc to 21jj; each new check failed on the old build first. |
+| 68 | "arokh looks weirdly if you go like WD, look at the left and use flame". Fixed: the flame leaves along his head. |
+| 69 | "if my camera over the water, but rynns head under water, i can still breathe". Fixed: her head counts. |
+| 70 | "rynn is still gliding after respawn animation". Fixed. |
+| 71 | "\"The original's movement rules are now complete\" do this with other things? Why did you stop that yesterday?". Combat begun (damage, reach of the blade); swimming, falling, Arokh, enemies follow. |
+| 72 | "rynns head is broken in the first cutscene". Fixed, see 62. |
+| 73 | "some other enemies' animations are broken in the very first cutscene". Heads and gliding fixed. The Wartok without a head has one: he bends forward, seen from behind it is hidden. |
+| 74 | "you can still climb 80 degree sides on ruins". Fixed: she hopped up sides of 45 to 62 degrees. An 80 degree wall was never climbed in 450 tries. |
+| 75 | "volcano ships are broken and the enemies too / you can ride him after the cutscene and the game bugs. He sits there not right too". Fixed: guide 4.86. |
+| 76 | "detect such things in the future". `afterscene.js` over every scene, `nopicture.js`, `blows.js`; in the regression list. |
+| 77 | "then fix it everywhere". Done in all levels (export v36). |
+| 78 | "\"Battle Axe\" one shots everyone. I'm not sure whether it should". Half: leather Wartoks yes, as in the original. But a swing struck everybody up to 3.4 m away and the third blow did 35% more: both ours, fixed. |
+
+Open after this round: the globe's flash when she is hurt; the bow's own aiming mark; an option for Arokh's mark; falling without a jump keeps our steering; people an earlier scene of a chain leaves standing; the pit cover
+`gas_pit_cover_01` in the Canyons can no longer be stepped on. Queue: compare falling, swimming, Arokh and the enemies with the original's code, one after the other.
+
+Update, later on 26 Dec 2026 (guide 4.88): the queue is done: falling, swimming, Arokh's flight, enemies that duck, ladders. Found on the way and fixed: she fell through the lake at a third of the steep walls; two ladders of
+the Mines could not be left; Arokh's hand sprang once a step. Still a guess: what "Friction" does to a rolling boulder.
+**Update, 26 Dec, afternoon** (owner: "do everything in this regard"): every value marked as an estimate and every field our code never names was held against the original's code.
+Found different and built: rolling and pushed rocks, each creature's own pace, the knight's ducking, turrets, Arokh's room to take off, her turning feet (guide 4.89; checks `guesses.js`, `rockroll.js`).
+Checked and right already: no pause between blows, how an attack is chosen, goblins' "Reload Every X Rounds" (counted, never used).
+**Still ours, because the code read so far does not settle it or it cannot be seen:** how quickly she gets up to speed on foot (the original moves her by her clips; ours needs 0.2 s) and creatures stop;
+giants' trampling once a second (the original: every picture, so one step kills on every difficulty); size of claws and feet; a crawler's wait of 1 s; the moment a spell leaves her hand and the width of lightning's search;
+Arokh's answer 1.5 s after her call; his flame's cost per second; one second between two hits of a trap; how high she kneels for things; a broken floor gone after 3 s; how long she leans on a tree before it falls;
+flicker of torches ("Flicker Rate" 6, "Amount" 0.5: reader not found); dragons that turn on another creature that hit them ("Attack Others", 0x100eea10: found, not built).
+**Update, 26 Dec, evening** (owner: "can you fix every difference you found?"). Built, each with a check that fails on the build before (`others.js`):
+- A creature's or turret's shot hurts whatever it meets, never the one that fired it (0x100cd2a0). Before, it flew through other creatures.
+- Dragons and drones with "Attack Others" 1 (blade, boss blade, crimson, drone) turn on the creature that hit them until Rynn or Arokh hits them or they lose sight of it; the others take no notice.
+- Giants hurt in every picture of contact (1/30 s), no longer once a second.
+- Near a way point a creature's speed is at most 4 x the way left; in a fight within 1.6 m of her (0x10112c70).
+- On foot her speed changes over 0.2 s, the blend of her clips, starting AND stopping (stopping took 0.12 s before).
+- Arokh takes off only with room over both wings too. Which spots on the wings the original takes is not known; ours are the outer wing bones.
+- Arokh answers 0.2 s after her call has ended (at least 1.2 s after it began) and sets off one second before that (0x1004ca40, 0x1004b650).
+- Broken floors fall until they meet the ground and stay lying there (0x10029290); before, they were gone after 3 s. Without ground below they go after 6 s (ours).
+- Torch flicker: the three flames' own light is 0, 0, 0 in the data, so their "Flicker" changes a light that is not there. The light and flicker of our torches are an addition of ours.
+**Corrects the list above:** still ours are now only: size of claws and feet; the crawler's wait of 1 s; the moment a spell leaves her hand (the original's event is found, 0x1006c130, but not what sends it);
+the width of lightning's search; his flame's cost per second; one second between two hits of a trap (no pause was found, nor how often the original reports a contact); kneeling height; how long she leans on a tree;
+how sharply creatures stop when they have no goal. A blast (not the shot itself) of a creature still hurts only Rynn and Arokh; a creature on the ground hit by a dragon does not turn on the dragon.
+Known and harmless: in the Grotto at 446, 146, 325 Arokh slips past the edge of a thin ledge (1 of 900 flights, the same in older builds; both sides are open cave).
+**Update, 26 Dec, later** (owner: "fix these glitches", "all glitches and bugs you found, all differences"). Corrects the two paragraphs above: most of that list is settled and built, the ledge is closed.
+- Ledge in the Grotto: every step of more than 0.25 m is looked at from two heights of his body, long or not. 300 flights: none through.
+- Scenes, all from our own floor rules, none from the original's data. Succubus Lair 8.1: Rynn rides a lift 9.5 m up and was held on the ground for 3 s; keys that go straight up or down now count alone.
+  Volcano 9.1: she leaps off the ship and was drawn 13 m down, out of the shot; over an edge the clip's own leap decides. 8.1: thrown up 1.2 m onto a rock her path leads through. Volcano 9.1: a Wartok sank 0.7 m
+  into the deck for half a second after one wrong picture. Awakening: her leap to her feet dipped. Riftworld 10.1: her landing was pressed flat. Whoever moves faster than 12 m/s stood still for one picture after a cut.
+  What `__scenePops` still names are hard cuts written in the scenes themselves, and pictures of a few centimetres.
+- Blasts hurt every creature within them, whoever caused them (0x100d2fd0). A creature on the ground hit by a dragon, drone or succubus turns on it and can hit it.
+- A crystal's power leaves her at 0.8 of the pose, a blade's fire ring at 0.3, its other powers at 0.5 (0x100b5250, 0x1005d990, 0x10069500); it was 0.72 s for all, a guess.
+- Lightning searches within a cone whose half angle has "Seek Factor" as its tangent, up to five times as wide within 8 m (0x100c55e0).
+- A hanging spider strikes whenever she is within reach, without a pause (0x100e6890).
+**Still ours after this** (his flame's cost is settled too: "Energy Cost" a second, 0x100d6f90, as we had it): size of claws and feet; one second between two hits of a trap (how often the original reports a contact is decided in drakan.exe and was not found; many still rocks carry
+damage 1, which speaks against "every step"); kneeling height; how long she leans on a tree; how sharply creatures stop without a goal; at what speed a hanging spider's strike runs; the spots on his wings.
 
 Found by our own checks, 26 Dec 2026: she hung in the air at steep faces and shook on slopes (guide 4.78); stones, rocks and traps stood still while she rode; trolls had no shields.
 The section "Where the work stopped" above is done, except what this table calls open. Islands at night: the giants stand still because Arokh is not there; no fault.

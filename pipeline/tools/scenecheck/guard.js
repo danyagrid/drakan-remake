@@ -20,7 +20,7 @@ window.__guard = async (o = {}) => {
   const has = (m, c) => m.clips.includes(c), P = R.P;
   try {
     one('guard up, held, down', (s) => { rmb = true; s(.8); const held = P.isBlocking(); const at = R.clips.at(-1); rmb = false; s(1); return { held, at }; }, (m) => m.held && !P.isBlocking());
-    one('jump out of the guard', (s) => { rmb = true; s(.5); R.down('Space'); s(.06); R.up('Space'); const b = P.isBlocking(); s(.3); const up = P.feetPos.y - R.p0.y, air = R.clips.at(-1); s(1.4); return { b, high: +up.toFixed(2), air, again: P.isBlocking() }; }, (m) => !m.b && m.high > .5 && m.air === 'jump' && m.again);
+    one('jump out of the guard', (s) => { rmb = true; s(.5); R.down('Space'); s(.06); R.up('Space'); const b = P.isBlocking(); let up = 0; const air = []; for (let i = 0; i < 60; i++) { s(1 / 60); up = Math.max(up, P.feetPos.y - R.p0.y); air.push(R.clips.at(-1)); } s(.8); return { b, high: +up.toFixed(2), air: air.includes('jump') ? 'jump' : air[0], again: P.isBlocking() }; }, (m) => !m.b && m.high > .5 && m.air === 'jump' && m.again);
     one('back flip out of the guard', (s) => { rmb = true; s(.5); R.down('KeyS', 'Space'); s(.06); R.up('Space'); s(1.4); R.up('KeyS'); s(.4); return {}; }, (m) => has(m, 'flip_back') && m.ahead < -2.4);
     one('cartwheel out of the guard', (s) => { rmb = true; s(.5); R.down('KeyA', 'Space'); s(.06); R.up('Space'); s(1.5); return {}; }, (m) => has(m, 'cartwheel_l') && m.right < -3);
     one('crouch in the guard', (s) => { rmb = true; s(.5); R.down('KeyC'); s(1); return { b: P.isBlocking(), c: P.isCrouched(), at: R.clips.at(-1) }; }, (m) => m.b && m.c && m.at === 'crouch_defend');
@@ -28,7 +28,7 @@ window.__guard = async (o = {}) => {
     one('roll left out of the guard', (s) => { rmb = true; s(.5); R.down('KeyC', 'KeyA'); s(1); R.up('KeyC', 'KeyA'); s(.8); return {}; }, (m) => has(m, 'tumble_l') && m.right < -2);
     one('jump out of a standing swing', (s) => { R.click(); s(.3); const a = R.C.isSwinging(); R.down('Space'); s(.06); R.up('Space'); const c = R.C.isSwinging(); s(.25); const at = R.clips.at(-1); s(1.3); return { a, c, at }; }, (m) => m.a && !m.c && m.at === 'jump');
     one('swing in the air', (s) => { R.down('Space'); s(.06); R.up('Space'); s(.2); R.click(); s(.2); const at = R.clips.at(-1); s(1.4); return { at }; }, (m) => m.at.includes('+'));
-    one('swing while running, then jump', (s) => { R.down('KeyW'); s(.6); R.click(); s(.2); R.down('Space'); s(.06); R.up('Space'); s(.2); const at = R.clips.at(-1); s(.8); return { at, on: R.C.isSwinging() }; }, (m) => m.at.includes('jump+'));
+    one('swing while running, then jump', (s) => { R.down('KeyW'); s(.6); R.click(); s(.2); R.down('Space'); s(.06); R.up('Space'); s(.2); const at = R.clips.at(-1); s(.8); return { at, on: R.C.isSwinging() }; }, (m) => /(jump|in_air)\+/.test(m.at)); // (0x1005b310: a running jump plays the clip "in air")
     one('three swings in a row', (s) => { for (let i = 0; i < 3; i++) { R.click(); s(.95); } s(.6); return {}; }, (m) => has(m, 'attack_1'));
     one('swing, then guard at once', (s) => { R.click(); s(.2); rmb = true; s(1.6); return { b: P.isBlocking() }; }, (m) => m.b);
     one('guard, then swing, guard again', (s) => { rmb = true; s(.6); R.click(); s(.3); const a = R.C.isSwinging(); s(1.4); return { a, b: P.isBlocking() }; }, (m) => m.a && m.b);

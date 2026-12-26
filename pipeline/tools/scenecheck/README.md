@@ -169,3 +169,19 @@ Added 26 Dec 2026:
 - `bleeding.js`: `await __bleeding()`: seconds from a lost limb to death against the class's rate.
 - `seamturn.js`, `zoneturn.js`: does a passage piece / a death zone fit its place at this turn or at another quarter turn?
 - `bowview.js`: `await __bowView({ scene: '381_1_1' })`: the view along the bow, on, off, and everything that must end it; does the arrow go where one looks?
+- `afterscene.js`: `await __afterScene({ only, from, to, save })` (`save: true`: also after saving and loading): after every scene of the level: does everybody and everything stand where the scene left it, once, and can what is chained not be ridden?
+- `nopicture.js`: `await __noPicture()`: surfaces without a picture and stand-ins that are seen. `watershots.js`: `await __waterShots({ n: 2 })` (`--draw 1`): water and lava twice, half a second apart; `moved` must not be 0.
+- `blows.js`: `__blows(['battle_axe'])`: blows each creature takes, really swung; `await __blowReach(['battle_axe'])`: from how far a blow counts, ahead, aside, behind. `bladereach.js`: where the blade is.
+- `portraits.js`: close-ups from the front of who stands near a place. `jump.js`: her jumps against the original's rule. `headclips.js`: heads in scenes. `arokhflame.js`: the flame against his mouth (`--draw 1`).
+- `widescene.js`, `widefilm.js`: a scene at 21:9 and 165 Hz: jumps, vanishing, sliding feet; and its film.
+- `ladders.js` (needs `moves.js`): `await __ladders()`: every ladder: takes hold, climbs, holds still, over the top, lets go without being caught again.
+- `duckhits.js` (needs `moves.js`): `await __duckHits(['leather'], ['long_sword'])`: which blows meet a creature that ducks. `swinglog.js`, `bodysize.js`: one swing in numbers; how thick a creature is.
+- `flyrules.js`: `await __flyRules()`: Arokh's speeds and turning against the original's; `await __ramWalls()`: 400 flights into walls. `moves_arokh.js`: `__ar()`: his clips.
+- `swimtrace.js`, `swimshots.js` (`--draw 1`): where she floats. `stridelist.js`: `await __strideList()`: legs in scenes that do not go with the path, and why they were left. `legpace.js`: one of them in numbers.
+- `guesses.js` (`__guesses()`, Volcano and Ruined Village): one line per guess the original's code settled: pushed rocks, pace of creatures, hits while ducking, turrets, Arokh's headroom, turning feet.
+  `rockroll.js` (`__rockroll()`): rolling rocks against the original's formula on a made-up plane; `__orcRock()`: the orc's boulder in the Ruined Village.
+- `others.js`: `__others()` (Grotto, Wartok Canyons, Alwarren): shots between creatures, "Attack Others", giants' feet, way points, her 0.2 s, room over Arokh's wings; `__duel()`: two dragons fight for 30 s;
+  `__floorsLie()`: broken floors stay on the ground; `__answer()`: when Arokh sets off and answers.
+- `blasts.js`: `__blasts()` (Grotto, Wartok Canyons, Islands): blasts against creatures, creatures against dragons, when a power leaves her, lightning's cone.
+- `scenelifts.js`: `__sceneLifts([ids], 1.2)`: whom our floor rules move further than 1.2 m from the scene's own height. Known and right: people running down slopes, the mining slave of 1.2a.
+- `scenetrace.js` / `scenefloor.js`: one figure picture by picture (`__sceneTrace`), or with the floor below and the lowest point of the body (`__sceneFloor`). For every row of `__scenePops` that the scene's keys do not explain.

@@ -13,6 +13,8 @@ interface Turret {
   detect: number;
   reload: number;
   aimSpeed: number;
+  /** How fast it is turning now, rad/s. */
+  swing: number;
   shots: number;
   height: number;
   pitchMin: number;
@@ -29,8 +31,10 @@ interface Turret {
 }
 
 const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
-/** Aimed this well it fires (radians; estimate). */
-const AIMED = 0.05;
+/** 0x100276c0: it turns at "Aiming Speed", getting there and stopping at SWING_EASE of the gap a second, and fires once it points this well at her (level). */
+const AIMED = Math.acos(0.999);
+const ON_LINE = Math.acos(0.9999);
+const SWING_EASE = 3;
 
 /**
  * The original's Weapon Batteries (class 0x25, dragon.rfl 0x10025fb0, 0x10026f10, 0x10027270): ballistas and crystals that
@@ -74,7 +78,7 @@ export class Turrets {
       const e = this._e.setFromQuaternion(root.quaternion);
       const t: Turret = {
         id: ent.def.id, root, chunk: `turret_${ent.def.id}`, hp: scaledHealth(num(p.hp, 45), this.healthScale), range: num(p.range, 80), detect: num(p.detectRadius, 90),
-        reload: num(p.reload, 2), aimSpeed: num(p.aimSpeed, 1), shots: Math.max(1, num(p.shots, 1)), height: num(p.fireHeight, 0),
+        reload: num(p.reload, 2), aimSpeed: num(p.aimSpeed, 1), swing: 0, shots: Math.max(1, num(p.shots, 1)), height: num(p.fireHeight, 0),
         pitchMin: THREE.MathUtils.degToRad(num(pitch[0], -45)), pitchMax: THREE.MathUtils.degToRad(num(pitch[1], 45)),
         projectile: String(p.projectile ?? ''), explosion: typeof p.explosion === 'string' ? p.explosion : null,
         radius: box.isEmpty() ? 1.5 : Math.max(0.8, box.getSize(new THREE.Vector3()).length() * 0.3),
@@ -120,18 +124,19 @@ export class Turrets {
       const pitch = Math.max(t.pitchMin, Math.min(t.pitchMax, Math.asin(Math.max(-1, Math.min(1, this._dir.y)))));
       const turn = t.aimSpeed * dt;
       const dy = Math.atan2(Math.sin(yaw - t.yaw), Math.cos(yaw - t.yaw));
-      t.yaw += Math.max(-turn, Math.min(turn, dy));
+      t.swing += ((Math.abs(dy) < ON_LINE ? 0 : Math.sign(dy) * t.aimSpeed) - t.swing) * Math.min(1, SWING_EASE * dt);
+      t.yaw += t.swing * dt;
       t.pitch += Math.max(-turn, Math.min(turn, pitch - t.pitch));
       t.root.rotation.set(t.pitch, t.yaw, 0, 'YXZ');
       if (t.wait > 0 || dist > t.range) continue;
       const aim = this._e.set(t.pitch, t.yaw, 0);
       const bore = new THREE.Vector3(0, 0, -1).applyEuler(aim);
-      if (bore.angleTo(this._dir) > AIMED) continue;
+      if (Math.abs(dy) > AIMED || Math.abs(pitch - t.pitch) > AIMED) continue;
       this._hit.hit = false;
       this._from.addScaledVector(bore, t.radius); // clear of its own base
       this.collision.raycast(this._from, bore, Math.max(0, target.distanceTo(this._from) - 1), this._hit);
       if (this._hit.hit) continue; // no clear line
-      this.effects.shoot(t.projectile, this._from, bore, false);
+      this.effects.shoot(t.projectile, this._from, bore, false, null, t.id);
       t.left -= 1;
       if (t.left <= 0) {
         t.left = t.shots;

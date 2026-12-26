@@ -1,8 +1,9 @@
-// One swim in detail, for a place that swimedges.js calls bad: await __swimTrace([x, y, z, yaw, look], secs) -> rows [t, x, y, z, speed, state, clip, floor under her, slope]        needs moves.js
-window.__swimTrace = async (at, secs = 3, every = 6) => {
-  const e = window.__engine, P = e.onFootMode, V = e._playerPos.constructor, R = __mv(), A = e.animationSystem, rows = []; e.fixedUpdate = () => {};
-  const [x, y, z, yaw, look = 0] = at; R.put(new V(x, y, z), yaw); P.feetPos.set(x, y, z); P.velocity.set(0, 0, 0); R.step(0.05); P.cameraYaw = P.facingYaw = yaw; P.cameraPitch = -look; R.down('KeyW'); let n = 0, was = null;
-  R.step(secs, () => { const c = A.actors.get('player').activeMixerAction?.getClip().name, s = P.isSwimming() ? 'swims' : P.grounded ? 'stands' : 'air', k = s + c; if (n++ % every && k === was) return; was = k; const h = { hit: false, distance: 0, point: new V(), normal: new V() }, p = P.feetPos; e.collisionWorld.raycast(new V(p.x, p.y + 0.9, p.z), new V(0, -1, 0), 6, h);
-    rows.push([+(n / 60).toFixed(2), +p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +P.velocity.length().toFixed(1), s, c, h.hit ? +(h.distance - 0.9).toFixed(2) : null, +h.normal.y.toFixed(2)]); });
-  R.up(); R.end(); return rows;
+// Where a swimmer leaves the water: frame by frame at one wall. Needs moves.js. await __swimTrace([735, 98.25, 1439, 2.36, -0.7], 1.6) -> rows only where something changes
+window.__swimTrace = (at, under = 1.6, secs = 3) => {
+  const e = window.__engine, V = e._playerPos.constructor, R = __mv(), P = R.P, [x, s, z, yaw, look] = at, y = s - under, rows = [], cur = P.currentSampler; e.fixedUpdate = () => {}; P.currentSampler = null;
+  try {
+    R.put(new V(x, y, z), yaw); P.feetPos.set(x, y, z); P.velocity.set(0, 0, 0); R.step(0.05); P.cameraYaw = P.facingYaw = yaw; P.cameraPitch = -look; R.down('KeyW'); let was = '', n = 0; const last = P.feetPos.clone();
+    R.step(secs, () => { n++; const w = P._waterResult, now = [P.isSwimming(), P.inWater, P.grounded, w.volumeId].join(' '); if (now !== was) rows.push([n, now, P.feetPos.toArray().map((v) => +v.toFixed(2)), 'surface ' + (+w.surfaceY).toFixed(2), 'bottom ' + (+w.bottomY).toFixed(2), 'vy ' + P.velocity.y.toFixed(2)]); was = now; const j = P.feetPos.distanceTo(last); if (j > 0.3) rows.push([n, 'LEAP ' + j.toFixed(2), last.toArray().map((v) => +v.toFixed(2)), '->', P.feetPos.toArray().map((v) => +v.toFixed(2)), P.velocity.toArray().map((v) => +v.toFixed(1))]); last.copy(P.feetPos); }); R.up();
+  } finally { P.currentSampler = cur; R.end(); }
+  return { rows, volumes: e.worldManager.activeLevel.waterVolumes.filter((v) => x > v.bounds[0][0] - 60 && x < v.bounds[1][0] + 60 && z > v.bounds[0][2] - 60 && z < v.bounds[1][2] + 60).map((v) => [v.id, v.bounds.map((b) => b.map((q) => +q.toFixed(1)))]).slice(0, 6) };
 };

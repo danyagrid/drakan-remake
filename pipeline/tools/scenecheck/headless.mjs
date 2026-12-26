@@ -11,7 +11,7 @@ const arg = (name, other) => { const at = process.argv.indexOf(`--${name}`); if 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const port = Number(arg('port')), limit = Number(arg('limit', '600')), most = Number(arg('memory', '3000')), t0 = Date.now(), errors = [];
 const browser = spawn(arg('browser'), ['--headless=new', '--disk-cache-size=1', '--media-cache-size=1', /* else every profile keeps 100 MB and more of the bundle */ '--mute-audio', ...(arg('sound', '') === 'real' ? [] : ['--autoplay-policy=no-user-gesture-required']), /* the sound clock runs as after a player's first click; --sound real: silent until a real click, as in a player's browser */ '--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-background-networking', '--disable-component-update',
-  '--enable-unsafe-swiftshader', '--enable-precise-memory-info', `--user-data-dir=${resolve(arg('profile'))}`, `--remote-debugging-port=${port}`, '--window-size=640,360', 'about:blank'], { stdio: 'ignore' });
+  '--enable-unsafe-swiftshader', '--enable-precise-memory-info', `--user-data-dir=${resolve(arg('profile'))}`, `--remote-debugging-port=${port}`, `--window-size=${arg('size', '640,360')}`, 'about:blank'], { stdio: 'ignore' });
 // Which process of this browser works while the page hangs (Windows only): kind, processor seconds used during 3 s, MB. A busy gpu-process = drawing or shaders hold the page up.
 const PS = `$d='${resolve(arg('profile')).replace(/'/g, "''")}'; $q={ Get-CimInstance Win32_Process -Filter "Name='msedge.exe' or Name='chrome.exe'" | ? { $_.CommandLine -like "*$d*" } }; $a=@{}; & $q | % { $a[$_.ProcessId]=$_.KernelModeTime+$_.UserModeTime }; Start-Sleep 3; & $q | % { $k= if ($_.CommandLine -match '--type=([a-z-]+)') { $Matches[1] } else { 'browser' }; '{0} {1:n1} s {2:n0} MB' -f $k, (($_.KernelModeTime+$_.UserModeTime-$a[$_.ProcessId])/1e7), ($_.WorkingSetSize/1MB) }`;
 const busy = () => process.platform !== 'win32' ? Promise.resolve(null) : new Promise((done) => execFile('powershell', ['-NoProfile', '-Command', PS], { timeout: 20000 }, (x, text) => done(x ? 'not known' : text.trim().split(/\r?\n/))));
@@ -48,7 +48,7 @@ try {
   // --press 4,20: a real mouse click in the middle of the page so many seconds after it was opened (a page script cannot make one the browser believes).
   for (const at of arg('press', '').split(',').filter(Boolean)) setTimeout(() => { for (const type of ['mousePressed', 'mouseReleased']) void send('Input.dispatchMouseEvent', { type, x: 320, y: 180, button: 'left', clickCount: 1 }); }, Number(at) * 1000);
   const names = arg('load', '').split(',').filter(Boolean).map((n) => `'${n}'`).join(',');
-  const job = run(`(async () => { (0, eval)(await (await fetch('/export/zz_boot.js')).text()); await __boot(${names}); return JSON.stringify(await (${arg('run')}) ?? null); })()`)
+  const job = run(arg('plain', '') ? `(async () => JSON.stringify(await (${arg('run')}) ?? null))()` : /* --plain 1: no check scripts, for a release opened from file:// */ `(async () => { (0, eval)(await (await fetch('/export/zz_boot.js')).text()); await __boot(${names}); return JSON.stringify(await (${arg('run')}) ?? null); })()`)
     .then((v) => ({ value: v === undefined ? null : JSON.parse(v) }), (x) => ({ stopped: String(x.stack ?? x).slice(0, 600) }));
   const watch = (async () => { // answers at all? how much memory?
     for (;;) {

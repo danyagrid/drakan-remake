@@ -79,12 +79,17 @@ function readEvents(raw: unknown): Map<number, PathEvent> | null {
   return out.size > 0 ? out : null;
 }
 
+/** How often the original asks "Defense %" during one swing, at the least (every frame of about half a second). */
+const DUCK_ASKED = 12;
 /** Rynn's own half width, and how big a crawler's claw is round its joint (m; the second is an estimate). */
 const RYNN_BODY = 0.35;
 const CLAW_SIZE = 0.25;
-/** Giants: what they step on while they walk or run is hurt (0x1001e7e0), once in this long (estimate). */
+/** Giants: what they step on while they walk or run is hurt (0x1001e7e0). */
 const GIANT_CLASS = 0x3b;
-const TRAMPLE_S = 1;
+const TRAMPLE_S = 1 / 30; // 0x1001e7e0: in every picture of the original in which a foot is at her, with no pause between two
+/** 0x10112c70: near its goal its speed is this many times the way left, a second; in a fight only within 1.6 m (819 wu) of her. */
+const EASE_IN = 4;
+const EASE_IN_FIGHT = 1.6;
 const FOOT_SIZE = 0.35;
 /** Half the thickness of a blade or club. */
 const WEAPON_SIZE = 0.1;
@@ -783,7 +788,8 @@ export class EnemyManager {
       const baseSpeed = bal ? bal.moveSpeed.value : defaults.moveSpeed;
       // Both Wartok classes have the same "Max Speed (lu/s)"; the slower plate Wartok is kept only for bundles
       // without balance data.
-      const moveSpeed = isPlateWartok && !bal ? baseSpeed * 0.92 : baseSpeed;
+      // 0x100f3716: each one is a little quicker or slower than its class, from 0.95 to 1.15 times "Max Speed".
+      const moveSpeed = kind ? baseSpeed * (0.95 + Math.random() * 0.2) : isPlateWartok && !bal ? baseSpeed * 0.92 : baseSpeed;
       const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
       // The class's "Break Off Radius (lu)": how far Rynn may get before it gives up the chase (old bundles: 1.8 x
       // its detect radius).
@@ -1012,13 +1018,12 @@ export class EnemyManager {
   }
 
   /**
-   * Rynn starts a swing. A Wartok that sees it coming, inside its class "Defend Radius" and not busy attacking or
-   * flinching, ducks with its "Defense %" chance: the class duck clip at its "Defense Speed", and a strike from the
-   * front passes over it meanwhile. Its "Defense Reduction %" is 0, so ducking is the only defence; after it, the
-   * "Defense Attack %" chance lets it strike back at once. Which swings it reacts to, and that the duck avoids the
-   * strike whole, are estimates (to inspect in the original); the numbers are the class's.
+   * Rynn starts a swing. A creature that sees her, with her inside its class "Defend Radius" and not busy attacking or
+   * flinching, ducks (0x10118c30, 0x10119850): at any swing, whoever it is aimed at, and the original asks again every frame of the
+   * swing, so a "Defense %" of 50 is as good as certain. The class duck clip runs at its "Defense Speed"; whether the blade meets
+   * it down there decides the blade's own way (CombatSystem). After it, "Defense Attack %" lets it strike back at once.
    */
-  onPlayerSwing(playerPos: THREE.Vector3, playerForward: THREE.Vector3): void {
+  onPlayerSwing(playerPos: THREE.Vector3): void {
     for (const enemy of this.enemies) {
       if (enemy.defenseChance <= 0 || enemy.duckTimer > 0 || (enemy.state !== 'chase' && enemy.state !== 'idle' && !(enemy.state === 'attack' && enemy.kind && !enemy.attackDidStrike))) continue;
       const dx = enemy.position.x - playerPos.x;
@@ -1026,9 +1031,8 @@ export class EnemyManager {
       const distSq = dx * dx + dz * dz;
       if (distSq > enemy.defendRadiusSq || distSq < 1e-4 || Math.abs(enemy.position.y - playerPos.y) > 2) continue;
       const dist = Math.sqrt(distSq);
-      const aimed = (dx * playerForward.x + dz * playerForward.z) / dist > 0.5;
       const sees = (Math.sin(enemy.facingYaw) * dx + Math.cos(enemy.facingYaw) * dz) / dist >= enemy.viewCos;
-      if (!aimed || !sees || Math.random() >= enemy.defenseChance) continue;
+      if (!sees || Math.random() >= 1 - (1 - enemy.defenseChance) ** DUCK_ASKED) continue;
       const clip = this.animationSystem.getClipDuration(enemy.id, 'block');
       const away = this.powers?.phaseOut(enemy) ?? null;
       if (away === null && (!clip || clip < 0.1)) continue;
@@ -1041,7 +1045,7 @@ export class EnemyManager {
     }
   }
 
-  /** True while the enemy ducks under strikes from in front (see onPlayerSwing). */
+  /** True while the enemy ducks: only what comes as low as it is meets it (see onPlayerSwing). */
   isDucking(enemyId: string): boolean {
     const enemy = this.enemiesById.get(enemyId);
     return !!enemy && enemy.duckTimer > 0;
@@ -1076,20 +1080,22 @@ export class EnemyManager {
     const bursts = ice !== undefined && ice.age >= ice.freezing;
     // 0x101148e0: whoever struck it last is the one it fights.
     if (enemy.kind && !unmoved) {
-      const by = this.enemiesById.get(sourceId);
+      const by = this.enemiesById.get(sourceId) ?? this.flyerFoe(sourceId);
       if (by && by !== enemy && by.state !== 'dead') enemy.foe = by;
-      else if (sourceId === 'player') enemy.foe = null;
+      else if (sourceId === 'player' || sourceId === 'arokh') enemy.foe = null;
     }
+    // 0x10114c3f: struck while it ducks, "Defense Reduction %" is taken off (75 for one kind of Ebon Knight, 0 for all others).
+    const ducked = enemy.duckTimer > 0 ? 1 - Math.min(1, num0(enemy.kind?.fields['Defense Reduction %(0-100)']) / 100) : 1;
     if (enemy.duckTimer > 0) {
       enemy.duckTimer = 0; // struck anyway (from behind, or by another): the duck ends
       this.animationSystem.setGuarding(enemy.id, false);
     }
-    // 0x101148e0: struck from behind by someone it has not noticed, it takes the class's "Back Stab %" on top.
-    let dealt = amount;
+    // 0x101148e0: struck from behind by someone it has not noticed, it takes the class's "Back Stab %" on top; never from Arokh.
+    let dealt = amount * ducked;
     if (enemy.kind && this.powers) {
       const len = Math.hypot(knockDirX, knockDirZ);
       const behind = len > 1e-4 && (-Math.sin(enemy.facingYaw) * knockDirX - Math.cos(enemy.facingYaw) * knockDirZ) / len > 0;
-      if (behind && enemy.state === 'idle') dealt *= 1 + enemy.kind.backStab;
+      if (behind && enemy.state === 'idle' && sourceId !== 'arokh') dealt *= 1 + enemy.kind.backStab;
       dealt *= this.powers.curlUp(enemy.kind);
       fromBehind = behind;
     }
@@ -1395,7 +1401,7 @@ export class EnemyManager {
           if (!playerAlive && this.rynnHealth() <= 0 && this.powers?.begin(enemy, 'cheer')) enemy.state = 'special';
         } else if (!enemy.foe && this.scare(enemy)) {
           // it runs from Arokh
-        } else if (!enemy.foe && this.powers && enemy.kind && this.powers.consider(enemy, playerPos, dist, Math.sqrt(enemy.aggroRadiusSq), () => this.hasLineOfSight(enemy, playerPos),
+        } else if ((!enemy.foe || enemy.kind?.rfl !== GIANT_CLASS) && this.powers && enemy.kind && this.powers.consider(enemy, playerPos, dist, Math.sqrt(enemy.aggroRadiusSq), () => this.hasLineOfSight(enemy, playerPos),
           () => !this.isDeepWaterAhead(enemy.position, this._moveDir.copy(this._toPlayer).normalize(), 5))) {
           enemy.state = 'special';
           enemy.runningStrike = null;
@@ -1444,7 +1450,8 @@ export class EnemyManager {
           if (inReach || this.isDeepWaterAhead(enemy.position, this._moveDir, enemy.capsuleRadius + 0.55)) {
             this.accelerateTo(enemy, 0, 0, dt);
           } else {
-            this.accelerateTo(enemy, this._moveDir.x * enemy.moveSpeed, this._moveDir.z * enemy.moveSpeed, dt);
+            const pace = dist < EASE_IN_FIGHT ? Math.min(enemy.moveSpeed, dist * EASE_IN) : enemy.moveSpeed;
+            this.accelerateTo(enemy, this._moveDir.x * pace, this._moveDir.z * pace, dt);
           }
           this.stepRunningStrike(enemy, dist, playerPos, dt, onAttack);
 
@@ -1983,6 +1990,16 @@ export class EnemyManager {
     enemy.contact = weapon ? 'swing' : null;
   }
 
+  /** Dragons, drones and succubi, whom creatures on the ground can fight too. */
+  flyers: { find(id: string): { root: THREE.Object3D; dead: boolean; radius: number } | null; hurt(id: string, amount: number, by: string): void } | null = null;
+
+  private flyerFoe(id: string): EnemyInternal | null {
+    const f = this.flyers?.find(id);
+    if (!f) return null;
+    // Only what a foe is asked for: where it is, whether it lives and is there.
+    return { id, root: f.root, position: f.root.position, hitHeight: 0, hitRadius: f.radius, get state() { return f.dead ? 'dead' : 'chase'; } } as unknown as EnemyInternal;
+  }
+
   private trample(enemy: EnemyInternal, dt: number, playerPos: THREE.Vector3, onAttack: EnemyAttackCallback): void {
     enemy.trampleWait = Math.max(0, enemy.trampleWait - dt);
     if (enemy.trampleWait > 0 || enemy.foe || enemy.claws.length === 0 || (enemy.state !== 'chase' && enemy.state !== 'idle')) return;
@@ -2334,6 +2351,11 @@ export class EnemyManager {
     const blend = Math.min(1, dt * 8.0);
     enemy.velocity.x += (this._moveDir.x * pace - enemy.velocity.x) * blend;
     enemy.velocity.z += (this._moveDir.z * pace - enemy.velocity.z) * blend;
+    const over = (way * EASE_IN) / Math.max(1e-4, Math.hypot(enemy.velocity.x, enemy.velocity.z));
+    if (over < 1) {
+      enemy.velocity.x *= over;
+      enemy.velocity.z *= over;
+    }
     this.turnToward(enemy, Math.atan2(-this._moveDir.x, -this._moveDir.z), 6.0, dt);
     // Pressed against something its legs stand still.
     return Math.min(pace, Math.hypot(enemy.velocity.x, enemy.velocity.z));

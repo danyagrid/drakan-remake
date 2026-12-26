@@ -50,6 +50,8 @@ export class SeamSmoother {
 
   private readonly bodyLast = new THREE.Vector3();
   private readonly bodySpeed = new THREE.Vector3();
+  private readonly bodyBefore = new THREE.Vector3(); // m/s, in the picture before, right after a cut
+  private readonly bodyOver = new THREE.Vector3(); // m, the last jump
   private readonly bodyOffset = new THREE.Vector3(); // still to glide
   private readonly bodyShown = new THREE.Vector3(); // what is on the root now
   private bodyKnown = false;
@@ -63,6 +65,9 @@ export class SeamSmoother {
     root.traverse((o) => {
       if ((o as THREE.Bone).isBone) this.bones.push(o);
     });
+    // His heading too, last: turned by a key in the middle of a shot he spun in one picture (1.1, 42.85 s: Delon 23 degrees, at the side of a wide
+    // picture; owner, 26 Dec 2026: "rynns brother ... jumps").
+    if (this.bones.length) this.bones.push(root);
     const size = this.bones.length * 4;
     this.raw = new Float32Array(size);
     this.last = new Float32Array(size);
@@ -109,7 +114,10 @@ export class SeamSmoother {
       this.bodyJumped = false;
       this.bodySpeed.set(0, 0, 0);
       if (this.bodyKnown && dt > 0) this.bodySpeed.copy(_p).sub(this.bodyLast).divideScalar(dt);
-      if (this.bodySpeed.length() > 12) this.bodySpeed.set(0, 0, 0); // that was the cut's own jump
+      // Over 12 m/s once is the cut's own jump; twice alike it is his pace (1.2a, 18.35 s: a Wartok at 15 m/s stood still for one picture).
+      _step.copy(this.bodySpeed);
+      if (_step.length() > 12 && _step.distanceTo(this.bodyBefore) > 5) this.bodySpeed.set(0, 0, 0);
+      this.bodyBefore.copy(_step);
       this.bodyLast.copy(_p);
       this.bodyKnown = seen;
       return;
@@ -120,7 +128,16 @@ export class SeamSmoother {
     const far = over.length();
     const again = this.bodyJumped;
     this.bodyJumped = far > (switched ? BODY_LEAST_SWITCH : BODY_LEAST) && (switched || far > BODY_FASTER * dt) && far > this.bodySpeed.length() * dt;
-    if (this.bodyJumped && again) {
+    const back = this.bodyJumped && again && _step.copy(over).add(this.bodyOver).length() < far * 0.3;
+    _step.copy(over).addScaledVector(this.bodySpeed, dt);
+    if (this.bodyJumped) this.bodyOver.copy(over);
+    if (back) {
+      // Up and down again in two pictures: a floor seen for one of them. Both cancel out (Volcano 9.1, 70.7 s: a Wartok sank 0.7 m into the deck).
+      this.bodyOffset.multiplyScalar(this.bodyShare()).sub(over).clampLength(0, BODY_MOST);
+      this.bodyFor = BODY_SECONDS + BODY_SECONDS_PER_M * this.bodyOffset.length();
+      this.bodyLeft = this.bodyFor + dt;
+      this.bodyJumped = false;
+    } else if (this.bodyJumped && again) {
       this.bodySpeed.copy(_step).divideScalar(dt); // as far again in the next frame: it moves, that was no jump
       this.bodyJumped = false;
     } else if (this.bodyJumped) {
@@ -150,8 +167,8 @@ export class SeamSmoother {
   /** After the frame's pose is set. `seen`: the actor is drawn; `sinceCut`: s since the camera (or the actor) jumped. */
   apply(dt: number, seen: boolean, sinceCut: number, actions: ReadonlyMap<string, THREE.AnimationAction>, newKey = false): void {
     const seam = this.clipsChanged(actions);
-    if (this.moves) this.glideBody(dt, seen, sinceCut, seam || newKey);
     if (!seen || dt <= 0) {
+      if (this.moves) this.glideBody(dt, seen, sinceCut, seam || newKey);
       this.known = false;
       this.left = 0;
       return;
@@ -168,7 +185,7 @@ export class SeamSmoother {
     }
     if (sinceCut < CUT_SECONDS) {
       this.left = 0;
-    } else if (this.known && seam && most > MIN_JUMP && most > FACTOR * this.speed * dt) {
+    } else if (this.known && (seam || newKey) && most > MIN_JUMP && most > FACTOR * this.speed * dt) {
       for (let k = 0; k < raw.length; k += 4) {
         _a.fromArray(last, k).multiply(_b.fromArray(raw, k).invert()).toArray(offset, k);
       }
@@ -187,5 +204,7 @@ export class SeamSmoother {
       this.changed = true;
     }
     bones.forEach((b, i) => b.quaternion.toArray(last, i * 4));
+    // After the turning: his place is worked out with the heading he is shown with.
+    if (this.moves) this.glideBody(dt, seen, sinceCut, seam || newKey);
   }
 }

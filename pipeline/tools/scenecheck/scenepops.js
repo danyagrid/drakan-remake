@@ -7,11 +7,11 @@ window.__scenePops = async (ids, o = {}) => {
     for (let i = 0; i < 80 && (c.isPlaying() || e.sceneDepth > 0); i++) { if (c.isPlaying()) c.skip(); await sleep(50); }
     e.scenesSeen.delete(id); void e.playScene(id); for (let i = 0; i < 200 && !(c.isPlaying() && c.activeTrack && c.actors); i++) await sleep(40);
     const tr = c.activeTrack; if (!tr) { all[id] = 'not played'; continue; }
-    e.setPaused(true); const draw = e.render; e.render = () => {}; const st = new Map(), rows = []; let n = 0, camWas = null, camStep = 0, cut = -1;
+    e.setPaused(true); const draw = e.render; e.render = () => {}; const st = new Map(), rows = []; let n = 0, camWas = null, turnWas = null, turnStep = 0, camStep = 0, cut = -1;
     try {
       while (c.activeTrack === tr && c.activeElapsed < Math.min(tr.duration, o.to ?? 1e9) - 0.05) {
         c.update(1 / rate); if (++n % 150 === 0) await sleep(0); if (c.activeTrack !== tr || !c.actors) break; const t = c.activeElapsed; cam.updateMatrixWorld();
-        const cp = cam.position.clone(); if (camWas && cp.distanceTo(camWas) > camStep * 3 + 0.25) cut = t; camStep = camWas ? cp.distanceTo(camWas) : 0; camWas = cp;
+        const cp = cam.position.clone(); if (camWas && cp.distanceTo(camWas) > camStep * 3 + 0.25) cut = t; const cq = cam.quaternion.clone(), turn = turnWas ? cq.angleTo(turnWas) : 0; if (turn > turnStep * 3 + 0.09) cut = t; turnStep = turn; turnWas = cq; camStep = camWas ? cp.distanceTo(camWas) : 0; camWas = cp;
         for (const a of c.actors.actors) {
           if (!a.root || !a.body || a.heldBy || !a.standFoot) continue; let s = st.get(a); if (!s) { s = { hip: null, p: null, v: null }; a.root.traverse((b) => { if (b.isBone && !s.hip) s.hip = b; }); if (!s.hip) continue; st.set(a, s); }
           if (!a.root.visible) { s.p = s.v = null; s.low = undefined; continue; }

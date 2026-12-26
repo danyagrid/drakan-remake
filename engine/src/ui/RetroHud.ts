@@ -6,6 +6,8 @@ const PICTURES: ReadonlyArray<[variable: string, path: string]> = [
   ['--retro-claw', 'menu/icons/1021.png'],
   ['--retro-red', 'menu/icons/1015.png'],
 ];
+/** Pictures the interface can do without. */
+const EXTRAS: ReadonlyArray<[variable: string, path: string]> = [['--retro-mark', 'menu/misc/1031.png']];
 
 /**
  * Switches the in-game interface to the retro look of the main menu (body.retro, see retro.css) when the bundle has
@@ -35,5 +37,9 @@ async function loadPictures(assets: IAssetProvider): Promise<boolean> {
     document.body.style.setProperty(variable, `url("${url}")`);
   }
   document.body.classList.add('retro');
+  for (const [variable, path] of EXTRAS) {
+    const url = await assets.resolveUrl(path), response = url ? await fetch(url).catch(() => null) : null;
+    if (response?.ok) document.body.style.setProperty(variable, `url("${URL.createObjectURL(new Blob([await response.blob()], { type: 'image/png' }))}")`);
+  }
   return true;
 }

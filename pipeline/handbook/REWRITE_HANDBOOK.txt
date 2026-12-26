@@ -124,3 +124,7 @@ Rotation zero    a quarter turn in our axes; every script object has its rotatio
 Caves            LevelLogicSystem.ts TASK_CAVE, FlightMode.ts cave. caves.js
 Breaking floors  LevelLogicSystem.ts updateFloors, breakNow, splitFloors. floors.js
 Bleeding         EnemyAI.ts bleed. bleeding.js
+Water, lava      FlowingSurfaces.ts; exporter flow(); CheapMaterials.ts must carry it over. watershots.js
+Blows            CombatSystem.ts traceBlade, bladeTouches. blows.js, bladereach.js
+After a scene    ScenePlayer.ts stays, arokhEnd; Engine.ts settleArokh, keepSceneCreatures. afterscene.js
+Wide screens     WideShots.ts, Strides.ts, SeamSmoother.ts. widescene.js

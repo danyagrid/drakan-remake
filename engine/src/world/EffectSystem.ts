@@ -60,9 +60,11 @@ export interface EffectHooks {
   /** A breakable that a shot of the level (a trap's arrow) meets at a point. */
   thingAt?(point: THREE.Vector3, radius: number): string | null;
   targetPlace?(id: string, out: THREE.Vector3): boolean;
-  hurtTarget?(id: string, amount: number, cls: string, dir: THREE.Vector3): void;
+  /** The creature a creature's or turret's shot meets at a point; never the one that fired it (0x100cd2a0: a missile hurts whatever it meets). */
+  meets?(point: THREE.Vector3, by: string): string | null;
+  hurtTarget?(id: string, amount: number, cls: string, dir: THREE.Vector3, by?: string): void;
   /** Rynn's blast or ring: hurts every enemy that is between the two distances from the point. */
-  hurtBetween?(point: THREE.Vector3, from: number, to: number, height: number, amount: number, cls: string, already: Set<string>): void;
+  hurtBetween?(point: THREE.Vector3, from: number, to: number, height: number, amount: number, cls: string, already: Set<string>, by?: string): void;
   /** Lightning of Rynn's or Arokh's: what it strikes within its reach, already hurt; empty: nothing. */
   strike?(from: THREE.Vector3, dir: THREE.Vector3, cls: string): THREE.Vector3[];
   /** Arokh with Rynn in the saddle: how far a point is from him (Infinity when she is on foot), and a hit on him. */
@@ -201,6 +203,8 @@ interface Solid {
   fading?: THREE.Material[];
   /** Fired by Rynn; what it seeks and how hard it turns. */
   mine: boolean;
+  /** The creature or turret that fired it. */
+  by: string | null;
   target: string | null;
   seek: number;
   root: THREE.Object3D;
@@ -384,6 +388,8 @@ export class EffectSystem {
   private bolts: Bolt[] = [];
   private tornados: Tornado[] = [];
   private rings: Ring[] = [];
+  /** Who fired the shot whose blasts go off now. */
+  private cause: string | null = null;
   private blastShake = 0;
   private blastShakeLeft = 0;
   private blastShakeSeconds = 1;
@@ -1107,8 +1113,11 @@ export class EffectSystem {
     const heard = this.sounds(f['Explosion Sound'])[0] ?? this.sounds(f['Sound'])[0];
     if (heard) this.hooks.alarm?.(heard, at);
     const radius = this.num(f, 'Damage radius (lu)') * LU;
-    if (radius > 0 && owner === RYNNS_OWN) this.hooks.hurtBetween?.(at, 0, radius, radius, this.num(f, 'Damage'), cls, new Set());
-    else if (radius > 0) this.hurtRynn(at, radius, this.num(f, 'Damage'), cls);
+    if (radius > 0) {
+      // 0x100d2fd0: every creature within it and Rynn too, whoever caused it; that one is the attacker, or the blast itself.
+      this.hooks.hurtBetween?.(at, 0, radius, radius, this.num(f, 'Damage'), cls, new Set(), owner === RYNNS_OWN ? 'player' : this.cause ?? 'blast');
+      this.hurtRynn(at, radius, this.num(f, 'Damage'), cls);
+    }
     const seconds = this.num(f, 'Camera Shake Time (s)');
     if (seconds > 0) {
       const near = Math.max(0, 1 - this.eye.distanceTo(at) / (18 * LU)); // 36864 wu: past 18 lu nothing shakes
@@ -1131,7 +1140,7 @@ export class EffectSystem {
   }
 
   /** Fires one missile, arrow or bolt of lightning. `own`: by Rynn; `target`: what a seeking one flies to. */
-  shoot(cls: string, at: THREE.Vector3, dir: THREE.Vector3, own: boolean, target: string | null = null): void {
+  shoot(cls: string, at: THREE.Vector3, dir: THREE.Vector3, own: boolean, target: string | null = null, by: string | null = null): void {
     const c = this.classes[cls];
     if (!c) return;
     const turn = new THREE.Quaternion().setFromUnitVectors(this._w.set(0, 0, -1), dir);
@@ -1143,6 +1152,7 @@ export class EffectSystem {
     if (!s) return;
     s.dir.copy(dir);
     s.target = target;
+    s.by = by;
     this.preload(cls);
   }
 
@@ -1292,7 +1302,7 @@ export class EffectSystem {
     dir.normalize();
     const axis = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)][this.num(f, 'Rotation Axis') % 3];
     const made: Solid = {
-      mine: owner === RYNNS_OWN, target: null, seek: missile && this.num(f, 'Seek Type...') !== 0 ? this.num(f, 'Seek Factor (0-2)', 1) : 0,
+      mine: owner === RYNNS_OWN, by: null, target: null, seek: missile && this.num(f, 'Seek Type...') !== 0 ? this.num(f, 'Seek Factor (0-2)', 1) : 0,
       root, cls, velocity: velocity.clone(), dir, axis,
       spin: missile ? this.num(f, 'Spin Speed (r/s)') * Math.PI * 2 : rfl === SMOKE ? THREE.MathUtils.degToRad(this.num(f, 'Rotation Speed (+/- degrees/s)')) : 0,
       accel: missile ? this.num(f, 'Acceleration') * LU : 0,
@@ -1485,12 +1495,15 @@ export class EffectSystem {
         if (s.mine && s.hits && this.hooks.targetAt) {
           for (let d = 0; d <= free && !met; d += 0.2) met = this.hooks.targetAt(this._v.copy(s.root.position).addScaledVector(this._d, d));
         } else if (!s.mine && s.hits && s.damage > 0 && this.hooks.thingAt) {
-          for (let d = 0; d <= free && !met; d += 0.2) met = this.hooks.thingAt(this._v.copy(s.root.position).addScaledVector(this._d, d), s.radius);
+          for (let d = 0; d <= free && !met; d += 0.2) {
+            this._v.copy(s.root.position).addScaledVector(this._d, d);
+            met = (s.by !== null && this.hooks.meets?.(this._v, s.by)) || this.hooks.thingAt(this._v, s.radius);
+          }
         }
         if (met) {
           s.root.position.copy(this._v);
           s.touched = struck = true;
-          this.hooks.hurtTarget?.(met, s.damage, s.cls, this._d);
+          this.hooks.hurtTarget?.(met, s.damage, s.cls, this._d, s.by ?? undefined);
         } else if (this._hit.hit) {
           s.root.position.addScaledVector(this._d, Math.max(0, this._hit.distance - lead));
           if (s.bounce >= 0) {
@@ -1566,7 +1579,9 @@ export class EffectSystem {
         for (const m of s.fading ?? []) m.dispose();
         for (const e of s.carried) this.endEmitter(e);
         if (s.glow) s.glow.life = 0;
+        this.cause = s.by;
         for (const cls of s.impact) this.spawn(cls, s.root.position, this._w.set(0, 0, 0), s.root.quaternion, s.owner, 1);
+        this.cause = null;
       }
     }
   }
@@ -2119,6 +2134,8 @@ export class EffectSystem {
       if (!gltf || serial !== this.serial) return;
       const root = gltf.scene.clone();
       root.updateMatrixWorld(true);
+      await this.setFlowing?.(root);
+      if (serial !== this.serial) return;
       if (file.water) shape.solid = false;
       const states = new Map<string, THREE.Mesh[]>();
       root.traverse((o) => {
@@ -2355,6 +2372,9 @@ export class EffectSystem {
     }
     return wait;
   }
+
+  /** Set by the engine: water and lava on a model start to flow (FlowingSurfaces). */
+  setFlowing: ((root: THREE.Object3D) => Promise<boolean>) | null = null;
 
   private async loadSheet(path: string, frames: number, fps: number, additive: boolean): Promise<Sheet | null> {
     const url = await this.assets?.resolveUrl(path);

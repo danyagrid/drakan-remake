@@ -379,3 +379,8 @@ keyed height.
 - `fx/fx.json` `surfaces.*.weaponHitNotes`: how far the pitch of a hit may shift, in notes, up or down.
 - **`objects_no_footing`** (export v33, optional): a node of `world.glb` with the trees that are part of the level. Extras `collision: true`, `footing: false` (it stands in the way, nobody stands on it) and `trunks: [[x, y, z], ...]`.
 - `fleeBelowHp` (26 Dec 2026): the engine uses it for class 49 (0x31, orcs and trolls) only, like the original.
+## Optional additions, 26 Dec 2026 (exports v36, v37)
+
+- Objects that a scene moves are entities (`prop_static`) in every level, no longer part of `world.glb` (v36).
+- A material's `extras.flow` (v37): `{ "first": "fx/flow/<name>.png", "second": "fx/flow/<name>.png", "speed": [sideways, along] }`: the surface shows both pictures added together, the first shifted sideways,
+  the second along, in pictures per second. Without it the material's own picture is shown as it is.

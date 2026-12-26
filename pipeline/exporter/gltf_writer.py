@@ -107,7 +107,7 @@ class Glb:
         groups = {}
         for i, mat in enumerate(self.materials):
             tex = mat["pbrMetallicRoughness"].get("baseColorTexture")
-            if not tex or mat.get("alphaMode") == "BLEND" or max(self.images[tex["index"]][:2]) > max_side:
+            if not tex or mat.get("alphaMode") == "BLEND" or "flow" in mat.get("extras", {}) or max(self.images[tex["index"]][:2]) > max_side:
                 continue
             batches = [parts[i] for parts in self.meshes.values() if i in parts]
             if batches and all(min(b.uv) > -0.002 and max(b.uv) < 1.002 for b in batches if b.uv):

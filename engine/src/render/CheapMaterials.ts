@@ -63,6 +63,12 @@ export class CheapMaterials {
     ) {
       out.needsUpdate = true;
     }
+    // Water and lava keep flowing: their pictures are mixed in the shader (world/FlowingSurfaces).
+    if (source.userData.flow && out.onBeforeCompile !== source.onBeforeCompile) {
+      out.onBeforeCompile = source.onBeforeCompile;
+      out.customProgramCacheKey = source.customProgramCacheKey;
+      out.needsUpdate = true;
+    }
     out.map = source.map;
     out.emissiveMap = source.emissiveMap;
     out.alphaMap = source.alphaMap;

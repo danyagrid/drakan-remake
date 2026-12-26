@@ -33,11 +33,12 @@ interface CollisionChunk {
 }
 
 /** The original's slope limits for Rynn (normal y): the land (dragon.rfl 0x100827dc, sqrt 0.7: 33 degrees) and objects (0x100089c0: 45 degrees).
- *  Ours are looser: 53 and 60 degrees. The owner, 25 Dec 2026: "blocks some good UX and doesn't let reach certain objects. Make it isn't that strict". */
-const LAND_LIMIT = 0.6; // the original: sqrt 0.7
+ *  Objects are the original's again; the land stays looser, 45 degrees (it was 53, objects 60: she hopped up the sides of the ruins, owner,
+ *  26 Dec 2026: "you can still climb 80 degree sides on ruins"). Why looser at all: the owner, 25 Dec 2026: "blocks some good UX and doesn't let reach certain objects. Make it isn't that strict". */
+const LAND_LIMIT = 0.7; // the original: sqrt 0.7
 /** Ground this close under her feet carries her. */
 const NEAR_GROUND_M = 0.15;
-const OBJECT_LIMIT = 0.5; // the original: 0.7
+const OBJECT_LIMIT = 0.7;
 
 const MAX_SOLVE_ITERATIONS = 3;
 // The original's limit (dragon.rfl, Rynn's ground update near 0x1005b67b: a surface whose normal y is below 0.47 is

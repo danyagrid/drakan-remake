@@ -75,3 +75,11 @@ Decided by the owner (creative director) unless marked "made to fit", which the 
 - The view along the bow takes 0.25 s to come and go, and the mouse is slower in it by the same share as the picture is nearer (26 Dec 2026). The view itself is the original's.
 - A succubus does not land in water, and leaves when she cannot walk on (26 Dec 2026).
 - Arokh can still be called while she is in a cave if there is open sky above her; in the original he does not come then (26 Dec 2026). A broken floor is gone 3 s after it fell.
+- Scenes on a wide screen (26 Dec 2026): changes the original hid beside its 4:3 picture wait for the next cut (WideShots.ts). Legs go at the pace of the path, and who has arrived stands (Strides.ts).
+- She stands on land up to 45 degrees (original 33; owner, 25 Dec 2026, wanted it looser). Things: 45 as in the original (26 Dec 2026).
+- A blow judges the height of a creature by rule, not by the blade: a spider on the floor can be struck standing (26 Dec 2026). A fist has no blade: the old wedge.
+- The breath leaves Arokh along his head, but the aim help may still turn it by up to 9 degrees (26 Dec 2026).
+- Arokh's Shift (27 m/s level) has no counterpart in the original; everything else about his speed is the original's since 26 Dec 2026. Tapping keys quickly does not change his wing beat before 0.13 s.
+- Swimming forward at the surface costs no air while her head is out (owner, 26 Dec 2026); in the original it does.
+- Arokh's walk: the right forearm is led to the beginning of the round; the original's own data springs there (26 Dec 2026).
+- Light and flicker of our torches: the original's three flame classes carry the light colour 0, 0, 0; its rooms are lit in the level itself (26 Dec 2026).

@@ -421,7 +421,7 @@
       const fired = await waitFor(() => by.some((t) => (IS.getState().firedTriggers || []).includes(t)) || e.activeLevelId === 'wartok_canyons', 8000);
       return { ok: fired, info: fired ? `exit sent by ${by.join(',')}` + (e.activeLevelId === 'wartok_canyons' ? ', Wartok Canyons loaded' : ' ("not part of this build": level frozen in 5B)') : 'exit not sent' };
     });
-    await step('mount Arokh', async () => {
+    await step('mount Arokh', async () => { await waitFor(() => e.levelPlaced && !c.isPlaying(), 90000); /* the ride into the next level: loading alone can take the 8 s below */
       const a = e.flightMode; const p = new a.pos.constructor(); a.getPosition(p);
       if (e.controlModes.getActiveModeId() !== 'flight') {
         await goNear([p.x, p.y, p.z], 2.5);

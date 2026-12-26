@@ -345,3 +345,319 @@ You can already play the current code here: `http://localhost:5191/?cheats`
 [04:02:29] The whole game runs through: 81 of 81 steps, credits, no errors. Next are the cutscene results, the levels' tree and climbing checks on the new export, and who flees.
 
 [04:03:08] No tree holds her, only orcs and trolls flee, and the bleeding is right. Now the validator on the clean export, the build, and the commit.
+
+[04:03:32] Nothing private and no game files in there. Committing and pushing, then the check and the release.
+
+[04:03:52] Committed, pushed, and the export is valid with 0 errors. The old b16 gets set aside, not deleted. Building the new one.
+
+[04:04:34] The release is built. Your local game is going back up with the newest export, and I'm testing the release the way you'd open it, straight from the file.
+
+[04:04:52] The release test stumbled because it looked before the page had a body. I need to know whether that's just timing or a real fault.
+
+[04:06:00] It was only timing: the release opens from the file and passes all 8 checks, including music and the second level. I'm recording the results, pushing, and sending you the picture.
+
+[04:06:23] The new b16 is built and everything is pushed. I can't promise the game is 100% like the original, but I've worked through every gap I found that I could confirm in the original's data or code.
+
+**Your reports**
+- **Rynn jumping and Wartoks sliding in the first cutscenes:** fixed. It happened on fast screens, and also when the floor under a figure was found too high.
+- **Climbing trees:** fixed. Trees that a scene hides and shows again had lost their "can't stand here" mark.
+- **Falling into the cellar:** the house floor vanished while she was inside, and that's fixed. It's probably the fall you had, but I couldn't prove it.
+- **Enemies running away:** only orcs and trolls do that in the original. Goblins, scavengers and giants did it in ours by mistake, and no longer do.
+
+**A big old bug of ours, found today**
+Our export left out a quarter turn on many objects:
+- 21 death zones lay crosswise over their pits.
+- Some tunnel pieces in the Volcano, the Succubus Lair and the Islands at night stood across the passage.
+
+**New, from the original**
+- **Arokh at caves:** he waits outside, and if she comes out somewhere else he flies to her.
+- **Floors:** bricks shake, tip and fall one by one.
+- **Creatures:** those that lose a limb bleed to death, and scavengers eat bodies.
+- **Bosses:** the dragon queen has her own two attacks, and the succubus fights on the ground.
+- **Bow:** the second mouse button now looks along the arrow, so there is no guard with a bow any more.
+- **Smaller things:** tornadoes have sound, and blood pools vary.
+
+**Tests on this version**
+
+| Test | Result |
+|---|---|
+| Whole game by script, Normal | 81 of 81 steps, up to the credits |
+| 85 cutscenes | no errors; those without figures can't be measured for jumps |
+| Regression checks | same as before |
+| b16 opened from the disk | 8 of 8 checks |
+
+**Not tested:** a real phone (the Android app is built but was never started), sound by ear, and whole levels played by hand.
+
+**Good to know**
+- Ctrl+W closes the browser tab. The browser does that, not the game.
+- I left two of my own small check scripts in the Windows temp folder, outside the project. They're harmless, and I won't delete them without your OK.
+
+Play the [new b16](pipeline/dist/drakan_remake_v0.1.0-pre-alpha_b16/) by opening `index.html`, or use the local game at `http://localhost:5191/?cheats`. The previous b16 is kept in `pipeline/dist/superseded_26dec_b16`.
+
+One of your reports is still open, because Arokh's model, textures and armour already match the original: which details is he missing on the Islands?
+
+[11:05:42] You have a 165 Hz, wide screen, and my checks never ran under those conditions. I'll reproduce exactly that first, then fix what shows up.
+
+[11:07:11] In the local game the globe is complete. I'll test it at different health values, and the same in the release opened from the file.
+
+[11:08:41] The rule is complete: in the 96×90 claw frame the ball sits at (9, 13) and is 70×62 pixels. I'm building exactly that, at double size.
+
+[11:09:00] The gold rims are gone from the liquid. The thin dark seam in the middle isn't right yet, so I'm checking the pixels there, along with the release's result.
+
+[11:09:19] There's the cause: the left half reads one column past the picture's edge. The disassembly also shows that the original draws the ball mirrored, 10 pixels in. I'm correcting both.
+
+[11:09:33] Agreed. These should all be caught by a check, and that's what I'm building now. The health globe is right. For the WD stutter I need to know how mouse, body and picture rate fit together at 165 Hz.
+
+[11:09:39] Here's a real gap in my own check: it skips its "jerky turning" test above 60 pictures a second. That's exactly why your 165 Hz stutter never showed up. Reading how her turn is drawn between steps:
+
+[11:12:06] Arokh is fixed: 375 jerks down to 0. Next is the jump: how the original picks its clips from take-off to landing.
+
+[11:12:46] The original has two different jumps: from standing and from a run. One more look at who chooses which:
+
+[11:13:53] Two more things to look up before I build it: whether she can steer in the air, and whether the mouse turns her there.
+
+[11:14:20] In the air she steers: with forward held she gains speed, up to 1.35 times a base speed; without it she slows down; and the mouse turns her at 0.3 of its rate. I need those base values.
+
+[11:14:36] The field order tells which speed that is. I'll check it, together with our own steering in the air:
+
+[11:16:26] Types pass. Now a check that holds the jump against the original's numbers. It has to fail on the old build first:
+
+[11:17:24] Her air depends on the engine's own "submerged" test. I'll read that test and the original's condition, and measure the walk right after she gets up.
+
+[11:23:10] The film shows it: at 60 s he stands there, and at 61 s everyone except Rynn is gone. I need the exact camera, fader and hide times there:
+
+[11:30:36] The brother stays put now. The charging orcs still slide in one clip ("1_1u"), so I'm looking at what their feet do in it:
+
+[11:32:26] Closing my hidden pane tab keeps it to two pages. Meanwhile I'm reading how the original aims his flame.
+
+[11:33:17] That settles it: in the original even the aiming mark is projected from his head, so shot, head and mark always agree. The first scene results are in too:
+
+[11:33:23] 12 of those 16 scenes are reported as "not played". That could hide faults, so I'm finding out why before trusting the rest.
+
+[11:33:31] Nothing is missing there: those 12 scenes have no camera. They run live in the level and have their own check (`livescenes.js`). On to the flame's direction and whether we have an aiming mark at all:
+
+[11:33:44] Another gap: the original has an aiming mark for Arokh and ours has none. First I'm working out which way his head points in each flying clip, so the flame can follow it:
+
+[11:34:21] Two things to look at. The Scavenger's 0.49 m jump in `390_1_3` is new, so my change caused it. The large jumps in `964_1_2a` are in both builds. Checking both against the scene data:
+
+[11:37:51] No scene in these three levels has got worse. While the last levels run, I'm changing the shots so they leave along his head. Sideways they may differ only by the 9° of our existing aim help:
+
+[11:38:37] It's an option in the original, "Cross-hair", drawn 8 LU (32 m) ahead of his head. Reading how it's drawn:
+
+[11:38:55] On by default in the original. Where do our screen pictures come from?
+
+[11:39:20] The picture is already exported. Adding the mark to Arokh's HUD:
+
+[11:39:52] All 26 scene runs are done, so both page slots are free. I'm rebuilding the new copy, then running the flame film on the old build alongside the air test on the old build:
+
+[11:42:10] Starting on the enemies now. While the head check runs, I'm listing every clip each of them has in that scene:
+
+[11:42:19] Every clip they ask for exists, so nothing is missing from the data. Next: the head check's result, then a film of all the enemies' stretches on the new build.
+
+[11:43:08] Rynn's head now follows her moves: she looks back at her brother at 26.4 s and over her blade at 31–32 s. Now the second stretch:
+
+[11:43:19] The orcs charge and stand properly, but one figure looks wrong: the armoured Wartok behind the others from 55 s on seems to have no visible head. Looking closer:
+
+[11:44:25] The headless one is "Wartok Plate 2". Checking his model against the version of him used in the game levels:
+
+[11:44:38] The model does have a head, so something puts it out of sight. I'm checking its position in each clip, and whether the old build shows the same:
+
+[11:47:20] Every climb above 45° is gone (14 places down to 5, the rest are ordinary 45° slopes). I'm setting those limits, then testing near-vertical walls specifically, since you said 80°:
+
+[11:47:51] That ran fast (14 s), so I can test a lot more: 450 near-vertical places on both builds.
+
+[11:50:14] The flame now leaves straight from his mouth on every picture. Next, the ships: where the level places them, and where they really are in the game.
+
+[11:50:49] The ship only exists in this scene and should stay moored afterwards. I'm looking at the level right after the scene: ship, sailors and Arokh.
+
+[11:50:57] Found it: after a scene, our game only keeps friendly people. Everything else the scene leaves standing is removed, including the ship. I'm listing who and what else this hits across the whole game:
+
+[11:51:39] The engine can already place such entities with collision, so the plan is simple: export these as their own objects, and set them where the scene leaves them. Counting the affected ones:
+
+[11:52:38] While the test export runs, I'm building the engine half:
+
+[11:55:25] The new check catches both the Arokh fault and the doubled ship on the old version, so it isn't blind. Next, the new version with the fresh Volcano export:
+
+[11:56:50] The awakening is fine: she is on Arokh and they are already flying to the Canyons, so the check was wrong there. I'm correcting it and restarting the export with the wider rule:
+
+[11:57:29] Arokh now lies chained as the scene left him, and there's only one ship. Next, "the enemies too": close-ups of the creatures nearest the harbour, brightened so I can judge them:
+
+[11:58:16] The placed enemies stand correctly on the ground with heads and proper poses. Next, the sailors and orcs in the ship scene:
+
+[11:58:45] The headline faults are fixed, but the orcs do slide while walking here. My stride matching from the first cutscene isn't catching these. Checking why:
+
+[12:00:17] The only thing drawn without a picture is one blue surface in every level, `#1b607a`. The new export is valid too. Looking at that surface and switching the test server to v36:
+
+[12:01:34] Found a real one. Over the original's textured water, our game draws a second, plain blue sheet without a picture. Checking what our notes say the original does:
+
+[12:02:18] The original has a "Blended" material class with its own settings. Reading the one that belongs to the water picture:
+
+[12:02:52] Confirmed: every river, lake and sea, plus the Volcano's lava. I'm finding how the original combines the two pictures:
+
+[12:03:10] Classes that match by 0x72 are looked up in eight places. The first two (lines 23358 and 26341) look like the texture code:
+
+[12:03:19] This is it: a texture with a 0x72 material gets a compositor object (0x10025890). Reading that and its per-frame part:
+
+[12:03:44] Printed more than needed there, but the point is clear: the flow direction field isn't used at all. The last slice, for the second picture's movement:
+
+[12:04:07] Checking the Battle Axe against the original's data right away, next to the water work:
+
+[12:05:07] The script stopped before it wrote the exporter change, so I'm redoing that part. I'm also reading the Battle Axe's remaining fields and her special-attack factors.
+
+[12:10:33] `zz_boot.js` was missing in the test exports. Now filming the new water and lava:
+
+[12:11:45] The low quality setting (my checks, weak PCs and phones) swaps every material for a cheap one, so there the flow gets lost. Looking at that part:
+
+[12:14:27] It flows now, on low graphics too. High graphics are too slow for my software renderer, so I'll look at those in the app's browser. Meanwhile the full export with everything runs:
+
+[12:20:49] Her weapon's model loads a moment after the switch, so the check measured empty hands. It now waits for it. The export should be finishing too:
+
+[12:25:17] Export v37 is valid: 2,938 files, 0 errors. Moving the test server onto it and writing the reach check, which must fail on the old build first:
+
+[12:30:27] Now the notes, while the checks run:
+
+[12:33:36] While those run, the next system from the comparison list is falling without a jump, where I had noted that our steering differs:
+
+[12:34:56] Another guess settled by the same code: when an enemy's blow hits another creature, the original deals full damage, not our 85 %. Fixing that and updating the table:
+
+[12:36:24] All 40 runs are clean and nothing regressed. The blue sheet is gone. Now the build with the last two changes, the short checks for those, and the water with high-graphics materials:
+
+[12:36:39] Good. Now the two long ones side by side: the whole game from start to credits, and all 85 cutscenes on a wide screen at 165 Hz:
+
+[12:36:47] The sea now ripples as in the original. Sending the owner the before and after, and preparing the generated logs while the long runs go on:
+
+[12:39:15] While these run, the next guess on the list: does a hit push Rynn back in the original? Ours pushes her at 4.2 m/s, which has no source.
+
+[12:39:39] Nothing in the original's hit code gives her a push. Only the flinch clip's own step moves her. Checking whether we have those steps:
+
+[12:39:45] Right: the heavy flinches already move her by the clip's own step, so our extra push is invented, and it also shoved her out of light hits. Removing it (the direction stays, for the blood):
+
+[12:40:03] Types are fine. The whole game and the cutscenes are still running; I'll go on when they report.
+
+[12:42:18] Those two are charging at 4.4 m/s on legs that run about 2.8 m/s, so they do glide. My leg-pace rule skipped them. Finding out why:
+
+[12:45:03] Rynn missed all 13 swings; the other failures follow from her dying there. Looking at how the test fights, then repeating that fight on the old and new builds.
+
+[12:45:12] The test fights from 1.6 to 2.2 m away. I need to know whether the blade really falls short there, or whether its position goes stale when few frames are drawn. I'll log every swing on both builds.
+
+[12:45:47] She was empty-handed here, so this fight proves nothing about blades. Repeating it with the weapon she really carries at that point.
+
+[12:49:27] Many walls now report "in and out of the water". The same check on the build before this change will show whether I caused that.
+
+[12:49:35] Swimming by her look, her air and her speed are all right at the new depth. My comparison run was pointed at the wrong server, so I'm repeating it.
+
+[12:50:21] Nothing got worse, but the same flicker already existed before this change (12 of 36 walls), though my notes call it fixed. I'll follow one case frame by frame.
+
+[12:51:35] From 29 faults down to 4, and those 4 are tiny (a 2 cm overrun of my limit while sliding along rock). Next is Arokh's flight, while the river and reachability checks run on this build.
+
+[12:52:06] The original steers like an aeroplane: the mouse sets how fast he pitches and rolls, and his turning comes from the roll. The speed rules are in a shared routine, so I'm reading that next.
+
+[12:52:36] Turning in place or slowly, he follows the mouse at up to 360° a second. At full speed he only turns by banking. One constant decides how fast that is; finding it:
+
+[12:54:36] In the rivers, falling out of the water at walls went from 8 cases to 0. The whole game has finished too, so reading that, and checking whether the last trembles and the 0.8 m jump existed before.
+
+[12:55:18] The 0.8 m leap is gone. What's left at that spot is a real weir: the river drops 1.2 m there, so she should fall. Now a look at how she floats at the original's depth.
+
+[12:56:37] The dark square isn't a bug: the game only draws what its own camera sees, and I was looking from a different one. I'll photograph through the game's own camera instead, as a player would see it.
+
+[12:57:08] My picture script calls the renderer with the wrong arguments, which gives NaN positions. Checking how the game calls it:
+
+[13:03:02] The original has no pause between rolls; only the running roll blocks the next one. Checking whether our 0.65 s ever makes a difference, and starting his flight check on the new build:
+
+[13:03:10] The roll already takes longer (0.82 s and up) than our 0.65 s pause, so that guess never has any effect. Next I'm checking Arokh's flight on the new build and reading the ladder code.
+
+[13:04:08] There's no ladder check at all, so I'll write one that takes every ladder of a level: up to the top, back down, and letting go halfway.
+
+[13:06:20] The clips are all fine now. The hand jump at 165 Hz is older than today's changes, but it's real, so I want its cause.
+
+[13:07:26] That was the wrong cause: the jump is unchanged, so I'm taking the change back out. It comes once per walking round (3 times in 5 s), which points at the clip itself. I'll measure the clip.
+
+[13:08:29] Arokh's hand is fixed, and the whole game passes 81 of 81 with the ducking enemies. Next, the charging Huege in the first scenes, whose legs are slower than his path.
+
+[13:08:34] I'll have the leg matching record why it leaves a clip alone, then list that for all 85 scenes. That way I change the rule knowing every place it affects.
+
+[13:10:39] Notes while that runs.
+
+[13:11:16] One rule is still open, and my note on it reads badly: the stab in the back. I'll settle it from the code.
+
+[13:11:29] The exception is Arokh: his fire and bite never get the bonus. Does ours respect that?
+
+[13:12:03] Boulders turn out to be settled already too; only the meaning of "Friction" while rolling is still a guess. I'll correct that line and wait for the runs.
+
+[13:14:06] Friction is stored times 0.001 at `+0x38`. Next, where it's used:
+
+[13:14:13] I'm putting the full sweep on the task list. First, finishing the friction trace: it's read inside the shared physics code around `0x10021640`.
+
+[13:14:25] Physics block starts at `+8`, so friction sits at `+0x30` in it, right before elasticity at `+0x34`. Reading its users, along with the creature values on the estimate list:
+
+[13:15:33] A table of who reads which field will speed this up for every creature rule at once.
+
+[13:16:19] How a blow is chosen is already built from the code; what remains is our 0.92 factor. Next: stopping (`0x100f18f0`) and trampling (`0x10117c40`).
+
+[13:16:27] Trampling has no pause in the original, but it does 100 damage a step, so ours only matters on Easy. Acceleration and braking are in `0x10117300` and `0x100fb860`:
+
+[13:16:39] Two are already clear: creature sound rolls, and the boulders. Next are Rynn's own movement (throttle, side acceleration, turn clips) and the rest, by who reads their fields.
+
+[13:16:47] Now who reads Rynn's throttle fields and the turn clips, and how the turrets, streams and movers decide:
+
+[13:17:00] `Side Accel` is never read for Rynn in the original, and ours works out to 0.03 s, so nobody would see it. The throttle function and turn clips:
+
+[13:19:21] I'm still matching boulders and turrets to the original: she'll pass her own walking speed on to a rock she pushes, and turrets will turn and fire by the original's rule.
+
+[13:23:40] I'm now checking the goblins' guns, since our goblins never pause to reload, although their data says every 10 or 15 shots. After that I'll test all of today's changes together.
+
+[13:30:25] The new build is fine: run on its own, the same check passes. I suspect my test runner gave two browsers the same port when they ran at the same time. Checking that and testing the Volcano again:
+
+[13:31:39] The orc's boulder now rolls 38 m and comes to rest. In the old build it was still rolling after 157 m. Next I'm checking that it still reaches the orc it's meant for:
+
+[13:48:50] All 81 runs finished without a crash. That only means they ran, so now I'm reading what each one actually measured.
+
+[13:48:58] Nearly everything is clean. Two results need a closer look: one of 300 deliberate flights into walls got through, where earlier runs had none, and a few cutscenes still list small movements.
+
+[13:51:43] Reading these rules is paying off. When another creature hits a dragon whose class has "Attack Others", the dragon goes for that attacker, not for you. First, the comparison run that just finished:
+
+[13:52:39] The braking step depends on what that helper returns, so I'm reading its last lines. I also need the missile's contact code, which is the part that decides whether creatures' shots hurt each other.
+
+[13:53:39] The missile handler has a "touched" message that goes to one function of its class table. That's the one that decides, so I'm finding and reading it.
+
+[13:58:59] These three do have code to read: Arokh's answer, the falling floor and the crystal clip.
+
+[14:00:28] What sends that crystal event isn't clear from the class library, so its moment stays on the open list. The answer and the floor are clear, and I'm building both now.
+
+[14:21:00] The type check is clean. Next I freeze this build and list every scene jump the checks still report.
+
+[14:21:27] The metre-long moves are hard cuts written in the original's own scenes. That leaves about twelve small ones, so I'm tracing those picture by picture.
+
+[14:27:14] Confirmed. The floor height was wrong for a single picture, and the smoothing turned that into half a second at the wrong height. Now a jump that is undone in the very next picture cancels itself.
+
+[14:28:17] The event I'd suspected only cancels a spell. The real "fire" message is a different one, with four senders. Reading those now.
+
+[14:30:49] Found it. When a crystal is used, a timer of 0.8 seconds is set on Rynn, and a later message releases the power. I'll check who counts it down, and how it works for the magic blades.
+
+[14:34:02] Reading the spider's sinking phase for when it strikes again.
+
+[14:34:28] That number is a distance, not a time. A hanging spider strikes whenever she's within reach, with no pause, so our one second goes. Now the trap hits, while the scene check runs.
+
+[14:38:10] The many rocks with a damage of 1 suggest a contact isn't reported in every step, or walking along them would be deadly. The program file has to say. One look there.
+
+[14:39:20] How often a touch is reported can't be read here. But the rocks' damage of 1 speaks against "every step", so the one-second pause stays, marked as ours. Now the scene results.
+
+[14:40:23] Adding a check for everything new, then running it on the old and the new build.
+
+[14:48:18] Every new check fails on the old build and passes on the new one, and only the scenes' own hard cuts remain. Starting the full regression on this final build and writing the notes meanwhile.
+
+[14:49:35] The personal data check is clean. While the regression runs I'm generating the logs from the sources.
+
+[14:50:40] The build passes with 0 errors. While the runs continue, I'm trying one of the values left on the list: what Arokh's flame costs.
+
+[14:50:55] Settled, and ours was already right: the original takes "Energy Cost" times the time passed, so it is per second. I'm correcting the notes and checking on the runs.
+
+[15:21:08] 94 of 110 runs are done without an error; two came back empty, as before. I'm checking whether "empty" is right there, and comparing the rest with the last build.
+
+[15:25:40] A called Arokh flies his own path and never touches my new ledge guard, so that's ruled out. Waiting for the repeats.
+
+[15:36:03] The browser is unchanged too. Since it repeats exactly, I can watch it happen: I'm stopping the second pair and running just the first level, with Arokh's state recorded where it fails.
+
+[15:46:33] Empty is right: the Islands have no boulders at all, and the check covers only breakable ones. Now a picture of the aiming mark while flying W+D with the view to the left.
+
+[15:51:22] The flame leaves his mouth and follows his head through the whole turn. The mark is part of the page, not of the 3D picture, so I'm looking at it in a real browser.

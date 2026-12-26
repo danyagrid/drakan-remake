@@ -262,6 +262,33 @@ class Exporter:
                 self.shared.surfaces.setdefault(digest, surface)
         return self.images[key]
 
+    def flow(self, db, ref):
+        """A texture of a "Blended Material" (class 0x72: every water and lava) is made anew for each picture from two others
+        (dragon.rfl 0x100258b0): the first slides sideways, the second slides along and is added to it.
+        -> {"first", "second": files, "speed": [pictures/s sideways, pictures/s along]} or None. Its own still picture is
+        never seen in the original."""
+        tdb, tid = db.follow(ref) if db else (None, 0)
+        if tdb is None:
+            return None
+        flows = self.shared.flows
+        if (tdb.path, tid) not in flows:
+            flows[tdb.path, tid] = None
+            mat = srsc.texture_material(tdb.archive("txd"), tid)
+            mdb, mid = tdb.follow(mat) if mat else (None, 0)
+            cls = mdb.classes().get(mid) if mdb else None
+            if cls and cls.rfl == 0x72:
+                files = []
+                for name in ("First Texture", "Second Texture"):
+                    pdb, pid = mdb.follow(cls.fields[name])
+                    t = pdb.texture(pid)[0]
+                    files.append("fx/flow/%s_%d.png" % (slug(pdb.path.rsplit("/", 1)[-1]), pid))
+                    if files[-1] not in self.shared.files:
+                        self.shared.write(files[-1], srsc.encode_png(t.width, t.height, t.rgba))
+                # The code multiplies the first speed by 0.931, the second by nothing, and never reads "Direction of Flow".
+                flows[tdb.path, tid] = {"first": files[0], "second": files[1], "speed": [
+                    round(cls.fields["First Speed (lu/s)"] * 0.931, 5), round(cls.fields["Second Speed (lu/s)"], 5)]}
+        return flows[tdb.path, tid]
+
     def surface(self, tdb, tid):
         """-> short name of the material class a texture points at ("grass", "rock", "water"...), or None."""
         a = tdb.archive("txd")
@@ -280,13 +307,17 @@ class Exporter:
         for key, i in glb.material_index.items():
             surface = self.shared.surfaces.get(key[0]) if isinstance(key, tuple) else None
             if surface:
-                glb.materials[i]["extras"] = {"surface": surface}
+                glb.materials[i].setdefault("extras", {})["surface"] = surface
 
     def material(self, glb, db, ref, double, additive=False):
         key, image, alpha = self.texture(db, ref) if ref else (None, None, False)
         mode = "BLEND" if additive or alpha == "soft" else "MASK" if alpha else "OPAQUE"
         color = (1, 1, 1, 1) if image else (0.5, 0.5, 0.5, 1)
-        return glb.material((key, double, mode), image, color, mode, double, emissive=additive), mode
+        mat = glb.material((key, double, mode), image, color, mode, double, emissive=additive)
+        flow = self.flow(db, ref) if ref else None
+        if flow:
+            glb.materials[mat].setdefault("extras", {})["flow"] = flow
+        return mat, mode
 
     def add_model(self, glb, node_for, db, model, place, spin, flip=False, weights=None):
         """place: LU point -> metres, spin: direction -> direction, node_for(mode): target node name."""
@@ -341,8 +372,15 @@ class Exporter:
                     # solid but never drawn. Its own node; the engine keeps it for collision and does not draw it.
                     b = glb.batch(INVISIBLE_NODE, glb.material(("invisible", INVISIBLE_NODE), None, **mat_args))
                 else:
-                    key, image, _ = self.texture(self.dbs.get(ref[1]), (ref[0], 0))
-                    mat = glb.material((key, node), image, **mat_args)
+                    db = self.dbs.get(ref[1])
+                    key, image, soft = self.texture(db, (ref[0], 0))
+                    args = dict(mat_args)
+                    if args.get("alpha") == "BLEND" and not soft:
+                        args["alpha"] = "OPAQUE"  # a sheet of ice or rock between two layers
+                    mat = glb.material((key, node), image, **args)
+                    flow = self.flow(db, (ref[0], 0))
+                    if flow:
+                        glb.materials[mat].setdefault("extras", {})["flow"] = flow
                     b = glb.batch(node, mat)
                 for k in (corners[::-1] if down else corners):
                     b.corner(pts[at[k]], nrm[at[k]], (cell.uv[k][0], 1.0 - cell.uv[k][1]), light=lights[at[k]])
@@ -419,7 +457,10 @@ class Exporter:
 
     def scene_moved(self):
         """Ids of level objects that a scene without a camera places or moves while the game goes on (the Rift Crystal's
-        five barriers round the crystal: 27_solid_in, 28_solid_out ...). They must be entities, not baked scenery."""
+        five barriers round the crystal: 27_solid_in, 28_solid_out ...). They must be entities, not baked scenery.
+        So must those a scene with a camera moves (26 Dec 2026): baked, the Volcano's ship lay at the pier while the scene's
+        own ship came in, and the clamps round Arokh stayed shut after the scene that opens them. Not in the title level: it
+        is nothing but its scenes."""
         if getattr(self, "_moved", None) is None:
             self._moved = set()
             used = {(d.path, i) for o, _, f, _, _ in self.items for v in f.values() for r in (v if isinstance(v, list) else [v])
@@ -432,7 +473,7 @@ class Exporter:
                             continue
                         keyed = {a["object"] for a in sequences.read_sequence(db.archive("ssd").record(0x0311, e.id))["actors"]
                                  if any(kind == 0 for kind, _, _ in a["actions"])}
-                        if not keyed & cameras:
+                        if not keyed & cameras or self.level_id != "intro":
                             self._moved |= keyed
         return self._moved
 
@@ -443,7 +484,7 @@ class Exporter:
             if layer.id in moving:
                 continue  # a Landscape Morph moves it: a model of its own (effects.terrain_morph)
             if layer.kind == srsc.LAYER_BETWEEN:
-                self.add_layer(visual, "water_no_collision", layer, color=(1, 1, 1, 0.45), alpha="BLEND", double=True)
+                self.add_layer(visual, "water_no_collision", layer, alpha="BLEND", double=True)
             else:
                 self.add_layer(solid, "terrain_ceiling" if layer.kind == srsc.LAYER_CEILING else "terrain_floor", layer)
         self.skipped, trunks = Counter(), []

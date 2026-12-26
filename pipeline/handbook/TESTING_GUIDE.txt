@@ -1060,3 +1060,28 @@ Rules added 26 Dec 2026, third part, after "regressions are CLEARLY NOT being de
 21z. A value that stands in two files is compared over all objects (rotation in level.json and logic.json). "None" in an export has to mean what the reader makes of it.
 21aa. A piece that belongs into a gap is tested against its neighbours: at the right turn its corners meet theirs (seamturn.js). Better than a dark picture.
 21bb. Doors, caves, zones: walk through in and out, by the same and by another one (caves.js); measure which side is outdoors instead of trusting a sign (cavesides.js).
+21cc. Test at 60 AND 165 Hz, and wide (21:9) AND 4:3. A check that skips a case above some picture rate must say so; ours skipped the one the owner saw.
+21dd. A check that measures nothing reports itself. Empty hands, a creature frozen in its duck, a page that had not loaded, low graphics without the effect: each looked like a result (26 Dec 2026).
+21ee. Smooth is not right. A clip that runs smoothly can be the wrong clip: compare with the rule, not only with the picture before.
+21ff. Compare the level with the end of every scene: who stands where, who is there twice, what can be ridden, called, struck (afterscene.js).
+21gg. A view from behind is no proof that a head is missing. Look from the front before naming a fault (portraits.js).
+21hh. Water and lava: film them twice half a second apart (watershots.js). Still water is a fault. Look at low AND high graphics.
+21ii. Every weapon: how many blows each creature takes (blows.js) and from how far a blow counts (__blowReach, bladereach.js: where the blade really is). The numbers of a table are not the reach of a blade.
+21jj. "Texture not loading": search for what is drawn by a stand-in, not only for missing files. Every file was there; the picture was the wrong one.
+21kk. After every change to blows, reach or bodies: the whole game (wholegame.js), not only the table of blows. A rule can be right in the table and lose the first fight.
+21ll. A guess about a cause is built and measured. If the number does not move, take the change out again and look elsewhere (Arokh's hand, 26 Dec 2026).
+21mm. Joints that spring once per round: compare the first and the last key of every joint of the clip before looking at the engine.
+21nn. Run motion checks at 165 pictures a second too. At 60 the usual movement per picture hides a jump of 0.3 m.
+21oo. A check that fails is first asked whether it does what it says: two of Arokh's "faults" were the check flying him into a hill and letting go of the dive.
+21pp. Every ladder: up, over the top, still, down, and jump off half way (ladders.js). Every way ON to something also needs a way OFF.
+21qq. An enemy that defends itself: strike it high and low. If nothing ever hits, the defence is a switch, not a movement (duckhits.js).
+21rr. A guess that was settled gets one line in guesses.js, and that line must fail on the old build.
+21ss. Physics is tested against the formula on a made-up plane (rockroll.js), then once in the real level (does the rock still get there?).
+21tt. Pages that run at the same time never share a port, a profile or a result file. An empty result is a fault of the test until shown otherwise.
+21uu. A rule that depends on two creatures is tested with two: let one hit the other, then let them fight 30 s in the real game (__duel).
+21vv. A check that stops at the first answer counts too little (a loop over three roofs ended at the first). When a new check fails, look at the check first, then at the game.
+21ww. Every row of a list is looked at, the small ones too. "The same in the old build" says it is no regression, not that it is right.
+21xx. A camera can cut by turning alone: a check that knows only cuts of place calls the pose change at such a cut a fault (`__scenePops` knows both now).
+21zz. A run that fails is repeated on the last good build, side by side, before anything in the game is changed. 26 Dec: the whole game had 75 of 81, to the digit the same on the build that had 81 before:
+  two steps waited 8 s for something that begins only after the level has loaded. Every step after a change of level waits for `levelPlaced` first.
+21yy. For every rule of ours that moves someone: a check that lists how far, in all scenes, seen or put out of sight by it (`__sceneLifts`).

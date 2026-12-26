@@ -81,6 +81,8 @@ interface Flyer {
   goal: THREE.Vector3;
   /** It has noticed Rynn (or Arokh with her), and saw her last there. */
   hunting: boolean;
+  /** Another creature that hit it and that it fights now ("Attack Others", 0x100eea10). */
+  foe: string | null;
   /** Turning, radians a second. */
   spin: number;
   /** Seconds since its last shot, and what the missile's class wants between two ("Reloading Time (sec)"). */
@@ -124,7 +126,10 @@ export type FlyerShot = (from: THREE.Vector3, direction: THREE.Vector3, damage: 
 export interface FlyerHooks {
   /** The class's fields of a placed creature. */
   fields(id: string): Record<string, unknown> | null;
-  shoot(cls: string, from: THREE.Vector3, direction: THREE.Vector3): void;
+  shoot(cls: string, from: THREE.Vector3, direction: THREE.Vector3, by: string, at: string | null): void;
+  /** A creature on the ground that it fights: its middle and half its width; null when it is dead or gone. */
+  other(id: string): { at: THREE.Vector3; radius: number } | null;
+  hurtOther(id: string, amount: number, by: string, dir: THREE.Vector3): void;
   /** Metres from here to Rynn's body, or to Arokh's with her on him. */
   distance(from: THREE.Vector3): number;
   hurt(amount: number): void;
@@ -301,6 +306,7 @@ export class EnemyDragons {
         mind: 'rest',
         goal: root.position.clone(),
         hunting: false,
+        foe: null,
         spin: 0,
         since: 0,
         reload: 1, // 0x100ec270: a second before its first shot
@@ -414,7 +420,7 @@ export class EnemyDragons {
     return this._hit.hit && this._hit.distance >= f.kind.floor && this.seesClear(f.root.position, at);
   }
 
-  fixedUpdate(dt: number, target: THREE.Vector3, targetAlive: boolean, shoot: FlyerShot): void {
+  fixedUpdate(dt: number, rynn: THREE.Vector3, rynnAlive: boolean, shoot: FlyerShot): void {
     for (const f of this.flyers) {
       if (!f.root.visible) {
         continue; // dormant until a trigger shows it, or gone
@@ -424,6 +430,9 @@ export class EnemyDragons {
         this.die(f, dt);
         continue;
       }
+      const foe = f.foe === null ? null : this.placeOf(f.foe);
+      if (!foe) f.foe = null;
+      const target = foe ? this._foe.copy(foe.at) : rynn, targetAlive = foe !== null || rynnAlive;
       this._to.subVectors(target, pos);
       const dist = Math.max(0.01, this._to.length());
       if (dist < 200) f.anim.update(dt);
@@ -448,6 +457,7 @@ export class EnemyDragons {
         }
       }
       if (!sees && f.hunting && !BUSY.has(f.mind)) f.mind = 'near'; // on to where it saw her last (0x100ec870)
+      if (!sees && f.hunting) f.foe = null; // lost from sight
       f.hunting = sees;
       if (sees) this.think(f, target, dist, shoot);
       this.act(f, dt, target, dist);
@@ -532,11 +542,32 @@ export class EnemyDragons {
   /** Nobody lands in water. */
   inWater: (x: number, y: number, z: number) => boolean = () => false;
 
+  /** Where the creature it fights is, on the ground or in the air. */
+  private placeOf(id: string): { at: THREE.Vector3; radius: number } | null {
+    const f = this.flyers.find((o) => o.id === id);
+    if (f) return f.dead || !f.root.visible ? null : { at: f.root.position, radius: f.radius };
+    return this.hooks.other(id);
+  }
+
+  /** Metres from here to the body it fights. */
+  private gap(f: Flyer, from: THREE.Vector3): number {
+    const foe = f.foe === null ? null : this.placeOf(f.foe);
+    return foe ? Math.max(0, foe.at.distanceTo(from) - foe.radius) : this.hooks.distance(from);
+  }
+
+  private wound(f: Flyer, damage: number): void {
+    if (f.foe === null) this.hooks.hurt(damage);
+    else if (this.flyers.some((o) => o.id === f.foe)) this.hurtOne(f.foe, damage, f.id);
+    else this.hooks.hurtOther(f.foe, damage, f.id, this._to);
+  }
+
+  private readonly _foe = new THREE.Vector3();
+
   /** Its body has reached her: once for each attack. */
   private touch(f: Flyer, at: THREE.Vector3, reach: number, damage: number): boolean {
-    if (f.stung || this.hooks.distance(at) >= reach) return false;
+    if (f.stung || this.gap(f, at) >= reach) return false;
     f.stung = true;
-    this.hooks.hurt(damage);
+    this.wound(f, damage);
     return true;
   }
 
@@ -682,7 +713,7 @@ export class EnemyDragons {
           this._want.set(pos.x, pos.y + 1.4, pos.z);
           this._dir.subVectors(target, this._want).normalize();
           this._want.addScaledVector(this._dir, 0.8);
-          this.hooks.shoot(cls, this._want.clone(), this._dir.clone());
+          this.hooks.shoot(cls, this._want.clone(), this._dir.clone(), f.id, f.foe === null ? 'rynn' : this.hooks.other(f.foe) ? f.foe : null);
         }
         if (f.left <= 0) this.begin(f, 'rise', 'Take Off', 0.2);
         return true;
@@ -748,7 +779,7 @@ export class EnemyDragons {
     if (k.weapons.length) {
       const cls = k.weapons[Math.floor(Math.random() * k.weapons.length)];
       f.reload = Math.max(0.1, this.reloadOf(cls));
-      this.hooks.shoot(cls, this._want.clone(), this._dir.clone());
+      this.hooks.shoot(cls, this._want.clone(), this._dir.clone(), f.id, f.foe === null ? 'rynn' : this.hooks.other(f.foe) ? f.foe : null);
     } else {
       f.reload = 2.4;
       shoot(this._want, this._dir, f.damage);
@@ -821,9 +852,9 @@ export class EnemyDragons {
       case 'sting':
         this.steer(f, target, dt);
         f.velocity.copy(this._to).multiplyScalar((k.speed * 3) / dist); // it follows her on the way
-        if (!f.stung && this.hooks.distance(pos) < f.radius) {
+        if (!f.stung && this.gap(f, pos) < f.radius) {
           f.stung = true;
-          this.hooks.hurt(k.sting);
+          this.wound(f, k.sting);
         }
         if (f.stung || f.left <= 0) {
           f.mind = 'back';
@@ -1008,13 +1039,28 @@ export class EnemyDragons {
     return this.boss?.at(point, 0.3) != null || this.flyers.some((f) => !f.dead && f.root.visible && f.root.position.distanceToSquared(point) < f.radius * f.radius);
   }
 
-  damageAround(point: THREE.Vector3, radius: number, damage: number): void {
+  /** The one at a point, but for `not`. */
+  at(point: THREE.Vector3, not: string): string | null {
+    return this.flyers.find((f) => !f.dead && f.id !== not && f.root.visible && f.root.position.distanceToSquared(point) < f.radius * f.radius)?.id ?? null;
+  }
+
+  find(id: string): { readonly root: THREE.Object3D; readonly dead: boolean; readonly radius: number } | null {
+    return this.flyers.find((f) => f.id === id) ?? null;
+  }
+
+  /** Struck by another creature or a turret. */
+  hurtOne(id: string, damage: number, by: string): void {
+    const f = this.flyers.find((o) => o.id === id);
+    if (f?.root.visible) this.hurt(f, damage, by);
+  }
+
+  damageAround(point: THREE.Vector3, radius: number, damage: number, by = 'player'): void {
     this.boss?.damageAround(point, radius, damage);
     for (const f of this.flyers) {
       if (f.dead || !f.root.visible || f.root.position.distanceTo(point) > radius + f.radius) {
         continue;
       }
-      this.hurt(f, damage, 'player');
+      this.hurt(f, damage, by);
     }
   }
 
@@ -1046,7 +1092,14 @@ export class EnemyDragons {
     if (f.dead) return;
     f.hp -= damage;
     if (f.hp > 0) {
-      f.hunting = true; // it knows now where she is
+      // Rynn or Arokh: it knows now where she is. Another creature: it turns on that one if its class says "Attack Others", else it takes no notice of it.
+      if (killerId === 'player') {
+        f.foe = null;
+        f.hunting = true;
+      } else if (num(f.kind.fields['Attack Others'], 0) === 1 && this.placeOf(killerId)) {
+        f.foe = killerId;
+        f.hunting = true;
+      }
       this.sound(f, 'Got Hit Sounds');
       if (ON_GROUND.has(f.mind)) {
         if (damage > 3 && f.mind === 'ground' && Math.random() * 100 < f.kind.flinch) this.begin(f, 'down', 'Ground Hit Reaction', 0.1); // on its feet again after it

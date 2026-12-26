@@ -41,7 +41,11 @@ const TWO_HAND_UB = 'th_ub';
 /** The original's upper-body swings (Rynn's "OneHand UB1-3", "Strafe Attack L/R UB"), for swings from a run or strafe. */
 const UB_SWINGS: readonly string[] = ['ub_swing_1', 'ub_swing_2', 'ub_swing_3'];
 const UB_SIDE_SWINGS = { left: 'ub_side_swing_l', right: 'ub_side_swing_r' } as const;
-const COMBO_MULT: readonly number[] = [1.0, 1.1, 1.35];
+
+/** Half the width of a blade, and what a body's round outline leaves out (m). */
+const BLADE_THICK = 0.12;
+/** Flesh around a creature's bone, m (ours: the original tests the model itself). */
+const LIMB_THICK = 0.2;
 
 /** Her six flinches: struck across (H), from above (O) or by a thrust (F), light (L) or heavy (H). */
 export const REACTIONS = ['HSL', 'HSH', 'OSL', 'OSH', 'FSL', 'FSH'] as const;
@@ -361,7 +365,7 @@ export class CombatSystem {
       this.attackCooldownTimer = clipLength && clipLength > 0.1 ? this.swingDuration : weapon.attackCooldown;
       this.comboWindowTimer = this.attackCooldownTimer + 0.55;
       this.swingHitIds.clear();
-      this.enemyManager.onPlayerSwing(playerPos, playerForward); // Wartoks that see it coming may duck
+      this.enemyManager.onPlayerSwing(playerPos); // Wartoks that see it coming may duck
 
       if (upperBody && ubClip) {
         this.animationSystem.playUpperBody('player', ubClip, this.swingDuration, undefined, true);
@@ -395,6 +399,7 @@ export class CombatSystem {
     this.strikeAt = n;
     this.swingHitIds.clear();
     this.metWall = false;
+    this.bladeWas.known = false;
     this.gruntAt = this.strikes[n][0] + Math.random() * GRUNT_LATER_S;
     const weapon = this.inventory.getEquippedWeapon();
     if (weapon.id === UNARMED_WEAPON_STATS.id) return; // a punch makes no blade sound
@@ -414,6 +419,57 @@ export class CombatSystem {
   bladeMeets: ((from: THREE.Vector3, to: THREE.Vector3) => { point: THREE.Vector3; surface?: string } | null) | null = null;
   private readonly _grip = new THREE.Vector3();
   private readonly _tip = new THREE.Vector3();
+
+  /**
+   * Whom her blade touches. In the original the weapon is a thing of its own that meets the others' bodies while it is live (0x100deac0,
+   * 0x100dee50); until 26 Dec 2026 everybody in a wedge of up to 3.2 m was struck, while the axe's blade reaches 1.2 to 1.5 m.
+   * `sweep`: points of the blade now and half a step ago, from the grip to the tip; empty without a weapon in her hand (then the wedge).
+   */
+  private readonly sweep: THREE.Vector3[] = [];
+  private readonly bladeWas = { grip: new THREE.Vector3(), tip: new THREE.Vector3(), known: false };
+
+  private traceBlade(feet: THREE.Vector3): void {
+    this.sweep.length = 0;
+    const was = this.bladeWas;
+    if (!this.onFootMode.bladeNow(this._grip, this._tip, feet)) {
+      was.known = false;
+      return;
+    }
+    for (let k = 1; k <= 4; k += 1) this.sweep.push(new THREE.Vector3().lerpVectors(this._grip, this._tip, k / 4));
+    if (was.known) for (let k = 1; k <= 4; k += 1) this.sweep.push(new THREE.Vector3().lerpVectors(was.grip, was.tip, k / 4).lerp(this.sweep[k - 1], 0.5));
+    was.grip.copy(this._grip);
+    was.tip.copy(this._tip);
+    was.known = true;
+  }
+
+  /** Seen from above only: the height is judged by the callers, so that a spider on the floor can still be struck standing (ours). */
+  private bladeTouches(at: THREE.Vector3, radius: number): boolean {
+    return this.sweep.some((p) => Math.hypot(p.x - at.x, p.z - at.z) <= radius + BLADE_THICK);
+  }
+
+  private readonly bonesOf = new WeakMap<THREE.Object3D, THREE.Object3D[]>();
+  private readonly _bone = new THREE.Vector3();
+
+  /**
+   * 0x100deac0 lets the weapon meet the creature's own body, not a circle round its middle: a scavenger's head is 1 m ahead of it
+   * (circle 0.5 m), and she fought one to her death without a hit. Seen from above, like `bladeTouches`.
+   */
+  private bladeMeetsLimb(root: THREE.Object3D, height = false): boolean {
+    let bones = this.bonesOf.get(root);
+    if (!bones) {
+      const found: THREE.Object3D[] = [];
+      root.traverse((o) => {
+        if ((o as THREE.Bone).isBone) found.push(o);
+      });
+      if (found.length) this.bonesOf.set(root, found); // (none yet: its model is still loading)
+      bones = found;
+    }
+    root.updateWorldMatrix(true, true);
+    return bones.some((b) => {
+      this._bone.setFromMatrixPosition(b.matrixWorld);
+      return height ? this.sweep.some((p) => p.distanceTo(this._bone) <= LIMB_THICK + BLADE_THICK) : this.bladeTouches(this._bone, LIMB_THICK);
+    });
+  }
 
   /** What she strikes sounds by what it is made of, where the blade is. */
   private bladeSound(root: THREE.Object3D | null, near: THREE.Vector3, height: number): void {
@@ -487,7 +543,9 @@ export class CombatSystem {
 
   private evaluatePlayerSwingHits(playerPos: THREE.Vector3, playerForward: THREE.Vector3): void {
     const weapon = this.inventory.getEquippedWeapon();
-    const damage = Math.round(weapon.damage * (this.specialFactor || COMBO_MULT[this.comboStep]));
+    // 0x100dee50: a blow does the weapon's "Damage Maximum" times the special attack's factor, rounded down. No chance in it, and
+    // the third of a row does no more than the first (ours did 35 % more; owner: "Battle Axe one shots everyone").
+    const damage = Math.floor(weapon.damage * (this.specialFactor || 1) + 1e-6);
     const halfArcRad = weapon.arcDeg * 0.5 * DEG_TO_RAD;
     const cosHalfArc = Math.cos(halfArcRad);
 
@@ -495,6 +553,8 @@ export class CombatSystem {
     const minReachY = swingOriginY - weapon.verticalReachLow;
     const maxReachY = swingOriginY + 1.15;
 
+    this.traceBlade(playerPos);
+    const bladed = this.sweep.length > 0;
     const hitsBefore = this.swingHitIds.size;
     // The blade goes into the ground, a wall or a post: it sounds like that, once a strike (0x100dfb70).
     if (!this.metWall && this.bladeMeets && this.onFootMode.bladeLine(this._grip, this._tip)) {
@@ -524,11 +584,11 @@ export class CombatSystem {
       const dz = enemy.position.z - playerPos.z;
       const dist = Math.hypot(dx, dz);
       const maxDist = weapon.range + enemy.hitRadius;
-      if (dist > maxDist) {
+      if (dist > maxDist || (bladed && !body && !this.bladeTouches(enemy.position, enemy.hitRadius) && !this.bladeMeetsLimb(enemy.root))) {
         continue;
       }
 
-      if (dist > 0.35) {
+      if (dist > 0.35 && (!bladed || body)) {
         const dot = (dx * playerForward.x + dz * playerForward.z) / dist;
         if (dot < cosHalfArc - 0.15) {
           continue;
@@ -545,7 +605,8 @@ export class CombatSystem {
         continue;
       }
       if (this.enemyManager.isDucking(enemy.id)) {
-        continue; // ducked under it (it ducks only for a swing from in front)
+        // Down there only a blade that comes as low meets it, a stab or a blow from above (0x100deac0: the weapon against the body as it is).
+        if (!bladed || !this.bladeMeetsLimb(enemy.root, true)) continue;
       }
 
       this.swingHitIds.add(enemy.id);
@@ -582,11 +643,11 @@ export class CombatSystem {
       const dz = prop.position.z - playerPos.z;
       const dist = Math.hypot(dx, dz);
       const maxDist = weapon.range + prop.hitRadius;
-      if (dist > maxDist) {
+      if (dist > maxDist || (bladed && !this.bladeTouches(prop.position, prop.hitRadius))) {
         continue;
       }
 
-      if (dist > 0.35) {
+      if (dist > 0.35 && !bladed) {
         const dot = (dx * playerForward.x + dz * playerForward.z) / dist;
         if (dot < cosHalfArc - 0.18) {
           continue;
@@ -652,7 +713,7 @@ export class CombatSystem {
       return;
     }
 
-    const ffDamage = Math.max(1, Math.round(attacker.damage * 0.85));
+    const ffDamage = Math.max(1, Math.round(attacker.damage)); // 0x100dee50: a blow does the same to everybody
     const enemies = this.enemyManager.getEnemies();
     for (let i = 0; i < enemies.length; i += 1) {
       const other = enemies[i];
@@ -671,6 +732,12 @@ export class CombatSystem {
           this.hitSounds.strike(other.root, this._grip);
         }
       }
+    }
+    const flyer = foe === null ? null : this.enemyManager.flyers?.find(foe) ?? null;
+    if (flyer && !flyer.dead) {
+      const p = flyer.root.position, dx = p.x - attacker.position.x, dz = p.z - attacker.position.z, dist = Math.hypot(dx, dz);
+      const low = p.y - flyer.radius - attacker.position.y;
+      if (dist <= attacker.attackRange + flyer.radius && low <= attacker.hitHeight + 0.5 && (dist < 0.25 || (dx * fwdX + dz * fwdZ) / dist >= cosHalfArc - 0.12)) this.enemyManager.flyers?.hurt(foe as string, ffDamage, attacker.id);
     }
     if (!attacker.friendlyFire) return;
 
@@ -829,9 +896,7 @@ export class CombatSystem {
     }
     if (wound) this.inventory.wearArmor();
 
-    if (knockVx !== 0 || knockVz !== 0) {
-      this.onFootMode.applyKnockback(knockVx, knockVz);
-    }
+    // (No push: the original's hit code, 0x1006b330 to 0x10079cb0, never touches her speed; a heavy flinch steps back by itself.)
 
     this.eventBus.emit('player:damaged', {
       amount,

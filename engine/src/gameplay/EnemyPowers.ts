@@ -80,6 +80,8 @@ export interface EnemyKind {
 
 export interface PowerActor {
   readonly id: string;
+  /** Another creature that it fights now; null: Rynn. */
+  readonly foe?: { readonly id: string } | null;
   readonly position: THREE.Vector3;
   readonly velocity: THREE.Vector3;
   facingYaw: number;
@@ -807,7 +809,7 @@ export class EnemyPowers {
     this._aim.set(rynn.x, rynn.y + 0.9, rynn.z).sub(from);
     if (this._aim.lengthSq() < 1e-4) this._aim.set(-Math.sin(enemy.facingYaw), 0, -Math.cos(enemy.facingYaw));
     if (enemy.kind?.rfl === GOBLIN) this.goblinAim(enemy, cls);
-    this.effects.shoot(cls, from.clone(), this._aim.normalize().clone(), false, 'rynn');
+    this.effects.shoot(cls, from.clone(), this._aim.normalize().clone(), false, enemy.foe ? enemy.foe.id : 'rynn', enemy.id);
   }
 
   /**
@@ -818,7 +820,7 @@ export class EnemyPowers {
   private goblinAim(enemy: PowerActor, cls: string): void {
     const f = this.classes[cls]?.fields ?? {};
     const speed = Math.max(1, this.num(f, 'Top Speed (lu/s)', 10) * LU);
-    this.hooks.rynnVelocity(this._d).sub(enemy.velocity);
+    (enemy.foe ? this._d.set(0, 0, 0) : this.hooks.rynnVelocity(this._d)).sub(enemy.velocity);
     this._aim.addScaledVector(this._d, (this._aim.length() / speed) * 1.5);
     const g = this.hooks.gravity() * this.num(f, 'Gravity Factor (0-1)');
     if (g <= 0) return;

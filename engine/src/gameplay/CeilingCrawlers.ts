@@ -32,7 +32,6 @@ export interface Hanging {
   speed: number;
   spin: number;
   change: number;
-  wait: number;
   falling: number;
   struck: boolean;
   headDown: boolean;
@@ -80,7 +79,7 @@ export class CeilingCrawlers {
     return {
       phase: 'hang', ceiling: from, at: new THREE.Vector3(x, from, z), yaw: 0,
       tilt: [Math.random() * 0.2 - 0.1, Math.random() * 0.2 - 0.1],
-      t: 0, speed: 0, spin: 0, change: 0, wait: 0, falling: 0, struck: false, headDown: false, ground: -Infinity, short: 0,
+      t: 0, speed: 0, spin: 0, change: 0, falling: 0, struck: false, headDown: false, ground: -Infinity, short: 0,
       dropRadius: num('Drop Radius (lu)', 1) * LU, dropSpeed: num('Drop Speed (lu/s)', 1.5) * LU,
       strikeClip: strike ? this.animation.clipFrom(id, strike) : null,
       web: null, webAsked: false, webModel: typeof params.web === 'string' ? params.web : null, killer: '',
@@ -90,7 +89,6 @@ export class CeilingCrawlers {
   /** One step. 'hang': it thinks and walks as usual; 'busy': done for this step; 'down': it stands; 'dead': it hit the ground. */
   step(enemy: Crawler, h: Hanging, dt: number, rynn: THREE.Vector3, hunting: boolean, touches: () => boolean, strike: () => void): 'hang' | 'busy' | 'down' | 'dead' {
     h.t += dt;
-    h.wait = Math.max(0, h.wait - dt);
     const size = enemy.root.scale.x;
     if (h.phase === 'hang') {
       if (!hunting || Math.hypot(rynn.x - enemy.position.x, rynn.z - enemy.position.z) >= h.dropRadius) return 'hang';
@@ -116,7 +114,8 @@ export class CeilingCrawlers {
       h.at.y = Math.max(h.at.y - h.speed * dt, Math.min(h.at.y, lowest));
       const away = Math.hypot(rynn.x - h.at.x, rynn.y + 1 - h.at.y, rynn.z - h.at.z);
       if (h.at.y <= lowest) this.land(enemy, h, size);
-      else if (hunting && h.strikeClip && h.wait <= 0 && away < enemy.attackRange && this.animation.playMove(enemy.id, h.strikeClip)) {
+      // (0x100e6890: whenever she is within reach, with no pause)
+      else if (hunting && h.strikeClip && away < enemy.attackRange && this.animation.playMove(enemy.id, h.strikeClip)) {
         h.phase = 'strike';
         h.t = 0;
         h.struck = false;
@@ -127,7 +126,6 @@ export class CeilingCrawlers {
         strike();
       }
       if (h.t >= (this.animation.getClipDuration(enemy.id, h.strikeClip ?? '') ?? 0)) {
-        h.wait = 1; // before it strikes again (estimate)
         this.sink(enemy, h);
       }
     } else if (h.phase === 'land') {

@@ -167,7 +167,7 @@ def terrain_morph(ex, cls, f):
         if (a.width, a.height) != (b.width, b.height):
             continue
         glb, water = Glb(), a.kind == srsc.LAYER_BETWEEN
-        extra = {"color": (1, 1, 1, 0.45), "alpha": "BLEND", "double": True} if water else {}
+        extra = {"alpha": "BLEND", "double": True} if water else {}
         # The original moves only the height of each corner (float at +6 of its 10-byte record) and swaps the cells.
         for node, layer in (("a0", a), ("a1", a._replace(verts=b.verts)), ("b0", a._replace(cells=b.cells)),
                             ("b1", a._replace(cells=b.cells, verts=b.verts))):
@@ -176,7 +176,7 @@ def terrain_morph(ex, cls, f):
         for key, i in glb.material_index.items():
             surface = ex.shared.surfaces.get(key[0]) if isinstance(key, tuple) else None
             if surface:
-                glb.materials[i]["extras"] = {"surface": surface}
+                glb.materials[i].setdefault("extras", {})["surface"] = surface
         ex.write(rel, glb.to_bytes())
         out.append({"model": rel, "water": water})
     return out

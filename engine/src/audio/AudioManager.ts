@@ -231,6 +231,11 @@ export class AudioManager {
 
   private readonly files = new Map<string, Promise<AudioBuffer | null>>();
 
+  /** Seconds this file lasts; null when it cannot be read. */
+  async lengthOf(path: string): Promise<number | null> {
+    return (await this.files.get(path))?.duration ?? null;
+  }
+
   /** Play any sound of the bundle once, as loud as the original does: at a place, or right here (null). `extra`: see loudness.ts. */
   playFile(path: string, at: Place | null = null, rate = 1, extra = 0): void {
     this.start(path, at && { x: at.x, y: at.y, z: at.z }, false, rate, extra);

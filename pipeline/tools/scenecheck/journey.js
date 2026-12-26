@@ -89,7 +89,7 @@
     const T = kit(), { e, L } = T; const here = () => e.worldManager.getCurrentLevel?.()?.id ?? e.currentLevelId ?? e.activeLevelId;
     for (const [from, det, to] of route) {
       if (from === 'volcano') {
-        await T.step('volcano: take the Runeblade', async () => { await T.onFoot(); const n = () => e.inventory.getState(); const had = JSON.stringify(n()).includes('runeblade'); const r = await T.interact('runeblade_01', () => JSON.stringify(n()).includes('runeblade')); return { ok: r.ok && !had, info: r.info }; });
+        await T.step('volcano: take the Runeblade', async () => { await waitFor(() => here() === from && e.levelPlaced && !!T.ent('runeblade_01') && !T.e.cutscenePlayer.isPlaying(), 90000); /* a slow load: the sword is not there yet */ await T.onFoot(); const n = () => e.inventory.getState(); const had = JSON.stringify(n()).includes('runeblade'); const r = await T.interact('runeblade_01', () => JSON.stringify(n()).includes('runeblade')); return { ok: r.ok && !had, info: r.info }; });
         await T.step('volcano: it opens the way out', async () => { const ok = await waitFor(() => L.enabled.get(1147), 30000); return { ok, info: 'detector 1147 ' + L.enabled.get(1147) }; });
       }
       const ok = await T.step(from + ' -> ' + to + ' (detector ' + det + ')', async () => {

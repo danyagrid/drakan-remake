@@ -169,7 +169,7 @@ body.retro .hud-health-orb {
   left: 4px;
   transform-origin: top left;
   width: 192px;
-  height: 182px;
+  height: 180px;
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -183,29 +183,49 @@ body.retro .hud-health-orb::after {
   position: absolute;
   inset: 0;
   z-index: 2;
-  background: var(--retro-claw) 0 -262px / 512px 512px no-repeat;
+  background: var(--retro-claw) 0 -260px / 512px 512px no-repeat;
   pointer-events: none;
   filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.8));
 }
 
+/* The original's own rule (dragon.rfl 0x10133300 to 0x10133700), here at double size: the red ball of picture 1015 lies in two halves of 35 x 62 at the
+   picture's edges and is put together at (10, 13), mirrored, of the 96 x 90 claw frame, cut off at 62 x health; the glass and claw go on top. (Until 26 Dec 2026 a
+   part of the picture six times too large filled the glass, with gold rims of the balls beside it in the red: "health bar is still broken".) */
 body.retro .hud-health-orb-mask {
   inset: auto;
-  /* The opening of the original's glass, measured in its picture (x 28-153, y 29-146). The liquid reached 10 px under the metal: at 12 health
-     the glass looked empty (owner, 25 Dec 2026: "health bar doesn't render properly"). */
-  left: 28px;
-  top: 29px;
-  width: 125px;
-  height: 117px;
+  left: 20px;
+  top: 26px;
+  width: 138px;
+  height: 124px;
   border-radius: 50%;
+  overflow: visible;
   background: radial-gradient(circle at 50% 45%, #1b0d0b, #050303 80%);
 }
 
 body.retro .hud-health-orb-fill {
-  background:
-    radial-gradient(circle at 38% 30%, rgba(255, 190, 170, 0.35), transparent 45%),
-    radial-gradient(circle at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.55) 100%),
-    var(--retro-red) -600px -440px / 768px 768px repeat;
-  box-shadow: inset 0 3px 6px rgba(255, 210, 190, 0.35);
+  background: none;
+  box-shadow: none;
+  overflow: hidden;
+  transform: scaleX(-1);
+}
+
+body.retro .hud-health-orb-fill::before,
+body.retro .hud-health-orb-fill::after {
+  content: '';
+  position: absolute;
+  top: auto;
+  right: auto;
+  bottom: 0;
+  left: 0;
+  width: 68px; /* 34 columns: the picture ends there */
+  height: 124px;
+  background: var(--retro-red) -188px -130px / 256px 256px repeat;
+}
+
+body.retro .hud-health-orb-fill::after {
+  left: 68px;
+  width: 70px;
+  background-position: 0 0;
 }
 
 body.retro .hud-health-orb-sheen {
@@ -214,7 +234,7 @@ body.retro .hud-health-orb-sheen {
 
 body.retro .hud-health-orb-text {
   z-index: 3;
-  margin-left: -12px;
+  margin-left: -14px;
   margin-top: -6px;
 }
 
@@ -500,3 +520,6 @@ body.in-scene #hud-root {
 /* The title scene's words, and where they are written in Options. */
 .title-words { position: fixed; left: 0; right: 0; bottom: 15%; z-index: 60; padding: 0 6vw; text-align: center; pointer-events: none; font-family: var(--retro-face); font-size: clamp(20px, 5vmin, 54px); letter-spacing: 0.12em; color: #fff3d6; text-shadow: 0 2px 6px #000, 0 0 18px #000; }
 .options-words { width: 100%; box-sizing: border-box; padding: 10px 12px; font: inherit; color: #f3e4bf; background: rgba(0, 0, 0, 0.55); border: 1px solid #8a6a34; border-radius: 4px; }
+
+/* The original's aiming mark while Arokh is ridden (picture 0x1031, as large as on its 640 x 480 screen). */
+.arokh-mark { position: fixed; left: 0; top: 0; width: calc(100vh * 32 / 480); height: calc(100vh * 32 / 480); background: var(--retro-mark, none) center / 100% 100% no-repeat; image-rendering: pixelated; pointer-events: none; }
