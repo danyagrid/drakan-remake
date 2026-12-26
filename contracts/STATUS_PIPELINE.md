@@ -10,9 +10,10 @@
 - New in it, from the original: scavengers eat, queen's and succubus's attacks, the view along the bow, bleeding, Arokh at caves, bricks that fall one by one. 208 fields our code never names were looked through (guide 4.84).
 - Regression list now 110 runs, among them: whole game, state after every scene, scene pops and heads in all levels, blows, ducking, ladders, swimming, rocks. no errors; whole game 81 of 81 steps with credits (after two waits in the test itself were mended)
 - Tests: `pipeline/tools/scenecheck/` (`regress.js`, `routes.js`, `onfloor.js`, `hanging.js`, `nerves.js`, `dropped.js`, `wholegame.js`, `strikes.js`, `landing.js`, `scenepops.js`, `scenelifts.js`, `blasts.js`, `treestand.js`, `whoflees.js`, `headless.mjs`).
-- Rules with addresses: `pipeline/ORIGINAL_ENGINE_NOTES.md`, `pipeline/ORIGINAL_SCRIPTS_REFERENCE.md`; the way there: guide sections 4.38 to 4.91.
+- Rules with addresses: `pipeline/ORIGINAL_ENGINE_NOTES.md`, `pipeline/ORIGINAL_SCRIPTS_REFERENCE.md`; the way there: guide sections 4.38 to 4.92.
 - For a rewrite: `pipeline/handbook/REWRITE_HANDBOOK.txt`, `REWRITE_INVENTORY.txt`. New developers: `pipeline/START_HERE.md`.
 - Export v35: `logic.json` has every rotation (left out before when zero: death zones and passage pieces lay crosswise); the engine mends older exports.
 - Contract: optional additions up to export v37 (`extras.flow` for water and lava, objects moved by scenes are entities) at the end of `ASSET_CONTRACT.md`.
+- After b16 (not in a release yet): traps, falling trees and pillars, pace, heads, claws, blasts, detours of creatures and Arokh's landing by the original's code (guide 4.92; check `settled.js`; open points at the end of `PLANS_AND_FIXES`).
 - Edits in `engine/src/render/` were allowed by the owner.
 - Not tested: a real phone, sounds by ear, whole levels by hand. Next: owner's answers in `OWNER_TODOS.md`.

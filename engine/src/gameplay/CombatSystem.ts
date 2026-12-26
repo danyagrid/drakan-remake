@@ -44,6 +44,8 @@ const UB_SIDE_SWINGS = { left: 'ub_side_swing_l', right: 'ub_side_swing_r' } as 
 
 /** Half the width of a blade, and what a body's round outline leaves out (m). */
 const BLADE_THICK = 0.12;
+/** The same trap makes her cry out again after this long (ours). */
+const HURT_AGAIN_S = 0.6;
 /** Flesh around a creature's bone, m (ours: the original tests the model itself). */
 const LIMB_THICK = 0.2;
 
@@ -789,9 +791,20 @@ export class CombatSystem {
   hurt(amount: number, sourceId: string): void {
     if (amount > 0 && !this.dead && !this.onFootMode.isInvulnerable()) {
       const scaled = amount * (this.piercing.has(sourceId) ? 1 : this.inventory.getArmorDamageMultiplier());
+      // A trap hurts in every picture: she cries out once for it, not thirty times a second.
+      const now = this.clock;
+      this.hushed = sourceId === this.lastHurtBy && now - this.lastHurtAt < HURT_AGAIN_S;
+      if (!this.hushed) this.lastHurtAt = now;
+      this.lastHurtBy = sourceId;
       this.applyDirectDamage(Math.max(1, Math.round(scaled)), sourceId, false, 0, 0);
+      this.hushed = false;
     }
   }
+
+  private clock = 0;
+  private hushed = false;
+  private lastHurtBy = '';
+  private lastHurtAt = -1;
 
   /** A giant can pick her up: not while a cheat, a potion or a roll protects her. */
   canBeGrabbed(): boolean {
@@ -856,6 +869,7 @@ export class CombatSystem {
   private bondPain = 0;
 
   private stepBond(dt: number): void {
+    this.clock += dt;
     this.reacting = Math.max(0, this.reacting - dt);
     if (this.bondPain <= 0) return;
     this.bondPain -= dt;
@@ -887,6 +901,8 @@ export class CombatSystem {
       this.hitSounds.play('sword', this._grip.setY(this._grip.y + 1.2)); // blade on blade: all five of the original's, not always "sword01"
     } else if (blocked && this.hp > 0) {
       this.audioManager.play('player_hurt'); // she keeps her guard up
+    } else if (this.hushed && this.hp > 0) {
+      // the same trap as a moment ago
     } else if (this.hp > 0 && amount > 1) {
       this.flinch(swing, heavy, sourceId === 'fall');
     } else if (sourceId === 'fall' && this.landingSound) {

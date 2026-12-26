@@ -215,6 +215,24 @@ finding replaces the estimate (or is recorded as an adaptation, with the origina
 | UPDATE 26 Dec 2026: hanging spider | strikes when she is inside its attack radius; no timer | 0x100e6890, 0x100e6ce0 | found, built |
 | UPDATE 26 Dec 2026: Arokh's flame energy | "Energy Cost" x step, so 25 a second | 0x100d6f90 | confirms the estimate |
 | UPDATE 26 Dec 2026: traps | contact event 0x10 deals "Damage" at once, no pause of its own; how often the event comes is not known | 0x10038ef0, 0x100390f0 | open, 1 s is ours |
+| UPDATE 26 Dec 2026, late: traps | corrects the row above: the contact comes with every picture and there is no pause; a hit moves only her upper body | 0x10064530, 0x10054370, 0x10117c40, 0x100390f0, 0x1006b330, 0x10082db0, 0x1006b790 | found, built (30 a second; the pause of 1 s stays only for rolling boulders, ours) |
+| UPDATE 26 Dec 2026, late: things that are pushed over | first touch is enough; turning speeds up by gravity / height; comes back up with -0.35 of the speed; rests under 0.1 rad/s or after 5 bounces; ways 1, 2, 4 to 7, side with cos > 0.707; only the landscape stops the fall | 0x1002a530 (case 0x10), 0x100917c0, 0x10092330 | found, built |
+| UPDATE 26 Dec 2026, late: pace of creatures | gain falls as the top speed comes near: gain x (1 - speed/top); they stop at once; pace varies a little | 0x10112c70, 0x100cc8a0, 0x10028b60, 0x100f42b0, 0x100f32c0 | found, built |
+| UPDATE 26 Dec 2026, late: ways round obstacles | a point just past the edge of what was hit, 1.5 to 2 s in state 0x15 | 0x10113db0, 0x10114430, 0x10108a70 | found; built in our own form: the side that is free sooner, as long as the way to the edge |
+| UPDATE 26 Dec 2026, late: heads of creatures | neck follows the target within "Up/Down/Side Neck Limit" | 0x100f45d0, 0x100f32c0 | found, built; how fast it follows is ours |
+| UPDATE 26 Dec 2026, late: claws and feet that hurt | the parts of "Dmg Inflicting Chans" themselves touch | 0x10117c40 | found, built (boxes round the skin of each part, at least 0.1 m: ours) |
+| UPDATE 26 Dec 2026, late: Arokh lands by himself | in no-fly zones and with rock less than 6000 wu over the ground; only landscape counts | 0x10054bd0, 0x10055ab0, 0x1004a630 | found, built; the test spots on his body (parts 12 and 17, 0x10049e30, 0x1016c8bc) are not settled |
+| UPDATE 26 Dec 2026, late: blasts, more exactly | damage x (1 - (distance - body radius) / radius); "Damage Owner" 0 spares who fired, else a quarter; its fire and ice never touch the maker; it also pushes (up to 2000 wu/s) | 0x1008e820, 0x1008ee80 | found, built except the push; body radius = half the height, ours |
+| UPDATE 26 Dec 2026, late: scavenger, quick bite | 10 % a picture between two blows while the body is inside "Feeding Radius" | 0x1010be50, 0x1010c8d0, 0x1010ad20 | found, built |
+| UPDATE 26 Dec 2026, late: "I can't use that" | within 1024 wu of a weapon with "Player Weapon" 0; slot 0xd3 (0xd2 is "Can't Reach": the slot numbers in the guide, 4.56, are one too low) | 0x1006c190 | found, built |
+| UPDATE 26 Dec 2026, late: "I get the point" | when Arokh says one of 7 kinds of lines 3 to 5 times within 60 s, by "Get the point Snd Chance"; the shipped chance is 0 | 0x10077540, 0x10069500, 0x10083080 | never said in the original: nothing to build |
+| UPDATE 26 Dec 2026, late: full bag | said when the grid of the bag has no room | 0x1006cb80, 0x1006fc70, 0x10070680, 0x1007fb30 | our bag has no limit: not built |
+| UPDATE 26 Dec 2026, late: spider and tick: "Cling for?", "Damage per second" | after a leap ("Jump" 0x79) they hang on to her ("Attack" 0x7a) for 2 s and take 5 health a second; but both clips are empty in the classes of both kinds, and without the clip the leap ends at once | 0x100e6ed0, 0x100e7060 (called in 0x100e5ce0) | never happens in the shipped game: nothing to build |
+| UPDATE 26 Dec 2026, late: power-ups of Arokh, 10 s until they come back | class 0x39; the ones placed in the story are taken by scenes | 0x100b63d0 | nothing to build |
+| UPDATE 26 Dec 2026, late: Tuiri lady (wanders) | class 0x42 is placed in no level | 0x100e2a20 | nothing to build |
+| UPDATE 26 Dec 2026, late: storms | every sky has "Effects" 0 | class data | nothing to build |
+| UPDATE 26 Dec 2026, late: thrown axe on rock | "Ricochet Or Roll" 1: turned back at the surface with "Bounce/Ricochet Sound", "Fade Time when dropped" 60 s; other weapons stay as they hit | 0x100dabd0, 0x100d9650 | read in part: how it flies on is not settled; ours vanishes, open |
+| UPDATE 26 Dec 2026, late: kneeling to pick up | her class has no clip for it | class data 0x9 | ours is an addition; no height to find |
 
 ## Water (found 22 Dec 2026, dragon.rfl)
 - Layer finder `0x10002680(start, x, y, z, mode)`: walks the column's layers; mode bits 0x01 skip holes, 0x02 prefer the

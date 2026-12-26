@@ -65,6 +65,8 @@ export interface EffectHooks {
   hurtTarget?(id: string, amount: number, cls: string, dir: THREE.Vector3, by?: string): void;
   /** Rynn's blast or ring: hurts every enemy that is between the two distances from the point. */
   hurtBetween?(point: THREE.Vector3, from: number, to: number, height: number, amount: number, cls: string, already: Set<string>, by?: string): void;
+  /** An explosion: hurts everybody but Rynn and Arokh within `radius`, less and less towards its edge. `spares`: not the one that fired it. */
+  blast?(point: THREE.Vector3, radius: number, amount: number, cls: string, by: string, spares: boolean): void;
   /** Lightning of Rynn's or Arokh's: what it strikes within its reach, already hurt; empty: nothing. */
   strike?(from: THREE.Vector3, dir: THREE.Vector3, cls: string): THREE.Vector3[];
   /** Arokh with Rynn in the saddle: how far a point is from him (Infinity when she is on foot), and a hit on him. */
@@ -356,6 +358,8 @@ interface Shape {
 
 /** Owner number of what Rynn herself lets loose: it hurts her enemies, not her. */
 export const RYNNS_OWN = -7;
+/** Her model's origin over her feet, and about how far it reaches from there (m). */
+const RYNN_MIDDLE = 0.973;
 
 export interface EffectState {
   emitters: Record<string, [boolean, boolean, number]>; // on, gone, life left
@@ -1114,9 +1118,19 @@ export class EffectSystem {
     if (heard) this.hooks.alarm?.(heard, at);
     const radius = this.num(f, 'Damage radius (lu)') * LU;
     if (radius > 0) {
-      // 0x100d2fd0: every creature within it and Rynn too, whoever caused it; that one is the attacker, or the blast itself.
-      this.hooks.hurtBetween?.(at, 0, radius, radius, this.num(f, 'Damage'), cls, new Set(), owner === RYNNS_OWN ? 'player' : this.cause ?? 'blast');
-      this.hurtRynn(at, radius, this.num(f, 'Damage'), cls);
+      // 0x1008ee80: everybody within it, the less the farther its surface is from the middle. Who fired it gets nothing, or with "Damage Owner"
+      // a quarter.
+      const damage = this.num(f, 'Damage'), spares = this.num(f, 'Damage Owner') === 0, own = owner === RYNNS_OWN;
+      this.hooks.blast?.(at, radius, damage, cls, own ? 'player' : this.cause ?? 'blast', spares);
+      const amount = own ? (spares ? 0 : damage * 0.25) : damage;
+      const off = this.hasPlayer
+        ? Math.max(0, Math.hypot(at.x - this.player.x, at.y - this.player.y - RYNN_MIDDLE, at.z - this.player.z) - RYNN_MIDDLE)
+        : this.hooks.riderDistance?.(at) ?? Infinity;
+      const felt = Math.trunc(amount * (1 - off / radius));
+      if (felt > 0) {
+        if (this.hasPlayer) this.hooks.hurtPlayer(felt, cls);
+        else this.hooks.hurtRider?.(felt);
+      }
     }
     const seconds = this.num(f, 'Camera Shake Time (s)');
     if (seconds > 0) {

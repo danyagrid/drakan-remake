@@ -6,6 +6,7 @@ import { ClipPlayer } from '../modes/flight/ClipPlayer';
 import type { CapsuleResolution, CollisionWorld } from '../world/CollisionWorld';
 import type { SpawnedEntity } from '../world/WorldManager';
 import type { Navaros } from './Navaros';
+import type { Watcher } from './HeadTurn';
 
 const LU = 4;
 
@@ -1054,13 +1055,15 @@ export class EnemyDragons {
     if (f?.root.visible) this.hurt(f, damage, by);
   }
 
-  damageAround(point: THREE.Vector3, radius: number, damage: number, by = 'player'): void {
+  /** `share`: what of it reaches a body whose surface is so far from the point. */
+  damageAround(point: THREE.Vector3, radius: number, damage: number, by = 'player', share?: (off: number, id: string) => number): void {
     this.boss?.damageAround(point, radius, damage);
     for (const f of this.flyers) {
       if (f.dead || !f.root.visible || f.root.position.distanceTo(point) > radius + f.radius) {
         continue;
       }
-      this.hurt(f, damage, by);
+      const hit = share ? share(f.root.position.distanceTo(point) - f.radius, f.id) : damage;
+      if (hit > 0) this.hurt(f, hit, by);
     }
   }
 
@@ -1124,6 +1127,15 @@ export class EnemyDragons {
     }
     this.sound(f, 'Death Sound list');
     this.eventBus.emit('enemy:killed', { entityId: f.id, enemyType: 'enemy_dragon', killerId });
+  }
+
+  /** Those that are after somebody, for the turn of their necks (HeadTurn). */
+  *watchers(rynn: THREE.Vector3): Generator<Watcher> {
+    for (const f of this.flyers) {
+      if (f.dead || f.dormant || !f.root.visible) continue;
+      const foe = f.foe ? this.hooks.other(f.foe) : null;
+      yield { id: f.id, root: f.root, fields: f.kind.fields, target: !f.hunting && !foe ? null : foe ? foe.at : rynn };
+    }
   }
 
   clear(): void {

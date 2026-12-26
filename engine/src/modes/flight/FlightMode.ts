@@ -22,7 +22,7 @@ const CLIP_STEADY = 0.13;
 const FLIGHT_CLIPS = new Set(['fly', 'soar', 'hover', 'hover_back', 'air_strafe_l', 'air_strafe_r', 'air_strafe_up']);
 /** With less than this over him (landscape or roof) he does not take off (class "No-Fly Headroom", 6000 wu, 0x10049e30). */
 const NO_FLY_HEADROOM = 6000 / 512;
-/** The outer bones of his wings (which spots on the wings the original takes is not known; these are its own bones). */
+/** The outer bones of his wings (0x10049e30 takes parts 12 and 17 of a table, 0x1016c8bc; which spots those are is not settled, these are its own bones). */
 const WING_ENDS = /^j_\d+_[rl]wing4$/;
 const HER_CALL = 'Dragon Call Sound';
 /** 0x1004ca40, 0x1004b650, 0x1004cbf0: her call and 0.2 s more, at least 1.2 s; then he answers. One second earlier he sets off. */
@@ -1317,7 +1317,10 @@ export class FlightMode implements IControlMode {
         this.cannotLand();
       }
     }
-    if (this.noFly && this.state === 'air' && lift <= 0) {
+    // 0x10054bd0: in a no-fly zone, and wherever there is less than "No-Fly Headroom" between the ground and rock over it, he lands by himself
+    // as soon as he is so near the ground.
+    const low = this.underLowRoof();
+    if ((this.noFly || low) && this.state === 'air' && (low || lift <= 0) && this.timer > 0.5) {
       if (this.canLandWithin(NO_FLY_LANDS_BELOW + 0.5)) {
         this.state = 'landing';
         this.landingFrom = this.pos.y;
@@ -1325,7 +1328,7 @@ export class FlightMode implements IControlMode {
       }
     }
     if (this.state === 'landing') {
-      if (!this.noFly && (ahead !== 0 || lift > 0)) {
+      if (!this.noFly && !low && (ahead !== 0 || lift > 0)) {
         this.state = 'air';
         this.landAt = null;
       } else {
@@ -1341,7 +1344,7 @@ export class FlightMode implements IControlMode {
             this.settle = -1;
             this.state = 'air';
             this.climb = 0;
-            if (!this.noFly) this.cannotLand();
+            if (!this.noFly && !low) this.cannotLand();
           }
           this.landingFrom = this.pos.y;
           this.landingFor = 0;
@@ -1439,6 +1442,17 @@ export class FlightMode implements IControlMode {
     this.collision.raycast(this._a.copy(this.pos).setY(this.pos.y + 0.5), this._b.set(0, -1, 0), depth, this._hit);
     return this._hit.hit && this._hit.normal.y > 0.75
       && this.hooks.waterSurfaceAt(this.pos.x, this.pos.z, this.pos.y) <= this._hit.point.y + 0.05;
+  }
+
+  /** Less than "No-Fly Headroom" from the ground under him to the rock over him (landscape only: a tree or a bridge is no roof). */
+  private underLowRoof(): boolean {
+    this._hit.hit = false;
+    this.collision.raycast(this._a.copy(this.pos).setY(this.pos.y + 0.5), this._b.set(0, -1, 0), NO_FLY_LANDS_BELOW + 1, this._hit);
+    if (!this._hit.hit) return false;
+    const ground = this._hit.point.y;
+    this._hit.hit = false;
+    this.collision.raycast(this._a.copy(this.pos).setY(this.pos.y + 0.5), this._up, NO_FLY_HEADROOM - (this.pos.y + 0.5 - ground), this._hit);
+    return this._hit.hit && this.collision.lastHitLand();
   }
 
   private cannotLand(): void {

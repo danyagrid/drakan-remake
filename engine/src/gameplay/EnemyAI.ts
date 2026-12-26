@@ -1,5 +1,7 @@
 import type { CeilingCrawlers, Hanging } from './CeilingCrawlers';
 import * as THREE from 'three';
+import { clawParts, type ClawPart } from './ClawParts';
+import type { Watcher } from './HeadTurn';
 import type { EventBus } from '../core/EventBus';
 import type {
   CoverDef,
@@ -81,16 +83,21 @@ function readEvents(raw: unknown): Map<number, PathEvent> | null {
 
 /** How often the original asks "Defense %" during one swing, at the least (every frame of about half a second). */
 const DUCK_ASKED = 12;
-/** Rynn's own half width, and how big a crawler's claw is round its joint (m; the second is an estimate). */
+/** Rynn's own half width (m). */
 const RYNN_BODY = 0.35;
-const CLAW_SIZE = 0.25;
+/** Turning faster than this share of its "Max Turn Speed" it does not gain speed (0x10112c70). */
+const TURNS_SHARPLY = 0.15;
+/** Something in its way (0x10113db0, 0x10108a70, 0x10114430): it runs along it, the way it was going, so long at most and so long once it is past. */
+const DETOUR_S = 1.5;
+const DETOUR_PAST_S = 0.3;
+/** So long it does not turn back along the same thing (ours). */
+const DETOUR_KEEPS_S = 4;
 /** Giants: what they step on while they walk or run is hurt (0x1001e7e0). */
 const GIANT_CLASS = 0x3b;
 const TRAMPLE_S = 1 / 30; // 0x1001e7e0: in every picture of the original in which a foot is at her, with no pause between two
 /** 0x10112c70: near its goal its speed is this many times the way left, a second; in a fight only within 1.6 m (819 wu) of her. */
 const EASE_IN = 4;
 const EASE_IN_FIGHT = 1.6;
-const FOOT_SIZE = 0.35;
 /** Half the thickness of a blade or club. */
 const WEAPON_SIZE = 0.1;
 
@@ -189,7 +196,9 @@ interface EnemyInternal extends EnemyActor {
   /** Crawlers: how far each attack clip gets (m), and the joints it wounds with. */
   reaches: Record<string, number> | null;
   claws: number[];
-  clawJoints: THREE.Object3D[] | null;
+  clawParts: ClawPart[] | null;
+  /** It runs along something in its way: which way, and how much longer. */
+  detour: { x: number; z: number; left: number; chosen: number };
   contact: 'swing' | 'touched' | null;
   weapon: HeldWeapon | null | undefined;
   velocity: THREE.Vector3;
@@ -993,7 +1002,8 @@ export class EnemyManager {
         moveClip: 'attack_1',
         reaches: null,
         claws: Array.isArray(kind?.fields['Dmg Inflicting Chans']) ? (kind?.fields['Dmg Inflicting Chans'] as number[]) : [],
-        clawJoints: null,
+        clawParts: null,
+        detour: { x: 0, z: 0, left: 0, chosen: 0 },
         contact: null,
         weapon: undefined,
         byTouch: hurtsBy === 'body',
@@ -1383,8 +1393,8 @@ export class EnemyManager {
             }
           }
         } else if (enemy.state === 'idle') {
-          enemy.velocity.x *= 0.82;
-          enemy.velocity.z *= 0.82;
+          enemy.velocity.x = 0;
+          enemy.velocity.z = 0;
         }
       } else if (enemy.state === 'chase') {
         if (playerAlive && this.wantsToFlee(enemy)) {
@@ -1419,8 +1429,7 @@ export class EnemyManager {
           const anim = pick ?? (enemy.type === 'enemy_wartok' ? 'attack_1' : 'lunge');
           this.powers?.attackSound(enemy);
           // Timed by the original attack clip (Wartok "attackLow" 0.93 s): it plays at its own length, the strike
-          // lands at the same share of it as before (estimate), and the next swing may follow when it ends. The
-          // class "Attack Speed" (0.8) is not applied: what it scales in the original is not known.
+          // lands at the same share of it as before (estimate), and the next swing may follow when it ends.
           // 'lunge' plays the first of the class "Attack Animations" (attack_1: scavenger "attacklow" 0.60 s, spider
           // "jumpattack"), so all three kinds are timed by attack_1.
           const clipLength = this.animationSystem.getClipDuration(enemy.id, pick ?? 'attack_1');
@@ -1446,6 +1455,12 @@ export class EnemyManager {
 
           // Inside its attack radius it has nothing to gain by pushing on: it stands, faces Rynn and waits for its
           // next swing (it ran on the spot against her, or into her, while the cooldown ran).
+          enemy.detour.chosen += dt;
+          if (enemy.detour.left > 0) {
+            enemy.detour.left -= dt;
+            if (enemy.detour.left > DETOUR_PAST_S && this.freeAhead(enemy, dist)) enemy.detour.left = DETOUR_PAST_S;
+            this._moveDir.set(enemy.detour.x, 0, enemy.detour.z);
+          }
           const inReach = dist <= (enemy.reaches ? Math.min(enemy.attackRange, Math.max(0.8, Math.min(...Object.values(enemy.reaches)))) : enemy.attackRange) * HOLD_FRACTION;
           if (inReach || this.isDeepWaterAhead(enemy.position, this._moveDir, enemy.capsuleRadius + 0.55)) {
             this.accelerateTo(enemy, 0, 0, dt);
@@ -1455,7 +1470,8 @@ export class EnemyManager {
           }
           this.stepRunningStrike(enemy, dist, playerPos, dt, onAttack);
 
-          const targetYaw = Math.atan2(-this._toPlayer.x, -this._toPlayer.z);
+          const around = enemy.detour.left > 0 && !inReach;
+          const targetYaw = around ? Math.atan2(-enemy.detour.x, -enemy.detour.z) : Math.atan2(-this._toPlayer.x, -this._toPlayer.z);
           this.turnToward(enemy, targetYaw, 9.0, dt);
 
           // 0x1011ab20: it cannot get at her: its "Player Unreachable" way points.
@@ -1463,8 +1479,8 @@ export class EnemyManager {
         }
       } else if (enemy.state === 'attack') {
         if (!this.followClip(enemy, enemy.attackDuration, dt, dist)) {
-          enemy.velocity.x *= 0.78;
-          enemy.velocity.z *= 0.78;
+          enemy.velocity.x = 0;
+          enemy.velocity.z = 0;
         }
         if (enemy.stateTimer < enemy.attackWindup * 0.65 && playerAlive) {
           const targetYaw = Math.atan2(-this._toPlayer.x, -this._toPlayer.z);
@@ -1558,11 +1574,23 @@ export class EnemyManager {
         if (this.hasDied(enemy)) continue;
       }
 
-      // Gentle lateral wall steer during chase so enemies slide past pillars smoothly.
+      // Its step was turned aside: along what stands in its way it goes on, the way the step was turned.
       if (enemy.state === 'chase' && this._capsuleResult.hitWall) {
-        const steerSign = i % 2 === 0 ? 1 : -1;
-        enemy.position.x += -this._toPlayer.z * steerSign * enemy.moveSpeed * 0.35 * dt;
-        enemy.position.z += this._toPlayer.x * steerSign * enemy.moveSpeed * 0.35 * dt;
+        const x = enemy.position.x - fromX, z = enemy.position.z - fromZ, went = Math.hypot(x, z), meant = Math.hypot(goX, goZ);
+        if (meant > 1e-4 && went <= meant * 0.3) {
+          if (enemy.detour.left <= 0 || enemy.detour.chosen > 0.25) this.chooseSide(enemy, i); // head-on; a side just chosen is kept
+        } else if (meant > 1e-4 && went < meant * 0.9) {
+          // Not back the way it has just come: it would run to and fro before a long wall.
+          const back = enemy.detour.chosen < DETOUR_KEEPS_S && enemy.detour.x * x + enemy.detour.z * z < 0;
+          if (enemy.detour.left <= 0) {
+            enemy.detour.left = DETOUR_S;
+            enemy.detour.chosen = 0;
+          }
+          if (!back) {
+            enemy.detour.x = x / went;
+            enemy.detour.z = z / went;
+          }
+        }
       }
 
       enemy.root.position.copy(enemy.position);
@@ -1789,6 +1817,23 @@ export class EnemyManager {
     return this.enemies.length;
   }
 
+  /** Every living creature in sight, and what it is after (HeadTurn). `rynn` is the middle of her head. */
+  *watchers(rynn: THREE.Vector3): Generator<Watcher> {
+    const w = this.watcher;
+    for (const enemy of this.enemies) {
+      if (enemy.state === 'dead' || enemy.hang || !enemy.root.visible || this.frozen.has(enemy.id)) continue;
+      w.id = enemy.id;
+      w.root = enemy.root;
+      w.fields = enemy.kind?.fields;
+      const after = !enemy.meal && enemy.state === 'chase' || enemy.state === 'attack' || enemy.state === 'special';
+      w.target = !after ? null : enemy.foe ? this._watched.copy(enemy.foe.position).setY(enemy.foe.position.y + enemy.foe.hitHeight * 0.8) : rynn;
+      yield w;
+    }
+  }
+
+  private readonly _watched = new THREE.Vector3();
+  private readonly watcher: Watcher = { id: '', root: new THREE.Object3D(), fields: undefined, target: null };
+
   clear(): void {
     this.lastPlayerPos = null;
     this.playerNoisy = false;
@@ -1838,23 +1883,72 @@ export class EnemyManager {
   }
 
   /**
-   * Change the horizontal velocity toward (vx, vz) by at most the class's acceleration (verified: Wartoks 20 m/s²,
-   * the Scavenger 8 m/s², so it takes 1.6 s to reach its 12.8 m/s); stopping is three times as quick (estimate).
+   * Runs along (vx, vz), whose length is the pace it wants (dragon.rfl 0x10112c70, 0x100cc8a0): what its class's "Acceleration" adds shrinks with
+   * what is missing to that pace, so the Scavenger (8 m/s2, 12.8 m/s) has two thirds of it after 1.6 s. Turning sharply it only keeps the speed it
+   * has. It never brakes: with another thing to do it stands at once (0x100f42b0), and near its goal the pace itself goes down (EASE_IN).
    */
   private accelerateTo(enemy: EnemyInternal, vx: number, vz: number, dt: number): void {
-    const dx = vx - enemy.velocity.x;
-    const dz = vz - enemy.velocity.z;
-    const need = Math.hypot(dx, dz);
-    const braking = vx * vx + vz * vz < enemy.velocity.x * enemy.velocity.x + enemy.velocity.z * enemy.velocity.z;
-    const step = enemy.acceleration * (braking ? 3 : 1) * dt;
-    if (need <= step) {
-      enemy.velocity.x = vx;
-      enemy.velocity.z = vz;
-    } else {
-      enemy.velocity.x += (dx / need) * step;
-      enemy.velocity.z += (dz / need) * step;
+    const pace = Math.hypot(vx, vz);
+    if (pace < 1e-4) {
+      enemy.velocity.x = 0;
+      enemy.velocity.z = 0;
+      return;
     }
+    const x = vx / pace, z = vz / pace;
+    let speed = THREE.MathUtils.clamp(enemy.velocity.x * x + enemy.velocity.z * z, 0, pace);
+    const turns = Number.isFinite(enemy.turnRate) && Math.abs(enemy.turnSpeed) > enemy.turnRate * TURNS_SHARPLY;
+    if (!turns || speed <= pace * 0.1) speed = Math.min(pace, speed + (1 - speed / Math.max(pace, enemy.moveSpeed)) * enemy.acceleration * dt);
+    enemy.velocity.x = x * speed;
+    enemy.velocity.z = z * speed;
   }
+
+  /** It stands before something: off to the side on which the way to her is free sooner. */
+  private chooseSide(enemy: EnemyInternal, index: number): void {
+    const l = Math.hypot(this._toPlayer.x, this._toPlayer.z) || 1;
+    const x = this._toPlayer.x / l, z = this._toPlayer.z / l, r = enemy.capsuleRadius, y = enemy.position.y + CREATURE_STEP_M + 0.2;
+    const free = (fx: number, fz: number, dx: number, dz: number, far: number): boolean => {
+      this._freeHit.hit = false;
+      this.collisionWorld.raycast(this._freeFrom.set(fx, y, fz), this._freeWay.set(dx, 0, dz), far, this._freeHit);
+      return !this._freeHit.hit;
+    };
+    let side = index % 2 === 0 ? 1 : -1, way = 0;
+    // Already on its way round and stopped again: the other way.
+    const before = enemy.detour.x * -z + enemy.detour.z * x > 0 ? 1 : -1;
+    if (enemy.detour.left > 0) side = -before;
+    else {
+      if (enemy.detour.chosen < DETOUR_KEEPS_S) side = before;
+      search: for (let off = r; off <= 7; off += 0.5) {
+        for (const s of [side, -side]) {
+          const sx = -z * s, sz = x * s;
+          if (!free(enemy.position.x, enemy.position.z, sx, sz, off + r) || !free(enemy.position.x + sx * off, enemy.position.z + sz * off, x, z, r + 1)) continue;
+          side = s;
+          way = off; // as far as the edge: it goes on until it is past it
+          break search;
+        }
+      }
+    }
+    enemy.detour.x = -z * side;
+    enemy.detour.z = x * side;
+    enemy.detour.left = DETOUR_S + way / Math.max(1, enemy.moveSpeed);
+    enemy.detour.chosen = 0;
+  }
+
+  /** Nothing is right before it on the straight way to her. */
+  private freeAhead(enemy: EnemyInternal, dist: number): boolean {
+    const l = Math.hypot(this._toPlayer.x, this._toPlayer.z) || 1;
+    const x = this._toPlayer.x / l, z = this._toPlayer.z / l, r = enemy.capsuleRadius;
+    for (const side of [-1, 1]) {
+      this._freeFrom.set(enemy.position.x - z * r * side, enemy.position.y + CREATURE_STEP_M + 0.2, enemy.position.z + x * r * side);
+      this._freeHit.hit = false;
+      this.collisionWorld.raycast(this._freeFrom, this._freeWay.set(x, 0, z), Math.min(dist, r + 0.8), this._freeHit);
+      if (this._freeHit.hit) return false;
+    }
+    return true;
+  }
+
+  private readonly _freeFrom = new THREE.Vector3();
+  private readonly _freeWay = new THREE.Vector3();
+  private readonly _freeHit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
 
   /** The level places some a little over or in their ground; the drop to it was seen when she came near (owner: "fallling into places"). */
   private settle(enemy: EnemyInternal): void {
@@ -1940,6 +2034,7 @@ export class EnemyManager {
 
   private readonly reachOf = new Map<string, Record<string, number>>();
   private readonly _claw = new THREE.Vector3();
+  private readonly _toClaw = new THREE.Matrix4();
 
   /** The weapon in its hand: the object and points along its longest side (in its own space); null without one. */
   private weaponOf(enemy: EnemyInternal): HeldWeapon | null {
@@ -2003,7 +2098,7 @@ export class EnemyManager {
   private trample(enemy: EnemyInternal, dt: number, playerPos: THREE.Vector3, onAttack: EnemyAttackCallback): void {
     enemy.trampleWait = Math.max(0, enemy.trampleWait - dt);
     if (enemy.trampleWait > 0 || enemy.foe || enemy.claws.length === 0 || (enemy.state !== 'chase' && enemy.state !== 'idle')) return;
-    if (Math.hypot(enemy.velocity.x, enemy.velocity.z) < 0.4 || !this.touches(enemy, playerPos, FOOT_SIZE)) return;
+    if (Math.hypot(enemy.velocity.x, enemy.velocity.z) < 0.4 || !this.touches(enemy, playerPos)) return;
     enemy.trampleWait = TRAMPLE_S;
     enemy.partDamage = num0(enemy.kind?.fields['Damage To Inflict']);
     enemy.contact = 'touched';
@@ -2026,21 +2121,19 @@ export class EnemyManager {
 
   private readonly strikesAt = new Map<string, [number, number][]>();
 
-  /** One of its claws or fangs is at Rynn's body. */
-  private touches(enemy: EnemyInternal, playerPos: THREE.Vector3, size = CLAW_SIZE * Math.max(1, enemy.hitHeight / 2)): boolean {
-    if (!enemy.clawJoints) {
-      const found: THREE.Object3D[] = [];
-      enemy.root.traverse((o) => {
-        const m = /^j_(\d+)_/.exec(o.name);
-        if (m && enemy.claws.includes(Number(m[1]))) found.push(o);
-      });
-      enemy.clawJoints = found;
-    }
-    // (a giant's hand is as big as she is)
-    for (const j of enemy.clawJoints) {
-      j.getWorldPosition(this._claw);
-      const y = Math.max(playerPos.y + 0.2, Math.min(playerPos.y + 1.45, this._claw.y));
-      if (Math.hypot(this._claw.x - playerPos.x, this._claw.y - y, this._claw.z - playerPos.z) < RYNN_BODY + size) return true;
+  /**
+   * One of the parts it hurts with ("Dmg Inflicting Chans") is at Rynn's body. The original tests the parts of the model itself (0x10117c40); here
+   * each is the box round the skin that hangs on its joint.
+   */
+  private touches(enemy: EnemyInternal, playerPos: THREE.Vector3): boolean {
+    for (const { joint, box } of (enemy.clawParts ??= clawParts(enemy.root, enemy.claws))) {
+      this._toClaw.copy(joint.matrixWorld);
+      const size = this._toClaw.getMaxScaleOnAxis();
+      this._toClaw.invert();
+      for (let up = 0.2; up <= 1.5; up += 0.13) {
+        this._claw.set(playerPos.x, playerPos.y + up, playerPos.z).applyMatrix4(this._toClaw);
+        if (box.distanceToPoint(this._claw) * size < RYNN_BODY) return true;
+      }
     }
     return false;
   }
@@ -2277,6 +2370,10 @@ export class EnemyManager {
   private stepMeal(enemy: EnemyInternal, dt: number, distSq: number, playerPos: THREE.Vector3, playerAlive: boolean): number | null {
     if (enemy.noMealFor > 0) enemy.noMealFor -= dt;
     const f = enemy.kind?.fields;
+    if (f && playerAlive && enemy.state === 'chase') {
+      const bite = this.quickBite(enemy, f, dt, distSq);
+      if (bite) return 0;
+    }
     const seen = enemy.state === 'idle' && playerAlive && !enemy.ignoringPlayer && enemy.losCheckTimer <= 0 && this.notices(enemy, distSq, playerPos);
     if (!f || enemy.state !== 'idle' || enemy.seenPath || enemy.search || enemy.noMealFor > 0 || seen) {
       this.endMeal(enemy);
@@ -2330,6 +2427,24 @@ export class EnemyManager {
       return null;
     }
     return this.goTo(enemy, at, far > num0(f['Approach Radius (lu)']) * 4, dt);
+  }
+
+  /** Between two blows it eats from a body that lies beside it: "Grab Quick Bite Percent" with every picture (0x1010be50). True while it does. */
+  private quickBite(enemy: EnemyInternal, f: Record<string, unknown>, dt: number, distSq: number): boolean {
+    if (enemy.meal?.does === 'feed') {
+      enemy.meal.left -= dt;
+      this.halt(enemy);
+      return enemy.meal.left > 0;
+    }
+    const chance = num0(f['Grab Quick Bite Percent (0-100)']) / 100;
+    if (enemy.attackCooldownTimer <= 0 || distSq > enemy.attackRange * enemy.attackRange || Math.random() >= 1 - Math.pow(1 - chance, dt * 30)) return false;
+    const near = Math.max(1, num0(f['Feeding Radius (lu)']) * 4);
+    const body = this.enemies.find((o) => o !== enemy && o.state === 'dead' && o.root.visible && o.position.distanceToSquared(enemy.position) <= near * near);
+    const length = body ? this.animationSystem.getClipDuration(enemy.id, 'feed') : null;
+    if (!body || !length || !this.animationSystem.playMove(enemy.id, 'feed', undefined, false, 0.05, 0.25)) return false;
+    enemy.meal = { body, does: 'feed', left: length, nearest: Infinity, stuck: 0 };
+    this.halt(enemy);
+    return true;
   }
 
   private endMeal(enemy: EnemyInternal): void {
@@ -2604,9 +2719,7 @@ export class EnemyManager {
       enemy.velocity.z = 0;
       return 0;
     }
-    const blend = Math.min(1, dt * 10.0);
-    enemy.velocity.x += (this._moveDir.x * enemy.moveSpeed - enemy.velocity.x) * blend;
-    enemy.velocity.z += (this._moveDir.z * enemy.moveSpeed - enemy.velocity.z) * blend;
+    this.accelerateTo(enemy, this._moveDir.x * enemy.moveSpeed, this._moveDir.z * enemy.moveSpeed, dt);
     const yaw = Math.atan2(-this._moveDir.x, -this._moveDir.z);
     this.turnToward(enemy, yaw, 9.0, dt);
     return Math.hypot(enemy.velocity.x, enemy.velocity.z);

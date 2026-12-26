@@ -185,3 +185,5 @@ Added 26 Dec 2026:
 - `blasts.js`: `__blasts()` (Grotto, Wartok Canyons, Islands): blasts against creatures, creatures against dragons, when a power leaves her, lightning's cone.
 - `scenelifts.js`: `__sceneLifts([ids], 1.2)`: whom our floor rules move further than 1.2 m from the scene's own height. Known and right: people running down slopes, the mining slave of 1.2a.
 - `scenetrace.js` / `scenefloor.js`: one figure picture by picture (`__sceneTrace`), or with the floor below and the lowest point of the body (`__sceneFloor`). For every row of `__scenePops` that the scene's keys do not explain.
+- `settled.js`: `__settled()` (every level): traps, things pushed over, pace, heads, claws, quick bite, blasts, "I can't use that". `__around({ spots, trace })`: a creature with a wall of 1.5, 3 or 5 m between it and
+  Rynn. `__lowRoof()`: Arokh lands by himself under low rock, not under open sky.

@@ -661,3 +661,155 @@ One of your reports is still open, because Arokh's model, textures and armour al
 [15:46:33] Empty is right: the Islands have no boulders at all, and the check covers only breakable ones. Now a picture of the aiming mark while flying W+D with the view to the left.
 
 [15:51:22] The flame leaves his mouth and follows his head through the whole turn. The mark is part of the page, not of the 3D picture, so I'm looking at it in a real browser.
+
+[15:52:44] Pushed. For the release, disk space needs a look first: 3.7 GB is free.
+
+[15:54:50] Enough room (a release is 0.7 GB). I'm setting the present b16 aside under a new name, not deleting it, and building.
+
+[15:54:57] The release is building; I'll go on with testing it when it's done.
+
+[15:57:07] The release passes from its own folder. Recording that and pushing.
+
+[15:57:26] Every glitch I had found and could trace is now fixed or matched to the original. It's committed, pushed to `main`, and in a new b16 release. The final test round was 110 runs without an error, and the whole game plays through (81 of 81 steps, credits). You can try it at http://localhost:5191/.
+
+**Fixed since you wrote "all glitches"**
+- **Grotto:** Arokh no longer slips through thin rock ledges; none of 300 test flights got through.
+- **Succubus Lair scene:** Rynn now rides the lift. Before, she was held on the ground for 3 seconds.
+- **Volcano scene:** she stays in the picture when she leaps off the ship, and a Wartok no longer sinks into the deck.
+- **Other scenes:** people no longer freeze for one picture after a camera cut, and Rynn's landing in the Riftworld is no longer pressed flat.
+- **Fights, as in the original:**
+  - Blasts hurt every creature in range.
+  - Ground creatures turn on a dragon that hits them.
+  - Crystal and blade powers leave her hand at the original's moment.
+  - Lightning searches as wide as it should.
+  - Hanging spiders strike without a pause.
+
+**Corrections to what I told you**
+- **The "headless" Wartok** in the first cutscene has his head; he only bends forward.
+- **Rynn's 0.26 m sidestep** happens exactly at a camera cut, so you can't see it. Nothing needed fixing.
+- **Rynn's broken head** came from a fault that affected 45 figures in 26 scenes. All are fixed.
+- **Arokh's stutter** got past my test because it skipped screens above 60 Hz. It now runs at 165 Hz too.
+- **Battle Axe:** its reach was too long and its third blow too strong, and both are fixed. Leather Wartoks do die in one blow in the original too.
+
+**Still our own values, because I haven't found the original's**
+- how often a trap hurts while you touch it (ours: once a second)
+- the size of claws and feet
+- her kneeling height, and how long she leans on a tree
+- how sharply creatures stop
+- the speed of a hanging spider's strike
+- which spots on Arokh's wings are checked at take-off
+
+**Not confirmed**
+- I couldn't reproduce Rynn's own stutter with W+D while looking left, or a climbable 80° wall. If you see either again, tell me where.
+- I took "texture not loading" to mean the water and lava, which now flow as in the original. If you meant something else, a screenshot would help.
+- I still don't know which details Arokh is missing on the Islands.
+- Not tested: a real phone, the Android app (built, never started), and sound by ear.
+
+The previous release is kept as `superseded_26dec_v35_b16`. Drive C: is down to 3 GB free, and the three old releases take about 2 GB of it. I haven't deleted any of them.
+
+[15:58:45] Yes, it's ready. It's in [pipeline/dist/drakan_remake_v0.1.0-pre-alpha_b16](pipeline/dist/drakan_remake_v0.1.0-pre-alpha_b16/):
+
+- **PC:** double-click `index.html`. I opened it that way in Edge: the menu, difficulty choice, music and first scene all work, with no errors.
+- **Android:** `drakan_remake_v0.1.0-pre-alpha_b16.apk` (323 MB). It's built, but I've never started it on a phone.
+
+It contains all the fixes from today. The number is still b16, the same as the previous release, so check that you open this folder and not one of the `superseded_…` ones.
+
+[16:01:08] No response requested.
+
+[16:03:49] Starting on that search now. On the logs: the guide, work log, testing guide and notes are complete up to the release. Still missing are the messages from after it, and I'll add those with this round. My list of our own values was also too short: it left out several smaller ones, such as creatures' step height, neck limits, swim tilt and Arokh landing under a low roof. I'll search for those too.
+
+[16:04:56] The trap question is nearly pinned down: the program hands the game code a "collider" object, and I'm finding who asks it to report a touch, and whether that happens at every step.
+
+[16:05:19] Found it. Contact events come from the game code itself: Rynn's, Arokh's and the creatures' own movement send them. Reading when each one does.
+
+[16:05:38] Settled that far: a touch is reported in every step in which her movement meets the trap. So whether it hurts each time depends on how she takes damage. Reading that.
+
+[16:05:58] Her damage function first asks another one (`0x10082db0`) whether the hit counts at all, and there's a flag (0x79e & 0x80, "already burning"). That's where a pause would sit.
+
+[16:07:16] The fall is in there: the tree picks up speed towards a set turning rate (3 parts a second) until it lies. Now what starts it.
+
+[16:07:32] It gives way at the first touch, with no leaning at all. Reading the fall and the push's "modes".
+
+[16:08:10] The law is the same as the curve I guessed (a steady acceleration), but its strength is gravity divided by a size of the model, so each thing falls in its own time. I need to know which size that is.
+
+[16:09:07] Good find: each creature carries a small speed controller, set from its class, and its top speed is varied by chance (0.95 to 1.15 times). Reading how that controller stops.
+
+[16:09:16] The controller's law: speed is gained in proportion to what is still missing up to the top speed. Now how walkers use it and how they stop.
+
+[16:11:05] Creatures do turn their heads at her in the original: their limits are kept as cosines at +0x1d0…0x1d8. Who uses them, and what an obstacle leads to:
+
+[16:11:15] A real gap, and all its data is already in the export: in the original every creature turns its head and neck after her, up to 45° (giants 25°). Reading how:
+
+[16:11:52] The swim code confirms the tilt limits (±60°) and that she turns round her model's own origin. I can read that height from the model.
+
+[16:12:06] Three answers: she turns round 0.973 m, not my 0.9; the speed under which he lands is a field of his class; and the spots on his wings come from a fixed table. Reading those two values.
+
+[16:12:17] Both settled: "No-Fly Headroom" also makes him land. The take-off test looks over his parts 12 and 17. Checking which those are, and the roof condition itself.
+
+[16:13:53] Good that I checked: every trap that hurts is marked "not solid" in our export. By my rule none of them could ever hurt, so something doesn't fit. Is that from the game, or from our exporter?
+
+[16:14:16] Settled: a trap's hit only flinches her upper body, her legs go on. There's no pause. Now writing it: traps, trees, creature speeds.
+
+[16:16:20] Now the heads. They must be turned after the clips and put back after the picture, or the turn would add up from frame to frame.
+
+[16:17:50] The detour around obstacles goes on this round's list too. Next, Arokh under a low roof: only the landscape counts as a roof, not a tree or a bridge.
+
+[16:18:59] Types are clean. Now the checks; looking up how the existing ones step the creatures and Arokh.
+
+[16:20:23] While those run: a systematic hunt for new differences. The original's data names every property a thing can have, so whatever the engine never reads is a candidate.
+
+[16:24:00] New difference found: seven of the original's explosions are marked not to hurt whoever caused them (magma, ice, fireball); ours always hurt. Checking how the original's code uses that mark.
+
+[16:24:24] The mark is used exactly there: with "Damage Owner" 0, something is skipped. Reading who that is.
+
+[16:24:47] A find: the original's explosions weaken with distance, spare or quarter the damage for whoever fired them, and never burn or freeze them. Ours deal full damage to everyone in reach. Building that.
+
+[16:27:19] The troll wasn't broken: she sits on Arokh there and trolls run from him, so I'm switching that off for the check. I'm also adding a check for the explosion rule, then running both builds.
+
+[16:28:51] The new checks fail on the old build and pass on the new one. One reported failure was my check's own mistake, now fixed. Building the next version, then the full regression.
+
+[16:29:24] 19 of 24 now get past, but the times look too short: some seem to walk straight through my test wall. Tracing that before I trust it.
+
+[16:31:17] The test wall holds now, and it shows a real flaw in my detour: standing exactly head-on, a creature still gets stuck. It should pick the shorter side.
+
+[16:31:39] Meanwhile, the next candidates: spiders and ticks that cling to you, music fades, flickering torches, and Rynn's "can't use" and "bag full" remarks.
+
+[16:31:57] Music fades are fine already. But clinging spiders and ticks don't exist in ours at all, so I'm reading how the original starts it.
+
+[16:33:00] My sed only changed the first "5214" on each line, so these runs were aimed at the server I had stopped. Correcting the list and starting it with the full regression.
+
+[16:33:23] The regression is running. Meanwhile I'm checking which remark belongs to which place in the code.
+
+[16:33:46] Worth checking before building: the shipped data sets that chance to 0, so she never says it in the original either. No difference, nothing to build. "I can't use that" is real, so I'll add it.
+
+[16:34:31] Neither matters: the Tuiri lady is placed nowhere, and the 10 s respawn only concerns pick-ups from multiplayer. Now adding the remark with its check.
+
+[16:34:59] With a real wall, the numbers change. The released build got round it in 52 of 72 tries and the new one in 64 of 72. So my "never" was wrong and I'll correct it. Now the 8 tries that still fail:
+
+[16:35:06] Better, but one small wartok that used to get round (1.5 m wall) now doesn't, and wide trolls still fail at a 5 m wall. Tracing those two.
+
+[16:36:00] The troll starts slowly, and its fixed 1.5 s ends just before the wall's edge. The original walks to a point beyond the edge, so the time should follow the distance.
+
+[16:37:51] The thrown weapon turns out readable: on landscape it either breaks (chance per ground material), sticks, or bounces. I'm reading the bounce's numbers and how it ends.
+
+[16:38:13] How it flies on after the bounce depends on state I can't settle, so I won't invent it. It goes on the open list. Now the check results.
+
+[16:38:21] While those run, I'll write the logs. First, how the earlier entries are laid out:
+
+[16:39:12] Before I leave "no reader found" standing for the clinging: the function that reads those slots sits inside the spider's own code region. Checking the slot names.
+
+[16:39:32] Settled: both leap clips are empty in the shipped data, so spiders and ticks never cling. Now the plans file and work log.
+
+[16:39:44] The new checks are still running, and their results will show up here when they finish. The full regression, about 35 minutes, comes right after.
+
+[16:40:24] All new checks pass on the new build, and creatures now get round the wall in 69 of 72 tries (released build: 52). The three left are heavy trolls at a 5 m wall in the Mines; I'll trace them once the full regression, now running, frees the computer.
+
+[17:06:14] That last change only affects how creatures chase, so I'm repeating everything that involves creatures, plus the whole game.
+
+[17:06:22] While those run, I'll bring the status file and the generated logs up to date.
+
+[17:06:41] There's no debug write-up for 26 December yet, though the standing rule asks for one. Writing it now, along with the method lines and the mechanics file.
+
+[17:07:07] The logs are written except for the final test numbers. I'll add those, commit and push once the creature checks and the whole game finish on this last build.
+
+[17:16:23] Whole game 81 of 81 with the final boss, 110 of 110 regression runs, and 118 of 120 wall tries (released build, same check: 54 of 72). Recording the numbers, then building, committing and pushing.

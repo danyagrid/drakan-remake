@@ -1180,3 +1180,20 @@ sound, turning range by number of heads; loop sound of the tornado; blood pools 
 Update, later on 26 Dec 2026 (guide 4.84): done: bleeding, the tornado's sound, pictures of the blood pools, Arokh at cave entrances, floors that break brick by brick, and our own old fault of the
 missing quarter turn (death zones, passage pieces, effects). Settled, nothing to build: throwing axes, slaves that run, torches, goblins' reload, pushing sounds, Navaros's sectors. Not proven: her words
 "I can't use that" / "I can't reach that", her clips on stairs, the Ebon Knight's "Defense Reduction" (no reader found). Still open: the Islands (45: which details?).
+
+### Our own values against the original's code (26 Dec 2026, night)
+
+Owner: "Still our own values, because I haven't found the original's  so search them. / did you complete logs?", "any other missing things??", "fix and find new". Addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, late".
+
+Corrects "Still ours after this" above: traps hurt with every picture (the many rocks with damage 1 do not speak against it); claws and feet are the parts the class names; how creatures speed up and stop is found.
+
+Built: traps 30 times a second; trees, pillars, braces and bricks fall by the original's law; creatures speed up and stop by theirs, turn their heads to whom they hunt, hurt with the parts their class names, go round what stands in
+the way; the scavenger's quick bite; blasts weaken with distance and spare who fired; Arokh lands by himself under low rock; she cries once in 0.6 s for the same cause; "I can't use that" at a creature's own weapon.
+
+Looked at, nothing to build (the shipped data switch it off or never use it): "I get the point" (chance 0), spiders and ticks that cling to her (no clip for the leap), storms, power-ups that come back, the wandering Tuiri lady, flicker of torches.
+
+Still open, not settled by the code read so far: how a thrown axe flies on after it glances off rock (ours vanishes); the push of a blast; the highest step a creature climbs (0.42 m, ours); when it gives up on reaching her (2 s, ours);
+the spots of Arokh's body that need room for the take-off; how fast heads turn; the size of a body for a blast (half its height, ours); the pause of 1 s for rolling boulders (ours); a limit of the bag ("no room").
+Ours on purpose or because it cannot be seen: noises 30 times a second, menu crystals, day and night, the push of a door, 8 m to a cave, call distances, damage of bare hands, landing speed 6 m/s, the timing of Arokh's bite, thickness of Navaros.
+Kneeling to pick up is an addition of ours: her class in the original has no clip for it.
+Results: debug/2026-12-26_own_values/PROCESS.txt. Open from them: troll_chain_02 in the Grotto does not get round a 5 m wall in 11 s. Not in a release yet: b16 is older than these changes.

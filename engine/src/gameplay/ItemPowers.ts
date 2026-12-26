@@ -23,7 +23,6 @@ const BOW = 0x4f;
 const FIRE_RING = 0x5a;
 const LIGHTNING_POWER = 0x60;
 const ICE_SHIELD = 0x77;
-/** When in "Use Magic Crystal" the power leaves her hands: they are furthest out at 0.7 s (measured; the moment itself is an estimate). */
 /** The power leaves her at this share of the pose (0x100b5250, 0x1005d990, tested in 0x10069500): a crystal's, a blade's fire ring, a blade's others. */
 const CRYSTAL_LEAVES_AT = 0.8, RING_LEAVES_AT = 0.3, BLADE_LEAVES_AT = 0.5;
 /** The hand is back at the bow with the next arrow at this share of the archer clip (measured from her hands). */
@@ -252,6 +251,30 @@ export class ItemPowers {
       this.flyers.damageAround(at, to, amount, by);
       this.turrets.damageAround(at, to, amount);
     }
+  }
+
+  /**
+   * An explosion (0x1008ee80): its damage falls evenly from the middle to nothing at `radius`, measured to the surface of the ball round a body.
+   * The one that fired it gets a quarter, or nothing with `spares`, and never its fire or ice.
+   */
+  blast(at: THREE.Vector3, radius: number, amount: number, cls: string, by: string, spares: boolean): void {
+    const f = this.fields(cls);
+    const effect = this.ref(f['Damage Effect']);
+    const share = (off: number, id: string): number => Math.trunc(amount * (id !== by ? 1 : spares ? 0 : 0.25) * (1 - Math.max(0, off) / radius));
+    for (const e of this.enemies.getEnemies()) {
+      if (e.state === 'dead') continue;
+      const half = e.hitHeight / 2;
+      const hit = share(Math.hypot(e.position.x - at.x, e.position.y + half - at.y, e.position.z - at.z) - Math.max(half, e.hitRadius), e.id);
+      if (hit <= 0) continue;
+      this.enemies.applyDamage(e.id, hit, by, e.position.x - at.x, e.position.z - at.z, false, !!f['Armor Piercing']);
+      if (effect && e.id !== by) this.afflict(e.id, effect);
+    }
+    for (const b of this.things.getDestructibles()) {
+      const hit = b.alive ? share(b.position.distanceTo(at) - b.hitRadius, b.id) : 0;
+      if (hit > 0) this.things.damageDestructible(b.id, hit);
+    }
+    this.flyers.damageAround(at, radius, amount, by, share);
+    this.turrets.damageAround(at, radius, amount, share);
   }
 
   /** The original's damage effects: Burn (0x05), Freeze (0x20), gas (0x45). */

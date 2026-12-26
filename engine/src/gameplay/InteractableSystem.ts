@@ -17,6 +17,7 @@ import { actionKeyName } from '../core/KeyBindings';
 import type { DetectorRule } from '../world/LevelLogicSystem';
 
 const INTERACT_RADIUS = 2.65;
+const CANNOT_USE_M = 2; // 0x1006c190: 1024 wu
 const REACH_CHEST = 1.2; // ray starts above her feet
 const REACH_KNEE = 0.5;
 const REACH_HIP = 0.7; // a lever also needs this line: a railing or low wall between them blocks it
@@ -245,6 +246,8 @@ export class InteractableSystem {
     targetId: '',
   };
   private _bestKind: InteractCandidateKind = 'none';
+  /** She reaches for a creature's own club or axe ("Player Weapon" 0): she says that she can't use it (0x1006c190). */
+  onCannotUse: (() => void) | null = null;
   private _bestIndex = -1;
 
   // Pooled temporaries for zero-allocation hot loops.
@@ -664,6 +667,13 @@ export class InteractableSystem {
     if (this._promptState.visible && !this.reaching && input.wasKeyPressed('KeyE')) {
       this.executeInteraction(this._bestKind, this._bestIndex);
       this.selectBestInteractable(playerPos, playerForward);
+    } else if (!this._promptState.visible && !this.reaching && this.onCannotUse && input.wasKeyPressed('KeyE')) {
+      for (const p of this.pickups) {
+        if (p.collected || !p.root.visible || p.params.takeable !== false) continue;
+        if (p.root.position.distanceToSquared(playerPos) > CANNOT_USE_M * CANNOT_USE_M) continue;
+        this.onCannotUse();
+        break;
+      }
     }
   }
 

@@ -93,8 +93,9 @@ interface Mover {
   hurtCooldown: number;
   /** Its real shape, for traps that hurt; built when somebody first comes near. */
   touch?: TouchShape;
-  /** The same pause between hits, for each enemy it struck. */
-  struck?: Map<string, number>;
+  /** Where it was a step ago, and how long it still counts as moving. */
+  lastAt?: { at: THREE.Vector3; turn: THREE.Quaternion };
+  movedFor?: number;
 }
 
 /** Something that hangs on a rope, with its place at the rope's starting length, at rest. */
@@ -159,15 +160,32 @@ interface PushTree {
   dirX: number;
   dirZ: number;
   base: THREE.Quaternion;
-  leanFor: number;
+  basePos: THREE.Vector3;
+  mode: number;
+  /** Turned so far and turning speed (rad), times it struck the ground, and whether it lies. */
+  angle: number;
+  speed: number;
+  bounces: number;
+  down: boolean;
+  /** Model height (m), and in the world at rest: the corner it turns about and the end that reaches the ground first. */
+  height: number;
+  foot: THREE.Vector3;
+  tip: THREE.Vector3;
   /** Trunk centre (x, z) and half width near the ground, from the model's lowest 1.5 m. */
   trunk: [number, number, number];
 }
-/** Seconds a pushed tree takes to reach the ground: from the level data, where the push starts a 1.65 s timer that
- *  gibs the Wartok sitting where the tree lands (Ruined Village 464 -> timer 1219 -> 1211). The curve is ours. */
-const TREE_FALL_S = 1.65;
-/** Our estimate: how long Rynn walks into the trunk before it gives way. */
-const TREE_PUSH_S = 0.4;
+/**
+ * Things that can be pushed over (dragon.rfl 0x1002a530 message 0x10, 0x100917c0, 0x10092330): the first touch is enough. They fall about the
+ * lowest corner on the far side; their turning speed grows by gravity / the model's height (the tree of the Ruined Village: 1.66 s, and its
+ * level's timer for the Wartok under it says 1.65); on the ground they spring back with 0.35 of their speed, until that is under 0.1 rad/s or for
+ * the sixth time. "Push Over Mode": 1 along its Z axis either way, 2 along the axis nearest to the push, 4 to 7 only towards one side of it.
+ */
+const TOPPLE_GRAVITY = 6000 / 512;
+const TOPPLE_BOUNCE = 0.35;
+const TOPPLE_REST = 0.1;
+const TOPPLE_BOUNCES = 5;
+const TOPPLE_PUSH_COS = 0.707;
+const TOPPLE_STEP = 1 / 60;
 
 /** A push block (original class "Push Block", Push Mode 0): Rynn pushes it along one axis by walking into it. */
 interface Pushable {
@@ -415,7 +433,15 @@ const FRICTION_PULL_SHARE = 0.8; // on a slope that pulls harder than FRICTION_P
 const FRICTION_PULL_FROM = 400 / 512; // m/s^2
 const RYNN_RADIUS = 0.35;
 const BODY_HEIGHT = 1.8;
-const TRAP_HIT_PAUSE_S = 1;
+/**
+ * The original has no pause between a trap's hits: every picture in which a body's own step meets a trap sends the contact (dragon.rfl
+ * 0x10064530, 0x10054370, 0x10117c40 -> 0x100390f0). Its pictures are taken as 30 a second.
+ */
+const TRAP_EVERY_S = 1 / 30;
+/** How far a body is moved ahead to see whether it presses against a trap (m). */
+const TRAP_PRESS_M = 0.07;
+/** Our pause between two hits of the same boulder (its own rule: 0x10044b40). */
+const BOULDER_HIT_PAUSE_S = 1;
 /** Nobody further away than this from a trap's origin is tested against its shape. */
 const TRAP_REACH_M = 24;
 
@@ -511,6 +537,13 @@ export class LevelLogicSystem {
   private readonly _q = new THREE.Quaternion();
   private readonly _hit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
   private readonly _dir = new THREE.Vector3();
+  private readonly _press = new THREE.Vector3();
+  private readonly _heading = new THREE.Vector3();
+  /** Which way Rynn wants to walk in this step (unit vector on the ground), or null. */
+  private heading: THREE.Vector3 | null = null;
+  private stepNo = 0;
+  private readonly ways = new Map<string, { at: THREE.Vector3; way: THREE.Vector3; step: number; moves: boolean }>();
+  private toppleSilent = false;
 
   constructor(
     private readonly collisionWorld: CollisionWorld,
@@ -602,11 +635,12 @@ export class LevelLogicSystem {
       }
     }
     for (const ent of spawned) {
-      const over = ent.def.params.pushOver as { whenPushed?: number | null; afterPushed?: number | null; hitGroundSound?: string | null } | undefined;
+      const over = ent.def.params.pushOver as { mode?: number; whenPushed?: number | null; afterPushed?: number | null; hitGroundSound?: string | null } | undefined;
       if (ent.def.type === 'prop_static' && over) {
         this.trees.push({
           ent, node: this.byEntity.get(ent.def.id), whenPushed: over.whenPushed ?? null, afterPushed: over.afterPushed ?? null,
-          sound: over.hitGroundSound ?? null, t: -1, dirX: 0, dirZ: 0, base: ent.root.quaternion.clone(), leanFor: 0,
+          sound: over.hitGroundSound ?? null, t: -1, dirX: 0, dirZ: 0, base: ent.root.quaternion.clone(), basePos: ent.root.position.clone(),
+          mode: over.mode ?? 3, angle: 0, speed: 0, bounces: 0, down: false, height: 1, foot: new THREE.Vector3(), tip: new THREE.Vector3(),
           trunk: this.trunkOf(ent.root),
         });
       }
@@ -716,6 +750,7 @@ export class LevelLogicSystem {
     this.plates.length = 0;
     this.pushables.length = 0;
     this.trees.length = 0;
+    this.ways.clear();
     this.boulders.length = 0;
     this.hazards.length = 0;
     this.floors.clear();
@@ -882,6 +917,8 @@ export class LevelLogicSystem {
       if (moveDir && grounded) this.updatePushables(dt, player, moveDir, wantedSpeed);
     }
     // These go on while she rides: a rock that rolls, a tree that falls, a plate under a crate.
+    this.stepNo += 1;
+    this.heading = moveDir && moveDir.lengthSq() > 0.01 ? this._heading.copy(moveDir).setY(0).normalize() : null;
     this.updateTrees(dt, player ?? NOBODY, player && grounded ? moveDir ?? null : null);
     this.updateBoulders(dt, player, moveDir ?? null, wantedSpeed);
     this.updatePlates(dt, player ?? NOBODY, !!player && grounded);
@@ -1609,26 +1646,66 @@ export class LevelLogicSystem {
    */
   private updateTrees(dt: number, player: THREE.Vector3, moveDir: THREE.Vector3 | null): void {
     for (const tr of this.trees) {
+      if (tr.down) continue;
       if (tr.t < 0) {
         const at = tr.ent.root.position;
         const dx = tr.trunk[0] - player.x, dz = tr.trunk[1] - player.z, d = Math.hypot(dx, dz);
-        // Walking into the trunk: against it and heading at it.
-        const pushing = !!moveDir && moveDir.lengthSq() > 0.25 && d < tr.trunk[2] + RYNN_RADIUS + 0.35 && d > 1e-3
-          && Math.abs(player.y - at.y) < 1.5 && (moveDir.x * dx + moveDir.z * dz) / d > 0.6;
-        tr.leanFor = pushing ? tr.leanFor + dt : 0;
-        if (tr.leanFor >= TREE_PUSH_S) this.fellTree(tr, dx / d, dz / d, true);
+        // She walks against it: that is all it takes, from a side it can be pushed from.
+        if (!moveDir || moveDir.lengthSq() < 0.25 || d > tr.trunk[2] + RYNN_RADIUS + 0.12 || d < 1e-3 || Math.abs(player.y - at.y) > 1.5
+          || (moveDir.x * dx + moveDir.z * dz) / d < 0.3) continue;
+        const way = this.toppleWay(tr, dx / d, dz / d);
+        if (way) this.fellTree(tr, way[0], way[1], true);
         continue;
       }
-      if (tr.t >= TREE_FALL_S) continue;
-      tr.t = Math.min(TREE_FALL_S, tr.t + dt);
-      this.poseTree(tr);
-      if (tr.t >= TREE_FALL_S) {
-        tr.ent.root.updateMatrixWorld(true);
-        if (tr.ent.def.params.collidable === true) this.collisionWorld.addChunk(`prop_${tr.ent.def.id}`, tr.ent.root);
-        if (tr.sound) this.hooks.playSound(tr.sound, tr.ent.root.position);
-        if (tr.node && tr.afterPushed !== null) this.sendLinks(tr.node, tr.afterPushed, 0);
-      }
+      tr.t += dt;
+      if (this.topple(tr, dt)) this.lieDown(tr, true);
     }
+  }
+
+  /** The way it falls when pushed towards (x, z), or null when it cannot be pushed from there. */
+  private toppleWay(tr: PushTree, x: number, z: number): [number, number] | null {
+    const axis = (ax: number, az: number): [number, number] => {
+      const v = this._v.set(ax, 0, az).applyQuaternion(tr.base);
+      const l = Math.hypot(v.x, v.z) || 1;
+      return [v.x / l, v.z / l];
+    };
+    const along = (a: [number, number]): number => a[0] * x + a[1] * z;
+    const only = (a: [number, number]): [number, number] | null => (along(a) > TOPPLE_PUSH_COS ? a : null);
+    switch (tr.mode) {
+      case 1: return only(axis(0, 1)) ?? only(axis(0, -1));
+      case 2: return [axis(0, 1), axis(0, -1), axis(1, 0), axis(-1, 0)].reduce((p, q) => (along(q) > along(p) ? q : p));
+      case 4: return only(axis(0, 1));
+      case 5: return only(axis(0, -1));
+      case 6: return only(axis(1, 0));
+      case 7: return only(axis(-1, 0));
+      default: return [x, z];
+    }
+  }
+
+  /** One step of its fall; true when it has come to rest. */
+  private topple(tr: PushTree, dt: number): boolean {
+    tr.speed += (TOPPLE_GRAVITY / tr.height) * dt;
+    const was = tr.angle;
+    tr.angle += tr.speed * dt;
+    this.poseTree(tr);
+    if (tr.speed <= 0) return false;
+    const tip = this._press.subVectors(tr.tip, tr.foot).applyAxisAngle(this._dir, tr.angle).add(tr.foot);
+    // Only the ground itself stops it (0x10092330 asks for the layer's height), not what stands on it.
+    const ground = this.collisionWorld.layerHeight(tip.x, tip.y, tip.z, 2, 0);
+    if (ground === null && tr.angle < Math.PI * 0.75) return false;
+    tr.angle = was;
+    this.poseTree(tr);
+    if (tr.sound && tr.bounces === 0 && !this.toppleSilent) this.hooks.playSound(tr.sound, tip);
+    tr.bounces += 1;
+    tr.speed *= -TOPPLE_BOUNCE;
+    return Math.abs(tr.speed) < TOPPLE_REST || tr.bounces > TOPPLE_BOUNCES;
+  }
+
+  private lieDown(tr: PushTree, live: boolean): void {
+    tr.down = true;
+    tr.ent.root.updateMatrixWorld(true);
+    if (tr.ent.def.params.collidable === true) this.collisionWorld.addChunk(`prop_${tr.ent.def.id}`, tr.ent.root);
+    if (live && tr.node && tr.afterPushed !== null) this.sendLinks(tr.node, tr.afterPushed, 0);
   }
 
   private trunkOf(root: THREE.Object3D): [number, number, number] {
@@ -1651,26 +1728,55 @@ export class LevelLogicSystem {
   }
 
   private fellTree(tr: PushTree, dirX: number, dirZ: number, live: boolean): void {
+    if (tr.down) return;
     tr.dirX = dirX;
     tr.dirZ = dirZ;
-    tr.t = live ? 0 : TREE_FALL_S;
+    if (tr.t < 0) this.toppleShape(tr);
+    tr.t = 0;
     this.collisionWorld.removeChunk(`prop_${tr.ent.def.id}`);
-    if (!live) {
-      this.poseTree(tr);
-      tr.ent.root.updateMatrixWorld(true);
-      if (tr.ent.def.params.collidable === true) this.collisionWorld.addChunk(`prop_${tr.ent.def.id}`, tr.ent.root);
+    if (!live) { // it fell before the game was saved
+      this.toppleSilent = true;
+      for (let i = 0; i < 1200 && !this.topple(tr, TOPPLE_STEP); i += 1);
+      this.toppleSilent = false;
+      this.lieDown(tr, false);
       return;
     }
     if (tr.node && tr.whenPushed !== null) this.sendLinks(tr.node, tr.whenPushed, 0);
   }
 
-  /** Turns the tree about its foot, away from where it was pushed: accelerating like a falling pole. */
+  /** The corner it turns about (near its foot, on the far side) and the end that comes down there. */
+  private toppleShape(tr: PushTree): void {
+    const { root } = tr.ent;
+    root.updateMatrixWorld(true);
+    const points: THREE.Vector3[] = [];
+    let low = Infinity, high = -Infinity, wide = 0;
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      const pos = mesh.isMesh ? (mesh.geometry.attributes.position as THREE.BufferAttribute | undefined) : undefined;
+      for (let i = 0; pos && i < pos.count; i += 1) {
+        const v = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+        points.push(v);
+        low = Math.min(low, v.y);
+        high = Math.max(high, v.y);
+        wide = Math.max(wide, Math.hypot(v.x - tr.trunk[0], v.z - tr.trunk[1]));
+      }
+    });
+    if (!points.length) return;
+    tr.height = Math.max(0.3, (high - low) / (Math.abs(root.scale.y) || 1)); // the model's own height, whatever it is stretched to
+    const nearest = (y: number, most: number): THREE.Vector3 => {
+      this._v.set(tr.trunk[0] + tr.dirX * wide, y, tr.trunk[1] + tr.dirZ * wide);
+      return points.reduce((p, q) => (q.y <= most && q.distanceToSquared(this._v) < p.distanceToSquared(this._v) ? q : p), points.find((q) => q.y <= most) ?? points[0]);
+    };
+    tr.foot.copy(nearest(low, low + 800 / 512));
+    tr.tip.copy(nearest(high, Infinity));
+  }
+
+  /** Turns it about its foot, away from where it was pushed. */
   private poseTree(tr: PushTree): void {
-    const k = tr.t / TREE_FALL_S;
-    const angle = (Math.PI / 2) * k * k;
     this._dir.set(tr.dirZ, 0, -tr.dirX); // up x fall direction
-    const q = new THREE.Quaternion().setFromAxisAngle(this._dir, angle);
-    tr.ent.root.quaternion.copy(q.multiply(tr.base));
+    const { root } = tr.ent;
+    root.quaternion.setFromAxisAngle(this._dir, tr.angle).multiply(tr.base);
+    root.position.subVectors(tr.basePos, tr.foot).applyAxisAngle(this._dir, tr.angle).add(tr.foot);
   }
 
   private updatePushables(dt: number, player: THREE.Vector3, moveDir: THREE.Vector3, wantedSpeed: number): void {
@@ -1851,7 +1957,7 @@ export class LevelLogicSystem {
         const amount = Math.floor(b.damagePerMps * speed);
         if (amount > 0 && this.rollsInto(b, player)) {
           this.hooks.hurtPlayer(amount, b.ent.def.id);
-          b.hitCooldown = TRAP_HIT_PAUSE_S;
+          b.hitCooldown = BOULDER_HIT_PAUSE_S;
           if (this.hurtBoulder(b.ent.def.id, Math.trunc(amount * BOULDER_SELF_SHARE))) continue;
         }
       }
@@ -1860,7 +1966,7 @@ export class LevelLogicSystem {
         const amount = Math.floor(b.damagePerMps * speed);
         if (amount > 0 && this.rollsInto(b, dragon.feet, dragon.radius, dragon.height)) {
           this.hooks.hurtArokh?.(amount, b.ent.def.id);
-          b.hitCooldown = TRAP_HIT_PAUSE_S;
+          b.hitCooldown = BOULDER_HIT_PAUSE_S;
         }
       }
       const crush = Math.floor((b.node ? this.num(b.node, 'Damage (per lu/s)', 0) / 4 : b.damagePerMps) * speed);
@@ -1872,7 +1978,7 @@ export class LevelLogicSystem {
       if (crush > 0 && this.hooks.enemies) {
         for (const enemy of this.hooks.enemies()) {
           if (enemy.state === 'dead' || struck.has(enemy.id) || this.hiddenIds.has(enemy.id) || !this.rollsInto(b, enemy.position)) continue;
-          struck.set(enemy.id, TRAP_HIT_PAUSE_S);
+          struck.set(enemy.id, BOULDER_HIT_PAUSE_S);
           this.hooks.hurtEnemy?.(enemy.id, crush);
           if (this.hurtBoulder(b.ent.def.id, Math.trunc(crush * BOULDER_SELF_SHARE))) break;
         }
@@ -1995,43 +2101,57 @@ export class LevelLogicSystem {
    * The original's contact rule (dragon.rfl 0x100390f0). A plain trap gives its whole "Damage" to whoever touches it,
    * moving or resting. A "Velocity-based" one hurts only while it moves in its harmful direction ("Which direction
    * inflicts damage?": 0 forward, 1 back, 2 both) and towards the body: Damage x speed / "Velocity for Max Damage",
-   * at most the whole damage. Estimate: one second between two hits (no pause was found in the hit handler).
+   * at most the whole damage. There is no pause: the whole damage comes with every picture in which the body moves against it or rests on
+   * it, or in which it comes at the body; who only stands beside it is not hurt. (In the original traps are solid; ours let a body in.)
    */
   private hurtIfTouching(m: Mover, player: THREE.Vector3 | null, dt: number): void {
     if (this.hiddenIds.has(m.ent.def.id)) return;
-    if (player && m.hurtCooldown <= 0) {
-      const amount = this.touchDamage(m, player);
-      if (amount > 0) {
-        m.hurtCooldown = TRAP_HIT_PAUSE_S;
-        this.hooks.hurtPlayer(amount, m.ent.def.id);
-      }
+    const root = m.ent.root;
+    // Ropes and groups move traps too, so what counts is whether it is somewhere else than before.
+    const last = (m.lastAt ??= { at: root.position.clone(), turn: root.quaternion.clone() });
+    if (last.at.distanceToSquared(root.position) > 1e-8 || Math.abs(last.turn.dot(root.quaternion)) < 1 - 1e-9) m.movedFor = 0.05;
+    else m.movedFor = Math.max(0, (m.movedFor ?? 0) - dt);
+    last.at.copy(root.position);
+    last.turn.copy(root.quaternion);
+    const comes = m.movedFor > 0;
+
+    if (m.hurtCooldown > 0) return;
+    m.hurtCooldown = TRAP_EVERY_S - 1e-4;
+    if (player) {
+      const amount = this.touchDamage(m, player, comes, this.heading);
+      if (amount > 0) this.hooks.hurtPlayer(amount, m.ent.def.id);
     }
-    const dragon = m.hurtCooldown <= 0 ? this.hooks.arokh?.() : null;
+    const dragon = this.hooks.arokh?.();
     if (dragon) {
-      const amount = this.touchDamage(m, dragon.feet, dragon.radius, dragon.height);
-      if (amount > 0) {
-        m.hurtCooldown = TRAP_HIT_PAUSE_S;
-        this.hooks.hurtArokh?.(amount, m.ent.def.id);
-      }
+      const amount = this.touchDamage(m, dragon.feet, comes, this.wayOf('arokh', dragon.feet), dragon.radius, dragon.height);
+      if (amount > 0) this.hooks.hurtArokh?.(amount, m.ent.def.id);
     }
     if (!this.hooks.enemies || this.num(m.node, 'Do Damage to NPCs?', 0) === 0) return;
-    const struck = (m.struck ??= new Map());
-    for (const [id, left] of struck) {
-      if (left > dt) struck.set(id, left - dt);
-      else struck.delete(id);
-    }
     for (const enemy of this.hooks.enemies()) {
-      if (enemy.state === 'dead' || struck.has(enemy.id) || this.hiddenIds.has(enemy.id)) continue;
-      const amount = this.touchDamage(m, enemy.position);
-      if (amount > 0) {
-        struck.set(enemy.id, TRAP_HIT_PAUSE_S);
-        this.hooks.hurtEnemy?.(enemy.id, amount);
-      }
+      if (enemy.state === 'dead' || this.hiddenIds.has(enemy.id)) continue;
+      if (enemy.position.distanceToSquared(root.position) > TRAP_REACH_M * TRAP_REACH_M) continue;
+      const amount = this.touchDamage(m, enemy.position, comes, this.wayOf(enemy.id, enemy.position));
+      if (amount > 0) this.hooks.hurtEnemy?.(enemy.id, amount);
     }
   }
 
+  /** Which way a body has gone since the step before (unit vector on the ground), or null when it stands. */
+  private wayOf(id: string, at: THREE.Vector3): THREE.Vector3 | null {
+    let w = this.ways.get(id);
+    if (!w) this.ways.set(id, w = { at: at.clone(), way: new THREE.Vector3(), step: this.stepNo, moves: false });
+    if (w.step !== this.stepNo) {
+      w.way.subVectors(at, w.at).setY(0);
+      const far = w.way.length();
+      w.moves = far > 0.002 && w.step === this.stepNo - 1;
+      if (far > 0) w.way.divideScalar(far);
+      w.at.copy(at);
+      w.step = this.stepNo;
+    }
+    return w.moves ? w.way : null;
+  }
+
   /** What this trap does to a body standing at `feet` now; 0 when it does not touch it or is harmless at the moment. */
-  private touchDamage(m: Mover, feet: THREE.Vector3, radius = RYNN_RADIUS, height = BODY_HEIGHT): number {
+  private touchDamage(m: Mover, feet: THREE.Vector3, comes: boolean, way: THREE.Vector3 | null, radius = RYNN_RADIUS, height = BODY_HEIGHT): number {
     if (feet.distanceToSquared(m.ent.root.position) > TRAP_REACH_M * TRAP_REACH_M) return 0;
     let amount = m.def.damage;
     if (this.num(m.node, 'Velocity-based damage?', 0) !== 0) {
@@ -2049,8 +2169,12 @@ export class LevelLogicSystem {
       amount = Math.floor(amount * (full > 0 ? Math.min(1, speed / full) : 1) + 0.5);
       if (amount <= 0) return 0;
     }
-    // A solid trap keeps her a hair away from its surface, so touching it counts from a little further out.
-    return (m.touch ??= new TouchShape(m.ent.root)).touches(feet, radius + (m.collidable ? 0.06 : 0), height) ? amount : 0;
+    const shape = (m.touch ??= new TouchShape(m.ent.root));
+    // It comes at the body: a solid one keeps it a hair away from its surface, so touching counts from a little further out.
+    if (comes && shape.touches(feet, radius + (m.collidable ? 0.06 : 0), height)) return amount;
+    // The body rests on it, or walks against it.
+    if (shape.touches(this._press.copy(feet).setY(feet.y - TRAP_PRESS_M), radius, height)) return amount;
+    return way && shape.touches(this._press.copy(feet).addScaledVector(way, TRAP_PRESS_M), radius, height) ? amount : 0;
   }
 
   private addRope(node: LogicNode): void {

@@ -627,3 +627,6 @@ smaller ones); built: blasts, creatures against dragons, crystals, blades, light
 Final regression of 26 Dec: 110 runs, no errors. Whole game first 75 of 81: the test did not wait for the loading (same on the older build); mended, 81 of 81 with credits on both. 300 flights in the Grotto: none through rock.
 Boulders in Wartok Canyons and on the Islands: no breakable ones there, so nothing to check. Arokh's flame in a turn and the aiming mark looked at in pictures: right.
 Release b16 built anew from export v37 (the one before is kept as superseded_26dec_v35_b16): menu, difficulty, music and first scene checked from file://, no errors. The APK was built, not started.
+Owner: "Still our own values, because I haven't found the original's  so search them. / did you complete logs?", "any other missing things??", "fix and find new". Traps, falling things, pace, heads, claws and ways of creatures,
+blasts and Arokh's landing now follow the original's code; what its data switch off is written down as such. Guide 4.92, testing rules 22a to 22e, check settled.js.
+Corrected towards the owner: "a creature never got round a 1.5 m wall" came from a faulty wall in the check. With a real one the released build got round in 54 of 72 tries (11 s each), the new one in 118 of 120. Regression 110 of 110, whole game 81 of 81.

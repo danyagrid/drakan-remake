@@ -3,7 +3,7 @@ REWRITE INVENTORY - every named constant of the engine (made by pipeline/tools/r
 Labels: original = the comment names an address in the retail game; owner = the owner's decision; estimate = the comment says so;
 source not named = the comment does not say where it comes from: look it up before relying on it.
 
-Constants: 708. source not named 490, original 161, estimate 39, owner 18
+Constants: 722. source not named 496, original 174, estimate 34, owner 18
 
 == assets/EmbeddedBundle.ts
   EMBEDDED_BASE = 'https://embedded.invalid/'  [source not named] line 8
@@ -67,27 +67,27 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
   SILENT = -5000  [source not named] line 11
 
 == core/Engine.ts
-  SAFE_PLACES = 16  [source not named] line 86
-  RABBIT_SEAT = [445.6, 403.8, 378.42]  [source not named] line 88
+  SAFE_PLACES = 16  [source not named] line 87
+  RABBIT_SEAT = [445.6, 403.8, 378.42]  [source not named] line 89
       Where the owl's feet hold the branch in the title scene, and the way it faces.
-  RABBIT_SCALE = 2.6  [source not named] line 90
+  RABBIT_SCALE = 2.6  [source not named] line 91
       The owl is one and a half metres tall there, so is he.
-  RABBIT_YAW = Math.PI  [source not named] line 91
+  RABBIT_YAW = Math.PI  [source not named] line 92
       The owl is one and a half metres tall there, so is he.
-  AROKH_AWAKENING_SCENE = '201_arokh_awakening'  [source not named] line 93
+  AROKH_AWAKENING_SCENE = '201_arokh_awakening'  [source not named] line 94
       The scene in which Arokh wakes up and joins Rynn (Ruined Village); after it she can call him.
-  ARRIVAL_CLEAR_M = 5  [source not named] line 95
+  ARRIVAL_CLEAR_M = 5  [source not named] line 96
       Arokh arrives at least this far from what is in his way, m.
-  AROKH_AWAKENING_LEVEL = 'ruined_village'  [source not named] line 96
+  AROKH_AWAKENING_LEVEL = 'ruined_village'  [source not named] line 97
       Arokh arrives at least this far from what is in his way, m.
-  AROKH_TOUCH_RADIUS = 2.5  [estimate] line 98
+  AROKH_TOUCH_RADIUS = 2.5  [estimate] line 99
       Arokh's body for touching power-ups, m around his middle (estimate from his model's chest and shoulders).
-  FLAME_TICK = 0.25  [source not named] line 100
+  FLAME_TICK = 0.25  [source not named] line 101
       Seconds between two damage steps of Arokh's flame breath (the damage per second is the original's).
-  DEFAULT_BALANCE = {  [source not named] line 102
-  ATMOSPHERE_FULL = 0.7  [source not named] line 186
+  DEFAULT_BALANCE = {  [source not named] line 103
+  ATMOSPHERE_FULL = 0.7  [source not named] line 187
       Full sound volume keeps the mix there was; full music is louder: the default 60 of 100 is the level there was (0.55).
-  MUSIC_FULL = 0.55 / 0.6  [source not named] line 187
+  MUSIC_FULL = 0.55 / 0.6  [source not named] line 188
       Full sound volume keeps the mix there was; full music is louder: the default 60 of 100 is the level there was (0.55).
 
 == core/FixedLoop.ts
@@ -286,6 +286,10 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
   GRAVITY = 11.7188  [source not named] line 17
       The thread's model is this long (m).
 
+== gameplay/ClawParts.ts
+  BARE = 0.1  [source not named] line 10
+      Round a joint with next to no skin of its own (m).
+
 == gameplay/CombatSystem.ts
   BODY_TOP = 0.5  [source not named] line 14
       A dead body on the ground reaches this high (m).
@@ -310,129 +314,135 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
       The original's upper-body swings (Rynn's "OneHand UB1-3", "Strafe Attack L/R UB"), for swings from a run or strafe.
   BLADE_THICK = 0.12  [source not named] line 46
       Half the width of a blade, and what a body's round outline leaves out (m).
-  LIMB_THICK = 0.2  [source not named] line 48
+  HURT_AGAIN_S = 0.6  [source not named] line 48
+      The same trap makes her cry out again after this long (ours).
+  LIMB_THICK = 0.2  [source not named] line 50
       Flesh around a creature's bone, m (ours: the original tests the model itself).
-  REACTIONS = ['HSL', 'HSH', 'OSL', 'OSH', 'FSL', 'FSH'] as const  [source not named] line 51
+  REACTIONS = ['HSL', 'HSH', 'OSL', 'OSH', 'FSL', 'FSH'] as const  [source not named] line 53
       Her six flinches: struck across (H), from above (O) or by a thrust (F), light (L) or heavy (H).
-  REACTION_CLIPS = ['reel_h', 'reel_big_h', 'reel_o', 'reel_big_o', 'hit', 'reel_big'] as const  [source not named] line 52
+  REACTION_CLIPS = ['reel_h', 'reel_big_h', 'reel_o', 'reel_big_o', 'hit', 'reel_big'] as const  [source not named] line 54
       Her six flinches: struck across (H), from above (O) or by a thrust (F), light (L) or heavy (H).
-  BARE_BLOCK = 0.25  [owner] line 55
+  BARE_BLOCK = 0.25  [owner] line 57
       What a guard with empty hands takes off a blow. Ours (owner: "only small amount of damage"); with a weapon it is the original's 75 %.
 
 == gameplay/CreatureVoices.ts
   BEYOND = 2  [source not named] line 27
 
 == gameplay/EnemyAI.ts
-  SHOW_FLOATING_HP_BARS = false  [source not named] line 22
+  SHOW_FLOATING_HP_BARS = false  [source not named] line 24
       Floating 3D health bars over enemies (not in the original; off).
-  DUCK_ASKED = 12  [source not named] line 83
+  DUCK_ASKED = 12  [source not named] line 85
       How often the original asks "Defense %" during one swing, at the least (every frame of about half a second).
-  RYNN_BODY = 0.35  [estimate] line 85
-      Rynn's own half width, and how big a crawler's claw is round its joint (m; the second is an estimate).
-  CLAW_SIZE = 0.25  [estimate] line 86
-      Rynn's own half width, and how big a crawler's claw is round its joint (m; the second is an estimate).
-  GIANT_CLASS = 0x3b  [original] line 88
+  RYNN_BODY = 0.35  [source not named] line 87
+      Rynn's own half width (m).
+  TURNS_SHARPLY = 0.15  [original] line 89
+      Turning faster than this share of its "Max Turn Speed" it does not gain speed (0x10112c70).
+  DETOUR_S = 1.5  [original] line 91
+      Something in its way (0x10113db0, 0x10108a70, 0x10114430): it runs along it, the way it was going, so long at most and so long once it is past.
+  DETOUR_PAST_S = 0.3  [original] line 92
+      Something in its way (0x10113db0, 0x10108a70, 0x10114430): it runs along it, the way it was going, so long at most and so long once it is past.
+  DETOUR_KEEPS_S = 4  [source not named] line 94
+      So long it does not turn back along the same thing (ours).
+  GIANT_CLASS = 0x3b  [original] line 96
       Giants: what they step on while they walk or run is hurt (0x1001e7e0).
-  TRAMPLE_S = 1 / 30  [original] line 89
+  TRAMPLE_S = 1 / 30  [original] line 97
       Giants: what they step on while they walk or run is hurt (0x1001e7e0). 0x1001e7e0: in every picture of the original in which a foot is at her, with no pause between two
-  EASE_IN = 4  [original] line 91
+  EASE_IN = 4  [original] line 99
       0x10112c70: near its goal its speed is this many times the way left, a second; in a fight only within 1.6 m (819 wu) of her.
-  EASE_IN_FIGHT = 1.6  [original] line 92
+  EASE_IN_FIGHT = 1.6  [original] line 100
       0x10112c70: near its goal its speed is this many times the way left, a second; in a fight only within 1.6 m (819 wu) of her.
-  FOOT_SIZE = 0.35  [original] line 93
-      0x10112c70: near its goal its speed is this many times the way left, a second; in a fight only within 1.6 m (819 wu) of her.
-  WEAPON_SIZE = 0.1  [source not named] line 95
+  WEAPON_SIZE = 0.1  [source not named] line 102
       Half the thickness of a blade or club.
-  CRAWLER_CLASS = 0x28  [source not named] line 118
-  ORC_CLASS = 0x31  [source not named] line 120
+  CRAWLER_CLASS = 0x28  [source not named] line 125
+  ORC_CLASS = 0x31  [source not named] line 127
       Orcs and trolls.
-  SCAVENGER_CLASS = 0x29  [source not named] line 121
+  SCAVENGER_CLASS = 0x29  [source not named] line 128
       Orcs and trolls.
-  MEAL_GIVEN_UP_S = 20  [source not named] line 123
+  MEAL_GIVEN_UP_S = 20  [source not named] line 130
       Its way to a body is blocked: it lets it be for so long (ours).
-  DROPS_WEAPON = new Set([ORC_CLASS, 0x58, 0x44])  [source not named] line 125
+  DROPS_WEAPON = new Set([ORC_CLASS, 0x58, 0x44])  [source not named] line 132
       Orcs and trolls, goblins, knights.
-  SEARCH_S = 15  [original] line 128
+  SEARCH_S = 15  [original] line 135
       Looking for what it heard (0x10112560): in all this long, and until it is this close to the place.
-  FOLLOW_S = 10  [original] line 129
+  FOLLOW_S = 10  [original] line 136
       Looking for what it heard (0x10112560): in all this long, and until it is this close to the place.
-  SEARCH_NEAR = 2  [original] line 130
+  SEARCH_NEAR = 2  [original] line 137
       Looking for what it heard (0x10112560): in all this long, and until it is this close to the place.
-  LOOK_AGAIN_S = 3  [original] line 132
+  LOOK_AGAIN_S = 3  [original] line 139
       Without anything to do it looks again for a way point after this long (0x1011a530).
-  UNREACHABLE_S = 2  [estimate] line 134
+  UNREACHABLE_S = 2  [estimate] line 141
       In a chase that gets nowhere for this long, Rynn counts as out of its reach (estimate).
-  ARCHETYPE_DEFAULTS = {  [source not named] line 309
-  SPECIES_SIZE = [  [source not named] line 370
+  ARCHETYPE_DEFAULTS = {  [source not named] line 318
+  SPECIES_SIZE = [  [source not named] line 379
       Bodies of the later creatures, measured on their models (radius, height, metres); the others keep the Wartok's.
-  ENEMY_GRAVITY = 11.7188  [estimate] line 374
+  ENEMY_GRAVITY = 11.7188  [estimate] line 383
       6000 wu/s² as in 21 of the 23 levels' own "Gravity" (was 20, an estimate).
-  DEADLY_FALL_MS = 12  [original] line 376
+  DEADLY_FALL_MS = 12  [original] line 385
       Landing faster than 6144 wu/s costs a creature 100 health (0x1011afc0).
-  DEADLY_FALL_DAMAGE = 100  [original] line 377
+  DEADLY_FALL_DAMAGE = 100  [original] line 386
       Landing faster than 6144 wu/s costs a creature 100 health (0x1011afc0).
-  FLOOR_ABOVE_M = 10  [source not named] line 379
+  FLOOR_ABOVE_M = 10  [source not named] line 388
       How far above a creature placed under its floor that floor is looked for (m; the original has no limit; goblin_12 of the Islands needs 6.7 m).
-  CREATURE_STEP_M = 0.42  [estimate] line 381
+  CREATURE_STEP_M = 0.42  [estimate] line 390
       Highest step a creature gets onto (estimate): a goblin's rounds in the Islands lead over a ledge of 0.40 m.
-  HOLD_FRACTION = 0.85  [estimate] line 383
+  HOLD_FRACTION = 0.85  [estimate] line 392
       An enemy closes in to this share of its attack radius and stops there (estimate).
-  NOISY_SPEED = 3.2  [source not named] line 385
+  NOISY_SPEED = 3.2  [source not named] line 394
       Rynn is heard (inside hearingRadius, from any side) when she moves faster than a walk, or always this close.
-  ALWAYS_NOTICED = 2.2  [source not named] line 386
+  ALWAYS_NOTICED = 2.2  [source not named] line 395
       Rynn is heard (inside hearingRadius, from any side) when she moves faster than a walk, or always this close.
-  WAYPOINT_REACHED = 0.7  [source not named] line 387
+  WAYPOINT_REACHED = 0.7  [source not named] line 396
       Rynn is heard (inside hearingRadius, from any side) when she moves faster than a walk, or always this close.
-  MSG_MOVE_TO_WAYPOINT = 7  [source not named] line 390
+  MSG_MOVE_TO_WAYPOINT = 7  [source not named] line 399
       The original's detector message "Move to WayPoint" (its message list: Off, On, Lock, Unlock, Play Sequence, Blow Up, Triggered, Move to WayPoint, ...).
-  MSG_DESTROY = 5  [source not named] line 391
+  MSG_DESTROY = 5  [source not named] line 400
       The original's detector message "Move to WayPoint" (its message list: Off, On, Lock, Unlock, Play Sequence, Blow Up, Triggered, Move to WayPoint, ...).
-  MSG_GIB = 9  [source not named] line 392
+  MSG_GIB = 9  [source not named] line 401
       The original's detector message "Move to WayPoint" (its message list: Off, On, Lock, Unlock, Play Sequence, Blow Up, Triggered, Move to WayPoint, ...).
-  CORPSE_TOP = 0.3  [source not named] line 394
+  CORPSE_TOP = 0.3  [source not named] line 403
       A lying body is solid, but never higher than this (m): everybody can step over it, so none can close a way.
-  CORPSE_ROOT = 0.25  [source not named] line 396
+  CORPSE_ROOT = 0.25  [source not named] line 405
       How far the mound goes into the ground (m), and how steep its sides are (rise over run; walkable up to 1).
-  CORPSE_SIDE = 0.55  [source not named] line 397
+  CORPSE_SIDE = 0.55  [source not named] line 406
       How far the mound goes into the ground (m), and how steep its sides are (rise over run; walkable up to 1).
-  PATROL_WALK_SHARE = 0.42  [source not named] line 399
+  PATROL_WALK_SHARE = 0.42  [source not named] line 408
       Patrol pace as a share of its chase speed when walking its waypoints.
-  FLEE_SAFE = 16  [source not named] line 412
+  FLEE_SAFE = 16  [source not named] line 421
       A fleeing enemy stops once Rynn is this far away, and runs again when she comes closer than FLEE_AGAIN.
-  FLEE_AGAIN = 9  [source not named] line 413
+  FLEE_AGAIN = 9  [source not named] line 422
       A fleeing enemy stops once Rynn is this far away, and runs again when she comes closer than FLEE_AGAIN.
-  ATTACK_CLIPS = ['attack_1', 'attack_2', 'attack_3', 'attack_4', 'attack_5', 'attack_6'] as const  [source not named] line 414
+  ATTACK_CLIPS = ['attack_1', 'attack_2', 'attack_3', 'attack_4', 'attack_5', 'attack_6'] as const  [source not named] line 423
       A fleeing enemy stops once Rynn is this far away, and runs again when she comes closer than FLEE_AGAIN.
-  TURN_STEPS_FROM = 0.025 * Math.PI * 2  [original] line 416
+  TURN_STEPS_FROM = 0.025 * Math.PI * 2  [original] line 425
       0x1011ac40: turning faster than 0.025 (read as rot/s) it steps round with its "Turn Left / Right" clips, each to its end.
-  RUNS_ABOVE = 1.1  [original] line 418
+  RUNS_ABOVE = 1.1  [original] line 427
       0x1011ac40: it runs from 1.1 times its walking speed on, and stands below the square root of 0.125 of it.
-  STANDS_BELOW = Math.sqrt(0.125)  [original] line 419
+  STANDS_BELOW = Math.sqrt(0.125)  [original] line 428
       0x1011ac40: it runs from 1.1 times its walking speed on, and stands below the square root of 0.125 of it.
-  LOS_CHECK_INTERVAL = 0.25  [original] line 420
+  LOS_CHECK_INTERVAL = 0.25  [original] line 429
       0x1011ac40: it runs from 1.1 times its walking speed on, and stands below the square root of 0.125 of it.
-  HP_BAR_WIDTH = 0.95  [original] line 421
+  HP_BAR_WIDTH = 0.95  [original] line 430
       0x1011ac40: it runs from 1.1 times its walking speed on, and stands below the square root of 0.125 of it.
 
 == gameplay/EnemyDragons.ts
-  LU = 4  [source not named] line 10
-  BUSY = new Set<Mind>(['sting', 'back', 'hit', 'above', 'spin', 'drop', 'bounce', 'beside', 'belly', 'land', 'down', '  [source not named] line 50
+  LU = 4  [source not named] line 11
+  BUSY = new Set<Mind>(['sting', 'back', 'hit', 'above', 'spin', 'drop', 'bounce', 'beside', 'belly', 'land', 'down', '  [source not named] line 51
       In these it finishes what it began.
-  ON_GROUND = new Set<Mind>(['down', 'ground', 'slash', 'spit'])  [source not named] line 51
+  ON_GROUND = new Set<Mind>(['down', 'ground', 'slash', 'spit'])  [source not named] line 52
       In these it finishes what it began.
-  RISE_UP = 2.9, LIFT_S = 0.2  [source not named] line 53
+  RISE_UP = 2.9, LIFT_S = 0.2  [source not named] line 54
       How far the queen's own clips carry her, in metres (measured in the clips): the spin 2.2 down and 1.5 ahead, the bounce 1.4 up and 3.6 ahead, the belly 1.5 ahead.
-  SPIN_DOWN = 2.2, SPIN_AHEAD = 1.5, BOUNCE_UP = 1.4, BOUNCE_AHEAD = 3.6, BELLY_AHEAD = 1.5  [source not named] line 54
+  SPIN_DOWN = 2.2, SPIN_AHEAD = 1.5, BOUNCE_UP = 1.4, BOUNCE_AHEAD = 3.6, BELLY_AHEAD = 1.5  [source not named] line 55
       How far the queen's own clips carry her, in metres (measured in the clips): the spin 2.2 down and 1.5 ahead, the bounce 1.4 up and 3.6 ahead, the belly 1.5 ahead.
-  QUEEN_BODY = 0.66  [original] line 56
+  QUEEN_BODY = 0.66  [original] line 57
       Two of three attacks of the queen are with her body (0x10109a00).
-  BELLY_HURTS_S = 0.6  [original] line 58
+  BELLY_HURTS_S = 0.6  [original] line 59
       The belly hurts up to this part of its clip (0x101094f0).
-  SPIT_AT_S = 1  [original] line 60
+  SPIT_AT_S = 1  [original] line 61
       Seconds into her ground shot until the missile leaves (0x1010cdf0).
-  WING_M = 2.8  [original] line 62
+  WING_M = 2.8  [original] line 63
       Twice the reach of the wing tip in "wingslash" (0x1010d320).
-  PLACE_GIVEN_UP_S = 5  [original] line 64
+  PLACE_GIVEN_UP_S = 5  [original] line 65
       She gives up a place that she does not reach (0x10109a00).
 
 == gameplay/EnemyPowers.ts
@@ -517,58 +527,66 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
 == gameplay/Gore.ts
   WU = 4 / 2048  [source not named] line 4
 
+== gameplay/HeadTurn.ts
+  FOLLOW = 9  [source not named] line 28
+      How fast a head gets to where it looks (share per second). The original has it there at once; from one picture to the next that is a jump.
+  NONE = new THREE.Quaternion()  [source not named] line 29
+      How fast a head gets to where it looks (share per second). The original has it there at once; from one picture to the next that is a jump.
+
 == gameplay/HitSounds.ts
   DEFAULT_SURFACE = 'dirt'  [source not named] line 12
       A texture without a material class of its own has the game's default one.
 
 == gameplay/InteractableSystem.ts
   INTERACT_RADIUS = 2.65  [source not named] line 19
-  REACH_CHEST = 1.2  [source not named] line 20
+  CANNOT_USE_M = 2  [original] line 20
+      0x1006c190: 1024 wu
+  REACH_CHEST = 1.2  [source not named] line 21
       ray starts above her feet
-  REACH_KNEE = 0.5  [source not named] line 21
-  REACH_HIP = 0.7  [source not named] line 22
+  REACH_KNEE = 0.5  [source not named] line 22
+  REACH_HIP = 0.7  [source not named] line 23
       a lever also needs this line: a railing or low wall between them blocks it
-  LEVER_MAX_RISE = 1.2  [source not named] line 23
+  LEVER_MAX_RISE = 1.2  [source not named] line 24
       m between her feet and the lever's lowest point: not from the top of a wall or the floor above
-  REACH_SLACK = 0.4  [source not named] line 24
+  REACH_SLACK = 0.4  [source not named] line 25
       free distance at the object's end of the ray
-  REACH_AIM_UP = 0.4  [source not named] line 25
+  REACH_AIM_UP = 0.4  [source not named] line 26
       aim above the object's origin, clear of the floor it stands on
-  BOX_REACH_TOLERANCE = 0.05  [source not named] line 26
+  BOX_REACH_TOLERANCE = 0.05  [source not named] line 27
       m: a hit this close to the item's box is its own surface or the floor under it
-  DOOR_SWING_ACCEL = 0.6  [original] line 27
+  DOOR_SWING_ACCEL = 0.6  [original] line 28
       rad/s^2: how fast a hinged door gathers way (dragon.rfl 0x100467e0)
-  DOOR_HIT_GAP = 0.36  [source not named] line 30
+  DOOR_HIT_GAP = 0.36  [source not named] line 31
       A closing door hits who stands this near its leaf (her body is 0.35 m); an opening one shoves gently and only stops when it would squeeze her against something.
-  DOOR_SQUEEZE_GAP = 0.3  [source not named] line 31
+  DOOR_SQUEEZE_GAP = 0.3  [source not named] line 32
       A closing door hits who stands this near its leaf (her body is 0.35 m); an opening one shoves gently and only stops when it would squeeze her against something.
-  DOOR_FREE_GAP = 0.5  [source not named] line 32
+  DOOR_FREE_GAP = 0.5  [source not named] line 33
       A closing door hits who stands this near its leaf (her body is 0.35 m); an opening one shoves gently and only stops when it would squeeze her against something.
-  DOOR_BODY_HEIGHT = 1.65  [source not named] line 33
+  DOOR_BODY_HEIGHT = 1.65  [source not named] line 34
       A closing door hits who stands this near its leaf (her body is 0.35 m); an opening one shoves gently and only stops when it would squeeze her against something.
-  UP = new THREE.Vector3(0, 1, 0)  [source not named] line 34
+  UP = new THREE.Vector3(0, 1, 0)  [source not named] line 35
       A closing door hits who stands this near its leaf (her body is 0.35 m); an opening one shoves gently and only stops when it would squeeze her against something.
-  DOOR_SWING_START = 0.35  [source not named] line 35
+  DOOR_SWING_START = 0.35  [source not named] line 36
       A closing door hits who stands this near its leaf (her body is 0.35 m); an opening one shoves gently and only stops when it would squeeze her against something. rad/s: the push of a hand on it (ours: the original's doors are pushed by her body)
-  GATE_COLLISION_STEP = 0.12  [source not named] line 36
+  GATE_COLLISION_STEP = 0.12  [source not named] line 37
       A closing door hits who stands this near its leaf (her body is 0.35 m); an opening one shoves gently and only stops when it would squeeze her against something. m a gate moves before its solid box follows
-  LEVER_ANIM_DURATION = 0.35  [source not named] line 37
+  LEVER_ANIM_DURATION = 0.35  [source not named] line 38
       A closing door hits who stands this near its leaf (her body is 0.35 m); an opening one shoves gently and only stops when it would squeeze her against something.
-  DEBRIS_POOL_SIZE = 24  [source not named] line 38
+  DEBRIS_POOL_SIZE = 24  [source not named] line 39
       A closing door hits who stands this near its leaf (her body is 0.35 m); an opening one shoves gently and only stops when it would squeeze her against something.
-  DEBRIS_GRAVITY = 16.0  [source not named] line 39
+  DEBRIS_GRAVITY = 16.0  [source not named] line 40
       A closing door hits who stands this near its leaf (her body is 0.35 m); an opening one shoves gently and only stops when it would squeeze her against something.
-  DEBRIS_LIFETIME = 1.25  [source not named] line 40
+  DEBRIS_LIFETIME = 1.25  [source not named] line 41
       A closing door hits who stands this near its leaf (her body is 0.35 m); an opening one shoves gently and only stops when it would squeeze her against something.
-  BODY_HEIGHT = 1.8  [source not named] line 155
+  BODY_HEIGHT = 1.8  [source not named] line 156
       Rynn's height, for the body-overlaps-box test of detector boxes.
-  CIRCLE_TRIGGER_BAND = 3.0  [source not named] line 157
+  CIRCLE_TRIGGER_BAND = 3.0  [source not named] line 158
       Height band of a circle trigger (old bundles): within this many metres above or below its centre.
-  DETECT_DELAY_S = 0.1  [original] line 189
+  DETECT_DELAY_S = 0.1  [original] line 190
       The original's wait before a detector fires, coming in or leaving (dragon.rfl 0x100339e0).
-  WEAPON_FALLS_M = (2000 * 4) / 2048  [original] line 1728
+  WEAPON_FALLS_M = (2000 * 4) / 2048  [original] line 1738
       2000 wu: a weapon held higher than this over the ground is not dropped (0x100c2290).
-  WEAPON_LIES = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4)  [original] line 1730
+  WEAPON_LIES = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4)  [original] line 1740
       How it lies: level, its blade to (1, 0, 1), as 0x100c2290 sets it.
 
 == gameplay/Inventory.ts
@@ -588,13 +606,13 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
   FIRE_RING = 0x5a  [source not named] line 23
   LIGHTNING_POWER = 0x60  [source not named] line 24
   ICE_SHIELD = 0x77  [source not named] line 25
-  CRYSTAL_LEAVES_AT = 0.8, RING_LEAVES_AT = 0.3, BLADE_LEAVES_AT = 0.5  [original] line 28
+  CRYSTAL_LEAVES_AT = 0.8, RING_LEAVES_AT = 0.3, BLADE_LEAVES_AT = 0.5  [original] line 27
       The power leaves her at this share of the pose (0x100b5250, 0x1005d990, tested in 0x10069500): a crystal's, a blade's fire ring, a blade's others.
-  NEXT_ARROW_SHARE = 0.5  [source not named] line 30
+  NEXT_ARROW_SHARE = 0.5  [source not named] line 29
       The hand is back at the bow with the next arrow at this share of the archer clip (measured from her hands).
-  NO_ARROWS_EVERY_S = 2  [source not named] line 31
+  NO_ARROWS_EVERY_S = 2  [source not named] line 30
       The hand is back at the bow with the next arrow at this share of the archer clip (measured from her hands).
-  TAKE_REACH = 0.7, TAKE_HEIGHT = 2  [estimate] line 32
+  TAKE_REACH = 0.7, TAKE_HEIGHT = 2  [estimate] line 31
       The hand is back at the bow with the next arrow at this share of the archer clip (measured from her hands). m: what counts as touching a shot arrow (inferred)
 
 == gameplay/Ladders.ts
@@ -706,10 +724,10 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
       Shares per second (0x10081380 and its defaults 0x10081300).
   NO_FLY_HEADROOM = 6000 / 512  [original] line 24
       With less than this over him (landscape or roof) he does not take off (class "No-Fly Headroom", 6000 wu, 0x10049e30).
-  WING_ENDS = /^j_\d+_[rl]wing4$/  [estimate] line 26
-      The outer bones of his wings (which spots on the wings the original takes is not known; these are its own bones).
-  HER_CALL = 'Dragon Call Sound'  [estimate] line 27
-      The outer bones of his wings (which spots on the wings the original takes is not known; these are its own bones).
+  WING_ENDS = /^j_\d+_[rl]wing4$/  [original] line 26
+      The outer bones of his wings (0x10049e30 takes parts 12 and 17 of a table, 0x1016c8bc; which spots those are is not settled, these are its own bones).
+  HER_CALL = 'Dragon Call Sound'  [original] line 27
+      The outer bones of his wings (0x10049e30 takes parts 12 and 17 of a table, 0x1016c8bc; which spots those are is not settled, these are its own bones).
   ANSWER_AFTER = 0.2, ANSWER_LEAST = 1.2, SETS_OFF_BEFORE = 1  [original] line 29
       0x1004ca40, 0x1004b650, 0x1004cbf0: her call and 0.2 s more, at least 1.2 s; then he answers. One second earlier he sets off.
   APART_FROM = 31.25, TOGETHER_UNDER = 7.8125, APART_SECONDS = 180  [original] line 30
@@ -929,18 +947,18 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
       From FlightMode, the same as Arokh: how quickly the way comes round (1/s), lean per rad/s of turning, the most (rad), and how quickly lean and pitch follow (1/s).
   CAMERA_REST = 0.28  [source not named] line 154
       How far down the camera looks unless the mouse moves it (rad).
-  SWIM_MIDDLE = 0.9  [owner] line 157
-      Estimates of ours, not from the game: the point she tilts round (m over her feet), and how far down she must look at the surface before she dives (rad): just below where the camera rests (owner: the direction follows the mouse).
-  WATER_REACH = 0.7  [source not named] line 159
+  SWIM_MIDDLE = 0.973  [original] line 156
+      Swimming she tilts round her model's own origin (0x1007a5e0), her hips: so high over her feet (m).
+  WATER_REACH = 0.7  [source not named] line 158
       How far beside its outline water still holds a swimmer (m). Ours: the banks leave gaps of up to half a metre.
-  WATER_UNDER_BANK = 2  [source not named] line 160
+  WATER_UNDER_BANK = 2  [source not named] line 159
       How far beside its outline water still holds a swimmer (m). Ours: the banks leave gaps of up to half a metre.
-  SAME_SURFACE = 0.4  [source not named] line 162
+  SAME_SURFACE = 0.4  [source not named] line 161
       A river slopes: its next column may lie this much higher or lower and is still the same water, m.
-  UP = new THREE.Vector3(0, 1, 0)  [source not named] line 163
+  UP = new THREE.Vector3(0, 1, 0)  [source not named] line 162
       A river slopes: its next column may lie this much higher or lower and is still the same water, m.
-  SWIM_DIVE_LOOK = -(CAMERA_REST + 0.07)  [source not named] line 164
-      A river slopes: its next column may lie this much higher or lower and is still the same water, m.
+  SWIM_DIVE_LOOK = -(CAMERA_REST + 0.07)  [owner] line 164
+      How far down she must look at the surface before she dives (rad, ours): just below where the camera rests (owner: the direction follows the mouse).
 
 == modes/onfoot/rynnBody.ts
   CAPSULE_RADIUS = 0.35  [source not named] line 2
@@ -1186,179 +1204,193 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
       Original (0x10062f14-0x10062fa7): falling in the air state, she lands once her feet are within 105 wu of the surface below (0.205 m), however steep; then she is in the ground state (a slide on a steep surface).
 
 == world/EffectSystem.ts
-  LU = 4  [source not named] line 77
-  WU = LU / 2048  [source not named] line 78
-  MSG_OFF = 0  [source not named] line 79
-  MSG_ON = 1  [source not named] line 80
-  MSG_TRIGGERED = 6  [source not named] line 81
-  MSG_IM_DEAD = 8  [source not named] line 82
-  SMOKE = 1  [source not named] line 84
+  LU = 4  [source not named] line 79
+  WU = LU / 2048  [source not named] line 80
+  MSG_OFF = 0  [source not named] line 81
+  MSG_ON = 1  [source not named] line 82
+  MSG_TRIGGERED = 6  [source not named] line 83
+  MSG_IM_DEAD = 8  [source not named] line 84
+  SMOKE = 1  [source not named] line 86
       Original classes by their number in dragon.rfl.
-  EXPLOSION = 3  [source not named] line 85
+  EXPLOSION = 3  [source not named] line 87
       Original classes by their number in dragon.rfl.
-  PUSHABLE = 16  [source not named] line 86
+  PUSHABLE = 16  [source not named] line 88
       Original classes by their number in dragon.rfl.
-  PIECE_FADE_S = 2  [original] line 88
+  PIECE_FADE_S = 2  [original] line 90
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  POOL = 31  [original] line 89
+  POOL = 31  [original] line 91
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  FOUNTAIN = 43  [original] line 90
+  FOUNTAIN = 43  [original] line 92
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  SPLATTER = 50  [original] line 91
+  SPLATTER = 50  [original] line 93
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  LIGHTNING = 58  [original] line 92
+  LIGHTNING = 58  [original] line 94
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  GENERATOR = 63  [original] line 93
+  GENERATOR = 63  [original] line 95
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  GRAVITY = 71  [original] line 94
+  GRAVITY = 71  [original] line 96
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  TRAIL = 83  [original] line 95
+  TRAIL = 83  [original] line 97
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  GAS = 69  [original] line 96
+  GAS = 69  [original] line 98
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  FIRE_RING = 90  [original] line 97
+  FIRE_RING = 90  [original] line 99
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  ARROW = 95  [original] line 98
+  ARROW = 95  [original] line 100
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  MAGMA = 108  [original] line 99
+  MAGMA = 108  [original] line 101
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  TORNADO = 124  [original] line 100
+  TORNADO = 124  [original] line 102
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  FLASH = 125  [original] line 101
+  FLASH = 125  [original] line 103
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  STREAM = 107  [original] line 102
+  STREAM = 107  [original] line 104
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  FLARE = 135  [original] line 103
+  FLARE = 135  [original] line 105
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  SPARKS = 134  [original] line 104
+  SPARKS = 134  [original] line 106
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  MISSILE = 8  [original] line 105
+  MISSILE = 8  [original] line 107
       A piece with a "LifeTime" fades over its last 2 s and is gone; it does not explode (dragon.rfl 0x10043ed0).
-  THROWN_AXE = 0x71  [source not named] line 107
+  THROWN_AXE = 0x71  [source not named] line 109
       A throwing axe: a weapon that flies (class 0x71, only giants have one).
-  ICE_SHOT = 42  [source not named] line 109
+  ICE_SHOT = 42  [source not named] line 111
       Arokh's breath weapons that fly: ice (0x2A), lightning ball (0x55), bouncing gas (0x46), and what flies beside a shot (0x7A).
-  LIGHTNING_BALL = 85  [source not named] line 110
+  LIGHTNING_BALL = 85  [source not named] line 112
       Arokh's breath weapons that fly: ice (0x2A), lightning ball (0x55), bouncing gas (0x46), and what flies beside a shot (0x7A).
-  BOUNCER = 70  [source not named] line 111
+  BOUNCER = 70  [source not named] line 113
       Arokh's breath weapons that fly: ice (0x2A), lightning ball (0x55), bouncing gas (0x46), and what flies beside a shot (0x7A).
-  FOLLOWER = 122  [source not named] line 112
+  FOLLOWER = 122  [source not named] line 114
       Arokh's breath weapons that fly: ice (0x2A), lightning ball (0x55), bouncing gas (0x46), and what flies beside a shot (0x7A).
-  TRACER = 60  [source not named] line 114
+  TRACER = 60  [source not named] line 116
       Blur behind a blade or shot, fire along one, a ribbon that winds upwards.
-  ALONG = 67  [source not named] line 115
+  ALONG = 67  [source not named] line 117
       Blur behind a blade or shot, fire along one, a ribbon that winds upwards.
-  HELIX = 81  [source not named] line 116
+  HELIX = 81  [source not named] line 118
       Blur behind a blade or shot, fire along one, a ribbon that winds upwards.
-  ACTIVE_M = 90  [estimate] line 118
+  ACTIVE_M = 90  [estimate] line 120
       Emitters farther than this from the camera rest: nothing of them would be seen through the fog (estimate, for speed).
-  MAX_SPRITES = 6000  [estimate] line 119
+  MAX_SPRITES = 6000  [estimate] line 121
       Emitters farther than this from the camera rest: nothing of them would be seen through the fog (estimate, for speed).
-  MAX_SOLIDS = 160  [estimate] line 120
+  MAX_SOLIDS = 160  [estimate] line 122
       Emitters farther than this from the camera rest: nothing of them would be seen through the fog (estimate, for speed).
-  BATCH_CAPACITY = 2048  [estimate] line 121
+  BATCH_CAPACITY = 2048  [estimate] line 123
       Emitters farther than this from the camera rest: nothing of them would be seen through the fog (estimate, for speed).
-  RYNN_RADIUS = 0.35  [estimate] line 122
+  RYNN_RADIUS = 0.35  [estimate] line 124
       Emitters farther than this from the camera rest: nothing of them would be seen through the fog (estimate, for speed).
-  RYNN_HEIGHT = 1.8  [estimate] line 123
+  RYNN_HEIGHT = 1.8  [estimate] line 125
       Emitters farther than this from the camera rest: nothing of them would be seen through the fog (estimate, for speed).
-  MAX_STUCK = 40  [source not named] line 199
+  MAX_STUCK = 40  [source not named] line 201
       So many shot arrows stay in the world (ours, for the frame rate).
-  RYNNS_OWN = -7  [owner] line 358
+  RYNNS_OWN = -7  [owner] line 360
       Owner number of what Rynn herself lets loose: it hurts her enemies, not her.
+  RYNN_MIDDLE = 0.973  [source not named] line 362
+      Her model's origin over her feet, and about how far it reaches from there (m).
 
 == world/LevelLogicSystem.ts
-  TREE_FALL_S = 1.65  [source not named] line 168
-      Seconds a pushed tree takes to reach the ground: from the level data, where the push starts a 1.65 s timer that gibs the Wartok sitting where the tree lands (Ruined Village 464 -> timer 1219 -> 1211). The curve is ours.
-  TREE_PUSH_S = 0.4  [estimate] line 170
-      Our estimate: how long Rynn walks into the trunk before it gives way.
-  NOBODY = new THREE.Vector3(0, -1e6, 0)  [source not named] line 187
+  TOPPLE_GRAVITY = 6000 / 512  [original] line 183
+      Things that can be pushed over (dragon.rfl 0x1002a530 message 0x10, 0x100917c0, 0x10092330): the first touch is enough. They fall about the lowest corner on the far side; their turning speed grows by gravity / the model's height (the tree of the Ruined Village: 1.66 s, and its level's timer for the Wartok under it says 1.65); on the ground they spring back with 0.35 of their speed, until that is under 0.1 rad/s or for the sixth time. "Push Over Mode": 1 along its Z axis either way, 2 along the axis nearest to the push, 4 to 7 only towards one side of it.
+  TOPPLE_BOUNCE = 0.35  [original] line 184
+      Things that can be pushed over (dragon.rfl 0x1002a530 message 0x10, 0x100917c0, 0x10092330): the first touch is enough. They fall about the lowest corner on the far side; their turning speed grows by gravity / the model's height (the tree of the Ruined Village: 1.66 s, and its level's timer for the Wartok under it says 1.65); on the ground they spring back with 0.35 of their speed, until that is under 0.1 rad/s or for the sixth time. "Push Over Mode": 1 along its Z axis either way, 2 along the axis nearest to the push, 4 to 7 only towards one side of it.
+  TOPPLE_REST = 0.1  [original] line 185
+      Things that can be pushed over (dragon.rfl 0x1002a530 message 0x10, 0x100917c0, 0x10092330): the first touch is enough. They fall about the lowest corner on the far side; their turning speed grows by gravity / the model's height (the tree of the Ruined Village: 1.66 s, and its level's timer for the Wartok under it says 1.65); on the ground they spring back with 0.35 of their speed, until that is under 0.1 rad/s or for the sixth time. "Push Over Mode": 1 along its Z axis either way, 2 along the axis nearest to the push, 4 to 7 only towards one side of it.
+  TOPPLE_BOUNCES = 5  [original] line 186
+      Things that can be pushed over (dragon.rfl 0x1002a530 message 0x10, 0x100917c0, 0x10092330): the first touch is enough. They fall about the lowest corner on the far side; their turning speed grows by gravity / the model's height (the tree of the Ruined Village: 1.66 s, and its level's timer for the Wartok under it says 1.65); on the ground they spring back with 0.35 of their speed, until that is under 0.1 rad/s or for the sixth time. "Push Over Mode": 1 along its Z axis either way, 2 along the axis nearest to the push, 4 to 7 only towards one side of it.
+  TOPPLE_PUSH_COS = 0.707  [original] line 187
+      Things that can be pushed over (dragon.rfl 0x1002a530 message 0x10, 0x100917c0, 0x10092330): the first touch is enough. They fall about the lowest corner on the far side; their turning speed grows by gravity / the model's height (the tree of the Ruined Village: 1.66 s, and its level's timer for the Wartok under it says 1.65); on the ground they spring back with 0.35 of their speed, until that is under 0.1 rad/s or for the sixth time. "Push Over Mode": 1 along its Z axis either way, 2 along the axis nearest to the push, 4 to 7 only towards one side of it.
+  TOPPLE_STEP = 1 / 60  [original] line 188
+      Things that can be pushed over (dragon.rfl 0x1002a530 message 0x10, 0x100917c0, 0x10092330): the first touch is enough. They fall about the lowest corner on the far side; their turning speed grows by gravity / the model's height (the tree of the Ruined Village: 1.66 s, and its level's timer for the Wartok under it says 1.65); on the ground they spring back with 0.35 of their speed, until that is under 0.1 rad/s or for the sixth time. "Push Over Mode": 1 along its Z axis either way, 2 along the axis nearest to the push, 4 to 7 only towards one side of it.
+  NOBODY = new THREE.Vector3(0, -1e6, 0)  [source not named] line 205
       Where no body is: she sits in the saddle.
-  PUSH_VELOCITY_SCALE = 0.2  [original] line 404
+  PUSH_VELOCITY_SCALE = 0.2  [original] line 422
       A4, confirmed in binary (dragon.rfl, the player's push contact at 0x10079380, factor 0.2 at 0x1016c5b4): while Rynn pushes, her velocity is scaled by 0.2, so a block moves at a fifth of the speed she walks or runs. The block's "Friction" only enters the engine's physics as a drag coefficient (x 0.001 at 0x1004386c: the statue's 4 -> 0.004), too small to change that speed, so it no longer divides it.
-  PUSH_ROCK_AHEAD = 0.1  [original] line 406
+  PUSH_ROCK_AHEAD = 0.1  [original] line 424
       A free rock takes her own speed when she walks into it, as long as it lies less than this cosine to the side of her way (0x100796a0, 0x100459d0).
-  BOULDER_GRAVITY = 6000 / 512  [original] line 408
+  BOULDER_GRAVITY = 6000 / 512  [original] line 426
       How a rock rolls (0x10020120): the level's gravity pulls it along the slope, and its "Friction" takes FRICTION_RATE x Friction of its speed a second.
-  BOULDER_HOP = (600 / 2048) * 4  [original] line 409
+  BOULDER_HOP = (600 / 2048) * 4  [original] line 427
       How a rock rolls (0x10020120): the level's gravity pulls it along the slope, and its "Friction" takes FRICTION_RATE x Friction of its speed a second. 600 wu/s upwards
-  BOULDER_LANDS = 500 / 512  [original] line 410
+  BOULDER_LANDS = 500 / 512  [original] line 428
       How a rock rolls (0x10020120): the level's gravity pulls it along the slope, and its "Friction" takes FRICTION_RATE x Friction of its speed a second. m/s up or down: slower than this after a bounce it lies on the ground (0x10020120)
-  BOULDER_SELF_SHARE = 0.125  [original] line 411
+  BOULDER_SELF_SHARE = 0.125  [original] line 429
       How a rock rolls (0x10020120): the level's gravity pulls it along the slope, and its "Friction" takes FRICTION_RATE x Friction of its speed a second. what hitting somebody costs the rock itself (0x10044e96, constant 0x1016c74c)
-  FRICTION_RATE = 0.001 * 6000  [original] line 412
+  FRICTION_RATE = 0.001 * 6000  [original] line 430
       How a rock rolls (0x10020120): the level's gravity pulls it along the slope, and its "Friction" takes FRICTION_RATE x Friction of its speed a second.
-  FRICTION_RATE_MOST = 3.8  [original] line 413
+  FRICTION_RATE_MOST = 3.8  [original] line 431
       How a rock rolls (0x10020120): the level's gravity pulls it along the slope, and its "Friction" takes FRICTION_RATE x Friction of its speed a second. per second
-  FRICTION_PULL_SHARE = 0.8  [original] line 414
+  FRICTION_PULL_SHARE = 0.8  [original] line 432
       How a rock rolls (0x10020120): the level's gravity pulls it along the slope, and its "Friction" takes FRICTION_RATE x Friction of its speed a second. on a slope that pulls harder than FRICTION_PULL_FROM the drag is never more than this share of the pull
-  FRICTION_PULL_FROM = 400 / 512  [original] line 415
+  FRICTION_PULL_FROM = 400 / 512  [original] line 433
       How a rock rolls (0x10020120): the level's gravity pulls it along the slope, and its "Friction" takes FRICTION_RATE x Friction of its speed a second. m/s^2
-  RYNN_RADIUS = 0.35  [original] line 416
+  RYNN_RADIUS = 0.35  [original] line 434
       How a rock rolls (0x10020120): the level's gravity pulls it along the slope, and its "Friction" takes FRICTION_RATE x Friction of its speed a second.
-  BODY_HEIGHT = 1.8  [original] line 417
+  BODY_HEIGHT = 1.8  [original] line 435
       How a rock rolls (0x10020120): the level's gravity pulls it along the slope, and its "Friction" takes FRICTION_RATE x Friction of its speed a second.
-  TRAP_HIT_PAUSE_S = 1  [original] line 418
-      How a rock rolls (0x10020120): the level's gravity pulls it along the slope, and its "Friction" takes FRICTION_RATE x Friction of its speed a second.
-  TRAP_REACH_M = 24  [source not named] line 420
+  TRAP_EVERY_S = 1 / 30  [original] line 440
+      The original has no pause between a trap's hits: every picture in which a body's own step meets a trap sends the contact (dragon.rfl 0x10064530, 0x10054370, 0x10117c40 -> 0x100390f0). Its pictures are taken as 30 a second.
+  TRAP_PRESS_M = 0.07  [source not named] line 442
+      How far a body is moved ahead to see whether it presses against a trap (m).
+  BOULDER_HIT_PAUSE_S = 1  [original] line 444
+      Our pause between two hits of the same boulder (its own rule: 0x10044b40).
+  TRAP_REACH_M = 24  [source not named] line 446
       Nobody further away than this from a trap's origin is tested against its shape.
-  MSG_OFF = 0  [source not named] line 422
-  MSG_ON = 1  [source not named] line 423
-  MSG_LOCK = 2  [original] line 429
+  MSG_OFF = 0  [source not named] line 448
+  MSG_ON = 1  [source not named] line 449
+  MSG_LOCK = 2  [original] line 455
       The original's message list, as its class fields number it (confirmed in dragon.rfl 0x10147920): 0 Off, 1 On, 2 Lock, 3 Unlock, 4 and 5 (5 destroys creatures and buildings), 6 Triggered, 7 Move to WayPoint, 8 I'm Dead, 9 Gib. Pickups send an internal one, 0x1004 "taken", which is neither On nor Off.
-  MSG_UNLOCK = 3  [original] line 430
+  MSG_UNLOCK = 3  [original] line 456
       The original's message list, as its class fields number it (confirmed in dragon.rfl 0x10147920): 0 Off, 1 On, 2 Lock, 3 Unlock, 4 and 5 (5 destroys creatures and buildings), 6 Triggered, 7 Move to WayPoint, 8 I'm Dead, 9 Gib. Pickups send an internal one, 0x1004 "taken", which is neither On nor Off.
-  MSG_DESTROY = 5  [original] line 431
+  MSG_DESTROY = 5  [original] line 457
       The original's message list, as its class fields number it (confirmed in dragon.rfl 0x10147920): 0 Off, 1 On, 2 Lock, 3 Unlock, 4 and 5 (5 destroys creatures and buildings), 6 Triggered, 7 Move to WayPoint, 8 I'm Dead, 9 Gib. Pickups send an internal one, 0x1004 "taken", which is neither On nor Off.
-  MSG_TRIGGERED = 6  [original] line 432
+  MSG_TRIGGERED = 6  [original] line 458
       The original's message list, as its class fields number it (confirmed in dragon.rfl 0x10147920): 0 Off, 1 On, 2 Lock, 3 Unlock, 4 and 5 (5 destroys creatures and buildings), 6 Triggered, 7 Move to WayPoint, 8 I'm Dead, 9 Gib. Pickups send an internal one, 0x1004 "taken", which is neither On nor Off.
-  MSG_IM_DEAD = 8  [original] line 433
+  MSG_IM_DEAD = 8  [original] line 459
       The original's message list, as its class fields number it (confirmed in dragon.rfl 0x10147920): 0 Off, 1 On, 2 Lock, 3 Unlock, 4 and 5 (5 destroys creatures and buildings), 6 Triggered, 7 Move to WayPoint, 8 I'm Dead, 9 Gib. Pickups send an internal one, 0x1004 "taken", which is neither On nor Off.
-  MSG_TAKEN = 0x1004  [original] line 434
+  MSG_TAKEN = 0x1004  [original] line 460
       The original's message list, as its class fields number it (confirmed in dragon.rfl 0x10147920): 0 Off, 1 On, 2 Lock, 3 Unlock, 4 and 5 (5 destroys creatures and buildings), 6 Triggered, 7 Move to WayPoint, 8 I'm Dead, 9 Gib. Pickups send an internal one, 0x1004 "taken", which is neither On nor Off.
-  WAKING = new Set([MSG_ON, MSG_TRIGGERED, MSG_IM_DEAD, MSG_TAKEN])  [original] line 435
+  WAKING = new Set([MSG_ON, MSG_TRIGGERED, MSG_IM_DEAD, MSG_TAKEN])  [original] line 461
       The original's message list, as its class fields number it (confirmed in dragon.rfl 0x10147920): 0 Off, 1 On, 2 Lock, 3 Unlock, 4 and 5 (5 destroys creatures and buildings), 6 Triggered, 7 Move to WayPoint, 8 I'm Dead, 9 Gib. Pickups send an internal one, 0x1004 "taken", which is neither On nor Off.
-  TASK_SAVING = 1  [source not named] line 445
+  TASK_SAVING = 1  [source not named] line 471
       Detector tasks (field "Task").
-  TASK_NO_FLY = 3  [source not named] line 446
+  TASK_NO_FLY = 3  [source not named] line 472
       Detector tasks (field "Task").
-  TASK_SCENE = 4  [source not named] line 447
+  TASK_SCENE = 4  [source not named] line 473
       Detector tasks (field "Task").
-  TASK_CAVE = 7  [source not named] line 448
+  TASK_CAVE = 7  [source not named] line 474
       Detector tasks (field "Task").
-  CAVE_FRONT_M = 12  [source not named] line 450
+  CAVE_FRONT_M = 12  [source not named] line 476
       Arokh waits this far in front of a cave without a place of its own: 3 length units.
-  TASK_MESSAGE = 8  [source not named] line 451
+  TASK_MESSAGE = 8  [source not named] line 477
       Arokh waits this far in front of a cave without a place of its own: 3 length units.
-  TASK_TELEPORT_DRAGON = 9  [source not named] line 452
+  TASK_TELEPORT_DRAGON = 9  [source not named] line 478
       Arokh waits this far in front of a cave without a place of its own: 3 length units.
-  FIELD_FLASH_S = 2  [source not named] line 454
+  FIELD_FLASH_S = 2  [source not named] line 480
       Force field, confirmed in dragon.rfl: passable after half of its fade-out; collision colour 2 s, sound at most every 0.65 s.
-  GRAVITY = 9.8  [source not named] line 455
+  GRAVITY = 9.8  [source not named] line 481
       Force field, confirmed in dragon.rfl: passable after half of its fade-out; collision colour 2 s, sound at most every 0.65 s.
-  FLOOR_FALL_MAX = 16  [original] line 457
+  FLOOR_FALL_MAX = 16  [original] line 483
       A broken floor falls at most 8192 wu/s (0x100287e0) until its middle meets the ground, and stays lying there; on a slope over 45 degrees it slides on (0x10029290).
-  FLOOR_GRAVITY = 6000 / 512  [original] line 458
+  FLOOR_GRAVITY = 6000 / 512  [original] line 484
       A broken floor falls at most 8192 wu/s (0x100287e0) until its middle meets the ground, and stays lying there; on a slope over 45 degrees it slides on (0x10029290).
-  FLOOR_LIES_COS = 0.70710677  [original] line 459
+  FLOOR_LIES_COS = 0.70710677  [original] line 485
       A broken floor falls at most 8192 wu/s (0x100287e0) until its middle meets the ground, and stays lying there; on a slope over 45 degrees it slides on (0x10029290).
-  FLOOR_FALLS_S = 6  [source not named] line 461
+  FLOOR_FALLS_S = 6  [source not named] line 487
       Where there is no ground at all it is taken away after this long (ours).
-  ROPE_GONE_M = 150  [source not named] line 463
+  ROPE_GONE_M = 150  [source not named] line 489
       A dropped rope and its load are gone after falling this far, m.
-  FIELD_SOUND_S = 0.65  [source not named] line 464
+  FIELD_SOUND_S = 0.65  [source not named] line 490
       A dropped rope and its load are gone after falling this far, m.
-  MSG_OFF_INTERNAL = 0x1002  [source not named] line 466
+  MSG_OFF_INTERNAL = 0x1002  [source not named] line 492
       0x1002 is the number Off has inside the engine; scenes and older saves of this engine use it.
-  WU_PER_LU = 2048  [source not named] line 468
+  WU_PER_LU = 2048  [source not named] line 494
       Original world units per level unit (sink distances are in wu, speeds in lu/s); 1 lu = 4 m.
-  M_PER_LU = 4  [source not named] line 469
+  M_PER_LU = 4  [source not named] line 495
       Original world units per level unit (sink distances are in wu, speeds in lu/s); 1 lu = 4 m.
-  PLATE_RELEASE_FRAMES = 2  [source not named] line 471
+  PLATE_RELEASE_FRAMES = 2  [source not named] line 497
       Frames a plate still counts as pressed after the last frame something stood on it.
-  MAX_DEPTH = 24  [source not named] line 472
+  MAX_DEPTH = 24  [source not named] line 498
       Frames a plate still counts as pressed after the last frame something stood on it. plates and timers can link in circles
-  AXES = {  [source not named] line 473
+  AXES = {  [source not named] line 499
       Frames a plate still counts as pressed after the last frame something stood on it.
 
 == world/PieceBody.ts
@@ -1421,7 +1453,7 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
   0x10029c10  world/LevelLogicSystem.ts
   0x1002a150  world/LevelLogicSystem.ts
   0x1002a270  world/LevelLogicSystem.ts
-  0x1002a530  gameplay/InteractableSystem.ts
+  0x1002a530  gameplay/InteractableSystem.ts, world/LevelLogicSystem.ts
   0x1002b0a0  world/LevelLogicSystem.ts
   0x10032340  modes/flight/FlightMode.ts
   0x10032810  world/SkySystem.ts
@@ -1476,6 +1508,7 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
   0x10051370  modes/flight/FlightMode.ts
   0x10052bc0  modes/flight/FlightMode.ts
   0x10053ea0  modes/flight/FlightMode.ts
+  0x10054370  world/LevelLogicSystem.ts
   0x10054bd0  modes/flight/FlightMode.ts
   0x10055ab0  modes/flight/FlightMode.ts
   0x10055fc0  modes/flight/FlightMode.ts
@@ -1502,7 +1535,7 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
   0x10062190  modes/onfoot/OnFootMode.ts
   0x10062f14  world/CollisionWorld.ts
   0x10062fa7  world/CollisionWorld.ts
-  0x10064530  audio/AtmospherePlayer.ts
+  0x10064530  audio/AtmospherePlayer.ts, world/LevelLogicSystem.ts
   0x100657f0  modes/onfoot/OnFootMode.ts
   0x100691f0  gameplay/CombatSystem.ts
   0x10069500  gameplay/ItemPowers.ts, modes/onfoot/OnFootMode.ts
@@ -1510,6 +1543,7 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
   0x1006b330  gameplay/CombatSystem.ts, gameplay/Inventory.ts
   0x1006b790  gameplay/CombatSystem.ts
   0x1006be70  modes/flight/FlightMode.ts
+  0x1006c190  gameplay/InteractableSystem.ts
   0x1006ce10  modes/onfoot/OnFootMode.ts
   0x1006d0d0  modes/onfoot/OnFootMode.ts
   0x10070680  gameplay/InteractableSystem.ts
@@ -1542,9 +1576,12 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
   0x1008aa50  world/AmbientSystem.ts
   0x1008c0b0  world/AmbientSystem.ts
   0x1008e820  world/EffectSystem.ts
+  0x1008ee80  gameplay/ItemPowers.ts, world/EffectSystem.ts
   0x1008f780  world/EffectSystem.ts
   0x1008fa00  world/EffectSystem.ts
   0x1008fca0  world/EffectSystem.ts
+  0x100917c0  world/LevelLogicSystem.ts
+  0x10092330  world/LevelLogicSystem.ts
   0x100928d0  world/LevelLogicSystem.ts
   0x10092b60  world/LevelLogicSystem.ts
   0x10092d80  world/EffectSystem.ts
@@ -1590,8 +1627,8 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
   0x100c2290  gameplay/InteractableSystem.ts
   0x100c2e70  world/LevelLogicSystem.ts
   0x100c55e0  gameplay/ItemPowers.ts
+  0x100cc8a0  gameplay/EnemyAI.ts
   0x100cd2a0  world/EffectSystem.ts
-  0x100d2fd0  world/EffectSystem.ts
   0x100d6af0  modes/flight/FlightMode.ts
   0x100d6f90  modes/flight/FlightMode.ts
   0x100d8e30  world/EffectSystem.ts
@@ -1634,9 +1671,11 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
   0x100f0cf0  gameplay/EnemyDragons.ts
   0x100f0f10  gameplay/EnemyDragons.ts
   0x100f1300  gameplay/EnemyDragons.ts
-  0x100f32c0  core/GameSettings.ts, gameplay/EnemyAI.ts, gameplay/EnemyDragons.ts
+  0x100f32c0  core/GameSettings.ts, gameplay/EnemyAI.ts, gameplay/EnemyDragons.ts, gameplay/HeadTurn.ts
   0x100f3716  gameplay/EnemyAI.ts
+  0x100f42b0  gameplay/EnemyAI.ts
   0x100f4310  gameplay/EnemyDragons.ts
+  0x100f45d0  gameplay/HeadTurn.ts
   0x100f4d60  gameplay/EnemyAI.ts, gameplay/EnemyDragons.ts
   0x100f5580  gameplay/EnemyAI.ts
   0x100f5a90  core/Engine.ts, gameplay/EnemyAI.ts, gameplay/EnemyDragons.ts, world/LevelLogicSystem.ts
@@ -1672,6 +1711,7 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
   0x10102df0  gameplay/EnemyPowers.ts
   0x10103110  gameplay/EnemyAI.ts
   0x10103880  gameplay/EnemyPowers.ts
+  0x10108a70  gameplay/EnemyAI.ts
   0x101094f0  gameplay/EnemyDragons.ts
   0x101098c0  gameplay/EnemyDragons.ts
   0x10109a00  gameplay/EnemyDragons.ts
@@ -1680,6 +1720,7 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
   0x1010ad20  gameplay/EnemyAI.ts
   0x1010afa0  gameplay/EnemyAI.ts
   0x1010b360  gameplay/EnemyAI.ts
+  0x1010be50  gameplay/EnemyAI.ts
   0x1010c8d0  gameplay/EnemyAI.ts
   0x1010cdf0  gameplay/EnemyDragons.ts
   0x1010d320  gameplay/EnemyDragons.ts
@@ -1696,6 +1737,8 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
   0x10112c70  gameplay/EnemyAI.ts
   0x101131f0  render/AnimationSystem.ts
   0x10113390  gameplay/EnemyAI.ts, gameplay/EnemyRoutes.ts
+  0x10113db0  gameplay/EnemyAI.ts
+  0x10114430  gameplay/EnemyAI.ts
   0x101148e0  gameplay/EnemyAI.ts, gameplay/EnemyPowers.ts
   0x10114c3f  gameplay/EnemyAI.ts
   0x10114c86  gameplay/EnemyAI.ts
@@ -1706,7 +1749,7 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
   0x101175d0  gameplay/EnemyRoutes.ts
   0x10117890  gameplay/EnemyRoutes.ts
   0x10117b90  gameplay/EnemyRoutes.ts
-  0x10117c40  gameplay/EnemyAI.ts
+  0x10117c40  gameplay/EnemyAI.ts, world/LevelLogicSystem.ts
   0x10118100  gameplay/EnemyAI.ts
   0x101184f0  gameplay/EnemyAI.ts
   0x10118640  gameplay/EnemyAI.ts, gameplay/EnemyPowers.ts
@@ -1752,4 +1795,5 @@ Constants: 708. source not named 490, original 161, estimate 39, owner 18
   0x10147920  world/LevelLogicSystem.ts
   0x1016c5b4  world/LevelLogicSystem.ts
   0x1016c74c  world/LevelLogicSystem.ts
+  0x1016c8bc  modes/flight/FlightMode.ts
   0x4a2f1d  render/GeraltBunny.ts

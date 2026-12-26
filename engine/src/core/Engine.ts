@@ -15,6 +15,7 @@ import { CombatSystem } from '../gameplay/CombatSystem';
 import { EnemyManager, type EnemyActor } from '../gameplay/EnemyAI';
 import { CeilingCrawlers } from '../gameplay/CeilingCrawlers';
 import { EnemyPowers } from '../gameplay/EnemyPowers';
+import { HeadTurn } from '../gameplay/HeadTurn';
 import { Throwing } from '../gameplay/Throwing';
 import { EnemyRoutes } from '../gameplay/EnemyRoutes';
 import { Noises } from '../gameplay/Noises';
@@ -456,6 +457,7 @@ export class Engine {
         else this.powers.hurtTarget(id, amount, cls, dir, by);
       },
       hurtBetween: (...a) => this.powers.hurtBetween(...a),
+      blast: (...a) => this.powers.blast(...a),
       riderDistance: (p) => {
         if (!this.flightMode.isActive()) return Infinity;
         this.flightMode.getPosition(this._rider);
@@ -1049,6 +1051,10 @@ export class Engine {
     this.combatSystem.setHealthSteal(Object.fromEntries(Object.entries(classes).map(([id, cls]) =>
       [id, Number((cls.fields as Record<string, unknown>)['Health given to wielder (% damage inflicted)']) || 0])));
     this.onFootMode.slideSound = files(rynn['Slide Sound (looped)'])[0] ?? null;
+    const cannotUse = files(rynn["Can't Use Sound"]);
+    this.interactableSystem.onCannotUse = cannotUse.length
+      ? () => this.audioManager.playVoice(cannotUse[Math.floor(Math.random() * cannotUse.length)])
+      : null;
     this.combatSystem.drownSound = files(rynn['Drown Sound'])[0] ?? null;
     this.combatSystem.landingSound = files(rynn['Hard Landing Sound'])[0] ?? null;
     const share = (f: Record<string, unknown> | undefined): number => Number(f?.['Separated Sound Chance (0-100)']) || 0;
@@ -2023,6 +2029,7 @@ export class Engine {
     this.enemyManager.clear();
     this.voices.clear();
     this.voiceList.length = 0;
+    this.heads.clear();
     this.animationSystem.clear();
     if (this.controlModes.getActiveModeId() === 'flight') {
       this.controlModes.setMode('on_foot');
@@ -2688,6 +2695,16 @@ export class Engine {
     }
   }
 
+  /** Creatures turn their necks after what they are after. */
+  private turnHeads(frameDt: number): void {
+    this._watched.copy(this._playerPos).y += 1.45;
+    this.heads.turn(frameDt, this.enemyManager.watchers(this._watched));
+    this.heads.turn(frameDt, this.enemyDragons.watchers(this._watched), true);
+  }
+
+  private readonly heads = new HeadTurn();
+  private readonly _watched = new THREE.Vector3();
+
   private render(alpha: number, frameDt: number): void {
     if (!this.loop.isPaused()) {
       this.stepSmoother.apply(alpha);
@@ -2699,7 +2716,9 @@ export class Engine {
         this.mapPictureLeft -= frameDt;
         this.mapPicture.style.visibility = this.mapPictureLeft > 0 && this.mapPictureLeft % 1 > 0.5 ? 'visible' : 'hidden';
       }
+      this.heads.restore();
       this.animationSystem.update(frameDt);
+      if (!this.cutscenePlayer.isPlaying()) this.turnHeads(frameDt);
       this.onFootMode.keepOnFloor(this.combatSystem.rising, frameDt);
       this.gore.apply();
       this.soulReturn.update(frameDt);
@@ -2762,6 +2781,7 @@ export class Engine {
       cam.position.z += (Math.random() * 2 - 1) * shake;
     }
     this.rendererManager.render();
+    if (!this.loop.isPaused()) this.heads.restore();
     cam.position.copy(this._shakeFrom);
     this.rendererManager.getStats(this._renderStats);
     this.controlModes.getDebugInfo(this._modeDebug);

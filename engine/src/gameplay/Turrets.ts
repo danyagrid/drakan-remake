@@ -163,8 +163,13 @@ export class Turrets {
     this.remove(t);
   }
 
-  damageAround(point: THREE.Vector3, radius: number, amount: number): void {
-    for (const t of this.turrets) if (!t.dead && t.root.position.distanceTo(point) < t.radius + radius) this.hurt(t.id, amount);
+  damageAround(point: THREE.Vector3, radius: number, amount: number, share?: (off: number, id: string) => number): void {
+    for (const t of this.turrets) {
+      const off = t.root.position.distanceTo(point) - t.radius;
+      if (t.dead || off >= radius) continue;
+      const hit = share ? share(off, t.id) : amount;
+      if (hit > 0) this.hurt(t.id, hit);
+    }
   }
 
   private remove(t: Turret): void {

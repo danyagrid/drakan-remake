@@ -1290,6 +1290,18 @@ ORIGINAL_SCRIPTS_REFERENCE.md and ORIGINAL_ENGINE_NOTES.md. More detail on each 
   - Small numbers in a list hide large faults. A row "0.06 m" was Rynn falling 13 m out of the picture, a row "glides 0.37 m" stood in the scene where she missed her lift. Each row was compared with the scene's
     own keys first: a jump the keys have is the original's, every other one is ours.
   - A floor rule of ours that helps in 80 scenes harms in the 81st: measure how far it moves someone from the scene's own height, everywhere (`__sceneLifts`), not only whether he jumps.
+4.92 26 Dec, night: "Still our own values, because I haven't found the original's  so search them."
+  Owner: "Still our own values, because I haven't found the original's  so search them. / did you complete logs?", "any other missing things??", "fix and find new".
+  - The addresses and results are in ORIGINAL_ENGINE_NOTES.md (rows "26 Dec 2026, late"). Here is how they were found.
+  - Correction: PLANS said "many rocks with damage 1, which speaks against every step". It does not. The contact event was followed from who raises it to who takes the health off: nothing on the way counts time.
+    What a number "ought" to be is no evidence; the chain of calls is.
+  - A table of all readers of every class field (function, slot, address), made once, answers "who reads this?" in a second. The other way round it lists what our engine never reads: 440 of 1129 properties.
+    Slot numbers are only good together with the class: slot 0x7c is something else in every kind of creature.
+  - A property with a reader can still do nothing: "Get the point Snd Chance" is read, but the shipped value is 0. Look at the value before building.
+  - Correction to 4.56: Rynn's slots are 0xd1 "Huh?", 0xd2 "Can't Reach", 0xd3 "Can't Use", 0xd4 "Fall Into Water", 0xd5 "Inventory Full"; there they stand one lower. "Can't use" does not depend on the pointer
+    alone and is built now.
+  - Dead end: a wall made for a check had no numbers in it (corners not a number), so every creature walked through it. "Never got round a 1.5 m wall (0 of 24)" was told to the owner from that. With a real wall the
+    released build got round in 54 of 72 tries of 11 s. A thing made for a test is itself tested first: does a ray hit it?
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------
 Each line: when, the mistake or question that taught it, the rule kept (TESTING_GUIDE.txt numbers where they exist).
@@ -1339,6 +1351,9 @@ Each line: when, the mistake or question that taught it, the rule kept (TESTING_
 - 25 Dec: the counts of the endurance test were printed for days and nobody compared them between levels -> 20oooo: read before AND after, over several loads.
 - 25 Dec: two checks disagreed about one scene -> 20llll: log every picture's state, do not choose the result you like.
 - 25 Dec: four creatures had been falling since the first export -> 20kkkk: look at everybody a few seconds after the start.
+ - 26 Dec: a likely-sounding reason ("many rocks with damage 1") had closed the question of the traps, wrongly -> follow the calls from cause to effect before writing why something cannot be.
+ - 26 Dec: a wall without corners made two builds look alike -> 22a: test the thing the test is made of.
+ - 26 Dec: "no reader found" although the slot number was printed by our own table -> match the slot with its class before saying that nobody reads it.
 
 6. HOW TO CONTINUE THE SAME WAY (OPEN QUESTIONS AND HOW TO ATTACK THEM)
 ------------------------------------------------------------------------

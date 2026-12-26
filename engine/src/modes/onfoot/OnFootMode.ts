@@ -152,15 +152,15 @@ const SWIM_LEAN_EASE = 4;
 const SWIM_PITCH_EASE = 3.6;
 /** How far down the camera looks unless the mouse moves it (rad). */
 const CAMERA_REST = 0.28;
-/** Estimates of ours, not from the game: the point she tilts round (m over her feet), and how far down she must look at the
- *  surface before she dives (rad): just below where the camera rests (owner: the direction follows the mouse). */
-const SWIM_MIDDLE = 0.9;
+/** Swimming she tilts round her model's own origin (0x1007a5e0), her hips: so high over her feet (m). */
+const SWIM_MIDDLE = 0.973;
 /** How far beside its outline water still holds a swimmer (m). Ours: the banks leave gaps of up to half a metre. */
 const WATER_REACH = 0.7;
 const WATER_UNDER_BANK = 2;
 /** A river slopes: its next column may lie this much higher or lower and is still the same water, m. */
 const SAME_SURFACE = 0.4;
 const UP = new THREE.Vector3(0, 1, 0);
+/** How far down she must look at the surface before she dives (rad, ours): just below where the camera rests (owner: the direction follows the mouse). */
 const SWIM_DIVE_LOOK = -(CAMERA_REST + 0.07);
 
 /** Share of the swimming speed in the course of one stroke (0x1007a5e0): forward strongest at 80 %, on her back at 35 %. */

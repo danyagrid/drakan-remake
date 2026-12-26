@@ -1,0 +1,36 @@
+OUR OWN VALUES AGAINST THE ORIGINAL'S CODE, 26 Dec 2026, night
+
+This file covers the last round of 26 Dec in detail. The rounds before it that day are in pipeline/handbook/REVERSE_ENGINEERING_GUIDE_CHRONOLOGICAL.txt, 4.82 to 4.91 (no debug folder was made for them).
+No images were made in this round.
+
+ASKED
+  "Still our own values, because I haven't found the original's  so search them. / did you complete logs?"
+  "any other missing things??"
+  "fix and find new"
+
+THE WAY
+1. The list "Still ours after this" (PLANS_AND_FIXES) was taken point by point: traps, claws and feet, leaning on a tree, stopping, hanging spiders, kneeling, spots on Arokh's wings.
+2. Traps: followed from who raises the contact to who takes the health off. Nothing on that way counts time. Our pause of one second was wrong; the reason given for it ("many rocks with damage 1") was no proof.
+3. Trees: "how long she leans" was the wrong question. The first touch is enough; what looked like leaning is the slow start of the fall.
+4. Kneeling: her class has no clip for picking up. The move is an addition of ours, so there is no height to find.
+5. A table was made of who reads which class field. Turned round, it lists 440 of 1129 properties that our engine never reads. From it: heads that turn, the scavenger's quick bite, blasts that spare who fired, "I can't use that".
+6. Things that looked missing and are not: "I get the point" (chance 0 in the shipped data), spiders and ticks that cling to her (the clip for the leap is empty in both), storms ("Effects" 0 in every sky), power-ups that come
+   back, the Tuiri lady (placed nowhere), torches (light 0, 0, 0).
+
+DEAD ENDS AND MISTAKES
+- The wall for the check of detours had corners without numbers. Creatures walked through it, on both builds. From that came "never got round a 1.5 m wall", which was told to the owner and is wrong.
+- With a real wall our first detour turned out faulty: straight in front of it a creature stood still. Second fault: the side was changed again at the next picture. Third: the time ran out just before the edge and the next contact sent
+  it back. Each was seen in a trace of its way, picture by picture, not from the count.
+- "It looks at her: null": one shared object had been spread into a list by the check.
+- Ten runs went to a server that had been stopped: the port was changed only once on each line of the list.
+- "No reader found" for the clinging was written down and was wrong: the reader sits in the spider's own code; the slot number had only not been matched with the class.
+
+CHECKS
+- settled.js: __settled(), __around(), __lowRoof(); the released build fails them, the new one passes. Numbers: see RESULTS.
+
+RESULTS
+- Regression: 110 of 110 runs without errors, on the build before the last change (creatures keep the side they chose). After it: the 39 runs with creatures and the whole game again, no errors; whole game 81 of 81 steps, Navaros included.
+- settled.js: 0 wrong in all nine levels it ran in on the build before the last change, in four of them again after it; the released build has 5 to 9 wrong a level.
+- Creatures and a wall before them, 11 s each: 118 of 120 tries get round it; the released build 54 of 72 (three levels). Left: one troll in the Grotto (troll_chain_02) at a wall of 5 m. Not looked into.
+- Arokh under low rock: comes down at 5 of 5 places, under the open sky at 0 of 18.
+- Not tested: by hand, by ear, on a phone, on Hard and Impossible with the traps as they are now.

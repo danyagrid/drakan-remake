@@ -271,3 +271,9 @@ OWNER'S DECISIONS AND ORIGINAL RULES TAKEN OVER ON 24 DEC 2026
 - Everything that can hurt her in the original does so here with the original amount: traps, currents into the falls, death zones, boulders, shooters.
 - Boulders and snowballs bounce and break as in the original. Level scripts are the original's until the owner changes them.
 - Rules with numbers and addresses: pipeline/ORIGINAL_SCRIPTS_REFERENCE.md.
+UPDATE 26 Dec 2026, night (owner: "Still our own values ... so search them"; addresses in ORIGINAL_ENGINE_NOTES.md):
+- A trap hurts with every picture, about 30 times a second, not once a second: standing in spikes is deadly at once. Rynn cries and flinches once in 0.6 s.
+- Trees, pillars, braces and bricks that can be pushed fall from the first touch, on the side the level allows, and end where the land stops them.
+- Creatures go round what stands between them and Rynn, turn their heads after her, and hurt with the parts their class names.
+- Blasts weaken with distance; who fired gets a quarter or nothing, by class. Arokh lands by himself where rock hangs less than 11.7 m over the ground.
+- E beside a creature's own club or axe: "I can't use that". Kneeling to pick something up is an addition of ours.
