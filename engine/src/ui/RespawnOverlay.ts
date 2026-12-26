@@ -32,7 +32,7 @@ export function createRespawnOverlay(parent: HTMLElement): RespawnOverlayHandle 
 
   const titleEl = document.createElement('h2');
   titleEl.className = 'respawn-title';
-  titleEl.textContent = 'FALLEN';
+  titleEl.textContent = 'YOU DIED'; // the owner's words, 25 Dec 2026
 
   const subtitleEl = document.createElement('p');
   subtitleEl.className = 'respawn-subtitle hidden';
@@ -83,7 +83,7 @@ export function createRespawnOverlay(parent: HTMLElement): RespawnOverlayHandle 
     cancelPending();
     const clampedMs = Math.max(250, Math.round(durationMs));
     phase = 'fallen';
-    titleEl.textContent = 'FALLEN';
+    titleEl.textContent = 'YOU DIED'; // the owner's words, 25 Dec 2026
     subtitleEl.textContent = '';
     subtitleEl.classList.add('hidden');
     restartPhaseAnimation('is-fallen', clampedMs);

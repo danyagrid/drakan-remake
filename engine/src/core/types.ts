@@ -163,6 +163,8 @@ export interface WaterVolumeDef {
   diagonal?: 'ad' | 'bc';
   /** Which triangles hold water: bit 1 the first, bit 2 the second (the other is a hole in the water layer). */
   triangles?: number;
+  /** The original never draws this surface: she swims in it, but there is nothing to see. */
+  unseen?: boolean;
 }
 
 export type EntityType =
@@ -220,7 +222,7 @@ export interface LevelData {
   /** Pipeline extras; ladders: climbing strips (see gameplay/Ladders.ts). */
   extras?: { ladders?: unknown; [key: string]: unknown };
   /** Optional: the level's own physics (original Level Properties "Gravity (wu/s^2)", in m/s^2). */
-  physics?: { gravity?: VerifiedNumber };
+  physics?: { gravity?: VerifiedNumber; /** World height (m) over which Arokh does not fly. */ flightCeiling?: VerifiedNumber };
 }
 
 export interface CutsceneKeyframe {

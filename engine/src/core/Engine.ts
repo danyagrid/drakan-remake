@@ -14,6 +14,7 @@ import { CombatSystem } from '../gameplay/CombatSystem';
 import { EnemyManager, type EnemyActor } from '../gameplay/EnemyAI';
 import { CeilingCrawlers } from '../gameplay/CeilingCrawlers';
 import { EnemyPowers } from '../gameplay/EnemyPowers';
+import { Throwing } from '../gameplay/Throwing';
 import { EnemyRoutes } from '../gameplay/EnemyRoutes';
 import { Noises } from '../gameplay/Noises';
 import { EnemyDragons } from '../gameplay/EnemyDragons';
@@ -21,7 +22,7 @@ import { InteractableSystem } from '../gameplay/InteractableSystem';
 import { formatItemName, Inventory, setWeaponNames } from '../gameplay/Inventory';
 import { QuestTracker } from '../gameplay/QuestTracker';
 import { ControlModeManager } from '../modes/ControlModeManager';
-import { AmbientSystem } from '../world/AmbientSystem';
+import { AmbientSystem, type ShipState } from '../world/AmbientSystem';
 import { ItemPowers } from '../gameplay/ItemPowers';
 import { CreatureVoices, type Voice } from '../gameplay/CreatureVoices';
 import { Navaros } from '../gameplay/Navaros';
@@ -50,7 +51,7 @@ import { ScreenFader } from '../cutscene/ScreenFader';
 import { actionKeyName, onKeysChanged, standardCode } from './KeyBindings';
 import { createRespawnOverlay } from '../ui/RespawnOverlay';
 import { SoulReturn } from '../gameplay/SoulReturn';
-import { playOpeningLogos, showTitleWords } from '../ui/OpeningLogos';
+import { askForSound, OPENING_SOUNDS, playOpeningLogos, showTitleWords } from '../ui/OpeningLogos';
 import { createArmedRabbit, createTitleRabbit, type TitleGuest } from '../render/TitleGuest';
 import { KeyLegendOverlay } from '../ui/KeyLegend';
 import { parseLadders } from '../gameplay/Ladders';
@@ -88,6 +89,9 @@ const RABBIT_SCALE = 2.6;
 const RABBIT_YAW = Math.PI;
 /** The scene in which Arokh wakes up and joins Rynn (Ruined Village); after it she can call him. */
 const AROKH_AWAKENING_SCENE = '201_arokh_awakening';
+/** Arokh arrives at least this far from what is in his way, m. */
+const ARRIVAL_CLEAR_M = 5;
+const AROKH_AWAKENING_LEVEL = 'ruined_village';
 /** Arokh's body for touching power-ups, m around his middle (estimate from his model's chest and shoulders). */
 const AROKH_TOUCH_RADIUS = 2.5;
 /** Seconds between two damage steps of Arokh's flame breath (the damage per second is the original's). */
@@ -220,6 +224,7 @@ export class Engine {
   /** The ground shaking under giants' blows (m), dying away. */
   private enemyShake = 0;
   private enemyPowers!: EnemyPowers;
+  private throwing!: Throwing;
   private enemyRoutes!: EnemyRoutes;
   /** What creatures can hear. */
   private noises!: Noises;
@@ -390,7 +395,9 @@ export class Engine {
       },
       carries: (cls) => this.inventory.carries(cls),
       dragonPowerUp: (cls, health) => this.flightMode.powerUp(cls, health),
-      moveDragon: (position, yaw) => this.flightMode.moveTo(position, yaw),
+      moveDragon: (position, yaw, takesOff) => this.flightMode.moveTo(position, yaw, takesOff ? this._playerPos : undefined),
+      arokh: () => this.flightMode.body(),
+      hurtArokh: (amount) => this.flightMode.damage(amount),
       setNoFly: (on) => { this.flightMode.noFly = on; },
       placeSwitch: (id, position, quaternion) => this.interactableSystem.placeLever(id, position, quaternion),
       loopSound: (file, at) => this.audioManager.playLoop(file, at),
@@ -404,9 +411,9 @@ export class Engine {
         void this.blinkMapPicture();
         if (this.map.isOpen()) this.refreshMap();
       },
-      effectMessage: (id, msg) => this.effects.receive(id, msg),
+      effectMessage: (id, msg) => { this.effects.receive(id, msg); this.ambient.receive(id, msg); },
       burst: (cls, at, turn) => this.effects.spawn(cls, at, new THREE.Vector3(), turn),
-      showEffect: (id, visible) => this.effects.show(id, visible),
+      showEffect: (id, visible) => { this.effects.show(id, visible); this.ambient.show(id, visible); },
       moveEffect: (id, at, turn) => this.effects.move(id, at, turn),
       propMoved: (id) => this.interactableSystem.propMoved(id),
       fade: (spec) => (spec === 'release' ? this.screenFader.release() : this.screenFader.start(spec)),
@@ -462,6 +469,17 @@ export class Engine {
       return this._bodies;
     });
     this.gore = new Gore(this.effects);
+    const iceSound = (cls: string, field: string, at: THREE.Vector3): void => {
+      const s = this.effectClasses[cls]?.fields?.[field] as { sound?: string } | undefined;
+      if (s?.sound) this.audioManager.playFile(s.sound, at);
+    };
+    this.enemyManager.onThaw = (enemy, effect) => iceSound(effect, 'Thawing Sound', enemy.position);
+    // 0x100ba5e0: its body falls into pieces of a tenth to a fifth of its faces each.
+    this.enemyManager.onShatter = (enemy, effect) => {
+      iceSound(effect, 'Shattering Sound', enemy.position);
+      const shard = this.effectClasses[effect]?.fields?.['Shrapnel Type'] as { class?: string } | undefined;
+      if (shard?.class) this.effects.shatter(enemy.root, shard.class, 0.1, 0.2, true);
+    };
     this.enemyManager.bleeds = (enemy, healthLeft, dirX, dirZ, blade) => {
       const cls = this.enemyManager.classOf(enemy.id);
       return cls !== null && this.gore.hit(enemy, cls, healthLeft, dirX, dirZ, blade);
@@ -475,8 +493,28 @@ export class Engine {
       throwRynn: (velocity) => this.onFootMode.fling(velocity),
       onFoot: () => !this.flightMode.isActive() && !this.combatSystem.isDead() && this.combatSystem.canBeGrabbed(),
       gravity: () => this.onFootMode.getGravity(),
+      flying: () => this.flightMode.isActive(),
+      huntedVelocity: (out) => this.flightMode.isActive() ? this.flightMode.velocityNow(out) : out.copy(this.onFootMode.getVelocity()),
       rynnVelocity: (out) => out.copy(this.onFootMode.getVelocity()),
     });
+    this.throwing = new Throwing(this.collisionWorld, {
+      each: (visit) => {
+        this.levelLogic.forEachLoose((id, center, radius) => visit({ id, center, radius, volume: (2 * radius) ** 3 }));
+        this.interactableSystem.forEachLiftable((id, box) => {
+          box.getSize(this._foe);
+          visit({ id, center: box.getCenter(new THREE.Vector3()), radius: Math.max(this._foe.x, this._foe.z) / 2, volume: this._foe.x * this._foe.y * this._foe.z });
+        });
+      },
+      place: (id, center, turn) => this.levelLogic.holdBoulder(id, center, turn) || this.interactableSystem.carryDestructible(id, center, turn),
+      land: (id, velocity) => {
+        this.levelLogic.landBoulder(id, velocity);
+        this.interactableSystem.damageDestructible(id, Infinity);
+      },
+      body: () => this.flightMode.isActive() ? this.flightMode.body() : this.combatSystem.isDead() ? null
+        : { feet: this._playerPos, radius: 0.35, height: 1.65 },
+      gravity: () => this.onFootMode.getGravity(),
+    });
+    this.enemyPowers.throwing = this.throwing;
     this.enemyManager.setPowers(this.enemyPowers);
     this.enemyManager.setCrawlers(new CeilingCrawlers(this.collisionWorld, this.animationSystem,
       async (path) => (await this.assetProvider.loadGltf(path))?.scene.clone() ?? null));
@@ -485,7 +523,7 @@ export class Engine {
       this.enemyManager.loseLimb(id);
     };
     this.enemyManager.onDisarmed = (enemy, held) => {
-      const weapon = (enemy.kind?.fields['Weapon Object'] as { class?: string } | null)?.class;
+      const weapon = (enemy.kind?.fields[held.name === 'held_shield' ? 'Shield Object' : 'Weapon Object'] as { class?: string } | null)?.class;
       const f = weapon ? this.effectClasses[weapon]?.fields : undefined;
       if (!weapon || !f) return;
       const sound = (f['Dropped Sound'] as { sound?: string } | null)?.sound ?? null;
@@ -532,7 +570,17 @@ export class Engine {
       touches: (point, owner) => this.fireballTouches(point, owner),
       explode: (point, owner, damage) => this.fireballExplodes(point, owner, damage),
     });
-    this.enemyDragons = new EnemyDragons(this.collisionWorld, this.eventBus);
+    this.enemyDragons = new EnemyDragons(this.collisionWorld, this.eventBus, {
+      fields: (id) => this.enemyPowers.fieldsFor(id),
+      shoot: (cls, from, dir) => this.effects.shoot(cls, from, dir, false, 'rynn'),
+      distance: (from) => (this.flightMode.isActive() ? Math.max(0, this.bodyCentre().distanceTo(from) - 2) : this.bodyCentre().distanceTo(from) - 0.5),
+      hurt: (amount) => (this.flightMode.isActive() ? this.flightMode.damage(amount) : this.combatSystem.hurt(amount, 'enemy_dragon')),
+      play: (file, at) => this.audioManager.playFile(file, at),
+    });
+    this.enemyDragons.reloadOf = (cls) => {
+      const v = this.effectClasses[cls]?.fields?.['Reloading Time (sec)'];
+      return typeof v === 'number' ? v : 1;
+    };
     this.flightMode = new FlightMode(
       DEFAULT_BALANCE.flight,
       this.input,
@@ -553,6 +601,18 @@ export class Engine {
         waterSurfaceAt: (x, z, belowY) => this.worldManager.waterSurfaceAt(x, z, belowY),
         breath: (cls, from, dir) => this.effects.shoot(cls, from.clone(), dir.clone(), true),
         flame: (from, dir, dt, breath) => this.flameBreath(from, dir, dt, breath),
+        foes: (visit) => {
+          for (const e of this.enemyManager.getEnemies()) {
+            if (e.state !== 'dead') visit(this._foe.copy(e.position).setY(e.position.y + e.hitHeight * 0.5), e);
+          }
+          this.enemyDragons.forEachTarget((at) => visit(at, at));
+        },
+        bite: (key, damage, dir) => {
+          const e = key as { id?: string };
+          if (typeof e.id === 'string') this.enemyManager.applyDamage(e.id, damage, 'player', dir.x, dir.z);
+          else this.enemyDragons.damageAround(key as THREE.Vector3, 0.01, damage);
+          this.audioManager.play('hit');
+        },
       },
       elements.hudRoot,
     );
@@ -574,6 +634,7 @@ export class Engine {
       playAt: (file, at) => this.audioManager.playFile(file, at),
       loopSound: (file, at) => this.audioManager.playLoop(file, at),
       drop: (at) => this.effects.drop(at),
+      send: (targets, message) => this.levelLogic.deliver(targets, message),
     });
     this.quickening = new Quickening(this.rendererManager.scene, {
       spark: (cls, at, size, life, color, velocity) => this.effects.glint(cls, at, size, life, color, velocity),
@@ -615,9 +676,11 @@ export class Engine {
         camera: () => this.rendererManager.camera,
       },
     );
+    this.onFootMode.creatures = () => this.enemyManager.getSolid();
     this.onFootMode.onWeaponInHand = (id, model, held) => this.effects.wear(id, model, held, () => this.combatSystem.isSwinging());
     this.combatSystem.flyerStrike = (at, forward, range, cosArc, minY, maxY, damage, struck) => {
       let hits = this.enemyDragons.strike(at, forward, range, cosArc, minY, maxY, damage, struck);
+      if (!struck.has('arokh') && this.flightMode.struckByRynn(at, forward, range, cosArc)) struck.add('arokh');
       const rocks: string[] = [];
       this.levelLogic.forEachBreakable((id, p, radius) => {
         const dx = p.x - at.x;
@@ -736,7 +799,10 @@ export class Engine {
       },
       pose: (second) => {
         // (in the saddle she only sits up again)
-        if (this.controlModes.getActiveModeId() === 'on_foot') this.animationSystem.holdMove('player', 'death', second);
+        if (this.controlModes.getActiveModeId() === 'on_foot') {
+          this.animationSystem.holdMove('player', 'death', second);
+          this.animationSystem.swayHair('player', 'tread', this.elapsedSec);
+        }
       },
       upright: (seconds) => {
         if (this.controlModes.getActiveModeId() === 'on_foot') this.animationSystem.playMove('player', 'idle', undefined, false, 0.05, seconds);
@@ -763,7 +829,6 @@ export class Engine {
       this.collisionWorld.raycast(from, wallDir.divideScalar(far), far, wallHit);
       return wallHit.hit;
     };
-    this.onFootMode.onWaterfall = () => this.combatSystem.dieInWaterfall();
     this.eventUnsubs.push(onSettings((s) => {
       this.audioManager.setVolume(s.sound / 100);
       this.menuAudio.setVolume(s.sound / 100);
@@ -771,8 +836,8 @@ export class Engine {
       this.rendererManager.setGamma(s.gamma / 100);
       this.music.setVolume(MUSIC_FULL * (s.music / 100));
       this.gore.violence = s.violence;
-      this.combatSystem.hurtFactor = DIFFICULTIES[s.difficulty].hurt;
-      this.enemyManager.damageFactor = DIFFICULTIES[s.difficulty].blows;
+      const { scale } = DIFFICULTIES[s.difficulty];
+      for (const them of [this.combatSystem, this.flightMode, this.enemyManager, this.enemyDragons, this.turrets]) them.setHealthScale(scale);
     }));
     this.wireEvents();
 
@@ -885,7 +950,11 @@ export class Engine {
           return false;
         })
       : Promise.resolve(false);
-    if (getSettings().openingLogos) await playOpeningLogos();
+    const logos = getSettings().openingLogos;
+    if (logos) for (const file of OPENING_SOUNDS) this.audioManager.prepare(file);
+    const sounding = (): Promise<boolean> => this.audioManager.sounding();
+    if (!this.audioManager.isMuted() && !(await sounding())) await askForSound(sounding);
+    if (logos) await playOpeningLogos(undefined, (file) => this.audioManager.playVoice(file));
     if (!(await ready) || this.disposed) return;
     this.controlModes.setEnabled(false);
     this.loop.start();
@@ -1072,6 +1141,7 @@ export class Engine {
     }
     this.levelStash.clear();
     this.faderStash.clear();
+    this.beenIn.clear();
     this.scenesSeen.clear();
     this.freshStart = true;
     this.arokhAwakened = false;
@@ -1119,6 +1189,8 @@ export class Engine {
   private readonly faderStash = new Map<string, ReturnType<ScreenFader['snapshot']>>();
   /** The level now loading is one Rynn left for a short visit, restored as she left it. */
   private levelRestored = false;
+  /** Every level of this game she has been in (saved). */
+  private readonly beenIn = new Set<string>();
   /** Counts level loads: a scene chain of an earlier load must not go on in the new one. */
   private loadSerial = 0;
   /** Scenes without a camera of this level: they run while the game goes on (LiveScenes). */
@@ -1451,18 +1523,20 @@ export class Engine {
         mode: flying && arokh?.riding ? 'flight' : 'on_foot',
       },
       ...(arokh ? { arokh } : {}),
-      story: { arokhAwakened: this.arokhAwakened },
+      story: { arokhAwakened: this.arokhAwakened, beenIn: [...this.beenIn] },
       inventory: this.inventory.getState(),
       world: {
         ...this.interactableSystem.getState(),
         defeatedEnemies: [...this.enemyManager.getDefeatedIds(), ...this.enemyDragons.getDefeatedIds()],
         wokenEnemies: [...this.enemyManager.getWokenByMessage(), ...this.enemyDragons.getWokenIds()],
         goneEnemies: this.enemyDragons.getGoneIds(),
+        bodies: this.enemyManager.getBodies(),
         scenesSeen: [...this.scenesSeen],
         liveScenes: this.liveScenes.getState(),
         livePeople: [...this.livePeople.keys()],
         logic: this.levelLogic.getState(),
         effects: this.effects.getState(),
+        ships: this.ambient.getState(),
         turrets: this.turrets.getDestroyed(),
         powers: this.powers.getState(),
       },
@@ -1492,11 +1566,13 @@ export class Engine {
     this.inventory.applyState(game.inventory);
     this.interactableSystem.applyState(game.world);
     this.enemyManager.applyState(game.world.firedTriggers, game.world.defeatedEnemies, game.world.wokenEnemies ?? []);
+    this.enemyManager.layBodies(game.world.bodies);
     this.interactableSystem.restoreLoose(game.world.loose, game.world.defeatedEnemies);
     this.enemyDragons.applyState(game.world.defeatedEnemies, game.world.wokenEnemies ?? [], game.world.goneEnemies ?? []);
     this.questTracker.applyState(game.quests);
     this.levelLogic.applyState(game.world.logic as Partial<LogicState> | undefined);
     this.effects.applyState(game.world.effects as EffectState | undefined);
+    this.ambient.applyState(game.world.ships as ShipState | undefined);
     this.turrets.applyState(game.world.turrets);
     this.powers.applyState(game.world.powers);
     this.hud.setObjectives(this.questTracker.getObjectives());
@@ -1523,10 +1599,12 @@ export class Engine {
     this.checkpoint.rotationY = place.rotationY;
     this.checkpointTimer = 0;
     this.arokhAwakened = game.story?.arokhAwakened === true;
+    this.beenIn.clear();
+    for (const l of game.story?.beenIn ?? []) this.beenIn.add(l);
     if (game.arokh && this.flightMode.hasArokh()) {
       this.flightMode.applySaveState(game.arokh);
     }
-    if (this.arokhAwakened) this.flightMode.reveal();
+    if (this.arokhAwakened && !this.arokhHeld()) this.flightMode.reveal();
     this.onFootMode.setEquippedWeaponVisual(this.inventory.getSnapshot().equippedWeaponId);
     this.bodyModel = game.player.bodyModel;
     if (game.player.bodyModel) {
@@ -1835,11 +1913,15 @@ export class Engine {
     this.loadingScreen.setProgress(15, 'Loading world chunks...');
     this.activeLevelId = levelId;
     this.levelPlaced = false;
+    this.layersRead = [];
+    this.flightTop = null;
     this.music.unloadLevel();
     void this.atmosphere.loadLevel(levelId, save?.song ?? null).then(() => {
       this.placeLight.setLayers(this.atmosphere.layers);
       const w = this.atmosphere.water;
       if (w) this.rendererManager.setUnderwaterFilter(w.filterColor, w.filterAlpha);
+      if (this.activeLevelId === levelId) this.layersRead = this.atmosphere.layers;
+      if (this.activeLevelId === levelId && this.flightTop !== null) this.flightMode.setSpace(this.layersRead, this.flightTop);
     });
     this.scenesSeen.clear();
     freeSkeletons(this.sceneNpcs);
@@ -1853,6 +1935,7 @@ export class Engine {
     this.levelLogic.clear();
     this.clearLiveScenes();
     this.effects.clear();
+    this.throwing.clear();
     this.gore.clear();
     this.quickening.stop();
     this.sky.clear();
@@ -1955,7 +2038,9 @@ export class Engine {
         box.expandByPoint(this._blast.fromArray(chunk.bounds[0])).expandByPoint(this._blast.fromArray(chunk.bounds[1]));
       }
       await this.flightMode.attachLevel(world.spawnedEntities, box, this.assetProvider);
-      if (this.arokhAwakened) this.flightMode.reveal();
+      this.flightTop = world.level.physics?.flightCeiling?.value ?? Infinity;
+      this.flightMode.setSpace(this.layersRead, this.flightTop);
+      if (this.arokhAwakened && !this.arokhHeld()) this.flightMode.reveal();
       this.enemyDragons.spawn(world.spawnedEntities, this.activeBalance.enemies);
       this.turrets.spawn(world.spawnedEntities);
       this.powers.reset(keepInventory);
@@ -1976,11 +2061,14 @@ export class Engine {
       initialMode = world.level.modesAllowed.includes('on_foot')
         ? 'on_foot'
         : world.level.modesAllowed[0] ?? 'on_foot';
-      if (!save && this.flightMode.hasArokh() && this.flightMode.startsInSaddle()) {
+      // Back on foot in a level she has been in: she stays on foot (in the saddle, in the middle of the way out, she was sent back at once).
+      const walkedBack = this.keepArrival !== null && !this.keepArrival.riding && this.beenIn.has(levelId);
+      if (!save && !walkedBack && this.flightMode.hasArokh() && this.flightMode.startsInSaddle()) {
         // Original: Arokh's Initial Mode 2 starts the level with Rynn riding him (Wartok Canyons).
         this.flightMode.startInSaddle();
         initialMode = 'flight';
       }
+      this.beenIn.add(levelId);
       const keep = save ? null : this.keepArrival;
       this.keepArrival = null;
       if (keep && initialMode === 'flight') this.placeAtMatchingPortal(world.level.entities, levelId, keep, true);
@@ -2003,6 +2091,7 @@ export class Engine {
         usedProceduralFallback: world.usedProceduralFallback,
       });
       this.eventBus.emit('engine:ready', { levelId: world.level.id, source });
+      this.rendererManager.warmUp();
       this.loadingScreen.setProgress(100, 'Ready');
       this.menu.close();
       // The start of every level, as a chapter save. Written straight, because saveGame refuses while a level loads: until 25 Dec 2026
@@ -2152,14 +2241,35 @@ export class Engine {
       .add(new THREE.Vector3(portal.position[0], portal.position[1], portal.position[2]));
     const yaw = keep.yaw + portalYaw;
     if (arokh) {
+      this.reachFromPortal(new THREE.Vector3(portal.position[0], portal.position[1], portal.position[2]), at);
       // Before flight mode starts: he is placed there and the next enter() seats her at once, on the ground.
       // He arrives flying when he flew out: without ground right under him he would stand in the air and drop first.
       const st = this.flightMode.getSaveState();
       const riding = this.groundBelow(at, 2) ? 'ground' : 'air';
       if (st) this.flightMode.applySaveState({ ...st, position: [at.x, at.y, at.z], yaw, riding });
     } else if (this.groundBelow(at, 12)) { // else she stays at the level's own start: never set down over a drop
+      // Flown in, but this level starts her on foot (Arokh's "Initial Mode"): onto the ground, not from his height.
+      if (keep.riding) {
+        const hit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
+        this.collisionWorld.raycast(at.clone().setY(at.y + 1), new THREE.Vector3(0, -1, 0), 13, hit);
+        if (hit.hit) at.y = hit.point.y + 0.05;
+      }
       this.onFootMode.placeAtSpawn({ position: [at.x, at.y, at.z], rotationY: yaw });
     }
+  }
+
+  /**
+   * The Grotto's way out is a box 100 m high: flown out near its top, he came in above the Mines' roof, outside of everything, and could neither land
+   * nor get off (owner, 25 Dec 2026). He arrives only where he could have flown to from the entrance, in the free part of the way there.
+   */
+  private reachFromPortal(portal: THREE.Vector3, at: THREE.Vector3): void {
+    const hit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
+    const from = portal.clone().setY(portal.y + 3), way = at.clone().setY(at.y + 3).sub(from), far = way.length(); // (his middle, not his feet)
+    if (far < 1) return;
+    way.divideScalar(far);
+    this.collisionWorld.raycast(from, way, far + ARRIVAL_CLEAR_M, hit);
+    if (hit.hit) at.copy(from).addScaledVector(way, Math.max(0, hit.distance - ARRIVAL_CLEAR_M)).setY(at.y - 3);
+    if (!this.groundBelow(at, 400)) at.copy(portal);
   }
 
   private fixedUpdate(dt: number): void {
@@ -2194,6 +2304,7 @@ export class Engine {
       const isOnFoot = this.controlModes.getActiveModeId() === 'on_foot';
       this.enemyManager.setRiding(!isOnFoot);
       this.fireballs.fixedUpdate(dt);
+      this.throwing.fixedUpdate(dt);
       this.fireballs.forEachFlying((at) => this.enemyManager.missileNear(at));
       this.updateBurning(dt);
       if (!isOnFoot) {
@@ -2249,10 +2360,11 @@ export class Engine {
         }
       }
       const found = !this.combatSystem.isDead() && !this.powers.isInvisible();
-      this.enemyDragons.fixedUpdate(dt, this._playerPos, found, this.enemyShotBound);
+      this.enemyDragons.fixedUpdate(dt, this.bodyCentre(), found, this.enemyShotBound);
       this.navaros.fixedUpdate(dt, this.bodyCentre(), found);
       this.stepVoices(dt);
       if (isOnFoot) this.flightMode.meetAgain(dt, this._playerPos);
+      if (isOnFoot && !this.combatSystem.isDead()) this.flightMode.standGuard(dt, this._playerPos, this.onFootMode.getFacingYaw());
       this.powers.fixedUpdate(dt, isOnFoot);
       this.turrets.fixedUpdate(dt, this._rider.copy(this._playerPos).setY(this._playerPos.y + (isOnFoot ? 0.9 : 0)), found);
     }
@@ -2265,8 +2377,17 @@ export class Engine {
    * awakening scene (Ruined Village), in a level she has finished, or always with the dev cheats.
    */
   private canCallArokh(): boolean {
-    return this.cheats !== null || this.arokhAwakened || this.flightMode.isKnown();
+    return !this.arokhHeld() && (this.cheats !== null || this.arokhAwakened || this.flightMode.isKnown());
   }
+
+  /** A prisoner (Succubus Lair: placed hidden, shown by one scene only): he cannot come. Ruined Village hides him too, until his awakening. */
+  private arokhHeld(): boolean {
+    return this.flightMode.captive && this.activeLevelId !== AROKH_AWAKENING_LEVEL;
+  }
+
+  private layersRead: readonly unknown[] = [];
+  /** The level's flight ceiling once its Arokh is placed, else null. */
+  private flightTop: number | null = null;
 
   private readonly hitArokhBound = (attacker: EnemyActor): void => this.flightMode.damage(attacker.damage);
 
@@ -2314,6 +2435,7 @@ export class Engine {
   private readonly burning = new Map<string, { left: number; tick: number; dps: number; flame: number }>();
   private flameDamageTimer = 0;
   private readonly _flameEnd = new THREE.Vector3();
+  private readonly _foe = new THREE.Vector3();
 
   /**
    * Arokh's flame breath: draws the stream and, every FLAME_TICK seconds, burns what is inside it (a cone that widens

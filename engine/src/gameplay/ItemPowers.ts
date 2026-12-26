@@ -12,7 +12,7 @@ import type { Inventory } from './Inventory';
 import type { Turrets } from './Turrets';
 
 type Fields = Record<string, unknown>;
-type Classes = Record<string, { rfl?: number; fields?: Fields }>;
+type Classes = Record<string, { name?: string; kind?: string; rfl?: number; fields?: Fields }>;
 
 const LU = 4;
 const WU = LU / 2048;
@@ -28,6 +28,7 @@ const CAST_AT_S = 0.72;
 /** The hand is back at the bow with the next arrow at this share of the archer clip (measured from her hands). */
 const NEXT_ARROW_SHARE = 0.5;
 const NO_ARROWS_EVERY_S = 2;
+const TAKE_REACH = 0.7, TAKE_HEIGHT = 2; // m: what counts as touching a shot arrow (inferred)
 
 export interface PowerHooks {
   play(file: string): void;
@@ -251,7 +252,7 @@ export class ItemPowers {
         break;
       case FREEZE: {
         if (this.enemies.isFrozen(id)) break;
-        this.enemies.freeze(id, this.num(f, 'Freezing Time', 1) + this.num(f, 'Time Frozen', 3) + this.num(f, 'Thawing Time', 1));
+        this.enemies.freeze(id, this.num(f, 'Freezing Time', 1), this.num(f, 'Time Frozen', 3), this.num(f, 'Thawing Time', 1), effect);
         const s = this.sound(f['Freezing Sound']);
         if (s) this.hooks.play(s);
         break;
@@ -326,6 +327,27 @@ export class ItemPowers {
       goal.copy(origin).addScaledVector(sight, skip + (this._hit.hit ? Math.max(2, this._hit.distance) : range));
     }
     return { dir: goal.sub(from).normalize(), target };
+  }
+
+  /** She walks into an arrow she shot: it goes back into its quiver, or breaks ("Breakage Percent when picking up", 0x100b2030). */
+  private takeBack(): void {
+    const feet = this._p;
+    this.onFoot.getFeetPosition(feet);
+    const taken = this.effects.takeStuck(feet, TAKE_REACH, TAKE_HEIGHT);
+    if (!taken) return;
+    const cls = taken.cls;
+    const f = this.fields(cls);
+    const pack = Object.keys(this.classes).find((id) => this.classes[id].kind === 'arrows' && this.ref(this.fields(id)['My Ammo Object']) === cls);
+    if (!pack || Math.random() * 100 < this.num(f, 'Breakage Percent when picking up (0.0 - 100.0)')) {
+      const snap = this.sound(f['Break Sound']);
+      if (snap) this.hooks.play(snap);
+      const piece = this.ref(f['Broken Piece']);
+      if (piece) this.effects.shatter(taken.root, piece, 0.25, 0.5); // 0x100b2030
+      return;
+    }
+    this.inventory.addItem(pack, 'arrows', this.classes[pack].name ?? pack, 1);
+    const up = this.sound(this.fields(pack)['Picked Up Sound']);
+    if (up) this.hooks.play(up);
   }
 
   private updateArrow(dt: number): void {
@@ -535,6 +557,7 @@ export class ItemPowers {
     }
     if (!onFoot) return;
     this.updateArrow(dt);
+    this.takeBack();
     if (this.cast) {
       this.cast.left -= dt;
       if (this.cast.left <= 0) {

@@ -8,9 +8,20 @@ window.__playthroughL4 = async () => {
   await T.step('start in the saddle, dismount', async () => {
     const at = e.controlModes.getActiveModeId();
     // From the Mines she arrives in the air: down to the ground first (C), as a player does.
-    if (at === 'flight' && e.flightMode?.state === 'air') { e.input.pressVirtualKey('KeyC'); await waitFor(() => e.flightMode.state === 'ground', 15000); e.input.releaseVirtualKey('KeyC'); }
+    // E over flat ground lands; else a little lower or further, and E again.
+    const A = e.flightMode, hold = async (k, ms) => { e.input.pressVirtualKey(k); await sleep(ms); e.input.releaseVirtualKey(k); };
+    // First to the level's own starting place, where the ground is wide (blindly he chose a ledge, then the lake: he cannot land on either).
+    const start = e.worldManager.activeLevel?.spawns?.player?.position ?? null; let near = null;
+    if (start && at === 'flight' && A.state !== 'ground') {
+      for (let i = 0; i < 160 && A.state !== 'ground'; i++) {
+        const dx = start[0] - A.pos.x, dy = start[1] + 6 - A.pos.y, dz = start[2] - A.pos.z; near = Math.hypot(dx, dz); if (near < 4 && dy > -8) break;
+        A.aimYaw = Math.atan2(-dx, -dz); const up = dy > 2 ? 'Space' : dy < -2 ? 'KeyC' : null; if (near > 3) e.input.pressVirtualKey('KeyW'); if (up) e.input.pressVirtualKey(up);
+        await sleep(125); e.input.releaseVirtualKey('KeyW'); if (up) e.input.releaseVirtualKey(up);
+      }
+    }
+    for (let i = 0; i < 20 && at === 'flight' && A.state !== 'ground'; i++) { await T.tap('KeyE'); await sleep(200); if (A.state === 'landing') { await waitFor(() => A.state !== 'landing', 9000); continue; } await hold(i % 2 ? 'KeyC' : 'KeyW', 900); if (i % 4 === 3) A.aimYaw += Math.PI / 2; }
     for (let i = 0; i < 6 && e.controlModes.getActiveModeId() === 'flight'; i++) { await T.tap('KeyE'); await sleep(2000); }
-    const now = e.controlModes.getActiveModeId(); await T.onFoot(); return { ok: at === 'flight' && now === 'on_foot', info: `${at} -> ${now}` };
+    const now = e.controlModes.getActiveModeId(); await T.onFoot(); return { ok: at === 'flight' && now === 'on_foot', info: `${at} -> ${now}${near === null ? '' : `, ${near.toFixed(1)} m from the start`}` };
   });
   await T.step('pressure plate: the fly-through, the first force field goes', async () => {
     const n = L.plates.find((x) => x.node.id === 169); await T.put([n.x, n.y + 0.2, n.z]); // its tile, not its anchor 2 m beside it

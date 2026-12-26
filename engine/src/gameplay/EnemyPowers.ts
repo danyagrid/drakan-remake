@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Throwing } from './Throwing';
 import type { AnimationSystem } from '../render/AnimationSystem';
 import type { EffectSystem } from '../world/EffectSystem';
 import type { CollisionWorld } from '../world/CollisionWorld';
@@ -43,6 +44,14 @@ const TREMOR_S = 0.5;
 const GRAB_FROM_S = 0.5;
 const GRAB_TO_S = 0.8;
 const THROW_AT_SHARE = 0.4;
+/** 0x100f8510, 0x100f85c0: 5 s to get there, 1024 wu from it, within 75 degrees ahead. */
+const LIFT_WALK_S = 5;
+const LIFT_REACH = 1024 * WU;
+const LIFT_CONE = (75 * Math.PI) / 180;
+/** From this angle it bends sideways; how fast it turns to the thing (rad/s); how broad a giant is for its height: ours. */
+const LIFT_SIDE = 0.4;
+const LIFT_TURN = 3;
+const GIANT_WIDE = 0.45;
 /** 0x10118c30: an attack is heard in 45 of 100 swings. */
 const ATTACK_SOUND_CHANCE = 0.45;
 /** 0x101148e0: hits of up to 3 points are not cried out at. */
@@ -104,7 +113,7 @@ interface Body {
 }
 
 interface Act {
-  name: 'gun' | 'hop' | 'sidestep' | 'blades' | 'spear' | 'spell' | 'cast' | 'teleport' | 'grab' | 'taunt' | 'cringe' | 'cheer' | 'riposte';
+  name: 'gun' | 'hop' | 'sidestep' | 'blades' | 'spear' | 'spell' | 'cast' | 'teleport' | 'grab' | 'taunt' | 'cringe' | 'cheer' | 'riposte' | 'lift';
   step: number;
   t: number;
   length: number;
@@ -127,6 +136,10 @@ export interface EnemyPowerHooks {
   /** On her own feet, neither held nor riding. */
   onFoot(): boolean;
   gravity(): number;
+  /** Arokh flies with her: giants always throw at him (0x100f7a20). */
+  flying(): boolean;
+  /** Copies the speed (m/s) of whom they hunt into `out`. */
+  huntedVelocity(out: THREE.Vector3): THREE.Vector3;
   /** Copies her velocity (m/s) into `out`. */
   rynnVelocity(out: THREE.Vector3): THREE.Vector3;
 }
@@ -144,6 +157,8 @@ export class EnemyPowers {
   private readonly _aim = new THREE.Vector3();
   private readonly _hit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
   private holder: string | null = null;
+  /** What giants lift and throw. */
+  throwing: Throwing | null = null;
 
   constructor(
     private readonly effects: EffectSystem,
@@ -418,13 +433,107 @@ export class EnemyPowers {
     }
     if (k.rfl === GIANT) {
       const channels = f['Solve To Channels'];
-      if (dist > enemy.attackRange || !Array.isArray(channels) || !channels.length || !this.has(enemy, 'grab') || this.holder) return false;
+      if (dist > enemy.attackRange) return this.wantsToThrow(enemy, f, dist);
+      if ( !Array.isArray(channels) || !channels.length || !this.has(enemy, 'grab') || this.holder) return false;
       enemy.powerWait = 1.5; // the next question comes with its next attack
       if (!this.hooks.onFoot() || rynn.y - enemy.position.y > enemy.hitHeight * 0.5 || Math.random() > GRAB_CHANCE) return false;
       this.start(enemy, 'grab', 'grab');
       return true;
     }
     return false;
+  }
+
+  /**
+   * 0x100f7a20, 0x100f7be0: whom it hunts is out of its reach, or flies: it throws. Either its own axe ("Throw Object") or the nearest
+   * thing it can lift that is nearer than the hunted one.
+   */
+  private wantsToThrow(enemy: PowerActor, f: Fields, dist: number): boolean {
+    if (!this.has(enemy, 'hurl')) return false;
+    const own = this.ref(f['Throw Object']);
+    if (own) {
+      this.start(enemy, 'lift', 'hurl', undefined, own);
+      if (enemy.act) {
+        enemy.act.step = 2;
+        enemy.act.at = enemy.act.length * THROW_AT_SHARE;
+      }
+      return true;
+    }
+    if (!this.throwing || !this.has(enemy, 'grab') || (enemy.walkSpeed === null && !this.hooks.flying())) return false;
+    const wide = enemy.hitHeight * GIANT_WIDE;
+    const thing = this.throwing.nearest(enemy.position, enemy.hitHeight * wide * wide, dist);
+    if (!thing || Math.abs(thing.center.y - enemy.position.y) > enemy.hitHeight * 0.6) {
+      enemy.powerWait = 1;
+      return false;
+    }
+    this.start(enemy, 'lift', null, LIFT_WALK_S, thing.id);
+    return true;
+  }
+
+  /** Walks to it (step 0, 5 s at most), bends for it (1), throws it (2). */
+  private stepLift(enemy: PowerActor, act: Act, f: Fields, rynn: THREE.Vector3, turn: (rate: number) => void): number | null {
+    const T = this.throwing;
+    const hand = this.jointPlace(enemy, this.num(f, 'Throw Channel', -1));
+    const own = act.step === 2 && this.ref(f['Throw Object']) !== null;
+    if (act.step === 0) {
+      const thing = T?.find(act.cls);
+      const near = Math.hypot(rynn.x - enemy.position.x, rynn.z - enemy.position.z) <= enemy.attackRange && !this.hooks.flying();
+      if (!thing || near || act.t >= act.length) {
+        this.end(enemy);
+        enemy.powerWait = near ? 0 : 2;
+        return null;
+      }
+      this._d.subVectors(thing.center, enemy.position).setY(0);
+      const far = this._d.length();
+      const yaw = Math.atan2(-this._d.x, -this._d.z);
+      let off = yaw - enemy.facingYaw;
+      off = Math.atan2(Math.sin(off), Math.cos(off));
+      const reach = LIFT_REACH + thing.radius;
+      if (far <= reach && Math.abs(off) <= LIFT_CONE) {
+        // To the side it bends with the other clips (0x100f90d0).
+        const side = off > LIFT_SIDE && this.has(enemy, 'grab_l') ? 'grab_l' : off < -LIFT_SIDE && this.has(enemy, 'grab_r') ? 'grab_r' : 'grab';
+        this.next(enemy, side);
+        return 0;
+      }
+      enemy.facingYaw += Math.max(-LIFT_TURN / 60, Math.min(LIFT_TURN / 60, off));
+      if (far <= reach) return 0;
+      const pace = enemy.moveSpeed * Math.max(0, Math.cos(off));
+      this._d.divideScalar(Math.max(1e-4, far));
+      enemy.velocity.x = this._d.x * pace;
+      enemy.velocity.z = this._d.z * pace;
+      return pace;
+    }
+    if (act.step === 1) {
+      if (act.t >= GRAB_TO_S) {
+        if (!T?.carry(act.cls, hand)) {
+          this.end(enemy);
+          return null;
+        }
+        act.done = true;
+      }
+      if (act.t < act.length) return 0;
+      this.next(enemy, 'hurl');
+      act.at = act.length * THROW_AT_SHARE;
+      T?.carry(act.cls, hand);
+      return 0;
+    }
+    if (!act.done) {
+      turn(6);
+      if (!own && !T?.carry(act.cls, hand)) {
+        this.end(enemy);
+        return null;
+      }
+      if (act.t >= act.at) {
+        act.done = true;
+        this._aim.copy(rynn);
+        if (!this.hooks.flying()) this._aim.y += 1;
+        if (own) this.fire(enemy, act.cls, rynn, hand);
+        else T?.hurl(act.cls, hand, this._aim, this.hooks.huntedVelocity(this._p), this.num(f, 'Throw Speed (lu/s)', 9) * LU, 0.5);
+        this.sound(enemy, 'Thrown Object Sound');
+      }
+    }
+    if (act.t < act.length) return 0;
+    this.end(enemy);
+    return null;
   }
 
   /** One step of what it is doing; the speed it walks at meanwhile (m/s), or null when it is over. */
@@ -531,6 +640,8 @@ export class EnemyPowers {
         return this.stepTeleport(enemy, act, f, rynn, turn);
       case 'grab':
         return this.stepGrab(enemy, act, f, rynn, turn);
+      case 'lift':
+        return this.stepLift(enemy, act, f, rynn, turn);
       case 'cringe':
         break;
       default:
@@ -564,6 +675,7 @@ export class EnemyPowers {
   end(enemy: PowerActor): void {
     if (enemy.kind?.rfl === MAGE && enemy.act) enemy.powerWait = MAGE_PAUSE_S;
     if (this.holder === enemy.id) this.letGo();
+    if (enemy.act?.name === 'lift' && !(enemy.act.step === 2 && enemy.act.done)) this.throwing?.drop(enemy.act.cls);
     if (enemy.act?.name === 'teleport') this.fade(enemy, 1);
     if (enemy.act?.name === 'blades' && enemy.body) enemy.body.blades = 1;
     if (enemy.body && enemy.body.phase >= 0) {

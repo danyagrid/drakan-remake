@@ -19,6 +19,14 @@ const HER_CALL = 'Dragon Call Sound';
 const ANSWER_AFTER = 1.5;
 const APART_FROM = 31.25, TOGETHER_UNDER = 7.8125, APART_SECONDS = 180;
 
+// Arokh on his own (0x1004b650): he looks for the nearest creature he can see within GUARD_SIGHT (4 lu on the ground), once a second, turns to it and
+// breathes at it while it is before him (cosine GUARD_AIM), GUARD_BURST seconds at most until it leaves his aim. Further from Rynn than
+// "Follow Human Distance" (0x1004b9c0) he takes off after her.
+const GUARD_SIGHT = 16, GUARD_LOOK = 1, GUARD_AIM = 0.8, GUARD_BURST = 5;
+const FOLLOW_TRY = 3; // s between two looks for a place to land by her (inferred)
+// On the ground, with Rynn in the saddle, his main fire is a bite while a creature is this near his head (0x100494e0: 1122 wu); its clip runs 1.3 times as fast.
+const BITE_REACH = 2.19, BITE_LOOK = 0.2, BITE_SPEED = 1.3, BITE_FROM = 0.3, BITE_TO = 0.5, BITE_HURTS = 2.7; // the part of the clip that hurts, and how near, are inferred
+
 type State = 'waiting' | 'called' | 'mounting' | 'ground' | 'air' | 'landing' | 'dismounting' | 'falling' | 'led';
 
 export interface FlightHooks {
@@ -35,6 +43,10 @@ export interface FlightHooks {
   /** One shot of another power (a weapon class of the game) from his jaw. */
   breath(cls: string, from: THREE.Vector3, direction: THREE.Vector3): void;
   flame(from: THREE.Vector3, direction: THREE.Vector3, dt: number, breath: FlameBreath): void;
+  /** Every living creature he may fight, by its middle (the vector stays the same one as long as the creature lives). */
+  foes(visit: (at: THREE.Vector3, key: object) => void): void;
+  /** His teeth close on the creature. */
+  bite(key: object, damage: number, direction: THREE.Vector3): void;
 }
 
 /**
@@ -61,8 +73,6 @@ const RETAIL_FLAME: FlameBreath = {
   startSound: 'audio/original/flameon_1.wav',
   loopSound: 'audio/original/magflameloop_1.wav',
 };
-/** The loop sound is 1.72 s long; replayed a little before its end while he breathes fire. */
-const FLAME_LOOP_EVERY = 1.6;
 
 /** Arokh in a saved game: where he is, whether the story has shown him, and whether Rynn rides him. */
 export interface ArokhSave {
@@ -81,10 +91,13 @@ export interface ArokhSave {
 
 /** 2048 world units, one length unit (0x10055fc0). */
 const NO_FLY_LANDS_BELOW = 4;
+/** One cell of a layer (m). */
+const CELL = 4;
 const RADIUS = 1.4;
 const HEIGHT = 3.0;
 const BODY_Y = 1.13; // Arokh's own origin above his feet
 const MOUSE = 0.0022;
+const VIEW_LEADS = 2.6;
 const MAX_PITCH = 1.15;
 const MOUNT_RANGE = 7;
 const MOUNT_SPEED = 1.6; // the original clips are played a little faster
@@ -131,7 +144,7 @@ export class FlightMode implements IControlMode {
   private state: State = 'waiting';
   private timer = 0;
   private known = false; // false while the story still hides him
-  private initialMode = 0; // Dragon field Initial Mode (2: starts with Rynn riding)
+  private initialMode = 1; // Dragon field Initial Mode (1: waits on the ground, 2: starts with Rynn riding, 0: riding, in the air)
   private resume: 'ground' | 'air' | null = null; // a loaded game puts Rynn straight into the saddle
   private active = false;
   private readonly prev = new THREE.Vector3();
@@ -156,7 +169,10 @@ export class FlightMode implements IControlMode {
   private energy = 100;
   private fireTimer = 0;
   private flaming = false;
-  private flameSoundTimer = 0;
+  /** Ends the flame's looped sound; null while there is none. */
+  private flameLoop: (() => void) | null = null;
+  /** The flame was asked about in this step (he may be landing or carried off meanwhile: then it ends). */
+  private flameAsked = false;
   private flameCfg: FlameBreath = { ...RETAIL_FLAME };
   private flapTimer = 0;
   private camDist = 8.4;
@@ -203,6 +219,19 @@ export class FlightMode implements IControlMode {
     return (this.balance as unknown as Record<string, VerifiedNumber | undefined>)[name]?.value ?? fallback;
   }
 
+  private healthScale = 1;
+
+  private maxHp(): number {
+    return Math.max(1, Math.trunc(this.stat('maxHp', 200) / this.healthScale));
+  }
+
+  /** Difficulty: his health, like Rynn's, is divided by the scale (0x100826f0). */
+  setHealthScale(scale: number): void {
+    const share = this.hp / this.maxHp();
+    this.healthScale = scale;
+    if (this.hp > 0) this.hp = Math.max(1, Math.round(this.maxHp() * share));
+  }
+
   // -- level ----------------------------------------------------------------
 
   /** Arokh's look (render/Skins.ts). */
@@ -244,11 +273,12 @@ export class FlightMode implements IControlMode {
     this.saddle = bodyPivot.getObjectByName(String(def.params.saddleNode)) ?? null;
     this.jaw = bodyPivot.getObjectByName(String(def.params.jawNode)) ?? null;
     this.riderOffsetY = Number(def.params.riderOffsetY) || 0;
-    this.initialMode = Number(def.params.initialMode) || 0;
+    this.initialMode = typeof def.params.initialMode === 'number' ? def.params.initialMode : 1;
     this.known = def.params.hidden !== true;
+    this.captive = !this.known;
     this.noFly = false;
     root.visible = this.known;
-    this.hp = this.stat('maxHp', 200);
+    this.hp = this.maxHp();
     this.energy = this.stat('energyMax', 100);
     this.apart = 0;
     this.state = 'waiting';
@@ -280,13 +310,42 @@ export class FlightMode implements IControlMode {
   }
 
   /** The level's Arokh starts with Rynn in the saddle (original: Dragon field Initial Mode 2, e.g. Wartok Canyons,
-   *  confirmed by the original playthrough): the next enter() seats her at once, on the ground. */
+   *  confirmed by the original playthrough): the next enter() seats her at once, on the ground. With 0 (Islands, Rift World:
+   *  he is placed 10 m up in the air) they come flying (0x100573c0). */
   startsInSaddle(): boolean {
-    return this.initialMode === 2;
+    return this.initialMode === 2 || (this.initialMode === 0 && this.known);
   }
 
   startInSaddle(): void {
-    this.resume = 'ground';
+    this.resume = this.initialMode === 0 ? 'air' : 'ground';
+  }
+
+  /** The level placed him hidden: Ruined Village before his awakening, and the Succubus Lair, where he is a prisoner all the time. */
+  captive = false;
+
+  /** Where the level is: its layers' outlines, and the height nobody flies over (Level Properties "Flight Ceiling (wu)"). */
+  private space: { x: number; z: number; w: number; h: number; cells: Uint8Array } | null = null;
+  private ceiling = Infinity;
+
+  setSpace(layers: readonly unknown[], ceiling: number | null): void {
+    this.ceiling = ceiling ?? Infinity;
+    this.space = null;
+    const at = (layers as { bounds?: [number[], number[]] }[]).filter((l) => l.bounds)
+      .map((l) => [l.bounds![0][0], l.bounds![0][2], l.bounds![1][0], l.bounds![1][2]].map((v) => Math.round(v / CELL)));
+    if (!at.length) return;
+    const x = Math.min(...at.map((r) => r[0])), z = Math.min(...at.map((r) => r[1]));
+    const w = Math.max(...at.map((r) => r[2])) - x, h = Math.max(...at.map((r) => r[3])) - z;
+    const cells = new Uint8Array(w * h);
+    for (const r of at) for (let j = r[1]; j < r[3]; j += 1) cells.fill(1, (j - z) * w + r[0] - x, (j - z) * w + r[2] - x);
+    this.space = { x, z, w, h, cells };
+  }
+
+  /** Over, under or inside some layer of the level? */
+  private inLevel(p: THREE.Vector3): boolean {
+    const s = this.space;
+    if (!s) return true;
+    const i = Math.floor(p.x / CELL) - s.x, j = Math.floor(p.z / CELL) - s.z;
+    return i >= 0 && j >= 0 && i < s.w && j < s.h && s.cells[j * s.w + i] === 1;
   }
 
   hasArokh(): boolean {
@@ -326,7 +385,7 @@ export class FlightMode implements IControlMode {
     this.root.position.copy(this.pos);
     this.root.rotation.set(0, this.yaw, 0);
     this.fallen = false;
-    this.hp = Number.isFinite(save.hp) && save.hp > 0 ? save.hp : this.hp;
+    this.hp = Number.isFinite(save.hp) && save.hp > 0 ? Math.min(this.maxHp(), save.hp) : this.hp;
     this.energy = Number.isFinite(save.energy) ? save.energy : this.energy;
     this.noFly = save.noFly === true;
     if (Array.isArray(save.powers)) {
@@ -352,6 +411,12 @@ export class FlightMode implements IControlMode {
     if (list && Math.random() < chance) {
       this.audio.playFile(list[Math.floor(Math.random() * list.length)], this.pos);
     }
+  }
+
+  /** Says one of the lines if a roll of 1 to 100 stays within the class's own chance. */
+  private maySay(field: string, chanceField: string, otherwise: number): void {
+    const pct = this.classes.dragon?.fields[chanceField];
+    this.say(field, (typeof pct === 'number' ? pct : otherwise) / 100);
   }
 
   /** Rynn calls or whistles (her field "Dragon Call Sound"); he answers once she has finished. */
@@ -420,6 +485,14 @@ export class FlightMode implements IControlMode {
       this.hooks.toast('Arokh cannot land here. Look for open sky.');
       return;
     }
+    this.flyTo(place, playerYaw);
+    this.answer('Call Response Sounds');
+    this.hooks.toast('Arokh is coming');
+  }
+
+  private flyTo(place: THREE.Vector3, playerYaw: number): void {
+    if (!this.root) return;
+    this.endGuard();
     this.callTarget.copy(place);
     const there = this.known && this.root.visible && this.pos.distanceTo(place) <= CALL_FROM_MAX;
     if (there) {
@@ -443,9 +516,183 @@ export class FlightMode implements IControlMode {
     this.state = 'called';
     this.timer = 0;
     this.yaw = this.prevYaw = Math.atan2(-(place.x - this.callFrom.x), -(place.z - this.callFrom.z));
-    this.answer('Call Response Sounds');
-    this.hooks.toast('Arokh is coming');
   }
+
+  // -- on his own -------------------------------------------------------------
+
+  private foe: object | null = null;
+  private readonly foeAt = new THREE.Vector3();
+  private lookIn = 0;
+  private burst = GUARD_BURST;
+  private followIn = 0;
+  private mocked = 0;
+  /** He came after her through a cave: he greets her when he has landed (0x1004ff00, 0x1004acc0). */
+  private greets = false;
+
+  private endGuard(): void {
+    this.foe = null;
+    this.lookIn = 0;
+    this.burst = GUARD_BURST;
+  }
+
+  /** Rynn is on foot: he fights what comes near him and follows her. */
+  standGuard(dt: number, her: THREE.Vector3, herYaw: number): void {
+    if (!this.root || !this.known || !this.root.visible || this.active || this.state !== 'waiting' || this.fallen || this.hp <= 0) return;
+    this.energy = Math.min(this.stat('energyMax', 100), this.energy + this.stat('energyRecharge', 10) * dt);
+    this.fireTimer = Math.max(0, this.fireTimer - dt);
+    this.mocked = Math.max(0, this.mocked - dt);
+    const far = this.classes.dragon?.fields['Follow Human Distance (lu)'];
+    this.followIn -= dt;
+    if (this.followIn <= 0 && !this.noFly && Math.hypot(her.x - this.pos.x, her.z - this.pos.z) > (typeof far === 'number' ? far : 10) * 4) {
+      this.followIn = FOLLOW_TRY;
+      const place = this.pos.distanceTo(her) < CALL_FROM_MAX ? this.landingPlace(her, herYaw) : null;
+      if (place) {
+        this.flyTo(place, herYaw);
+        return;
+      }
+    }
+    let alive = false;
+    if (this.foe) {
+      this.hooks.foes((at, key) => {
+        if (key !== this.foe) return;
+        alive = true;
+        this.foeAt.copy(at);
+      });
+      if (!alive) {
+        this.say('Killed Enemy Sounds');
+        this.endGuard();
+      }
+    }
+    this.lookIn -= dt;
+    if (this.lookIn <= 0) {
+      this.lookIn = GUARD_LOOK;
+      this.foe = this.nearestFoe();
+    }
+    const before = this.yaw;
+    if (this.foe) this.turnTo(Math.atan2(-(this.foeAt.x - this.pos.x), -(this.foeAt.z - this.pos.z)), dt, 1);
+    else this.yawRate = 0;
+    const rate = angle(before, this.yaw) / Math.max(1e-3, dt);
+    this.anim?.play(Math.abs(rate) > 0.2 && this.anim.duration('ground_turn_l') ? (rate > 0 ? 'ground_turn_l' : 'ground_turn_r') : 'idle', 0.25);
+    this.prevYaw = this.yaw;
+    if (!this.foe) return;
+    this.headAt(this._a);
+    this._b.copy(this.foeAt).sub(this._a);
+    const reach = this._b.length();
+    this._b.divideScalar(Math.max(1e-3, reach));
+    this._fwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    if (this._b.dot(this._fwd) <= GUARD_AIM) {
+      this.burst = GUARD_BURST;
+      return;
+    }
+    this.burst -= dt;
+    if (this.burst < 0) return;
+    // Rynn between him and the creature: he tells her to move (0x1004d940), and holds his breath meanwhile (ours: he never burns her).
+    const toHer = this._right.copy(her).setY(her.y + 0.9).sub(this._a), away = toHer.length();
+    if (away < reach && toHer.dot(this._b) / Math.max(1e-3, away) > 0.9) {
+      if (this.mocked === 0) {
+        this.say('Get Out of My way! Sounds');
+        this.mocked = 7;
+      }
+      return;
+    }
+    if (this.fireTimer === 0) this.breatheOut();
+  }
+
+  /** The nearest creature he can see from where he stands, kept in `foeAt`. */
+  private nearestFoe(): object | null {
+    let best = GUARD_SIGHT, found: object | null = null;
+    this.headAt(this._a);
+    this.hooks.foes((at, key) => {
+      const d = at.distanceTo(this.pos);
+      if (d >= best) return;
+      this._b.copy(at).sub(this._a);
+      const reach = this._b.length();
+      this.collision.raycast(this._a, this._b.divideScalar(Math.max(1e-3, reach)), reach, this._hit);
+      if (this._hit.hit && this._hit.distance < reach - 1) return;
+      best = d;
+      found = key;
+      this.foeAt.copy(at);
+    });
+    return found;
+  }
+
+  private headAt(out: THREE.Vector3): void {
+    if (this.jaw) this.jaw.getWorldPosition(out);
+    else out.copy(this.pos).setY(this.pos.y + BODY_Y);
+  }
+
+  /** One breath of the power he has chosen, from `_a` along `_b`. */
+  private breatheOut(): void {
+    const p = this.powers[this.power];
+    if (p.main === FIRE.main) {
+      const cost = this.stat('energyCost', 5);
+      if (this.energy < cost) return;
+      this.energy -= cost;
+      this.fireTimer = this.stat('breathCooldown', 0.3);
+      this.hooks.shoot(this._a, this._b, this.stat('fireballSpeed', 60), this.stat('fireballLifetime', 6), this.stat('breathDamage', 15));
+      return;
+    }
+    const f = this.classes[p.main]?.fields ?? {};
+    const num = (key: string, fallback: number): number => (typeof f[key] === 'number' ? (f[key] as number) : fallback);
+    if (this.energy < num('Energy Cost (0-100)', 5)) return;
+    this.energy -= num('Energy Cost (0-100)', 5);
+    this.fireTimer = num('Reloading Time (sec)', 0.5);
+    this.hooks.breath(p.main, this._a, this._b);
+  }
+
+  /** Rynn's blade reached him: he complains (0x10058400). It costs him nothing (ours: her slip must not kill them both). */
+  struckByRynn(at: THREE.Vector3, forward: THREE.Vector3, range: number, cosArc: number): boolean {
+    if (!this.root || !this.root.visible || !this.known || this.active || this.state !== 'waiting' || this.fallen) return false;
+    const dx = this.pos.x - at.x, dz = this.pos.z - at.z, d = Math.hypot(dx, dz);
+    if (d > range + RADIUS || Math.abs(this.pos.y - at.y) > HEIGHT || (d > 0.35 && (dx * forward.x + dz * forward.z) / d < cosArc)) return false;
+    this.say('Got Hit By Rynn Sounds');
+    return true;
+  }
+
+  // -- his teeth ----------------------------------------------------------------
+
+  private biteLook = 0;
+  private canBite = false;
+  private readonly bitten = new Set<object>();
+
+  /** True while his main fire is a bite: a creature is close to his head, or he is biting. */
+  private stepBite(dt: number): boolean {
+    const at = this.anim?.overAt() ?? -1;
+    if (at >= 0) {
+      if (at > BITE_FROM && at < BITE_TO) {
+        this.headAt(this._a);
+        this.hooks.foes((p, key) => {
+          if (this.bitten.has(key) || p.distanceTo(this._a) > BITE_HURTS) return;
+          this.bitten.add(key);
+        });
+        for (const key of this.bitten) {
+          if (this.wounded.has(key)) continue;
+          this.wounded.add(key);
+          const damage = this.classes.dragon?.fields['Bite Damage'];
+          this.hooks.bite(key, typeof damage === 'number' ? damage : 20, this._fwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)));
+        }
+      }
+      return true;
+    }
+    this.biteLook -= dt;
+    if (this.biteLook <= 0) {
+      this.biteLook = BITE_LOOK;
+      this.canBite = false;
+      this.headAt(this._a);
+      this.hooks.foes((p) => {
+        if (p.distanceTo(this._a) < BITE_REACH) this.canBite = true;
+      });
+    }
+    if (!this.canBite) return false;
+    const neck = this.root?.getObjectByName('j_15_neck');
+    if (this.input.isMouseDown(0) && neck && this.anim?.playOver('bite', neck, BITE_SPEED)) {
+      this.bitten.clear();
+      this.wounded.clear();
+      this.endFlame();
+    }
+    return this.input.isMouseDown(0);
+  }
+  private readonly wounded = new Set<object>();
 
   private landingPlace(p: THREE.Vector3, yaw: number): THREE.Vector3 | null {
     for (const turn of [0, 0.7, -0.7, 1.5, -1.5, 2.4, -2.4, Math.PI]) {
@@ -508,6 +755,8 @@ export class FlightMode implements IControlMode {
         if (u >= 1) {
           this.state = 'waiting';
           this.anim.play('idle', 0.5);
+          if (this.greets) this.say('Meet At Cave Entrance Sounds');
+          this.greets = false;
         }
       }
       this.root.position.copy(this.pos);
@@ -541,7 +790,7 @@ export class FlightMode implements IControlMode {
     this.velocity.set(0, 0, 0);
     this.aimYaw = this.yaw;
     this.aimPitch = 0.05;
-    this.camBlend = 0;
+    this.camBlend = this.resume ? 1 : 0; // seated by a new level or a loaded game: no camera flight from where it last was
     this.hud.setVisible(true);
 
     const rider = this.hooks.rider();
@@ -580,7 +829,7 @@ export class FlightMode implements IControlMode {
   }
 
   exit(out?: ModeTransferState): void {
-    this.flaming = false;
+    this.endFlame();
     if (out && this.root) {
       // Beside his left shoulder, or the right one when a wall is there.
       this._right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -602,23 +851,41 @@ export class FlightMode implements IControlMode {
     this.hud.setVisible(false);
   }
 
+  /** What a trap or a boulder can touch: his feet and size while Rynn rides him, else null. */
+  body(): { feet: THREE.Vector3; radius: number; height: number } | null {
+    if (!this.active || this.state === 'falling') return null;
+    this._body.feet.copy(this.pos);
+    return this._body;
+  }
+  /** His speed over the last step (m/s). */
+  velocityNow(out: THREE.Vector3): THREE.Vector3 {
+    return out.subVectors(this.pos, this.prev).multiplyScalar(60);
+  }
+
+  private readonly _body = { feet: new THREE.Vector3(), radius: RADIUS, height: HEIGHT };
+
   damage(amount: number): void {
     if (!this.active || this.state === 'falling') {
       return;
     }
+    const before = this.hp / this.maxHp();
     this.hp = Math.max(0, this.hp - amount);
-    this.say('Got Hit Sounds');
+    // Falling below a quarter he says so instead of crying out (0x10058400).
+    this.say(before > 0.25 && this.hp > 0 && this.hp / this.maxHp() < 0.25 ? 'Health Low Sounds' : 'Got Hit Sounds');
     if (this.hp <= 0) {
       this.state = 'falling';
       this.timer = 0;
       if (!this.anim?.play('fall_start', 0.2, true)) this.anim?.play('fall_loop', 0.3);
-    } else if (this.hp < this.stat('maxHp', 200) * 0.25) {
-      this.say('Health Low Sounds', 0.3);
     }
   }
 
   /** When "Fly-->Hover" began (this.timer). */
   private hoverFrom = 0;
+  /** Drawn only: his body turned towards where he runs. */
+  private lean = 0;
+  /** Seconds since he last touched the ground flying (counting down), and the slope of it along his way. */
+  private skim = 0;
+  private floorPitch = 0;
 
   /**
    * What he can breathe: pairs of a main weapon (left mouse) and an alternative one (right mouse), as dragon.rfl keeps them
@@ -667,13 +934,14 @@ export class FlightMode implements IControlMode {
 
   /** He flew into a power-up: it may heal him, and he keeps what it teaches him. */
   powerUp(classKey: string, health: number): void {
-    if (health > 0) this.hp = Math.min(this.stat('maxHp', 200), this.hp + health);
+    if (health > 0) this.hp = Math.min(this.maxHp(), this.hp + health);
     this.learn(classKey);
   }
 
   /** The level's scripts put him somewhere else to wait (cave exits); never while Rynn rides him. */
-  moveTo(position: readonly [number, number, number], yaw: number): void {
+  moveTo(position: readonly [number, number, number], yaw: number, takesOff?: THREE.Vector3): void {
     if (!this.root || !this.known || this.active) return;
+    this.endGuard();
     this.pos.set(position[0], position[1], position[2]);
     this.prev.copy(this.pos);
     this.yaw = this.prevYaw = yaw;
@@ -681,6 +949,10 @@ export class FlightMode implements IControlMode {
     this.root.rotation.set(0, yaw, 0);
     this.state = 'waiting';
     this.anim?.play('idle', 0.3);
+    // "Dragon Takes Off Upon Teleport?": from there he flies to her (0x1004ff00).
+    const place = takesOff && this.pos.distanceTo(takesOff) > MOUNT_RANGE + 3 ? this.landingPlace(takesOff, yaw + Math.PI) : null;
+    this.greets = takesOff !== undefined;
+    if (place) this.flyTo(place, yaw + Math.PI);
   }
 
   /** Shot down: he lies where he fell until the game goes on from an earlier point. */
@@ -691,7 +963,7 @@ export class FlightMode implements IControlMode {
   }
 
   heal(): void {
-    this.hp = this.stat('maxHp', 200);
+    this.hp = this.maxHp();
     if (this.fallen) {
       this.fallen = false;
       this.roll = this.pitch = 0;
@@ -706,6 +978,8 @@ export class FlightMode implements IControlMode {
     this.prev.copy(this.pos);
     this.prevYaw = this.yaw;
     this.timer += dt;
+    if (!this.flameAsked) this.endFlame();
+    this.flameAsked = false;
     this.energy = Math.min(this.stat('energyMax', 100), this.energy + this.stat('energyRecharge', 10) * dt);
     this.fireTimer = Math.max(0, this.fireTimer - dt);
 
@@ -714,12 +988,12 @@ export class FlightMode implements IControlMode {
         this.sit();
         this.state = 'ground';
         this.anim.play('idle', 0.3);
-        this.say('Done Mounting Sounds', 0.6);
+        this.maySay('Done Mounting Sounds', 'Percent Chance of Done Mounting Sound (0-100)', 15);
         this.hooks.toast(this.input.isTouchMode() ? 'Up: take off · Use: dismount' : 'Space: take off · E: dismount');
       }
     } else if (this.state === 'dismounting') {
       if (this.timer >= 0.9) {
-        this.say('Done Dismounting Sounds', 0.4);
+        this.maySay('Done Dismounting Sounds', 'Done Dismount Snd Chance (1-100)', 20);
         this.hooks.dismounted();
         return;
       }
@@ -754,7 +1028,7 @@ export class FlightMode implements IControlMode {
     }
 
     this.hud.setValues(
-      (100 * this.hp) / this.stat('maxHp', 200),
+      (100 * this.hp) / this.maxHp(),
       (100 * this.energy) / this.stat('energyMax', 100),
     );
     this.hud.setPower(this.powers[this.power].name);
@@ -774,9 +1048,13 @@ export class FlightMode implements IControlMode {
     this.throttle = approach(this.throttle, ahead * top, this.stat('throttleAccel', 10) * 1.6 * dt);
     this.strafe = approach(this.strafe, side * walk * 0.8, 24 * dt);
     const yawBefore = this.yaw;
-    this.turnTo(this.aimYaw, dt, ahead !== 0 || side !== 0 ? 1.6 : 0);
+    // Standing too he turns after the mouse and steps round (original 0x10052bc0: his turning clips from 0.2 rad/s). Until 25 Dec 2026 he stood like a statue.
+    this.turnTo(this.aimYaw, dt, ahead !== 0 || side !== 0 ? 1.6 : 1);
+    // Running askew his body points where he goes, else his feet slide sideways (ours; the original shows its sideways clip).
+    const askew = this.throttle > 1 ? -Math.atan2(this.strafe, this.throttle) : 0;
+    this.lean += (askew - this.lean) * (1 - Math.exp(-8 * dt));
     const turnRate = angle(yawBefore, this.yaw) / Math.max(1e-3, dt);
-    const turning = Math.abs(turnRate) > 0.3 ? Math.sign(turnRate) : 0;
+    const turning = Math.abs(turnRate) > 0.2 ? Math.sign(turnRate) : 0;
     this.pitch *= Math.exp(-6 * dt);
     this.roll *= Math.exp(-8 * dt);
     this._fwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
@@ -795,7 +1073,7 @@ export class FlightMode implements IControlMode {
       : turning !== 0 && this.anim?.duration('ground_turn_l') ? (turning > 0 ? 'ground_turn_l' : 'ground_turn_r')
       : 'idle';
     this.anim?.play(clip, 0.25);
-    this.breathe(dt);
+    if (!this.stepBite(dt)) this.breathe(dt);
 
     if (this.input.wasKeyPressed('Space')) {
       this.collision.raycast(this._a.copy(this.pos).setY(this.pos.y + 2), this._up, 9, this._hit);
@@ -808,7 +1086,7 @@ export class FlightMode implements IControlMode {
         this.state = 'air';
         this.climb = 9;
         this.timer = 0;
-        this.say('Take Off Sounds', 0.25);
+        this.maySay('Take Off Sounds', 'Take Off Sound Chance (0-100)', 4);
         this.anim?.play('fly', 0.2);
       }
     } else if (this.input.wasKeyPressed('KeyE')) {
@@ -846,8 +1124,12 @@ export class FlightMode implements IControlMode {
 
     const moving = Math.min(1, Math.abs(this.throttle) / 6);
     this.turnTo(this.aimYaw, dt, 1);
-    const wantPitch = this.throttle < 0 ? 0 : -this.aimPitch * moving;
-    this.pitch += (wantPitch - this.pitch) * (1 - Math.exp(-this.stat('pitchDamping', 6) * 0.6 * dt));
+    let wantPitch = this.throttle < 0 ? 0 : -this.aimPitch * moving;
+    this.lean *= Math.exp(-6 * dt);
+    this.skim = Math.max(0, this.skim - dt);
+    const alongFloor = this.skim > 0 && wantPitch < this.floorPitch;
+    if (alongFloor) wantPitch = this.floorPitch; // his nose follows the ground instead of boring into it
+    this.pitch += (wantPitch - this.pitch) * (1 - Math.exp(-this.stat('pitchDamping', 6) * (alongFloor ? 2 : 0.6) * dt));
     const bank = THREE.MathUtils.clamp(this.yawRate * 0.55 * moving - (this.strafe / 18) * 0.5, -0.95, 0.95);
     this.roll += (bank - this.roll) * (1 - Math.exp(-this.stat('rollDamping', 8) * 0.5 * dt));
 
@@ -856,9 +1138,27 @@ export class FlightMode implements IControlMode {
     this._right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     this.velocity.copy(this._fwd).multiplyScalar(this.throttle).addScaledVector(this._right, this.strafe);
     this.velocity.y += this.climb;
+    if (this.velocity.y < 0) {
+      // Over water the original takes his way down from him, from 32 m on and wholly at 2 m (0x10051370; only over water: 0x10054bd0).
+      const above = this.pos.y + BODY_Y - this.hooks.waterSurfaceAt(this.pos.x, this.pos.z, this.pos.y);
+      if (above < 32) this.velocity.y *= THREE.MathUtils.clamp((above - 2) / 30, 0, 1);
+    }
+    if (this.state === 'landing' && this.landAt) {
+      this._a.subVectors(this.landAt, this.pos).setY(0);
+      const off = this._a.length();
+      if (off > 0.3) this.velocity.addScaledVector(this._a, Math.min(4, off * 2) / off);
+    }
     const before = this.velocity.length();
     this.move(dt, false);
     const after = this.velocity.length();
+    // What pressed him down is spent at the ground: kept, it had to be undone first and he answered 0.8 s late.
+    if (this._solve.grounded) {
+      const n = this._solve.groundNormal;
+      this.climb = Math.max(0, this.climb);
+      this.floorPitch = Math.atan2(n.x * Math.sin(this.yaw) + n.z * Math.cos(this.yaw), Math.max(0.2, n.y));
+      this.skim = 0.2;
+    }
+    if (this._solve.hitCeiling) this.climb = Math.min(0, this.climb);
 
     // Scraping along a rock is fine; losing most of the speed against one is a crash.
     if (this._solve.hitWall && before > 11 && after < before * 0.6 && this.timer > 0) {
@@ -871,6 +1171,7 @@ export class FlightMode implements IControlMode {
     const wantsDown = down || this.state === 'landing' || Math.abs(this.throttle) < 4;
     if (this._solve.grounded && this._solve.groundNormal.y > 0.75 && wantsDown && lift <= 0) {
       this.state = 'ground';
+      this.landAt = null;
       this.climb = 0;
       this.velocity.y = 0;
       this.throttle = Math.min(this.throttle, this.stat('runSpeed', 10));
@@ -878,23 +1179,42 @@ export class FlightMode implements IControlMode {
       return;
     }
     if (input.wasKeyPressed('KeyE')) {
-      this.collision.raycast(this._a.copy(this.pos).setY(this.pos.y + 0.5), this._b.set(0, -1, 0), 22, this._hit);
-      if (this._hit.hit && this._hit.normal.y > 0.75) {
+      if (this.canLandWithin(22)) {
         this.state = 'landing';
+        this.landingFrom = this.pos.y;
+        this.landingFor = 0;
       } else {
-        this.say("Can't Land Sounds");
-        this.hooks.toast('Fly lower over flat ground to land');
+        this.cannotLand();
       }
     }
     if (this.noFly && this.state === 'air' && lift <= 0) {
-      this.collision.raycast(this._a.copy(this.pos).setY(this.pos.y + 0.5), this._b.set(0, -1, 0), NO_FLY_LANDS_BELOW + 0.5, this._hit);
-      if (this._hit.hit && this._hit.normal.y > 0.75) this.state = 'landing';
+      if (this.canLandWithin(NO_FLY_LANDS_BELOW + 0.5)) {
+        this.state = 'landing';
+        this.landingFrom = this.pos.y;
+        this.landingFor = 0;
+      }
     }
     if (this.state === 'landing') {
       if (!this.noFly && (ahead !== 0 || lift > 0)) {
         this.state = 'air';
+        this.landAt = null;
       } else {
         this.climb = approach(this.climb, -7, 40 * dt);
+        // Hanging on a ledge or a rock he comes no lower: he flies on and says so, instead of landing for ever.
+        this.landingFor += dt;
+        if (this.landingFor > 0.8) {
+          const aside = this.landAt ? Math.hypot(this.landAt.x - this.pos.x, this.landAt.z - this.pos.z) : Infinity;
+          if (this.landingFrom - this.pos.y < 0.3 && aside < this.landAside - 0.5) this.landAside = aside; // on his way there
+          else if (this.landingFrom - this.pos.y < 0.3 && !this.landAt && this.findLanding()) this.landAside = Infinity;
+          else if (this.landingFrom - this.pos.y < 0.3) {
+            this.landAt = null;
+            this.state = 'air';
+            this.climb = 0;
+            if (!this.noFly) this.cannotLand();
+          }
+          this.landingFrom = this.pos.y;
+          this.landingFor = 0;
+        }
       }
     }
 
@@ -906,7 +1226,7 @@ export class FlightMode implements IControlMode {
       const soars = Math.sin(this.pitch) < -(now === 'soar' ? 0.1 : this.stat('soarAngle', 0.3));
       const slowing = this.anim ? this.anim.duration('fly_to_hover') : 0;
       let clip: string;
-      if (now === 'fly_to_hover' && this.timer - this.hoverFrom < slowing) clip = now;
+      if (now === 'fly_to_hover' && this.timer >= this.hoverFrom && this.timer - this.hoverFrom < slowing) clip = now;
       else if (now === 'fly_to_hover') clip = 'hover';
       else if (side < 0) clip = 'air_strafe_l';
       else if (side > 0) clip = 'air_strafe_r';
@@ -924,6 +1244,52 @@ export class FlightMode implements IControlMode {
     this.breathe(dt);
   }
 
+  private readonly _was = new THREE.Vector3();
+  private readonly _leap = new THREE.Vector3();
+  private readonly _shore: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
+  private landingFrom = 0;
+  private landingFor = 0;
+
+  /** Where he settles when a ledge or a wall under his wings keeps him from coming down where he is, and how far it still was. */
+  private landAt: THREE.Vector3 | null = null;
+  private landAside = Infinity;
+
+  /** The nearest place beside him with flat ground and room for his body, which he can get to in a straight line. */
+  private findLanding(): boolean {
+    const hit = this._hit, from = this._a, way = this._b;
+    for (let r = 2; r <= 14; r += 2) {
+      for (let k = 0; k < 12; k += 1) {
+        const a = this.yaw + (k * Math.PI) / 6, x = this.pos.x - Math.sin(a) * r, z = this.pos.z - Math.cos(a) * r;
+        this.collision.raycast(from.set(this.pos.x, this.pos.y + BODY_Y, this.pos.z), way.set(x - this.pos.x, 0, z - this.pos.z).normalize(), r + RADIUS, hit);
+        if (hit.hit) continue;
+        let flat = true, floor = NaN;
+        for (let c = 0; c < 5 && flat; c += 1) { // his middle and four sides
+          const ox = c === 1 ? RADIUS : c === 2 ? -RADIUS : 0, oz = c === 3 ? RADIUS : c === 4 ? -RADIUS : 0;
+          this.collision.raycast(from.set(x + ox, this.pos.y + BODY_Y, z + oz), way.set(0, -1, 0), 30, hit);
+          flat = hit.hit && hit.normal.y > 0.75;
+          if (c === 0) floor = hit.point.y;
+          else if (Math.abs(hit.point.y - floor) > 1.5) flat = false;
+        }
+        if (!flat || this.hooks.waterSurfaceAt(x, z, this.pos.y) > floor + 0.05) continue;
+        this.landAt = new THREE.Vector3(x, floor, z);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Flat ground within `depth` metres under him, and no water over it: on water he would hover and never touch the ground (Grotto, 25 Dec 2026). */
+  private canLandWithin(depth: number): boolean {
+    this.collision.raycast(this._a.copy(this.pos).setY(this.pos.y + 0.5), this._b.set(0, -1, 0), depth, this._hit);
+    return this._hit.hit && this._hit.normal.y > 0.75
+      && this.hooks.waterSurfaceAt(this.pos.x, this.pos.z, this.pos.y) <= this._hit.point.y + 0.05;
+  }
+
+  private cannotLand(): void {
+    this.say("Can't Land Sounds");
+    this.hooks.toast('Fly lower over flat ground to land');
+  }
+
   private turnTo(target: number, dt: number, rate: number): void {
     const limit = THREE.MathUtils.degToRad(this.stat('turnRateDeg', 75)) * 1.25 * rate;
     const want = THREE.MathUtils.clamp(angle(this.yaw, target) * 3.5, -limit, limit);
@@ -932,13 +1298,49 @@ export class FlightMode implements IControlMode {
   }
 
   private move(dt: number, walking: boolean): void {
+    const was = this._was.copy(this.pos);
     this.pos.addScaledVector(this.velocity, dt);
     const { min, max } = this.bounds;
     this.pos.x = THREE.MathUtils.clamp(this.pos.x, min.x + 3, max.x - 3);
-    this.pos.y = THREE.MathUtils.clamp(this.pos.y, min.y, max.y + 45);
+    // The original (0x10055ab0): not over the level's "Flight Ceiling", of which 2 m are kept free, and he starts to give way 4 m before that.
+    const top = Math.max(min.y + 8, Math.min(max.y + 45, this.ceiling - 2 - BODY_Y));
+    this.pos.y = THREE.MathUtils.clamp(this.pos.y, min.y, Math.max(top, Math.min(was.y, top + 200)));
+    if (this.pos.y > top - 4 && this.velocity.y > 0) {
+      const free = THREE.MathUtils.clamp((top - this.pos.y) / 4, 0, 1);
+      this.pos.y = was.y + (this.pos.y - was.y) * free;
+      this.velocity.y *= free;
+      this.climb = Math.min(this.climb, this.climb * free);
+    } else if (this.pos.y > top + 0.5) this.pos.y = Math.max(top, was.y - 6 * dt); // came in too high: he sinks under it
     this.pos.z = THREE.MathUtils.clamp(this.pos.z, min.z + 3, max.z - 3);
     this.collision.resolveCapsule(this.pos, this.velocity, RADIUS, HEIGHT, walking ? 0.9 : 0, walking, this._solve);
-    const water = this.hooks.waterSurfaceAt(this.pos.x, this.pos.z, this.pos.y) + WATER_CLEARANCE;
+    // Pushed out of a narrow place on its other side: he leapt through the wall (2 of 4,300 flights at full speed into the Grotto's rocks).
+    const leap = this._leap.subVectors(this.pos, was), far = leap.length();
+    if (far > Math.max(1, this.velocity.length() * dt * 1.5 + 0.6)) {
+      this.collision.raycast(this._a.copy(was).setY(was.y + HEIGHT / 2), this._b.copy(leap).divideScalar(far), far, this._hit);
+      if (this._hit.hit) {
+        this.pos.copy(was);
+        this.velocity.set(0, 0, 0);
+        this.throttle = this.strafe = this.climb = 0;
+      }
+    }
+    // Outside every layer of the level he is put back where he last was inside (0x10053ea0).
+    if (!this.inLevel(this.pos) && this.inLevel(was)) {
+      this.pos.copy(was);
+      this.velocity.set(0, Math.min(0, this.velocity.y), 0);
+      this.throttle = this.strafe = 0;
+    }
+    const surface = this.hooks.waterSurfaceAt(this.pos.x, this.pos.z, this.pos.y);
+    let water = surface + WATER_CLEARANCE;
+    if (this.pos.y < water && surface > this.pos.y + BODY_Y) {
+      // A pool on the rock over him is not his water (Grotto: it lifted him 6 m, through the ceiling).
+      this.collision.raycast(this._a.copy(this.pos).setY(this.pos.y + BODY_Y), this._b.set(0, 1, 0), surface - this.pos.y - BODY_Y, this._shore);
+      if (this._shore.hit) water = -Infinity;
+    }
+    if (this.pos.y < water) {
+      // Dry ground and shores a little over the water are his to walk and land on: he keeps clear only as far as the water is deep (to 1.2 m).
+      this.collision.raycast(this._a.copy(this.pos).setY(this.pos.y + 1.5), this._b.set(0, -1, 0), WATER_CLEARANCE * 2 + 1.5, this._shore);
+      if (this._shore.hit) water = surface + THREE.MathUtils.clamp(surface - this._shore.point.y, 0, WATER_CLEARANCE);
+    }
     if (this.pos.y < water) {
       this.pos.y = water;
       this.velocity.y = Math.max(0, this.velocity.y);
@@ -968,7 +1370,7 @@ export class FlightMode implements IControlMode {
 
   /** Ice, lightning, magma, gas: each weapon class brings its own cost and reloading time; "Auto Fire" 0 asks for a new press. */
   private breathePower(p: { main: string; alt: string }, dt: number): void {
-    this.flaming = false;
+    this.endFlame();
     this.altTimer = Math.max(0, this.altTimer - dt);
     const alt = this.input.isMouseDown(2);
     const pressed = alt && !this.altHeld;
@@ -1004,25 +1406,22 @@ export class FlightMode implements IControlMode {
   /** Right mouse: the flame breath, a short stream from his jaw while held, as long as his fire energy lasts. */
   private flameBreath(dt: number): void {
     const cfg = this.flameCfg;
-    // 0x100d6f90: the stream needs as much energy as it costs a second, to begin and to go on.
-    const want = this.input.isMouseDown(2) && this.energy >= cfg.energyPerSecond;
-    if (!want) {
-      this.flaming = false;
+    this.flameAsked = true;
+    // The original: a stream only begins with twice the energy it costs a second (0x100d6af0) and goes on down to once that (0x100d6f90); the
+    // energy comes back all the while (0x10051130). Ours began with once: held down, it went out and on again in every other step, each time with
+    // its sound (owner, 25 Dec 2026: "it will spam the sound").
+    if (!this.input.isMouseDown(2) || this.energy < cfg.energyPerSecond * (this.flaming ? 1 : 2)) {
+      this.endFlame();
       return;
     }
     if (!this.flaming) {
-      this.flameSoundTimer = 0;
       if (cfg.startSound) {
         this.audio.playFile(cfg.startSound, this.pos);
       }
     }
     this.flaming = true;
     this.energy = Math.max(0, this.energy - cfg.energyPerSecond * dt);
-    this.flameSoundTimer -= dt;
-    if (this.flameSoundTimer <= 0 && cfg.loopSound) {
-      this.flameSoundTimer = FLAME_LOOP_EVERY;
-      this.audio.playFile(cfg.loopSound, this.pos);
-    }
+    if (cfg.loopSound) this.flameLoop ??= this.audio.playLoop(cfg.loopSound, this.pos);
     const from = this._a;
     if (this.jaw) {
       this.jaw.getWorldPosition(from);
@@ -1037,6 +1436,12 @@ export class FlightMode implements IControlMode {
     this._b.multiplyScalar(reach).add(cam.position).sub(from).normalize();
     this.limitToHead(this._b);
     this.hooks.flame(from, this._b, dt, cfg);
+  }
+
+  private endFlame(): void {
+    this.flaming = false;
+    this.flameLoop?.();
+    this.flameLoop = null;
   }
 
   /** Turns a shot direction back into the cone in front of his head (his yaw and the body's pitch). */
@@ -1063,13 +1468,15 @@ export class FlightMode implements IControlMode {
       return;
     }
     this.input.consumeMouseDelta(this._mouse);
-    this.aimYaw -= this._mouse.x * MOUSE;
+    // He turns no faster than he can; the view runs ahead of him, but never so far that the shorter way round is the other one (he
+    // turned back in the middle of a turn, Shift+W+D looking left, 25 Dec 2026). The original has no such lead: the mouse is his turning speed.
+    this.aimYaw = this.yaw + THREE.MathUtils.clamp(angle(this.yaw, this.aimYaw) - this._mouse.x * MOUSE, -VIEW_LEADS, VIEW_LEADS);
     this.aimPitch = THREE.MathUtils.clamp(this.aimPitch + this._mouse.y * MOUSE, -MAX_PITCH, MAX_PITCH);
     this.zoom = THREE.MathUtils.clamp(this.zoom + this.input.consumeWheelDelta() * 0.0006, 0.7, 2.2);
 
     this.root.position.lerpVectors(this.prev, this.pos, alpha);
     this.root.rotation.set(0, this.prevYaw + angle(this.prevYaw, this.yaw) * alpha, 0);
-    this.rotor.rotation.set(this.pitch, 0, this.roll);
+    this.rotor.rotation.set(this.pitch, this.lean, this.roll);
 
     const dist = this.stat('cameraDistance', 8.44) * this.zoom * (1 + Math.max(0, this.throttle) / 90);
     const pivot = this._a.copy(this.root.position);
@@ -1121,6 +1528,7 @@ export class FlightMode implements IControlMode {
   }
 
   dispose(): void {
+    this.endFlame();
     this.detach();
     this.hud.dispose();
   }

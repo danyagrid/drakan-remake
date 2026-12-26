@@ -77,6 +77,11 @@ try {
   const LOADING = `/Loading|Initializing|Preparing|Spawning/.test(document.body.innerText)`;
   const heard = (m) => m.rms > 0.002;
   // Since 25 Dec 2026 logos and the title scene come first: Esc goes past them, as for a player.
+  // Since b16 a card asks for the first click or key, so that the intros may sound.
+  const asked = await until(`/Click or press any key/i.test(document.body.innerText)`, 20);
+  report('the first card asks for a click', asked, asked);
+  await click(480, 270);
+  await wait(3000);
   let there = false;
   for (let i = 0; i < 45 && !there; i += 1) {
     there = await until(`!!${NEW_GAME}`, 1);
@@ -89,6 +94,10 @@ try {
   report('music in the menu', heard(menu), menu);
   const at = await run(`(() => { const r = ${NEW_GAME}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
   await click(...at);
+  // Since b16 the difficulty is asked first.
+  const NORMAL = `[...document.querySelectorAll('.menu-difficulty button')].find((b) => /^\\s*normal/i.test(b.textContent))`;
+  report('the difficulty is asked', await until(`!!${NORMAL}`, 5), await run(`[...document.querySelectorAll('.menu-difficulty button')].map((b) => b.textContent.trim().slice(0, 20))`));
+  await click(...await run(`(() => { const r = ${NORMAL}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
   const playing = await until(SCENE, 40);
   const first = await run('__level(4)');
   report('music as the first scene starts', playing && heard(first), first);

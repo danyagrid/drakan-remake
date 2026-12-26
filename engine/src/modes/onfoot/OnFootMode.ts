@@ -52,6 +52,8 @@ const COYOTE_TIME = 0.1;
 const JUMP_BUFFER_TIME = 0.1;
 /** Metres per second up or down a ladder. */
 const CLIMB_SPEED = 1.7;
+/** The furthest one contact with a creature moves her (200 wu, dragon.rfl 0x100657f0), m. */
+const BODY_PUSH_M = 200 / 512;
 const DOWN = new THREE.Vector3(0, -1, 0);
 /** Off the ground this long without jumping (a ledge, not a step down a stair) before she shows the in-air pose. */
 const AIR_POSE_DELAY = 0.25;
@@ -62,7 +64,19 @@ const MOUSE_SENSITIVITY = 0.0028;
 const ZOOM_MIN = 2.4;
 const ZOOM_MAX = 6.5;
 const ZOOM_DEFAULT = 4.2;
-const CAM_MIN_DIST = 0.45;
+const CAM_MIN_DIST = 0.12;
+/** Half the size of the picture's front edge at the camera, and a little: what has to stay free round it (m). */
+const CAM_ROOM = 0.2;
+/** Nearer than this the camera is in her head: she is not drawn. */
+const CAM_HIDES_HER = 0.42;
+/** How fast she comes round to the mouse after a move of her own (1/s). */
+const YAW_CATCH_UP = 16;
+/** ... and never faster than this (rad/s). */
+const YAW_MOST = 9;
+/** A leg clip that has just begun stays at least this long; she stands once she has been still for so long (s). */
+const GAIT_HOLD = 0.22;
+const STAND_AFTER = 0.12;
+type Gait = 'idle' | 'walk' | 'run' | 'turn_l' | 'turn_r' | 'gstrafe_l' | 'gstrafe_r' | 'wstrafe_l' | 'wstrafe_r' | 'backpedal';
 const CAM_WALL_PADDING = 0.25;
 
 function shortestAngleDiff(current: number, target: number): number {
@@ -93,10 +107,6 @@ const SPECIAL_FIELDS = { thrust: 'Thrust', left: 'Left', right: 'Right', spin: '
 const SLIDE_HEARD_SPEED = 1.5; // m/s
 const SETTLE_M = 3;
 const SLIDE_HEARD_S = 0.25;
-/** A river that carries her over a drop this high kills her (owner, 24 Dec 2026; the original only has two death zones). */
-const WATERFALL_M = 4;
-const SWEPT_SPEED = 1.5; // m/s the water must pull with
-const SWEPT_MEMORY_S = 0.5;
 
 interface HandOp {
   kind: 'sheathe' | 'pocket' | 'draw';
@@ -117,10 +127,14 @@ const SWIM_LEAN_PER_TURN = 0.55;
 const SWIM_LEAN_MOST = 0.95;
 const SWIM_LEAN_EASE = 4;
 const SWIM_PITCH_EASE = 3.6;
+/** How far down the camera looks unless the mouse moves it (rad). */
+const CAMERA_REST = 0.28;
 /** Estimates of ours, not from the game: the point she tilts round (m over her feet), and how far down she must look at the
- *  surface before she dives (rad). */
+ *  surface before she dives (rad): just below where the camera rests (owner: the direction follows the mouse). */
 const SWIM_MIDDLE = 0.9;
-const SWIM_DIVE_LOOK = -Math.PI / 6;
+/** How far beside its outline water still holds a swimmer (m). Ours: the banks leave gaps of up to half a metre. */
+const WATER_REACH = 0.7;
+const SWIM_DIVE_LOOK = -(CAMERA_REST + 0.07);
 
 /** Share of the swimming speed in the course of one stroke (0x1007a5e0): forward strongest at 80 %, on her back at 35 %. */
 function strokeShare(t: number, onBack: boolean): number {
@@ -223,6 +237,33 @@ export class OnFootMode implements IControlMode {
   /** On a surface too steep to stand on: the original keeps her in its ground state and she slides (no landing). */
   private slideState = false;
   onFatalFall: ((phase: 'start' | 'impact') => void) | null = null;
+
+  /** The living creatures around her; each pushes her out of its body. */
+  creatures: (() => Iterable<{ position: THREE.Vector3; capsuleRadius: number; capsuleHeight: number; state: string }>) | null = null;
+
+  /**
+   * Creatures are solid for her, rolling or not (owner, 25 Dec 2026: "she can roll through enemies"): in the original every living body she
+   * touches pushes her out, by at most 200 wu for one contact (dragon.rfl 0x100657f0); walls come after it and win. The original has balls on
+   * each limb there, we one upright body, so of the big ones, whose legs she can run between, only the middle counts (estimate).
+   */
+  private giveWay(): void {
+    if (!this.creatures || this.dead || this.noClip) return;
+    for (const c of this.creatures()) {
+      if (c.state === 'dead') continue;
+      if (this.feetPos.y > c.position.y + c.capsuleHeight * 0.9 || this.feetPos.y + CAPSULE_HEIGHT < c.position.y) continue;
+      const near = CAPSULE_RADIUS + c.capsuleRadius * (c.capsuleHeight > 4 ? 0.5 : 0.8);
+      let dx = this.feetPos.x - c.position.x, dz = this.feetPos.z - c.position.z;
+      const far = Math.hypot(dx, dz);
+      if (far >= near) continue;
+      if (far < 1e-3) { // exactly inside: back the way she came
+        dx = Math.sin(this.facingYaw);
+        dz = Math.cos(this.facingYaw);
+      }
+      const push = Math.min(BODY_PUSH_M, near - far) / Math.max(1e-3, Math.hypot(dx, dz));
+      this.feetPos.x += dx * push;
+      this.feetPos.z += dz * push;
+    }
+  }
   private blocking = false;
   /** The swing started from standing: Rynn stays put until it ends. */
   private attackPlanted = false;
@@ -236,7 +277,7 @@ export class OnFootMode implements IControlMode {
 
   // Camera state.
   private cameraYaw = 0;
-  private cameraPitch = 0.28;
+  private cameraPitch = CAMERA_REST;
   private targetCamDist = ZOOM_DEFAULT;
   private zoomMin = ZOOM_MIN;
   private currentCamDist = ZOOM_DEFAULT;
@@ -756,7 +797,6 @@ export class OnFootMode implements IControlMode {
     this.feetPos.set(spawn.position[0], spawn.position[1], spawn.position[2]);
     this.settleOnGround();
     this.prevFeetPos.copy(this.feetPos);
-    this.sweptFrom = null;
     this.velocity.set(0, 0, 0);
     this.climb = null;
     this.airTime = 0;
@@ -766,7 +806,7 @@ export class OnFootMode implements IControlMode {
     this.facingYaw = spawn.rotationY;
     this.prevFacingYaw = spawn.rotationY;
     this.cameraYaw = spawn.rotationY;
-    this.cameraPitch = 0.28;
+    this.cameraPitch = CAMERA_REST;
     // The original's start view: 2.15 m behind and 0.68 m above (Rynn's class fields), as an orbit distance and pitch.
     const camBack = this.balance.cameraDistance?.value;
     const camUp = this.balance.cameraHeight?.value;
@@ -935,11 +975,6 @@ export class OnFootMode implements IControlMode {
   }
 
   private slidFor = 0;
-  /** Height from which a current swept her over an edge, null when none did. */
-  private sweptFrom: number | null = null;
-  private sweptAgo = 1;
-  /** Set by the engine: she went over a waterfall. */
-  onWaterfall: (() => void) | null = null;
 
   /** Seconds her last pose of a flip may still last while she falls to the ground. */
   private landingFrom = 0;
@@ -1364,6 +1399,9 @@ export class OnFootMode implements IControlMode {
     this.turnRate += (turned - this.turnRate) * Math.min(1, 12 * dt);
     this.prevFeetPos.copy(this.feetPos);
     this.prevFacingYaw = this.facingYaw;
+    this.followedLast = this.follows;
+    this.follows = false;
+    this.yawLagBefore = this.yawLag;
     if (this.held && !this.dead) {
       this.feetPos.copy(this.held).y -= 0.9; // held round the middle
       this.velocity.set(0, 0, 0);
@@ -1407,7 +1445,7 @@ export class OnFootMode implements IControlMode {
     if (this.fatalFall) this._moveInput.set(0, 0, 0);
 
     const headY = this.feetPos.y + HEAD_HEIGHT;
-    this.worldManager.queryWater(this.feetPos.x, this.feetPos.y, headY, this.feetPos.z, this._waterResult);
+    this.lookForWater(headY);
     this.inWater = this._waterResult.inWater;
     this.submerged = this._waterResult.submerged;
 
@@ -1427,12 +1465,25 @@ export class OnFootMode implements IControlMode {
 
     if (this.inWater && this.feetPos.y + SWIM_ENTER_DEPTH < this._waterResult.surfaceY) {
       this.swimming = true;
+      if (this.travel?.clip === 'out_of_water') { // she went under again
+        this.travel = null;
+        this.animationSystem.endMove('player');
+      }
     } else if (this.swimming) {
-      if (!this.inWater || (this.grounded && this.feetPos.y + SWIM_EXIT_HEIGHT >= this._waterResult.surfaceY)) {
+      // On a bank too steep to stand on she keeps swimming. She was put on her feet there, thrown back by the slope and put there again, for good
+      // (owner, 25 Dec 2026: "swimming over edges is broken").
+      const p = this.feetPos;
+      if (!this.inWater || (this.grounded && p.y + SWIM_EXIT_HEIGHT >= this._waterResult.surfaceY && this.collisionWorld.footing(p.x, p.y, p.z, 0.3, 0.6)?.steep !== true)) {
         this.swimming = false;
         // "Swim To Run" at 1.5 times its speed, unless she backs out (0x1007bab0).
         const out = this.moveData('out_of_water');
-        if (out && this.grounded && !this.dead && this.wantForward >= 0) this.animationSystem.playMove('player', 'out_of_water', out.seconds / 1.5, false, 0);
+        if (out && this.grounded && !this.dead && this.wantForward >= 0) {
+          const seconds = out.seconds / 1.5;
+          this.animationSystem.playMove('player', 'out_of_water', seconds, false, 0);
+          // The clip itself carries her ashore, as in the original (it switches her to the clip's own movement: 0x100792e0). At her running speed
+          // the slow steps of the clip skated over the ground (owner, 25 Dec 2026: "going out of water has a weird animation").
+          this.startCarry('out_of_water', { ...out, seconds }, {});
+        }
       }
     }
 
@@ -1483,13 +1534,7 @@ export class OnFootMode implements IControlMode {
       this.stepOnGround(dt, inputLenSq > 1e-5);
     }
 
-    this.worldManager.queryWater(
-      this.feetPos.x,
-      this.feetPos.y,
-      this.feetPos.y + HEAD_HEIGHT,
-      this.feetPos.z,
-      this._waterResult,
-    );
+    this.lookForWater(this.feetPos.y + HEAD_HEIGHT);
     this.inWater = this._waterResult.inWater;
     this.submerged = this._waterResult.submerged;
 
@@ -1502,7 +1547,6 @@ export class OnFootMode implements IControlMode {
       this.stopSlideSound = slides && this.slideSound ? this.audioManager.playLoop(this.slideSound) : null;
     }
 
-    this.stepWaterfall(dt);
 
     // Feed locomotion state into AnimationSystem.
     if (!this.dead) {
@@ -1520,7 +1564,9 @@ export class OnFootMode implements IControlMode {
         const ahead = -this.velocity.x * Math.sin(this.facingYaw) - this.velocity.z * Math.cos(this.facingYaw);
         this.animationSystem.setLocomotion('player', ahead >= 0 ? 'slide_fwd' : 'slide_back', 1);
       } else if (this.crouched) {
-        this.animationSystem.setLocomotion('player', horizSpeed > 0.1 && this.dodgeTimer <= 0 ? 'waddle' : 'crouch', this.wantForward);
+        // (turning on the spot she shifts her feet as well)
+        const shifts = this.grounded && this.originalControls() && this.dodgeTimer <= 0 && this.turnsOnTheSpot(dt);
+        this.animationSystem.setLocomotion('player', (horizSpeed > 0.1 && this.dodgeTimer <= 0) || shifts ? 'waddle' : 'crouch', this.wantForward);
       } else if (this.diving) {
         this.animationSystem.setLocomotion('player', 'dive', 1);
       } else if (this.pushing && this.grounded && horizSpeed > 0.05 && this.moveData('push')) {
@@ -1538,19 +1584,21 @@ export class OnFootMode implements IControlMode {
           // Rynn's own clips: Run Backwards; Ground Strafe L / R, or Walk Strafe L / R while walking (Shift).
           const state = this.moveSide === 'back' ? 'backpedal'
             : this.moveSide === 'left' ? (walkHeld ? 'wstrafe_l' : 'gstrafe_l') : (walkHeld ? 'wstrafe_r' : 'gstrafe_r');
-          this.animationSystem.setLocomotion('player', state, 1);
+          this.showGait(state, 1, dt);
         } else {
           // The pace she wants, not the speed of the moment: gaining speed or stopping showed three frames of walk.
           this.slowFor = isRunning ? 0 : this.slowFor + dt;
           if (this.wantedSpeed > 0) this.runPose = this.wantedSpeed > this.balance.walkSpeed.value * 1.15;
-          this.animationSystem.setLocomotion('player', this.runPose && this.slowFor < 0.2 ? 'run' : 'walk', speedNorm);
+          this.showGait(this.runPose && this.slowFor < 0.2 ? 'run' : 'walk', speedNorm, dt);
         }
       } else if (this.grounded && this.originalControls() && this.turnsOnTheSpot(dt)) {
         // Standing and turning with the mouse: her turn-on-the-spot clips (yaw grows to her left).
-        this.animationSystem.setLocomotion('player', this.turnPose > 0 ? 'turn_l' : 'turn_r', 1);
+        this.showGait(this.turnPose > 0 ? 'turn_l' : 'turn_r', 1, dt);
       } else {
-        this.animationSystem.setLocomotion('player', 'idle', 0);
+        this.showGait('idle', 0, dt);
       }
+      this.gaitFresh = this.gaitShown;
+      this.gaitShown = false;
     }
   }
 
@@ -1664,7 +1712,7 @@ export class OnFootMode implements IControlMode {
    */
   private stepOriginalControls(dt: number, targetSpeed: number, attacking: boolean): void {
     const b = this.balance;
-    if (!attacking && !this.dead) this.facingYaw = this.cameraYaw; // (the dead do not turn with the mouse)
+    if (!(attacking && this.attackPlanted) && !this.dead) this.followMouse(dt); // (the dead do not turn with the mouse)
     const yaw = this.facingYaw;
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
     let vf = this.velocity.x * fx + this.velocity.z * fz;
@@ -1689,6 +1737,47 @@ export class OnFootMode implements IControlMode {
     const sidestep = ts !== 0 ? ts : Math.abs(vs) > Math.abs(vf) ? vs : 0;
     this.moveSide = sidestep !== 0 ? (sidestep > 0 ? 'right' : 'left') : vf < -0.05 ? 'back' : 'fwd';
   }
+
+  /**
+   * She faces where the mouse points. After a planted swing, a roll or a turn of her own she comes round to it in a moment (she was put there in one
+   * picture). `yawLag` is what is left of that way.
+   */
+  private followMouse(dt: number): void {
+    if (this.followedLast) this.yawLag = Math.abs(this.yawLag) < 0.005 ? 0 : this.yawLag - Math.sign(this.yawLag) * Math.min(YAW_MOST * dt, Math.abs(this.yawLag) * (1 - Math.exp(-YAW_CATCH_UP * dt)));
+    else this.yawLagBefore = this.yawLag = shortestAngleDiff(this.cameraYaw, this.facingYaw);
+    this.facingYaw = this.cameraYaw + this.yawLag;
+    this.follows = true;
+  }
+
+  private yawLag = 0;
+  private yawLagBefore = 0;
+  private follows = false;
+  private followedLast = false;
+
+  /**
+   * Which leg clip shows. Tapping keys asked for another one every few pictures, and each began at its first picture: her legs never got going (owner:
+   * "spamming WA breaks animation"). One that has just begun stays for GAIT_HOLD, and she only stands still once she has not moved for STAND_AFTER.
+   */
+  private showGait(state: Gait, pace: number, dt: number): void {
+    this.gaitFor += dt;
+    this.standsFor = state === 'idle' ? this.standsFor + dt : 0;
+    const moves = this.gait !== 'idle' && this.gait !== 'turn_l' && this.gait !== 'turn_r';
+    const keeps = this.gaitFresh && moves && state !== this.gait && (state === 'idle' ? this.standsFor < STAND_AFTER && this.gaitFor < 1 : this.gaitFor < GAIT_HOLD);
+    if (!keeps && state !== this.gait) {
+      this.gait = state;
+      this.gaitFor = 0;
+    }
+    this.gaitFresh = true;
+    this.gaitShown = true;
+    this.animationSystem.setLocomotion('player', this.gait, pace);
+  }
+
+  private gait: Gait = 'idle';
+  private gaitFor = 0;
+  private standsFor = 0;
+  /** The gait was shown in the last step too (no jump, slide or swim between). */
+  private gaitFresh = false;
+  private gaitShown = false;
 
   private stepOnGround(dt: number, hasMoveInput: boolean): void {
     const walkSpeed = this.balance.walkSpeed.value;
@@ -1772,7 +1861,9 @@ export class OnFootMode implements IControlMode {
       const targetSpeed = attacking
         ? this.attackPlanted
           ? 0
-          : walkSpeed
+          : shiftHeld // a swing on the run is the arms' alone: her legs go on as before (owner: "running and attacking causes slow walking")
+            ? runSpeed
+            : walkSpeed
         : this.blocking
           ? 0
           : shiftHeld
@@ -1782,7 +1873,7 @@ export class OnFootMode implements IControlMode {
       if (this.crouched && this.grounded) {
         // Still, or waddling at the clip's own pace while sneaking (Shift + forward or back, 0x100603b0).
         const pace = walkHeld && !attacking && !this.blocking && this.crouchFor > 0.25 ? this.wantForward * Math.abs(this.balance.moves?.waddle?.z ?? 0.5) : 0;
-        if (!attacking && !this.dead) this.facingYaw = this.cameraYaw;
+        if (!attacking && !this.dead) this.followMouse(dt);
         this.velocity.x = -Math.sin(this.facingYaw) * pace;
         this.velocity.z = -Math.cos(this.facingYaw) * pace;
         this.wantedSpeed = Math.abs(pace);
@@ -1839,6 +1930,7 @@ export class OnFootMode implements IControlMode {
     const impactSpeed = this.velocity.length();
     this._before.copy(this.feetPos);
     this.feetPos.addScaledVector(this.velocity, dt);
+    this.giveWay();
     this.collisionWorld.resolveCapsule(
       this.feetPos,
       this.velocity,
@@ -1876,7 +1968,7 @@ export class OnFootMode implements IControlMode {
     if (this.slideState && !steep) {
       // The original (0x1005ce40): over 8 m down a slope steeper than 62 degrees are deadly once she is off it.
       this.endSteep();
-      if (this.slide.far >= 64 && this.grounded) this.pendingFallImpactSpeed = (this.balance.fallDeathSpeed?.value ?? 20) * 1.05;
+      if (this.slide.far >= 64 && this.grounded && !this.inWater) this.pendingFallImpactSpeed = (this.balance.fallDeathSpeed?.value ?? 20) * 1.05;
     }
     if ((this.grounded || sliding) && !wasTouching) {
       const landedInWater =
@@ -1927,6 +2019,7 @@ export class OnFootMode implements IControlMode {
       if (this.crouched && this.dodgeTimer <= 0 && this.airTime > AIR_POSE_DELAY) this.crouched = false;
       if (!this.diving) this.tryDive();
       const deathSpeed = this.balance.fallDeathSpeed?.value ?? Infinity;
+      if (this.inWater) this.fatalFall = false; // water breaks every fall: the mark stayed on her and killed her at the next step on land
       if (!this.fatalFall && !this.dead && !this.inWater && !this.slideState && impactSpeedNow(this.velocity) >= deathSpeed) {
         this.fatalFall = true;
         this.onFatalFall?.('start');
@@ -1947,7 +2040,7 @@ export class OnFootMode implements IControlMode {
   private floorBelow(): boolean {
     this._currentProbe.copy(this.feetPos);
     this.collisionWorld.raycast(this._currentProbe, DOWN, 2000, this._stepHit);
-    return this._stepHit.hit;
+    return this._stepHit.hit || this.worldManager.waterSurfaceAt(this.feetPos.x, this.feetPos.z, this.feetPos.y) > -Infinity; // open sea has no bed
   }
 
   /** Set the ladders of the level (level.extras.ladders). */
@@ -2133,7 +2226,8 @@ export class OnFootMode implements IControlMode {
    * hurt, and the water is still more than 4 m below her with nothing in between. Only the look: she falls as before.
    */
   private tryDive(): void {
-    if (this.dead || this.travel || this.velocity.y > -1.95 || !this.moveData('to_dive')) return;
+    // Only out of a jump (owner, 25 Dec 2026): walking or sliding off an edge she just falls in.
+    if (!this.jumped || this.dead || this.travel || this.velocity.y > -1.95 || !this.moveData('to_dive')) return;
     const fast = -this.velocity.y > (this.balance.fallDamageSpeed?.value ?? 12.4);
     if (!fast && this.topOfFall - this.feetPos.y < 4) return;
     const surface = this.worldManager.waterSurfaceAt(this.feetPos.x, this.feetPos.z, this.feetPos.y);
@@ -2171,29 +2265,25 @@ export class OnFootMode implements IControlMode {
     return this._ladderHit.hit && this._ladderHit.point.y > surfaceY - 0.8 && this._ladderHit.point.y < surfaceY + 0.55;
   }
 
-  private stepWaterfall(dt: number): void {
-    if (this.dead || this.noClip) {
-      this.sweptFrom = null;
-      return;
-    }
-    if (this.swimming) {
-      if (this.sweptFrom !== null && this.sweptFrom - this.feetPos.y >= WATERFALL_M) this.onWaterfall?.();
-      this.sweptAgo = this._current.length() > SWEPT_SPEED ? 0 : this.sweptAgo + dt;
-      this.sweptFrom = this.sweptAgo < SWEPT_MEMORY_S && this._current.y > -0.5 ? this.feetPos.y : this.sweptFrom !== null && this._current.y <= -0.5 ? this.sweptFrom : null;
-      return;
-    }
-    if (this.sweptFrom === null) return;
-    if (this.grounded && !this.slideState) {
-      if (this.sweptFrom - this.feetPos.y >= WATERFALL_M) this.onWaterfall?.();
-      this.sweptFrom = null;
-    }
-  }
-
   private backstroking(): boolean {
     return this.originalControls() && !this.submerged && this.wantForward < 0 && this.wantRight === 0 && this.moveData('backstroke') !== null;
   }
 
   private readonly _swimAim = new THREE.Vector3();
+  /**
+   * The water she is in. Its outline often ends a hand's width before the bank or under an overhang: a swimmer there fell through the air beside the
+   * water and was back in it a moment later, again and again (found 26 Dec 2026). While she swims, the water she was in last still counts close by.
+   */
+  private lookForWater(headY: number): void {
+    const p = this.feetPos;
+    this.worldManager.queryWater(p.x, p.y, headY, p.z, this._waterResult);
+    if (this._waterResult.inWater) this._lastWater.set(p.x, p.z);
+    else if (this.swimming && Math.hypot(p.x - this._lastWater.x, p.z - this._lastWater.y) < WATER_REACH) {
+      this.worldManager.queryWater(this._lastWater.x, p.y, headY, this._lastWater.y, this._waterResult);
+    }
+  }
+  private readonly _lastWater = new THREE.Vector2();
+  private readonly _swimFrom = new THREE.Vector3();
   private swimPitch = 0;
   private swimLean = 0;
 
@@ -2222,7 +2312,7 @@ export class OnFootMode implements IControlMode {
     // Resting she only drifts up or down.
     const upDown = ascend === dive ? 0 : ascend ? 1 : -1;
     // Owner's design (25 Dec 2026, "more like Arokh flight vibes"): she swims exactly where the camera looks, up and down
-    // included, in wide smooth turns. At the surface she stays there unless the look goes clearly down.
+    // included, in wide smooth turns. At the surface she stays there until the mouse looks below where the camera rests.
     const aim = this._swimAim.set(0, 0, 0);
     if (hasMoveInput) {
       const look = Math.max(-SWIM_STEEPEST, Math.min(SWIM_STEEPEST, -this.cameraPitch));
@@ -2264,6 +2354,7 @@ export class OnFootMode implements IControlMode {
       this.swimLean -= this.swimLean * Math.min(1, SWIM_LEAN_EASE * dt);
     }
 
+    this._swimFrom.copy(this.feetPos);
     this.feetPos.addScaledVector(this.velocity, dt);
     // A river current carries her along with the water (its box, direction and Speed), on top of her own swimming. The
     // pull changes evenly over 0.8 s (0x10085450), and "Usage" 0 means only while she swims (0x100741a0).
@@ -2293,6 +2384,7 @@ export class OnFootMode implements IControlMode {
       }
     }
 
+    this.collisionWorld.swims = true; // a bank guides a swimmer upwards
     this.collisionWorld.resolveCapsule(
       this.feetPos,
       this.velocity,
@@ -2302,8 +2394,57 @@ export class OnFootMode implements IControlMode {
       false,
       this._capsuleResult,
     );
+    this.collisionWorld.swims = false;
     this.grounded = this._capsuleResult.grounded;
+    if (this.grounded && this.feetPos.y > this._swimFrom.y && this.feetPos.y + SWIM_EXIT_HEIGHT >= this._waterResult.surfaceY) {
+      const bank = this.collisionWorld.footing(this.feetPos.x, this.feetPos.y, this.feetPos.z, 0.3, 0.6);
+      if (bank?.steep) {
+        this.feetPos.copy(this._swimFrom); // no higher up a steep bank than she can swim
+        this.velocity.set(0, 0, 0);
+      }
+    }
     this.locomotionState = this.submerged ? 'swim_underwater' : 'swim_surface';
+  }
+
+  private inHead = false;
+  private readonly _camSide = new THREE.Vector3();
+  private readonly _camUp = new THREE.Vector3();
+  private readonly _camFrom = new THREE.Vector3();
+  private readonly _camOut = new THREE.Vector3();
+
+  /**
+   * How far back the camera can go along _rayDir: its middle and the four corners of the picture's front edge must stay on her side of every wall. One
+   * thin line let the edge of the picture through (owner: "you can move your camera so that youll see through walls").
+   */
+  private freeWayBack(ideal: number): number {
+    this._camSide.set(this._rayDir.z, 0, -this._rayDir.x);
+    if (this._camSide.lengthSq() < 1e-6) this._camSide.set(1, 0, 0);
+    this._camSide.normalize();
+    this._camUp.crossVectors(this._rayDir, this._camSide).normalize();
+    let free = ideal;
+    for (let i = 0; i < 5; i += 1) {
+      this._camFrom.copy(this._pivotPos);
+      if (i > 0) {
+        this._camOut.copy(this._camSide).multiplyScalar(i < 3 ? 0.8 : -0.8).addScaledVector(this._camUp, i % 2 === 0 ? 0.6 : -0.6);
+        this.collisionWorld.raycast(this._pivotPos, this._camOut, CAM_ROOM + 0.05, this._rayHit);
+        const room = this._rayHit.hit ? Math.max(0, this._rayHit.distance - 0.05) : CAM_ROOM;
+        this._camFrom.addScaledVector(this._camOut, room);
+      }
+      this.collisionWorld.raycast(this._camFrom, this._rayDir, ideal, this._rayHit);
+      if (this._rayHit.hit) free = Math.min(free, this._rayHit.distance - Math.min(CAM_WALL_PADDING, this._rayHit.distance * 0.5));
+    }
+    // An edge that cuts in at a slant lies between those lines: from her shoulder to each corner of the picture too.
+    for (let i = 1; i < 5; i += 1) {
+      this._camOut.copy(this._camSide).multiplyScalar(i < 3 ? 0.8 : -0.8).addScaledVector(this._camUp, i % 2 === 0 ? 0.6 : -0.6).multiplyScalar(CAM_ROOM);
+      for (let again = 0; again < 3 && free > CAM_MIN_DIST; again += 1) {
+        this._camFrom.copy(this._rayDir).multiplyScalar(free).add(this._camOut);
+        const far = this._camFrom.length();
+        this.collisionWorld.raycast(this._pivotPos, this._camFrom.divideScalar(far), far, this._rayHit);
+        if (!this._rayHit.hit) break;
+        free = Math.min(free * 0.98, (this._rayHit.distance / far) * free - 0.02);
+      }
+    }
+    return Math.max(CAM_MIN_DIST, free);
   }
 
   updateCamera(camera: THREE.PerspectiveCamera, alpha: number, frameDt: number): void {
@@ -2321,7 +2462,11 @@ export class OnFootMode implements IControlMode {
     }
 
     this._interpFeet.lerpVectors(this.prevFeetPos, this.feetPos, alpha);
-    const interpYaw = this.prevFacingYaw + shortestAngleDiff(this.prevFacingYaw, this.facingYaw) * alpha;
+    // Following the mouse she turns with every picture, as the camera does. Between the fixed steps she had turned unevenly, now not at all, now twice
+    // (owner: "looking to the side: the animation is stuttery").
+    const interpYaw = this.follows
+      ? this.cameraYaw + this.yawLagBefore + (this.yawLag - this.yawLagBefore) * alpha
+      : this.prevFacingYaw + shortestAngleDiff(this.prevFacingYaw, this.facingYaw) * alpha;
 
     this.avatarGroup.position.copy(this._interpFeet);
     this.avatarGroup.rotation.set(0, interpYaw, 0, 'YXZ');
@@ -2351,11 +2496,7 @@ export class OnFootMode implements IControlMode {
 
     const idealLen = this._idealCamOffset.length();
     this._rayDir.copy(this._idealCamOffset).divideScalar(Math.max(0.001, idealLen));
-    this.collisionWorld.raycast(this._pivotPos, this._rayDir, idealLen, this._rayHit);
-
-    const desiredDist = this._rayHit.hit
-      ? Math.max(CAM_MIN_DIST, this._rayHit.distance - CAM_WALL_PADDING)
-      : idealLen;
+    const desiredDist = this.freeWayBack(idealLen);
 
     if (desiredDist < this.currentCamDist) {
       this.currentCamDist = desiredDist;
@@ -2363,6 +2504,11 @@ export class OnFootMode implements IControlMode {
       this.currentCamDist += (desiredDist - this.currentCamDist) * Math.min(1, frameDt * 8.0);
     }
 
+    const inHead = this.currentCamDist < CAM_HIDES_HER;
+    if (inHead !== this.inHead) {
+      this.inHead = inHead;
+      this.avatarGroup.traverse((o) => o.layers.set(inHead ? 1 : 0));
+    }
     this._finalCamPos.copy(this._pivotPos).addScaledVector(this._rayDir, this.currentCamDist);
     this._camLookMat.lookAt(this._finalCamPos, this._pivotPos, this._worldUp);
     this._targetCamQuat.setFromRotationMatrix(this._camLookMat);
@@ -2385,6 +2531,7 @@ export class OnFootMode implements IControlMode {
       camera.position.x,
       camera.position.y,
       camera.position.z,
+      true,
     );
     this.rendererManager.setUnderwaterEffect(camUnderwater);
     this.rendererManager.updateShadowFocus(this._interpFeet);

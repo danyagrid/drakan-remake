@@ -85,6 +85,10 @@ interface Mover {
   dir: 0 | 1 | -1; // running forward, back, or stopped
   pause: number;
   running: boolean; // a looping mover keeps going
+  /** The way it is heard going (0: silent), seconds until its running sound, and what ends that. */
+  heard?: 0 | 1 | -1;
+  loopIn?: number;
+  stopLoop?: (() => void) | null;
   collidable: boolean;
   hurtCooldown: number;
   /** Its real shape, for traps that hurt; built when somebody first comes near. */
@@ -179,6 +183,9 @@ interface Pushable {
  * lu/s), Health, Explosion Generator. The bounce and what it costs the rock are the original's (dragon.rfl 0x10021640,
  * 0x10045210, 0x10046080); the rolling is the engine's own.
  */
+/** Where no body is: she sits in the saddle. */
+const NOBODY = new THREE.Vector3(0, -1e6, 0);
+
 interface Boulder {
   ent: SpawnedEntity;
   node: LogicNode | undefined;
@@ -189,6 +196,8 @@ interface Boulder {
   vel: THREE.Vector3;
   waiting: boolean;
   resting: boolean;
+  /** In a giant's hand or in the air after his throw. */
+  held?: boolean;
   friction: number;
   /** "Elasticity": a surface turns the speed into it round by this factor (1 = stops, 1.5 = half the speed back). */
   elasticity: number;
@@ -303,13 +312,16 @@ export interface LogicHooks {
   /** "Teleport Dragon" (detector task 9) and cave exits: Arokh waits at this place when nobody rides him. */
   /** Arokh left a no-fly zone's detector: behind it he may not fly, in front of it he may again. */
   setNoFly?(on: boolean): void;
-  moveDragon?(position: readonly [number, number, number], yaw: number): void;
+  moveDragon?(position: readonly [number, number, number], yaw: number, takesOff: boolean): void;
   /** A switch hanging on a rope moves with it. */
   placeSwitch?(entityId: string, position: THREE.Vector3, quaternion: THREE.Quaternion): void;
   loopSound?(file: string, at: THREE.Vector3): () => void;
   /** The detector's own message (task 8). */
   showMessage?(text: string): void;
   hurtPlayer(amount: number, source: string): void;
+  /** Arokh with Rynn on him: his feet and size. Traps and boulders hurt dragons too (0x100390f0: kinds 2 Rynn, 6 dragons, 5 creatures if set). */
+  arokh?(): { feet: THREE.Vector3; radius: number; height: number } | null;
+  hurtArokh?(amount: number, source: string): void;
   /** Enemies on their feet, for traps that also strike them ("Do Damage to NPCs?"). */
   enemies?(): readonly { id: string; position: THREE.Vector3; state: string }[];
   hurtEnemy?(id: string, amount: number): void;
@@ -653,6 +665,7 @@ export class LevelLogicSystem {
   }
 
   clear(): void {
+    for (const m of this.movers.values()) this.hushMover(m);
     // The level's own record keeps the places it came with.
     for (const g of this.groups) for (const m of g.members) m.node.position = m.rest;
     this.groups.length = 0;
@@ -737,7 +750,7 @@ export class LevelLogicSystem {
       if (marker) {
         const r = marker.rotation ?? [0, 0, 0];
         const yaw = new THREE.Euler().setFromQuaternion(this._q.setFromEuler(new THREE.Euler(r[0], r[1], r[2], 'XYZ')), 'YXZ').y;
-        this.hooks.moveDragon?.(marker.position, yaw);
+        this.hooks.moveDragon?.(marker.position, yaw, this.num(node, 'Dragon Takes Off Upon Teleport?', 0) === 1);
       }
     }
     this.sendLinks(node, this.num(node, 'Trigger Message', MSG_ON), 0);
@@ -822,11 +835,12 @@ export class LevelLogicSystem {
       this.updateLocks(player);
       this.pushing = false;
       if (moveDir && grounded) this.updatePushables(dt, player, moveDir, wantedSpeed);
-      this.updateTrees(dt, player, grounded ? moveDir : null);
-      this.updateBoulders(dt, player, moveDir ?? null);
-      this.updatePlates(dt, player, grounded);
-      this.updateHazards(dt, player);
     }
+    // These go on while she rides: a rock that rolls, a tree that falls, a plate under a crate.
+    this.updateTrees(dt, player ?? NOBODY, player && grounded ? moveDir ?? null : null);
+    this.updateBoulders(dt, player, moveDir ?? null);
+    this.updatePlates(dt, player ?? NOBODY, !!player && grounded);
+    this.updateHazards(dt, player);
     if (this.led.size) this.stepLed(player, grounded);
     for (const m of this.movers.values()) {
       // Led by a scene, a slide waits; one that only turns goes on turning.
@@ -1001,6 +1015,14 @@ export class LevelLogicSystem {
       return;
     }
     switch (node.kind) {
+      case 'potion': case 'magic_potion': case 'arrows': case 'weapon': case 'bow': case 'armor': case 'key': case 'crystal': case 'elemental_crystal':
+        // One handler for every kind of item (dragon.rfl 0x100c2e70): On makes a hidden one visible. So the Huge of the Succubus Lair brings
+        // his three gifts out (timer 987).
+        if (msg === MSG_ON && node.entity) {
+          const item = this.entities.get(node.entity)?.root;
+          if (item?.parent && !item.visible) this.setVisible(node.entity, true); // one that is taken stays away
+        }
+        break;
       case 'fire':
         if (this.enabled.has(id)) this.enabled.set(id, msg !== MSG_OFF); // a death zone switched off or on
         this.hooks.effectMessage?.(id, msg);
@@ -1432,12 +1454,17 @@ export class LevelLogicSystem {
     if (m.def.damage > 0) this.hurtIfTouching(m, player, dt);
     if (m.dir === 0) {
       if (m.running && m.def.loop) m.dir = 1;
-      else return;
+      else {
+        if (m.heard) this.hushMover(m); // moved or stopped by something else
+        return;
+      }
     }
     if (m.pause > 0) {
       m.pause -= dt;
       return;
     }
+    this.soundMover(m, dt);
+    const way = m.dir;
     let arrived = false;
     const riding = player && grounded && m.collidable && this.standsOn(m, player);
     if (riding) this._prev.copy(m.ent.root.position);
@@ -1448,6 +1475,8 @@ export class LevelLogicSystem {
       // At the end of a move, either way, a mechanism sends On to its links ("Generate Events" 1 sends it earlier, as it
       // starts to slow down, and 2 both; confirmed in dragon.rfl 0x10039b60. No placed mechanism with links uses 1 or 2).
       arrived = this.num(m.node, 'Generate Events', 0) !== 1;
+      this.hushMover(m);
+      this.moverSound(m, way > 0 ? 'Stop Sound' : 'Reverse motion Stop Sound');
       if (m.def.loop && m.running) {
         m.dir = end ? -1 : 1;
         m.pause = end ? m.def.pauseForward : m.def.pauseBackward;
@@ -1460,6 +1489,36 @@ export class LevelLogicSystem {
     this.refreshCollision(m);
     if (riding) this.hooks.carryPlayer(this._v.copy(m.ent.root.position).sub(this._prev));
     if (arrived) this.sendLinks(m.node, MSG_ON, 0);
+  }
+
+  private moverSound(m: Mover, field: string): void {
+    const file = (this.field(m.node, field) as { sound?: string } | null | undefined)?.sound;
+    if (file) this.hooks.playSoundObject?.(file, m.ent.root.position.clone());
+  }
+
+  private hushMover(m: Mover): void {
+    m.heard = 0;
+    m.stopLoop?.();
+    m.stopLoop = null;
+  }
+
+  /** What a mechanism sounds like (0x10039e70, 0x1003a1c0): a sound as it sets off, its running sound after "Loop Sound Delay", and one at the end (0x10039b60). */
+  private soundMover(m: Mover, dt: number): void {
+    const way = m.dir > 0 ? 1 : -1;
+    if (m.heard !== way) {
+      this.hushMover(m);
+      m.heard = way;
+      m.loopIn = Math.max(0, this.num(m.node, 'Loop Sound Delay (s)', 0));
+      if (m.def.rotate) this.moverSound(m, way > 0 ? 'Forward Rotate Sound' : 'Reverse Rotate Sound');
+      if (m.def.slide) this.moverSound(m, way > 0 ? 'Forward Slide Sound' : 'Reverse Slide Sound');
+      return;
+    }
+    if (m.stopLoop || m.loopIn === undefined || m.loopIn < 0) return;
+    m.loopIn -= dt;
+    if (m.loopIn > 0) return;
+    m.loopIn = -1;
+    const file = (this.field(m.node, way > 0 ? 'Forward Looped Sound' : 'Reverse Looped Sound') as { sound?: string } | null | undefined)?.sound;
+    if (file) m.stopLoop = this.hooks.loopSound?.(file, m.ent.root.position) ?? null;
   }
 
   private poseMover(m: Mover): void {
@@ -1667,7 +1726,7 @@ export class LevelLogicSystem {
    */
   private updateBoulders(dt: number, player: THREE.Vector3 | null, moveDir: THREE.Vector3 | null): void {
     for (const b of this.boulders) {
-      if (b.health <= 0 || !b.ent.root.visible) continue;
+      if (b.health <= 0 || !b.ent.root.visible || b.held) continue;
       b.hitCooldown = Math.max(0, b.hitCooldown - dt);
       b.soundLeft = Math.max(0, b.soundLeft - dt);
       if (b.waiting) continue;
@@ -1750,6 +1809,14 @@ export class LevelLogicSystem {
           if (this.hurtBoulder(b.ent.def.id, Math.trunc(amount * BOULDER_SELF_SHARE))) continue;
         }
       }
+      const dragon = this.hooks.arokh?.();
+      if (dragon && b.damagePerMps > 0 && b.hitCooldown <= 0) {
+        const amount = Math.floor(b.damagePerMps * speed);
+        if (amount > 0 && this.rollsInto(b, dragon.feet, dragon.radius, dragon.height)) {
+          this.hooks.hurtArokh?.(amount, b.ent.def.id);
+          b.hitCooldown = TRAP_HIT_PAUSE_S;
+        }
+      }
       const crush = Math.floor((b.node ? this.num(b.node, 'Damage (per lu/s)', 0) / 4 : b.damagePerMps) * speed);
       const struck = (b.struck ??= new Map());
       for (const [id, left] of struck) {
@@ -1810,6 +1877,35 @@ export class LevelLogicSystem {
     this.collisionWorld.removeChunk(`prop_${b.ent.def.id}`);
   }
 
+  /** Loose rocks and snowballs that a giant may lift. */
+  forEachLoose(visit: (id: string, center: THREE.Vector3, radius: number) => void): void {
+    for (const b of this.boulders) if (b.health > 0 && !b.waiting && !b.held && b.ent.root.visible) visit(b.ent.def.id, b.center, b.radius);
+  }
+
+  /** A giant has it: it goes where his hand is, or flies. False: it is gone. */
+  holdBoulder(id: string, center: THREE.Vector3, turn: THREE.Vector3 | null): boolean {
+    const b = this.boulders.find((x) => x.ent.def.id === id);
+    if (!b || b.health <= 0) return false;
+    if (!b.held) this.collisionWorld.removeChunk(`prop_${id}`);
+    b.held = true;
+    b.resting = false;
+    b.center.copy(center);
+    if (turn && turn.lengthSq() > 0) b.ent.root.rotateOnWorldAxis(this._dir.copy(turn).normalize(), turn.length());
+    this.placeBoulder(b);
+    return true;
+  }
+
+  /** It has struck, or he let it fall: from here it rolls, hurts and breaks by the rules of every rock. */
+  landBoulder(id: string, velocity: THREE.Vector3 | null): void {
+    const b = this.boulders.find((x) => x.ent.def.id === id);
+    if (!b) return;
+    b.held = false;
+    b.resting = false;
+    b.still = 0;
+    if (velocity) b.vel.copy(velocity);
+    else b.vel.set(0, 0, 0);
+  }
+
   private restBoulder(b: Boulder): void {
     b.resting = true;
     b.vel.set(0, 0, 0);
@@ -1817,20 +1913,23 @@ export class LevelLogicSystem {
   }
 
   /** Does this boulder touch a body standing at `feet`, and roll towards it? */
-  private rollsInto(b: Boulder, feet: THREE.Vector3): boolean {
+  private rollsInto(b: Boulder, feet: THREE.Vector3, radius = RYNN_RADIUS, height = BODY_HEIGHT): boolean {
     const dx = feet.x - b.center.x, dz = feet.z - b.center.z;
-    return Math.hypot(dx, dz) < b.radius + RYNN_RADIUS && b.vel.x * dx + b.vel.z * dz > 0
-      && feet.y < b.center.y + b.radius && feet.y + BODY_HEIGHT > b.center.y - b.radius;
+    return Math.hypot(dx, dz) < b.radius + radius && b.vel.x * dx + b.vel.z * dz > 0
+      && feet.y < b.center.y + b.radius && feet.y + height > b.center.y - b.radius;
   }
 
-  private updateHazards(dt: number, player: THREE.Vector3): void {
+  private updateHazards(dt: number, player: THREE.Vector3 | null): void {
+    const dragon = player ? null : this.hooks.arokh?.() ?? null;
+    const body = player ?? dragon?.feet;
+    if (!body) return;
     for (const h of this.hazards) {
       h.cooldown = Math.max(0, h.cooldown - dt);
       if (h.cooldown > 0 || !this.enabled.get(h.node.id)) continue;
       const p = h.node.position;
       let inside = false;
       for (const up of [0.1, 0.9, 1.5]) {
-        this._v.set(player.x - p[0], player.y + up - p[1], player.z - p[2]).applyQuaternion(h.inverse);
+        this._v.set(body.x - p[0], body.y + up - p[1], body.z - p[2]).applyQuaternion(h.inverse);
         if (this._v.x >= h.min.x && this._v.x <= h.max.x && this._v.y >= h.min.y && this._v.y <= h.max.y &&
             this._v.z >= h.min.z && this._v.z <= h.max.z) {
           inside = true;
@@ -1839,7 +1938,9 @@ export class LevelLogicSystem {
       }
       if (inside) {
         h.cooldown = 0.5;
-        this.hooks.hurtPlayer(Math.max(1, Math.round(h.damage * 0.5)), h.node.class);
+        const amount = Math.max(1, Math.round(h.damage * 0.5));
+        if (dragon) this.hooks.hurtArokh?.(amount, h.node.class);
+        else this.hooks.hurtPlayer(amount, h.node.class);
       }
     }
   }
@@ -1859,6 +1960,14 @@ export class LevelLogicSystem {
         this.hooks.hurtPlayer(amount, m.ent.def.id);
       }
     }
+    const dragon = m.hurtCooldown <= 0 ? this.hooks.arokh?.() : null;
+    if (dragon) {
+      const amount = this.touchDamage(m, dragon.feet, dragon.radius, dragon.height);
+      if (amount > 0) {
+        m.hurtCooldown = TRAP_HIT_PAUSE_S;
+        this.hooks.hurtArokh?.(amount, m.ent.def.id);
+      }
+    }
     if (!this.hooks.enemies || this.num(m.node, 'Do Damage to NPCs?', 0) === 0) return;
     const struck = (m.struck ??= new Map());
     for (const [id, left] of struck) {
@@ -1876,7 +1985,7 @@ export class LevelLogicSystem {
   }
 
   /** What this trap does to a body standing at `feet` now; 0 when it does not touch it or is harmless at the moment. */
-  private touchDamage(m: Mover, feet: THREE.Vector3): number {
+  private touchDamage(m: Mover, feet: THREE.Vector3, radius = RYNN_RADIUS, height = BODY_HEIGHT): number {
     if (feet.distanceToSquared(m.ent.root.position) > TRAP_REACH_M * TRAP_REACH_M) return 0;
     let amount = m.def.damage;
     if (this.num(m.node, 'Velocity-based damage?', 0) !== 0) {
@@ -1885,7 +1994,7 @@ export class LevelLogicSystem {
       const harmful = this.num(m.node, 'Which direction inflicts damage?', 0);
       if ((harmful === 0 && m.dir < 0) || (harmful === 1 && m.dir > 0)) return 0;
       const distance = slide.distance ?? 0;
-      const towards = this._v.set(feet.x, feet.y + BODY_HEIGHT / 2, feet.z).sub(m.ent.root.position).dot(m.slideDir);
+      const towards = this._v.set(feet.x, feet.y + height / 2, feet.z).sub(m.ent.root.position).dot(m.slideDir);
       if (towards * distance * m.dir < 0) return 0;
       const part = m.def.loop ? m.progress : m.progress - Math.floor(m.progress);
       const eased = slide.accelerate > 0 || slide.decelerate > 0 ? 6 * part * (1 - part) : 1;
@@ -1895,7 +2004,7 @@ export class LevelLogicSystem {
       if (amount <= 0) return 0;
     }
     // A solid trap keeps her a hair away from its surface, so touching it counts from a little further out.
-    return (m.touch ??= new TouchShape(m.ent.root)).touches(feet, RYNN_RADIUS + (m.collidable ? 0.06 : 0), BODY_HEIGHT) ? amount : 0;
+    return (m.touch ??= new TouchShape(m.ent.root)).touches(feet, radius + (m.collidable ? 0.06 : 0), height) ? amount : 0;
   }
 
   private addRope(node: LogicNode): void {
@@ -2190,9 +2299,15 @@ export class LevelLogicSystem {
         this._box.setFromObject(f.ent.root).expandByScalar(RYNN_RADIUS + 0.06);
         if (this._box.containsPoint(this._v.set(player.x, player.y + 0.9, player.z))) {
           f.flash = FIELD_FLASH_S;
-          if (f.sound && f.soundLeft <= 0) {
+          if (f.soundLeft <= 0) {
             f.soundLeft = FIELD_SOUND_S;
-            this.hooks.playSound(f.sound, f.ent.root.position);
+            if (f.sound) this.hooks.playSound(f.sound, f.ent.root.position);
+            // 0x10099630: sparks where the body touches it, with every such sound.
+            const sparks = f.node ? (this.field(f.node, 'Spark Generator') as { class?: string } | undefined)?.class : undefined;
+            if (sparks) {
+              const touch = this._box.expandByScalar(-(RYNN_RADIUS + 0.06)).clampPoint(this._v, new THREE.Vector3());
+              this.hooks.burst?.(sparks, touch, f.ent.root.quaternion.clone());
+            }
           }
         }
       }

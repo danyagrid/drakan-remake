@@ -6,6 +6,21 @@ import type { IAssetProvider } from './IAssetProvider';
 const MAX_UNANSWERED = 5;
 const VALID_ASSET_PATH = /^[a-z0-9_/\-.]+$/;
 
+/** Waits before a request that broke off is sent again (ms). One lost level.json left the loading screen up for good. */
+const RETRY_AFTER = [250, 1000, 2500];
+
+/** Runs `get` again while the connection fails (fetch then throws a TypeError); an answer such as "not there" is final. */
+async function overBadLine<T>(get: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i += 1) {
+    try {
+      return await get();
+    } catch (err) {
+      if (!(err instanceof TypeError) || i >= RETRY_AFTER.length) throw err;
+      await new Promise((done) => setTimeout(done, RETRY_AFTER[i]));
+    }
+  }
+}
+
 export class LayeredAssetProvider implements IAssetProvider {
   private readonly baseUrl: string;
   private readonly layers: readonly string[];
@@ -128,14 +143,16 @@ export class LayeredAssetProvider implements IAssetProvider {
     }
 
     try {
-      const response = await fetch(url);
-      if (!response.ok || this.isHtmlResponse(response)) {
-        this.warnOnce(normalized, `Failed to load JSON asset (${response.status}): ${normalized}`);
-        return null;
-      }
-      const data = (await response.json()) as T;
-      this.jsonCache.set(normalized, data);
-      return data;
+      return await overBadLine(async () => {
+        const response = await fetch(url);
+        if (!response.ok || this.isHtmlResponse(response)) {
+          this.warnOnce(normalized, `Failed to load JSON asset (${response.status}): ${normalized}`);
+          return null;
+        }
+        const data = (await response.json()) as T;
+        this.jsonCache.set(normalized, data);
+        return data;
+      });
     } catch (err) {
       this.warnOnce(normalized, `Error parsing JSON asset "${normalized}": ${String(err)}`);
       return null;
@@ -156,7 +173,7 @@ export class LayeredAssetProvider implements IAssetProvider {
         return null;
       }
       try {
-        return await this.gltfLoader.loadAsync(url);
+        return await overBadLine(() => this.gltfLoader.loadAsync(url));
       } catch (err) {
         this.warnOnce(normalized, `Failed to load GLB "${normalized}": ${String(err)}`);
         return null;
@@ -181,13 +198,13 @@ export class LayeredAssetProvider implements IAssetProvider {
         return null;
       }
       try {
-        const response = await fetch(url);
-        if (!response.ok || this.isHtmlResponse(response)) {
+        const arrayBuffer = await overBadLine(async () => {
+          const response = await fetch(url);
+          if (response.ok && !this.isHtmlResponse(response)) return response.arrayBuffer();
           this.warnOnce(normalized, `Failed to fetch audio "${normalized}" (${response.status}).`);
           return null;
-        }
-        const arrayBuffer = await response.arrayBuffer();
-        return await audioContext.decodeAudioData(arrayBuffer);
+        });
+        return arrayBuffer && (await audioContext.decodeAudioData(arrayBuffer));
       } catch (err) {
         this.warnOnce(normalized, `Failed to decode audio "${normalized}": ${String(err)}`);
         return null;
@@ -231,7 +248,7 @@ export class LayeredAssetProvider implements IAssetProvider {
 
   private async tryFetchJson(url: string): Promise<Partial<ManifestData> | null> {
     try {
-      const response = await fetch(url, { cache: 'no-cache' });
+      const response = await overBadLine(() => fetch(url, { cache: 'no-cache' }));
       if (!response.ok || this.isHtmlResponse(response)) {
         return null;
       }
@@ -244,7 +261,7 @@ export class LayeredAssetProvider implements IAssetProvider {
   /** True: it is there; false: it is not; null: no answer. */
   private async probeUrl(url: string): Promise<boolean | null> {
     try {
-      let response = await fetch(url, { method: 'HEAD', cache: 'no-cache' });
+      let response = await overBadLine(() => fetch(url, { method: 'HEAD', cache: 'no-cache' }));
       if (response.status === 405) {
         response = await fetch(url, { method: 'GET', cache: 'no-cache' });
       }

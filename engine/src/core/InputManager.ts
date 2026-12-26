@@ -195,6 +195,7 @@ export class InputManager {
       e.preventDefault();
     }
     if (e.ctrlKey) this.ctrlAt = performance.now();
+    if (/^Control/.test(e.code)) this.ctrlHeld = true;
     const code = standardCode(e); // the player's own keys
     if (code !== e.code && code) e.preventDefault();
     if (!code) return;
@@ -205,17 +206,21 @@ export class InputManager {
   }
 
   private ctrlAt = -Infinity;
+  /** The browser keeps Ctrl+W to itself: the page never hears that W, so the warning goes by Ctrl alone, for as long as it is down. */
+  private ctrlHeld = false;
 
   /** Ctrl+W (roll while running forward) closes the browser tab, and no page can stop that; the browser can only ask first. */
   ctrlJustUsed(): boolean {
-    return performance.now() - this.ctrlAt < 600;
+    return this.ctrlHeld || performance.now() - this.ctrlAt < 600;
   }
 
   private handleKeyUp(e: KeyboardEvent): void {
+    if (/^Control/.test(e.code)) this.ctrlHeld = false;
     this.keysDown.delete(standardCode(e));
   }
 
   private handleBlur(): void {
+    this.ctrlHeld = false;
     this.keysDown.clear();
     this.keysPressed.clear();
     this.mouseButtonsDown.clear();

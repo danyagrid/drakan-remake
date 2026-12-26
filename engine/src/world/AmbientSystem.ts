@@ -65,7 +65,16 @@ interface Ship {
   gone: number;
   speed: number;
   id: number;
+  /** Sailing; one whose first way point says "Move To When..." 3 lies there until "Move to WayPoint" comes (0x1011c460, 0x1011c6b0). */
+  going: boolean;
+  /** The last way point's "Message to send" and what it goes to (the toggler that takes the pirate ships away). */
+  end: { targets: number[]; message: number } | null;
 }
+
+/** [sailing, metres sailed, visible] by node id. */
+export type ShipState = Record<string, [boolean, number, boolean]>;
+const MSG_MOVE_TO_WAYPOINT = 7;
+const WHEN_TOLD = 3;
 
 interface Drip {
   at: THREE.Vector3;
@@ -78,6 +87,7 @@ export interface AmbientHooks {
   playAt(file: string, at: THREE.Vector3): void;
   loopSound(file: string, at: THREE.Vector3): () => void;
   drop(at: THREE.Vector3): void;
+  send(targets: readonly number[], message: number): void;
 }
 
 /**
@@ -104,6 +114,35 @@ export class AmbientSystem {
     scene.add(this.group);
   }
 
+  /** A script's message to a ship. */
+  receive(id: number, msg: number): void {
+    if (msg !== MSG_MOVE_TO_WAYPOINT) return;
+    for (const s of this.ships) if (s.id === id) s.going = true;
+  }
+
+  /** A visibility toggler shows, hides or (null) turns it round. */
+  show(id: number, visible: boolean | null): void {
+    for (const s of this.ships) if (s.id === id) s.root.visible = visible ?? !s.root.visible;
+  }
+
+  getState(): ShipState {
+    return Object.fromEntries(this.ships.map((s) => [s.id, [s.going, s.gone, s.root.visible]]));
+  }
+
+  applyState(state: ShipState | undefined): void {
+    for (const s of this.ships) {
+      const kept = state?.[s.id];
+      if (!kept) continue;
+      [s.going, s.gone, s.root.visible] = kept;
+      if (!s.path || s.gone <= 0) continue;
+      s.path.getPointAt(Math.min(1, s.gone / s.length), s.root.position);
+      const t = s.path.getTangentAt(Math.min(1, s.gone / s.length), this._a);
+      s.root.rotation.set(0, Math.atan2(-t.x, -t.z), 0);
+    }
+  }
+
+  private classes: Record<string, { rfl?: number; fields?: Fields }> = {};
+
   clear(): void {
     this.serial += 1;
     for (const f of this.flocks) {
@@ -124,6 +163,7 @@ export class AmbientSystem {
     this.clear();
     const serial = this.serial;
     const byId = new Map(nodes.map((n) => [n.id, n]));
+    this.classes = classes;
     for (const node of nodes) {
       const c = classes[node.class];
       const f = { ...(c?.fields ?? {}), ...(node.fields ?? {}) };
@@ -149,14 +189,21 @@ export class AmbientSystem {
     this.group.add(root);
     const points: THREE.Vector3[] = [root.position.clone()];
     const seen = new Set<number>([node.id]);
+    let first: EffectNode | null = null, last: EffectNode | null = null;
     for (let n = (node.links ?? []).map((i) => byId.get(i)).find((m) => m?.kind === 'waypoint'); n && !seen.has(n.id);) {
       seen.add(n.id);
+      first ??= n;
+      last = n;
       points.push(new THREE.Vector3(...n.position));
       n = (n.links ?? []).map((i) => byId.get(i)).find((m) => m?.kind === 'waypoint');
     }
+    const field = (n: EffectNode | null, name: string): unknown => n?.fields?.[name] ?? (n ? this.classes[n.class]?.fields?.[name] : undefined);
+    const targets = (last?.links ?? []).filter((i) => byId.get(i)?.kind !== 'waypoint');
     // "Use spline interpolation?": a curve through the waypoints, sailed at "Velocity (lu)" per second.
     const path = points.length > 1 ? new THREE.CatmullRomCurve3(points, false, 'catmullrom', num(f['Use spline interpolation?'], 1) ? 0.5 : 0) : null;
-    this.ships.push({ root, path, length: path?.getLength() ?? 0, gone: 0, speed: num(f['Velocity (lu)'], 1) * LU, id: node.id });
+    this.ships.push({ root, path, length: path?.getLength() ?? 0, gone: 0, speed: num(f['Velocity (lu)'], 1) * LU, id: node.id,
+      going: num(field(first, 'Move To When...'), 0) !== WHEN_TOLD,
+      end: targets.length ? { targets, message: num(field(last, 'Message to send'), 0) } : null });
   }
 
   private addFlock(node: EffectNode, f: Fields, at: THREE.Vector3, model: THREE.Object3D, animations: THREE.AnimationClip[]): void {
@@ -208,12 +255,13 @@ export class AmbientSystem {
       if (d.at.distanceTo(eye) < 40) this.hooks.drop(d.at);
     }
     for (const s of this.ships) {
-      if (!s.path || s.gone >= s.length) continue;
+      if (!s.going || !s.path || s.gone >= s.length) continue;
       s.gone = Math.min(s.length, s.gone + s.speed * dt);
       const u = s.gone / s.length;
       s.path.getPointAt(u, s.root.position);
       const t = s.path.getTangentAt(Math.min(1, u), this._a);
       s.root.rotation.set(0, Math.atan2(-t.x, -t.z), 0);
+      if (s.gone >= s.length && s.end) this.hooks.send(s.end.targets, s.end.message);
     }
     for (const f of this.flocks) {
       const away = f.centre.distanceTo(eye);

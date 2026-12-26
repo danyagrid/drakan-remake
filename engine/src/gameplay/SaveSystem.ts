@@ -60,6 +60,8 @@ export interface WorldState {
   wokenEnemies?: string[];
   /** Optional: flying enemies a scene took away. */
   goneEnemies?: string[];
+  /** Where the bodies of the defeated lie: [id, x, y, z, yaw]. */
+  bodies?: unknown;
   /** Scenes already shown in this level (not shown again; Arokh's awakening lets Rynn call him). Optional. */
   scenesSeen?: string[];
   /** Optional, newer saves: scenes without a camera under way (id, seconds), and those whose people are in the level. */
@@ -69,6 +71,8 @@ export interface WorldState {
   logic?: unknown;
   /** Generators, weather, moved terrain (EffectSystem.getState). Optional. */
   effects?: unknown;
+  /** Ships under way (world/AmbientSystem.ts). */
+  ships?: unknown;
 }
 
 export interface QuestState {
@@ -94,7 +98,7 @@ export interface SaveGame {
   /** Arokh's place and state, when the level has him. Optional. */
   arokh?: ArokhSave;
   /** Story state that holds for the whole game, not one level (optional: older saves have none). */
-  story?: { arokhAwakened?: boolean };
+  story?: { arokhAwakened?: boolean; beenIn?: string[] };
   inventory: InventoryState;
   world: WorldState;
   quests: QuestState;

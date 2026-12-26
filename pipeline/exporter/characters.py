@@ -47,6 +47,10 @@ ENEMY_CLIPS = {
     "slump_2": ("Death", 1), "slump_3": ("Death", 2), "slump_asleep": "Sleep Death", "slump_still": "Idle Death", "taunt_2": ("Taunt Animation", 1),
     "riposte": "Defense Attack Animation", "ub_strike": "Upper Body Attacks", "cheer": "Victory Dance", "backstep": "Walk Backwards",
     "cringe": "Cower", "to_cringe": "Into Cower",
+    # 25 Dec 2026: stepping round while it turns, the stance in a fight, and the rest of what the classes name.
+    "turn_l": "Turn Left", "turn_r": "Turn Right", "stance": "Combat Ready", "attack_4": ("Attack Animations", 3), "attack_5": ("Attack Animations", 4),
+    "attack_6": ("Attack Animations", 5), "duck": "Duck", "mock": "Taunt", "feed": "Feeding", "shuffle": "Waddle Animation", "curl": "Defend",
+    "cheer_2": ("Victory Dance", 1),
     "doze_in": "Into Sleep", "doze": "Sleep", "doze_out": "Out Of Sleep", "rise_up": "Out Of Idle",
     # Now and then while it stands about; one name per place in the list, so that a clip listed three times comes three times as often.
     **{f"extra_{i + 1}": ("Spontaneous Idle Anims", i) for i in range(5)},
@@ -99,8 +103,8 @@ FLYER_CLIPS = {
     "attack_3": "Ground Attack", "ground_idle": "Idle", "landing": "Landing", "take_off": "Take Off", "death": "Ground Death"}
 # A creature's strikes and flinches carry it: the crawler's "jumpattack" 1.7 m ahead, the tick's leap 5 m, "knockback" 0.8 m
 # back. That way leaves the clip and goes into its glTF extras ("travel": [[s, x, z (m)], ...]); the engine moves the body.
-CREATURE_TRAVEL = ("attack_1", "attack_2", "attack_3", "riposte", "hit", "flinch_lo", "flinch_hi")
-SWINGS = ("attack_1", "attack_2", "attack_3", "riposte", "ub_strike")
+CREATURE_TRAVEL = ("attack_1", "attack_2", "attack_3", "attack_4", "attack_5", "attack_6", "riposte", "hit", "flinch_lo", "flinch_hi")
+SWINGS = ("attack_1", "attack_2", "attack_3", "attack_4", "attack_5", "attack_6", "riposte", "ub_strike")
 FALLS = ("death", "slump_fwd", "slump_2", "slump_3", "slump_asleep", "slump_still")
 KEEP_TRAVEL = {"mount", "dismount", "landing", "take_off", "crash", "dive", "death", "drown", "jump", "let_go", "land", *FALLS}  # every other clip is exported in place
 FREE_HEIGHT = {"ride", "ride_ground", "mount", "dismount", "climb", "dive", "fly", "fly_to_hover", "hover", "hover_back", "soar",
@@ -137,6 +141,14 @@ def read_clip(db, aid):
 def find_clip(db, name):
     a = db.archive("adb")
     return next((read_clip(db, e.id) for e in a.of_type(0x0501) if a.body(e).text() == name), None) if a else None
+
+
+def clips_of(db):
+    """Every clip of the database's animation archive, once each."""
+    if not hasattr(db, "_all_clips"):
+        a = db.archive("adb") if db else None
+        db._all_clips = [c for c in (read_clip(db, e.id) for e in a.of_type(0x0501)) if c] if a else []
+    return db._all_clips
 
 
 def read_skeleton(db, mid, channels=None):
@@ -585,6 +597,25 @@ class Character:
             if len(clip["tracks"]) == len(self.joints) and all(clip["tracks"]):
                 self.sources["act_%d" % (len(self.sources) + 1)] = source
                 self.clips["act_%d" % len(self.sources)] = clip
+        # Nothing is dropped (owner, 25 Dec 2026: "any export shouldn't drop any clips or scripts"): every other clip the class names, in whatever field,
+        # and every clip of the model's own archive that fits its skeleton. "field" in the extras says where the class uses it.
+        have = {c["name"] for c in self.clips.values()}
+        self.fields_of = {}
+        for field, value in fields.items():
+            for ref in value if isinstance(value, list) else [value]:
+                if getattr(ref, "kind", None) != "clip" or tuple(ref) == (0, 0):
+                    continue
+                clip = read_clip(*class_db.follow(ref))
+                if clip:
+                    self.fields_of.setdefault(clip["name"], []).append(field)
+                    self._add_more(clip, have)
+        # Clips of the archive that no field names: into a file of their own beside the model (models/more/), which the game does not load.
+        # They fit by the number of joints only, so some belong to another creature with as many.
+        self.more = {}
+        for clip in clips_of(mdb):
+            if clip["name"] not in have and len(clip["tracks"]) == len(self.joints) and all(clip["tracks"]):
+                have.add(clip["name"])
+                self.more["more_%d" % (len(self.more) + 1)] = clip
         for name in HOLD_LAST:
             clip = self.clips.get(name)
             if clip and not clip.get("loop", True):
@@ -604,6 +635,24 @@ class Character:
         self.weapon_joint = channel if isinstance(channel, int) and 0 <= channel < len(self.joints) else None
         left = fields.get("Left Weapon Channel", -1)  # Rynn holds bows in her left hand
         self.left_joint = left if isinstance(left, int) and 0 < left < len(self.joints) else None
+        self.mounts = [(node, fields[channel]) for node, thing, channel in (("shield", "Shield Object", "Shield Channel"),
+                                                                            ("head_mount", "Head attachment object", "Head Channel"))
+                       if self.creature and isinstance(fields.get(thing), tuple) and fields[thing][0]
+                       and isinstance(fields.get(channel), int) and 0 <= fields[channel] < len(self.joints)]
+
+    def only_more(self):
+        """This character with nothing but the clips that no class field names, as stored."""
+        other = object.__new__(Character)
+        other.__dict__.update(self.__dict__, clips=self.more, sources={n: c["name"] for n, c in self.more.items()}, low={}, swings={}, raw=False, creature=False)
+        return other
+
+    def _add_more(self, clip, have):
+        if clip["name"] in have or len(clip["tracks"]) != len(self.joints) or not all(clip["tracks"]):
+            return
+        have.add(clip["name"])
+        key = "act_%d" % (len(self.sources) + 1)
+        self.sources[key] = clip["name"]
+        self.clips[key] = clip
 
     @staticmethod
     def times(clip):
@@ -658,6 +707,9 @@ class Character:
         if getattr(self, "left_joint", None) is not None:
             frame = [(-r[0], r[1], -r[2]) for r in self.joints[self.left_joint][2]]
             extra.append({"name": "weapon_l", "parent": self.left_joint, "rotation": list(quaternion(frame))})
+        for node, joint in getattr(self, "mounts", ()):
+            frame = [(-r[0], r[1], -r[2]) for r in self.joints[joint][2]]
+            extra.append({"name": node, "parent": joint, "rotation": list(quaternion(frame))})
         if self.raw:  # cutscene actors: one node per attachment channel, oriented like weapon_r, for held objects
             for c, j in enumerate(self.channels):
                 frame = [(-r[0], r[1], -r[2]) for r in self.joints[j][2]]
@@ -669,5 +721,12 @@ class Character:
         for n, v in getattr(self, "swings", {}).items():
             extras.setdefault(n, {})["swing"] = v
         for n, v in getattr(self, "sources", {}).items():
+            if n not in self.clips:
+                continue
             extras.setdefault(n, {}).update(source=v, loop=bool(self.clips[n].get("loop")))
+        for n, c in self.clips.items():
+            if not self.raw:
+                extras.setdefault(n, {}).setdefault("source", c["name"])
+                if self.fields_of.get(c["name"]):
+                    extras[n]["fields"] = sorted(set(self.fields_of[c["name"]]))
         return {"nodes": nodes, "extra": extra, "clips": clips, "clipExtras": extras}

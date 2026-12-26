@@ -1,3 +1,4 @@
+import { scaledHealth } from './EnemyAI';
 import * as THREE from 'three';
 import type { EventBus } from '../core/EventBus';
 import type { EnemyBalance, RaycastHit } from '../core/types';
@@ -6,6 +7,41 @@ import type { CapsuleResolution, CollisionWorld } from '../world/CollisionWorld'
 import type { SpawnedEntity } from '../world/WorldManager';
 import type { Navaros } from './Navaros';
 
+const LU = 4;
+
+/** What the class of a flying creature says (its own names in classes.json), in metres and seconds. */
+interface Kind {
+  speed: number;
+  accel: number;
+  turn: number;
+  turnAccel: number;
+  strafe: number;
+  strafeAccel: number;
+  floor: number;
+  detect: number;
+  lose: number;
+  hear: number;
+  attack: number;
+  seesCos: number;
+  aimCos: number;
+  neckCos: number;
+  suicide: number;
+  flinch: number;
+  sting: number;
+  avoid: number;
+  weapons: string[];
+  fields: Record<string, unknown>;
+}
+
+/** rest: nothing noticed. follow: along its way points. near: closes in. hold: hovers before its target. dodge: off to a new place.
+ * sting, back: a drone's dive and its way out of it. ram: a run past the target. hit: the blow shows. fall, crash, lie: its death. */
+type Mind = 'rest' | 'follow' | 'near' | 'hold' | 'dodge' | 'sting' | 'back' | 'ram' | 'hit' | 'fall' | 'crash' | 'lie';
+
+interface Path {
+  points: THREE.Vector3[];
+  loopTo: number | null;
+}
+
 interface Flyer {
   id: string;
   root: THREE.Group;
@@ -13,12 +49,28 @@ interface Flyer {
   home: THREE.Vector3;
   velocity: THREE.Vector3;
   hp: number;
-  aggro: number;
-  orbit: number;
-  angle: number;
-  speed: number;
+  kind: Kind;
+  mind: Mind;
+  /** Where it flies to. */
+  goal: THREE.Vector3;
+  /** It has noticed Rynn (or Arokh with her), and saw her last there. */
+  hunting: boolean;
+  /** Turning, radians a second. */
+  spin: number;
+  /** Seconds since its last shot, and what the missile's class wants between two ("Reloading Time (sec)"). */
+  since: number;
+  reload: number;
+  /** Seconds the present move still lasts. */
+  left: number;
+  stung: boolean;
+  way: Path | null;
+  wayAt: number;
+  /** It flies this route to its end before it does anything else. */
+  first: boolean;
+  onSight: Path | null;
+  onMessage: Path | null;
+  /** Shots of the old kind for the queen, whose class names no missile (ours). */
   damage: number;
-  cooldown: number;
   radius: number;
   /** Half its width in the air: this much stays clear of the walls. */
   room: number;
@@ -27,21 +79,44 @@ interface Flyer {
   /** Hidden until a script message, a scene or (old bundles) a trigger shows it. */
   dormant: boolean;
   startedDormant: boolean;
-  /** Seconds a one-shot clip still runs; time since death once dead. */
+  /** Seconds since its death. */
   busy: number;
 }
 
 export type FlyerShot = (from: THREE.Vector3, direction: THREE.Vector3, damage: number) => void;
 
-const num = (v: unknown, fallback: number): number => (typeof v === 'number' ? v : fallback);
+export interface FlyerHooks {
+  /** The class's fields of a placed creature. */
+  fields(id: string): Record<string, unknown> | null;
+  shoot(cls: string, from: THREE.Vector3, direction: THREE.Vector3): void;
+  /** Metres from here to Rynn's body, or to Arokh's with her on him. */
+  distance(from: THREE.Vector3): number;
+  hurt(amount: number): void;
+  play(file: string, at: THREE.Vector3): void;
+}
 
-/** Dragons, drones and succubi: they wait, close in, circle their target and spit fire. */
+const num = (v: unknown, fallback: number): number => (typeof v === 'number' ? v : fallback);
+const spread = (range: number): number => {
+  const v = (Math.random() * 2 - 1) * range; // 0x100f1300: never less than a third to a side
+  return Math.abs(v) < range / 3 ? (Math.sign(v) * range) / 3 : v;
+};
+
+/**
+ * Dragons, drones and succubi, after the original's flying creatures (dragon.rfl class 0x1E, 0x100ec150): one that notices Rynn closes in to
+ * its attack radius, gets level with her (never steeper than 45 degrees, 0x100efb90), and whenever its missile is loaded and its head points
+ * at her ("Attack Accuracy", 0x100f0530) it shoots, then darts to a new place beside, above or below (0x100f1300). Within its "Strafe Radius"
+ * of that place it drifts sideways and backwards with its eyes on her (0x100ef190), further off it flies nose first (0x100ef630). Some make
+ * runs past her ("Suicide Run %", 0x100f0f10); a drone dives in, stings and gets away (0x100f09c0). See ORIGINAL_ENGINE_NOTES.md.
+ */
 export class EnemyDragons {
   private readonly flyers: Flyer[] = [];
   private readonly wakes = new Map<string, string[]>();
   private readonly _to = new THREE.Vector3();
   private readonly _want = new THREE.Vector3();
   private readonly _dir = new THREE.Vector3();
+  private readonly _ray = new THREE.Vector3();
+  private readonly _try = new THREE.Vector3();
+  private readonly _was = new THREE.Vector3();
   private readonly _hit: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
 
   private readonly _solve: CapsuleResolution = { grounded: false, hitWall: false, hitCeiling: false, groundNormal: new THREE.Vector3(0, 1, 0) };
@@ -52,6 +127,7 @@ export class EnemyDragons {
   constructor(
     private readonly collision: CollisionWorld,
     private readonly eventBus: EventBus,
+    private readonly hooks: FlyerHooks,
   ) {
     eventBus.on('trigger:entered', ({ triggerId }) => {
       if (this.scripted) return; // the level's scripts send the message themselves
@@ -121,6 +197,13 @@ export class EnemyDragons {
       }
     } else if (msg === 1 || msg === 6 || msg === 8 || msg === 0x1004) {
       this.appear(id);
+    } else if (msg === 7 && f.onMessage) { // "Move to WayPoint"
+      this.appear(id);
+      f.way = f.onMessage;
+      f.wayAt = 0;
+      f.onMessage = null;
+      f.first = true;
+      f.mind = 'follow';
     }
   }
 
@@ -144,6 +227,14 @@ export class EnemyDragons {
     }
   }
 
+  private healthScale = 1;
+
+  /** Difficulty: health times the scale (GameSettings.ts). */
+  setHealthScale(scale: number): void {
+    for (const f of this.flyers) if (f.hp > 0) f.hp *= scale / this.healthScale;
+    this.healthScale = scale;
+  }
+
   spawn(entities: readonly SpawnedEntity[], balance: Record<string, EnemyBalance>): void {
     this.clear();
     this.boss?.spawn(entities);
@@ -155,6 +246,7 @@ export class EnemyDragons {
         continue;
       }
       const stats = balance[`enemy_${String(def.params.species)}`];
+      const kind = this.kindOf(def, stats);
       const size = new THREE.Box3().setFromObject(root).getSize(this._to);
       const height = size.y;
       const span = Math.max(size.x, size.z);
@@ -168,13 +260,23 @@ export class EnemyDragons {
         anim,
         home: root.position.clone(),
         velocity: new THREE.Vector3(),
-        hp: num(def.params.hp, 50),
-        aggro: num(def.params.aggroRadius, 100),
-        orbit: THREE.MathUtils.clamp(num(def.params.flightRadius, 16), 10, 30),
-        angle: this.flyers.length * 2.4,
-        speed: Math.min(16, stats?.moveSpeed.value ?? 12),
+        hp: scaledHealth(num(def.params.hp, 50), this.healthScale),
+        kind,
+        mind: 'rest',
+        goal: root.position.clone(),
+        hunting: false,
+        spin: 0,
+        since: 0,
+        reload: 1, // 0x100ec270: a second before its first shot
+        left: 0,
+        stung: false,
+        // The export repeats a route that waits for something ("Move To When...") as the plain one.
+        way: def.params.seenPath || def.params.messagePath ? null : path(def.params),
+        first: false,
+        wayAt: 0,
+        onSight: path(def.params.seenPath),
+        onMessage: path(def.params.messagePath),
         damage: Math.max(3, num(def.params.damage, 5)),
-        cooldown: 2 + (this.flyers.length % 5) * 0.6,
         radius: THREE.MathUtils.clamp(height * 0.6, 1.2, 4),
         room: this.roomAt(root.position, THREE.MathUtils.clamp(span * 0.4, 1.2, 4.5)),
         wide: THREE.MathUtils.clamp(span * 0.4, 1.2, 4.5),
@@ -186,6 +288,87 @@ export class EnemyDragons {
     }
   }
 
+  private kindOf(def: SpawnedEntity['def'], stats: EnemyBalance | undefined): Kind {
+    const f = this.hooks.fields(def.id) ?? {};
+    const own = (name: string, fallback: number): number => num(f[name], fallback);
+    const list = f['Weapon Objects'];
+    return {
+      speed: own('Max Speed (lu/s)', (stats?.moveSpeed.value ?? 12) / LU) * (0.95 + Math.random() * 0.2) * LU, // 0x100f32c0
+      accel: own('Acceleration (lu/s^2)', 6) * LU,
+      turn: own('Max Turn Speed (rot/s)', 2) * Math.PI * 2,
+      turnAccel: own('Turn Acceleration (rot/s^2)', 3) * 4,
+      strafe: Math.max(1, own('Strafe Radius (lu)', 4)) * LU,
+      strafeAccel: own('Strafe Acceleration (lu/s^2)', 5) * LU,
+      floor: own('Flight Floor (lu)', 1) * LU,
+      detect: own('Detect Radius (lu)', num(def.params.aggroRadius, 100) / LU) * LU,
+      lose: own('Break Off Radius (lu)', 50) * LU,
+      hear: own('Hearing Distance (lu)', 8) * LU,
+      attack: own('Attack Radius (lu)', 8) * LU,
+      seesCos: Math.cos(THREE.MathUtils.degToRad(Math.min(360, own('Field of Vision', 180)) / 2)),
+      aimCos: own('Attack Accuracy (0-1)', 0.85),
+      neckCos: Math.cos(THREE.MathUtils.degToRad(own('Side Neck Limit', 25))),
+      suicide: own('Suicide Run % (0-100)', 0),
+      flinch: own('Hit Reaction Percent (0-100)', 10),
+      sting: f['Physical Attack'] || f['Belly Attack'] ? own('Physical Attack Damage', 0) : 0,
+      avoid: own('Avoidance Distance (lu)', 2) * LU,
+      weapons: (Array.isArray(list) ? list : []).map((w) => (w as { class?: string } | null)?.class).filter((c): c is string => !!c),
+      fields: f,
+    };
+  }
+
+  /** One of the class's sounds. */
+  private sound(f: Flyer, name: string): void {
+    const v = f.kind.fields[name];
+    const files = (Array.isArray(v) ? v : [v]).map((x) => (x as { sound?: string } | null | undefined)?.sound).filter((x): x is string => !!x);
+    if (files.length) this.hooks.play(files[Math.floor(Math.random() * files.length)], f.root.position);
+  }
+
+  private seesClear(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    this._ray.subVectors(to, from);
+    const far = this._ray.length();
+    if (far < 1) return true;
+    this._hit.hit = false;
+    this.collision.raycast(from, this._ray.divideScalar(far), far - 0.8, this._hit);
+    return !this._hit.hit;
+  }
+
+  /** 0x100f4d60: near enough, before its eyes or heard, and nothing between. One already hunting keeps its eyes on her. */
+  private notices(f: Flyer, target: THREE.Vector3, dist: number): boolean {
+    if (dist > (f.hunting ? f.kind.lose : f.kind.detect)) return false;
+    if (!f.hunting && dist > f.kind.hear) {
+      const yaw = f.root.rotation.y;
+      const ahead = (-Math.sin(yaw) * (target.x - f.root.position.x) - Math.cos(yaw) * (target.z - f.root.position.z)) / dist;
+      if (ahead < f.kind.seesCos) return false;
+    }
+    return this.seesClear(f.root.position, target);
+  }
+
+  /** 0x100f1300: ten tries for a free place around `centre`, to the side, a little up or down, and (`deep`) before or behind. */
+  private dodge(f: Flyer, centre: THREE.Vector3, range: number, deep: boolean, target: THREE.Vector3 | null): void {
+    if (f.mind === 'dodge') return;
+    f.mind = 'dodge';
+    const yaw = f.root.rotation.y;
+    for (let i = 0; i < 10; i += 1) {
+      const side = spread(range), up = spread(range) * 0.15, ahead = deep ? spread(range) * 0.5 : 0;
+      this._try.set(
+        centre.x + Math.cos(yaw) * side - Math.sin(yaw) * ahead,
+        centre.y + up,
+        centre.z - Math.sin(yaw) * side - Math.cos(yaw) * ahead,
+      );
+      if (target) this._try.y = THREE.MathUtils.clamp(this._try.y, target.y - 3 * LU, target.y + 3 * LU);
+      if (!this.freePlace(f, this._try)) continue;
+      f.goal.copy(this._try);
+      return;
+    }
+    f.goal.copy(f.root.position);
+  }
+
+  private freePlace(f: Flyer, at: THREE.Vector3): boolean {
+    this._hit.hit = false;
+    this.collision.raycast(at, this._ray.set(0, -1, 0), 400, this._hit);
+    return this._hit.hit && this._hit.distance >= f.kind.floor && this.seesClear(f.root.position, at);
+  }
+
   fixedUpdate(dt: number, target: THREE.Vector3, targetAlive: boolean, shoot: FlyerShot): void {
     for (const f of this.flyers) {
       if (!f.root.visible) {
@@ -193,73 +376,285 @@ export class EnemyDragons {
       }
       const pos = f.root.position;
       if (f.dead) {
-        this.fall(f, dt);
+        this.die(f, dt);
         continue;
       }
       this._to.subVectors(target, pos);
-      const dist = this._to.length();
-      const hunting = targetAlive && dist <= f.aggro;
-      if (dist < 160) {
-        f.anim.update(dt);
-      }
-      if (!hunting && pos.distanceToSquared(f.home) < 4) {
-        f.anim.play('idle', 0.3);
-        continue;
-      }
-
-      if (hunting) {
-        f.angle += dt * (f.speed / f.orbit) * 0.6;
-        this._want.set(
-          target.x + Math.cos(f.angle) * f.orbit,
-          target.y + 4 + Math.sin(f.angle * 1.7) * 3,
-          target.z + Math.sin(f.angle) * f.orbit,
-        );
-      } else {
-        this._want.copy(f.home);
-      }
-      this._want.sub(pos);
-      const far = this._want.length();
-      this._want.multiplyScalar(far > 0.01 ? Math.min(f.speed, far * 1.5) / far : 0);
-      f.velocity.lerp(this._want, 1 - Math.exp(-2.2 * dt));
-
-      let speed = f.velocity.length();
-      if (speed > 0.2) {
-        this._dir.copy(f.velocity).divideScalar(speed);
-        this.collision.raycast(pos, this._dir, speed * dt + f.radius, this._hit);
-        if (this._hit.hit) {
-          // Slide along the wall and move on around the circle.
-          f.velocity.addScaledVector(this._hit.normal, Math.max(0, -f.velocity.dot(this._hit.normal)) + 1);
-          f.angle += dt * 2;
-          speed = f.velocity.length();
-        }
-        pos.addScaledVector(f.velocity, dt);
-        this.keepOut(f, dt);
-      }
-
-      const look = hunting && dist < f.orbit * 2 ? this._to : f.velocity;
-      const yaw = Math.atan2(-look.x, -look.z);
-      const turn = Math.atan2(Math.sin(yaw - f.root.rotation.y), Math.cos(yaw - f.root.rotation.y));
-      f.root.rotation.set(0, f.root.rotation.y + turn * Math.min(1, dt * 4), THREE.MathUtils.clamp(turn * 0.5, -0.5, 0.5));
-
-      f.busy = Math.max(0, f.busy - dt);
-      if (f.busy <= 0) {
-        f.anim.play(speed > 5 ? 'run' : 'idle', 0.3);
-      }
-
-      f.cooldown -= dt;
-      if (hunting && f.cooldown <= 0 && dist < 70) {
-        f.cooldown = 2.4 + ((f.angle * 7) % 1);
-        this._dir.copy(this._to).divideScalar(Math.max(0.1, dist));
-        this.collision.raycast(pos, this._dir, Math.max(0.1, dist - 1), this._hit);
-        if (!this._hit.hit) {
-          this._want.copy(pos).addScaledVector(this._dir, f.radius);
-          shoot(this._want, this._dir, f.damage);
-          if (f.anim.play('attack_2', 0.15, true)) {
-            f.busy = 0.7;
-          }
+      const dist = Math.max(0.01, this._to.length());
+      if (dist < 200) f.anim.update(dt);
+      f.since += dt;
+      f.left -= dt;
+      const sees = targetAlive && this.notices(f, target, dist);
+      if (sees && !f.hunting) {
+        this.sound(f, 'I See You Snd');
+        if (f.onSight) {
+          f.way = f.onSight; // "Move To When...": seen; it flies there first
+          f.wayAt = 0;
+          f.onSight = null;
+          f.first = true;
+          f.mind = 'follow';
         }
       }
+      if (!sees && f.hunting && f.mind !== 'hit') f.mind = 'near'; // on to where it saw her last (0x100ec870)
+      f.hunting = sees;
+      if (sees) this.think(f, target, dist, shoot);
+      this.act(f, dt, target, dist);
     }
+  }
+
+  /** 0x100efb90: what it does about her. */
+  private think(f: Flyer, target: THREE.Vector3, dist: number, shoot: FlyerShot): void {
+    const k = f.kind, pos = f.root.position;
+    if (f.mind === 'sting' || f.mind === 'back' || f.mind === 'hit') return;
+    if (f.mind === 'follow') {
+      if (f.first) return;
+      f.mind = 'near';
+    }
+    if (f.mind === 'ram') {
+      if (f.since >= f.reload && this.ahead(f, dist) > 0) this.fire(f, dist, shoot);
+      return;
+    }
+    if (dist >= k.attack) {
+      if (f.mind !== 'dodge' || f.since >= f.reload) {
+        f.goal.copy(target);
+        f.mind = 'near';
+      }
+      return;
+    }
+    const flat = this._to.x * this._to.x + this._to.z * this._to.z;
+    if (this._to.y * this._to.y > flat) {
+      if (f.mind === 'dodge') return;
+      // Too steep above or below her: to a place level with her, its attack radius away.
+      const a = Math.random() * Math.PI * 2;
+      f.mind = 'dodge';
+      f.goal.set(target.x + Math.cos(a) * k.attack, target.y, target.z + Math.sin(a) * k.attack);
+      return;
+    }
+    if (f.since < f.reload) return;
+    if (k.weapons.length === 0 && k.sting > 0) {
+      this.dive(f, dist);
+      return;
+    }
+    if (k.sting > 0 && Math.random() <= 0.5) {
+      this.dive(f, dist);
+      return;
+    }
+    if (Math.random() * 100 < k.suicide) {
+      // Half as far again past her, and a little higher.
+      f.mind = 'ram';
+      f.goal.copy(target).addScaledVector(this._to, 0.5);
+      f.goal.y += LU;
+      return;
+    }
+    this.fire(f, dist, shoot);
+    this.dodge(f, pos, k.strafe * 2, false, target);
+  }
+
+  /** Cosine between its nose and her. */
+  private ahead(f: Flyer, dist: number): number {
+    const r = f.root.rotation, c = Math.cos(r.x);
+    return (-Math.sin(r.y) * c * this._to.x + Math.sin(r.x) * this._to.y - Math.cos(r.y) * c * this._to.z) / dist;
+  }
+
+  /** 0x100f0530: the missile leaves the way the head points, and only when that is near enough at her. */
+  private fire(f: Flyer, dist: number, shoot: FlyerShot): void {
+    const k = f.kind;
+    this._dir.copy(this._to).divideScalar(dist);
+    const nose = this.ahead(f, dist);
+    if (nose < k.neckCos) {
+      // The neck turns as far as it can; the rest is missing.
+      const r = f.root.rotation;
+      this._want.set(-Math.sin(r.y) * Math.cos(r.x), Math.sin(r.x), -Math.cos(r.y) * Math.cos(r.x));
+      const off = Math.acos(THREE.MathUtils.clamp(nose, -1, 1)), neck = Math.acos(k.neckCos);
+      if (Math.cos(off - neck) < k.aimCos) return;
+      const t = neck / off, w = Math.sin(off);
+      if (w > 1e-3) this._dir.multiplyScalar(Math.sin(t * off) / w).addScaledVector(this._want, Math.sin((1 - t) * off) / w).normalize();
+    }
+    f.since = 0;
+    this._want.copy(f.root.position).addScaledVector(this._dir, f.radius);
+    if (k.weapons.length) {
+      const cls = k.weapons[Math.floor(Math.random() * k.weapons.length)];
+      f.reload = Math.max(0.1, this.reloadOf(cls));
+      this.hooks.shoot(cls, this._want.clone(), this._dir.clone());
+    } else {
+      f.reload = 2.4;
+      shoot(this._want, this._dir, f.damage);
+    }
+    f.anim.play('attack_2', 0.15, true);
+  }
+
+  /** "Reloading Time (sec)" of a missile's class. */
+  reloadOf: (cls: string) => number = () => 1;
+
+  /** 0x100f09c0: straight at her at three times its speed. */
+  private dive(f: Flyer, dist: number): void {
+    if (f.left > 0) {
+      f.mind = 'hold';
+      return;
+    }
+    f.mind = 'sting';
+    f.stung = false;
+    f.velocity.copy(this._to).multiplyScalar((f.kind.speed * 3) / dist);
+    f.left = dist / (f.kind.speed * 3);
+    if (!f.anim.play('attack_1', 0.1, true)) f.anim.play('attack_2', 0.1, true);
+  }
+
+  private act(f: Flyer, dt: number, target: THREE.Vector3, dist: number): void {
+    const k = f.kind, pos = f.root.position;
+    switch (f.mind) {
+      case 'rest':
+        this.steer(f, null, dt);
+        f.velocity.multiplyScalar(Math.exp(-2 * dt));
+        f.anim.play('idle', 0.3);
+        if (f.way) f.mind = 'follow';
+        break;
+      case 'follow': {
+        const way = f.way;
+        if (!way || f.wayAt >= way.points.length) {
+          f.mind = f.hunting ? 'near' : 'rest';
+          f.first = false;
+          f.way = null;
+          break;
+        }
+        f.goal.copy(way.points[f.wayAt]);
+        if (pos.distanceTo(f.goal) < LU) {
+          f.wayAt += 1;
+          if (f.wayAt >= way.points.length && way.loopTo !== null) f.wayAt = way.loopTo;
+        }
+        this.fly(f, dt, 0.5);
+        break;
+      }
+      case 'near':
+      case 'dodge': {
+        const left = pos.distanceTo(f.goal);
+        if (left < 0.5 || (f.mind === 'dodge' && f.hunting && left < 2)) {
+          f.mind = f.hunting ? 'hold' : 'rest';
+          break;
+        }
+        if (left < k.strafe) this.drift(f, dt, f.hunting ? target : f.goal);
+        else this.fly(f, dt);
+        break;
+      }
+      case 'hold':
+        this.steer(f, target, dt);
+        f.velocity.multiplyScalar(Math.exp(-3 * dt));
+        f.anim.play('idle', 0.3);
+        break;
+      case 'ram':
+        if (pos.distanceTo(f.goal) < LU || !f.hunting) this.dodge(f, pos, k.strafe * 2, false, f.hunting ? target : null);
+        else this.fly(f, dt);
+        break;
+      case 'sting':
+        this.steer(f, target, dt);
+        f.velocity.copy(this._to).multiplyScalar((k.speed * 3) / dist); // it follows her on the way
+        if (!f.stung && this.hooks.distance(pos) < f.radius) {
+          f.stung = true;
+          this.hooks.hurt(k.sting);
+        }
+        if (f.stung || f.left <= 0) {
+          f.mind = 'back';
+          f.left = 0.3; // 0x100f0bc0
+          f.velocity.copy(this._to).multiplyScalar((-3 * k.speed) / dist);
+          f.anim.play('idle', 0.2);
+        }
+        break;
+      case 'back':
+        this.steer(f, target, dt);
+        if (f.left <= 0) {
+          this.dodge(f, pos, k.strafe * 2, false, target);
+          f.left = 2; // 0x100f0cf0: two seconds before the next dive
+          f.velocity.multiplyScalar(0.2);
+        }
+        break;
+      case 'hit':
+        this.steer(f, target, dt);
+        f.velocity.multiplyScalar(Math.exp(-2 * dt));
+        if (f.left <= 0) this.dodge(f, pos, k.strafe * 2, false, f.hunting ? target : null);
+        break;
+      default:
+        break;
+    }
+    this.move(f, dt);
+  }
+
+  /** Nose first (0x100ef630): it turns to where it goes and pushes on along its nose, harder the further it is. */
+  private fly(f: Flyer, dt: number, pace = 1): void {
+    const k = f.kind;
+    this._want.subVectors(f.goal, f.root.position);
+    const far = this._want.length();
+    this.steer(f, f.goal, dt, true);
+    const r = f.root.rotation, c = Math.cos(r.x);
+    this._ray.set(-Math.sin(r.y) * c, Math.sin(r.x), -Math.cos(r.y) * c);
+    const lined = Math.max(0, this._ray.dot(this._want) / Math.max(0.01, far));
+    const speed = k.speed * pace * Math.max(0.25, lined) * THREE.MathUtils.clamp((far * far) / (k.strafe * k.strafe), 0.4, 1);
+    this.push(f, this._ray.multiplyScalar(speed), k.accel, dt);
+    f.anim.play(r.x < -0.35 && f.velocity.length() > k.speed * 0.5 ? 'walk' : 'run', 0.4);
+  }
+
+  /** Sideways, backwards, up and down with its eyes on her (0x100ef190). */
+  private drift(f: Flyer, dt: number, eyes: THREE.Vector3): void {
+    const k = f.kind;
+    this._want.subVectors(f.goal, f.root.position);
+    const far = this._want.length();
+    // As fast as it can still brake from; the last metres twice what is left a second.
+    this._want.multiplyScalar(Math.min(k.speed, far < LU ? far * 2 : Math.sqrt(1.6 * k.strafeAccel * far)) / Math.max(0.01, far));
+    this.push(f, this._want, k.strafeAccel * 1.8, dt);
+    this.steer(f, eyes, dt);
+    const yaw = f.root.rotation.y, v = f.velocity;
+    const side = v.x * Math.cos(yaw) - v.z * Math.sin(yaw), ahead = -v.x * Math.sin(yaw) - v.z * Math.cos(yaw);
+    f.anim.play(Math.abs(side) > 0.5 && Math.abs(side) > Math.abs(ahead) * 0.7 ? (side > 0 ? 'strafe_r' : 'strafe_l') : ahead < -0.5 ? 'fly_back' : ahead > 0.5 ? 'run' : 'idle', 0.4);
+  }
+
+  private push(f: Flyer, want: THREE.Vector3, accel: number, dt: number): void {
+    this._try.subVectors(want, f.velocity);
+    const need = this._try.length();
+    if (need > accel * dt) this._try.multiplyScalar((accel * dt) / need);
+    f.velocity.add(this._try);
+  }
+
+  /** 0x100f4310: twice the sine of what is missing, round at full turn when it lies behind; it leans into the turn while it flies. */
+  private steer(f: Flyer, to: THREE.Vector3 | null, dt: number, flying = false): void {
+    const k = f.kind, r = f.root.rotation, pos = f.root.position;
+    let want = 0, pitch = 0;
+    if (to) {
+      const dx = to.x - pos.x, dz = to.z - pos.z;
+      const off = Math.atan2(-dx, -dz) - r.y, turn = Math.atan2(Math.sin(off), Math.cos(off));
+      want = Math.abs(turn) > Math.PI / 2 ? Math.sign(turn) * k.turn : 2 * Math.sin(turn) * (flying ? 1.6 : 1);
+      pitch = THREE.MathUtils.clamp(Math.atan2(to.y - pos.y, Math.max(0.5, Math.hypot(dx, dz))), -0.9, 0.9) * (flying ? 1 : 0.5);
+    }
+    f.spin += THREE.MathUtils.clamp(want - f.spin, -k.turnAccel * dt, k.turnAccel * dt);
+    r.y += f.spin * dt;
+    const ease = 1 - Math.exp(-3 * dt);
+    r.x += (pitch - r.x) * ease;
+    r.z += ((flying ? THREE.MathUtils.clamp(f.spin * 0.35, -0.7, 0.7) : 0) - r.z) * ease;
+  }
+
+  private move(f: Flyer, dt: number): void {
+    const pos = f.root.position;
+    for (const o of this.flyers) { // "Avoidance Distance (lu)" (0x100ee2d0)
+      if (o === f || o.dead || !o.root.visible) continue;
+      this._try.subVectors(pos, o.root.position);
+      const far = this._try.length();
+      if (far > 0.01 && far < f.kind.avoid) f.velocity.addScaledVector(this._try, (f.kind.strafeAccel * dt * (1 - far / f.kind.avoid)) / far);
+    }
+    const speed = f.velocity.length();
+    if (speed < 0.02) return;
+    this._dir.copy(f.velocity).divideScalar(speed);
+    this._hit.hit = false;
+    this.collision.raycast(pos, this._dir, speed * 0.45 + f.radius, this._hit);
+    if (this._hit.hit) {
+      // It turns along the wall in time; what is left at the wall itself ends there.
+      const into = Math.max(0, -f.velocity.dot(this._hit.normal));
+      f.velocity.addScaledVector(this._hit.normal, into * (this._hit.distance < f.radius * 0.6 + speed * dt ? 1 : Math.min(1, dt * 7)) + dt * 4);
+      this.blocked(f);
+    }
+    pos.addScaledVector(f.velocity, dt);
+    this.keepOut(f, dt);
+  }
+
+  /** The place it wants lies behind something: another one. */
+  private blocked(f: Flyer): void {
+    if (f.mind === 'dodge' || f.mind === 'ram') f.goal.copy(f.root.position).addScaledVector(f.velocity, 0.3);
   }
 
   /** Body and wings stay out of the rock: one feeler from the middle let them sink in to the spine (owner, 25 Dec 2026). */
@@ -267,10 +662,14 @@ export class EnemyDragons {
     const pos = f.root.position;
     // One that waited on the ground or by a wall spreads out as it gets away.
     if (f.room < f.wide && pos.distanceToSquared(f.home) > 9) f.room = Math.min(f.wide, f.room + dt);
+    this._was.copy(pos);
     pos.y -= f.room;
     this.collision.resolveCapsule(pos, f.velocity, f.room, f.room * 2, 0, false, this._solve);
     pos.y += f.room;
-    if (this._solve.hitWall) f.angle += dt * 2; // on around the circle
+    // Pushed out over a few pictures, not in one jump.
+    const pushed = pos.distanceTo(this._was), most = 6 * dt;
+    if (pushed > most) pos.lerpVectors(this._was, pos, most / pushed);
+    if (this._solve.hitWall) this.blocked(f);
   }
 
   /** Its size, or what fits where it waits: some rest close to a wall. */
@@ -285,17 +684,41 @@ export class EnemyDragons {
     return Math.max(0.8, room);
   }
 
-  private fall(f: Flyer, dt: number): void {
-    const pos = f.root.position;
-    f.anim.update(dt);
+  /** It falls with its clip, crashes on the ground and stays there (0x100ec870, states 10 and 11). */
+  private die(f: Flyer, dt: number): void {
+    const pos = f.root.position, r = f.root.rotation;
     f.busy += dt;
-    f.velocity.y -= 14 * dt;
-    pos.addScaledVector(f.velocity, dt);
-    f.root.rotation.z += dt * 1.2;
-    this.collision.raycast(pos, this._dir.set(0, -1, 0), 1.5, this._hit);
-    if (this._hit.hit || f.busy > 8) {
-      f.root.visible = false;
+    if (f.mind === 'lie') return;
+    f.anim.update(dt);
+    if (f.mind === 'fall') {
+      f.velocity.y -= 11.7188 * dt;
+      f.velocity.x *= Math.exp(-0.5 * dt);
+      f.velocity.z *= Math.exp(-0.5 * dt);
+      this._hit.hit = false;
+      this.collision.raycast(pos, this._ray.set(0, -1, 0), f.radius + Math.max(0, -f.velocity.y) * dt + 0.1, this._hit);
+      if (this._hit.hit) {
+        f.mind = 'crash';
+        f.velocity.set(0, 0, 0);
+        this.sound(f, 'Hit Ground Sound');
+        f.left = f.anim.play('crash', 0.15, true) ? f.anim.duration('crash') + 0.4 : 0;
+        f.goal.copy(this._hit.point);
+      } else if (f.busy > 12) {
+        f.root.visible = false; // over nothing
+        f.mind = 'lie';
+      }
+      pos.addScaledVector(f.velocity, dt);
+      return;
     }
+    // Down onto the ground with whatever part of it is lowest.
+    f.left -= dt;
+    const ease = 1 - Math.exp(-6 * dt);
+    r.x -= r.x * ease;
+    r.z -= r.z * ease;
+    f.root.updateMatrixWorld(true);
+    let low = Infinity;
+    f.root.traverse((o) => { if ((o as THREE.Bone).isBone) low = Math.min(low, o.matrixWorld.elements[13]); });
+    if (low < Infinity) pos.y += (f.goal.y + 0.12 - low) * ease;
+    if (f.left <= -0.6) f.mind = 'lie';
   }
 
   forEachTarget(visit: (position: THREE.Vector3, velocity: THREE.Vector3) => void): void {
@@ -339,17 +762,25 @@ export class EnemyDragons {
     return hits;
   }
 
+  /** 0x100eea10. */
   private hurt(f: Flyer, damage: number, killerId: string): void {
+    if (f.dead) return;
     f.hp -= damage;
-    f.busy = 0.5;
-    f.anim.play('hit', 0.1, true);
-    if (f.hp <= 0) {
-      f.dead = true;
-      f.busy = 0;
-      f.velocity.multiplyScalar(0.4);
-      f.anim.play('fall', 0.2);
-      this.eventBus.emit('enemy:killed', { entityId: f.id, enemyType: 'enemy_dragon', killerId });
+    if (f.hp > 0) {
+      f.hunting = true; // it knows now where she is
+      this.sound(f, 'Got Hit Sounds');
+      if (damage > 3 && f.mind !== 'hit' && Math.random() * 100 < f.kind.flinch && f.anim.play('hit', 0.1, true)) {
+        f.mind = 'hit';
+        f.left = f.anim.duration('hit');
+      }
+      return;
     }
+    f.dead = true;
+    f.busy = 0;
+    f.mind = 'fall';
+    f.anim.play('fall', 0.2);
+    this.sound(f, 'Death Sound list');
+    this.eventBus.emit('enemy:killed', { entityId: f.id, enemyType: 'enemy_dragon', killerId });
   }
 
   clear(): void {
@@ -361,4 +792,11 @@ export class EnemyDragons {
     this.gone.clear();
     this.wakes.clear();
   }
+}
+
+/** The way points of a placed creature's params ({ waypoints, loopTo }). */
+function path(v: unknown): Path | null {
+  const p = v as { waypoints?: unknown; loopTo?: unknown } | null | undefined;
+  if (!p || !Array.isArray(p.waypoints) || p.waypoints.length === 0) return null;
+  return { points: (p.waypoints as [number, number, number][]).map((w) => new THREE.Vector3(...w)), loopTo: typeof p.loopTo === 'number' ? p.loopTo : null };
 }

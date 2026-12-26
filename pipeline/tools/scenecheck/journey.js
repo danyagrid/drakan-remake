@@ -93,7 +93,13 @@
         await T.step('volcano: it opens the way out', async () => { const ok = await waitFor(() => L.enabled.get(1147), 30000); return { ok, info: 'detector 1147 ' + L.enabled.get(1147) }; });
       }
       const ok = await T.step(from + ' -> ' + to + ' (detector ' + det + ')', async () => {
-        await waitFor(() => here() === from && !T.e.cutscenePlayer.isPlaying(), 60000); await sleep(2500); await T.onFoot();
+        await waitFor(() => here() === from && e.levelPlaced && !!T.node(det) && !T.e.cutscenePlayer.isPlaying(), 60000); /* the level's name is set long before it is loaded */ await sleep(2500);
+        if (T.node(det).fields?.['Detect Which?'] === 1) { // this exit sees only the dragon: through it in the saddle
+          const A = e.flightMode, p = T.node(det).position, gone = () => here() !== from || e.restarting || e.leaving; e.arokhAwakened = true; A.reveal(); if (e.controlModes.getActiveModeId() !== 'flight') { A.resume = 'air'; e.controlModes.setMode('flight'); await sleep(400); }
+          for (const a of [0, Math.PI / 2]) for (let d = 24; d >= -24 && !gone(); d -= 1.5) { A.state = 'air'; A.velocity.set(0, 0, 0); A.yaw = A.aimYaw = a; A.pos.set(p[0] + Math.sin(a) * d, p[1], p[2] + Math.cos(a) * d); await sleep(50); }
+          const over = await waitFor(() => here() === to && e.levelPlaced, 60000); return { ok: over, info: `${from}: ${over ? to + ' loaded, in the saddle' : 'still here'}` };
+        }
+        await T.onFoot();
         const at = here(); const r = await T.exit(det, to); return { ok: r.ok, info: at + ': ' + r.info + (r.ok ? '' : ', on ' + L.enabled.get(det)) }; });
       if (!ok) break;
       await sleep(3000);

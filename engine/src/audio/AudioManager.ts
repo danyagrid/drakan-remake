@@ -25,7 +25,15 @@ const SFX_ORIGINAL: Record<SfxId, string> = {
 type Place = Readonly<{ x: number; y: number; z: number }>;
 
 /** A sound that is playing somewhere: its loudness follows its way to the listener. */
-interface Placed { gain: GainNode; path: string; at: Place; extra: number; loop: boolean }
+interface Placed {
+  sent?: number; // the last level told to the browser, and when (its sound clock)
+  sentAt?: number;
+  gain: GainNode;
+  path: string;
+  at: Place;
+  extra: number;
+  loop: boolean;
+}
 
 /** Time constant of every change of volume, and how a loop starts and ends (s). */
 const VOLUME_GLIDE_S = 0.12;
@@ -100,8 +108,17 @@ export class AudioManager {
     this.ear.x = ear.x;
     this.ear.y = ear.y;
     this.ear.z = ear.z;
-    if (!this.ctx) return;
-    for (const p of this.placed) p.gain.gain.setTargetAtTime(this.levelOf(p.path, p.at, p.extra), this.ctx.currentTime, p.loop ? LOOP_FADE_S / 3 : 0.01);
+    if (this.ctx?.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    for (const p of this.placed) {
+      // Only a change, and one for each moment of the sound clock: the browser keeps every change it is told until its clock has passed it. Told one
+      // for every sound and picture, a page whose clock lagged behind collected so many that it stopped answering (25 Dec 2026).
+      const level = this.levelOf(p.path, p.at, p.extra);
+      if (p.sentAt === now || Math.abs(level - (p.sent ?? -1)) < 0.0005) continue;
+      p.sent = level;
+      p.sentAt = now;
+      p.gain.gain.setTargetAtTime(level, now, p.loop ? LOOP_FADE_S / 3 : 0.01);
+    }
   }
 
   /** How far away this sound can be heard (m; 0 = everywhere). */
@@ -162,6 +179,20 @@ export class AudioManager {
     this.held = on;
     if (!this.ctx) return;
     void (on ? this.ctx.suspend() : this.ctx.resume()).catch(() => undefined);
+  }
+
+  /** May sound be heard now? Browsers keep a page silent until its player has clicked or pressed a key. */
+  async sounding(): Promise<boolean> {
+    const ctx = this.ensureContext();
+    if (!ctx) return false;
+    if (ctx.state !== 'running') await Promise.race([ctx.resume().catch(() => undefined), new Promise((done) => setTimeout(done, 400))]);
+    return ctx.state === 'running';
+  }
+
+  /** Fetches a sound that has to come on the dot. */
+  prepare(path: string): void {
+    const ctx = this.ensureContext();
+    if (ctx && !this.files.has(path)) this.files.set(path, this.assetProvider.loadAudioBuffer(path, ctx).catch(() => null));
   }
 
   private handleUserGesture(): void {

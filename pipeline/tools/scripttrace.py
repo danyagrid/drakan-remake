@@ -29,11 +29,17 @@ HANDLED = {"fire": False, "detector": False, "timer": False, "counter": False, "
            # 23 Dec 2026: the original's remaining message rules
            "enemy_goblin": True, "enemy_knight": True, "enemy_giant": True, "enemy_mage": True, "enemy_flyer": True,
            "enemy_succubus": True, "enemy_queen": True, "level_exit": True, "force_field": True, "switch": True,
-           "combination_lock": False, "class_messenger": False, "building": True, "rope": False}
+           "combination_lock": False, "class_messenger": False, "building": True, "rope": False,
+           # 25 Dec 2026: receive() passes every kind it has no case for on to EffectSystem.receive / AmbientSystem.receive
+           "effect": False, "morph": False, "morphing_object": False, "weather": False, "particles": False, "ship": False,
+           "map_marker": False, "menu_launcher": False, "boss": True, "potion": True, "magic_potion": True, "arrows": True,
+           "weapon": True, "bow": True, "armor": True, "key": True, "crystal": True, "elemental_crystal": True,
+           "arokh": False}  # On only makes him visible and solid (dragon.rfl 0x10056550, 0x1001): the story's unlocking does it
 # Links that name a thing instead of sending it a message: a creature's or marker's route, what hangs on a rope, the lamp a
 # light belongs to, the map marker of a creature. They need no handler.
 NOT_A_MESSAGE = {("rope", None), ("waypoint", "waypoint"), ("enemy", "waypoint"), ("enemy", "map_marker"), ("enemy", "marker"),
-                 ("npc", "waypoint"), ("arokh", None), ("object_group", None)}
+                 ("npc", "waypoint"), ("arokh", None), ("object_group", None), ("ship", "waypoint"), ("sky_fog_changer", "sky"),
+                 ("door", "lock"), ("door", "key"), ("lock", "lock"), ("particles", "marker"), ("particle_effect", None)}
 
 
 def names_only(src, tgt):

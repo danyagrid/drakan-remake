@@ -13,6 +13,7 @@ import type {
 import { travelAt, type AnimationSystem } from '../render/AnimationSystem';
 import type { CapsuleResolution, CollisionWorld } from '../world/CollisionWorld';
 import type { SpawnedEntity, WorldManager } from '../world/WorldManager';
+import { IceLook } from '../world/Pieces';
 import type { EnemyKind, EnemyPowers, PowerActor } from './EnemyPowers';
 import { WHEN, type EnemyRoutes } from './EnemyRoutes';
 import type { Noise, Noises } from './Noises';
@@ -20,6 +21,7 @@ import type { Noise, Noises } from './Noises';
 /** Floating 3D health bars over enemies (not in the original; off). */
 const SHOW_FLOATING_HP_BARS = false;
 
+type BodyPlace = [id: string, x: number, y: number, z: number, yaw: number];
 export type EnemyState = 'idle' | 'chase' | 'attack' | 'stagger' | 'flee' | 'special' | 'dead';
 
 export interface EnemyActor {
@@ -32,6 +34,8 @@ export interface EnemyActor {
   hp: number;
   readonly maxHp: number;
   readonly damage: number;
+  readonly capsuleRadius: number;
+  readonly capsuleHeight: number;
   readonly attackRange: number;
   readonly attackArcDeg: number;
   readonly friendlyFire: boolean;
@@ -40,10 +44,15 @@ export interface EnemyActor {
   readonly root: THREE.Object3D;
   /** Its strike already touched her (a crawler's claws): no further test of reach. */
   readonly byTouch: boolean;
+  /**
+   * It strikes with a weapon in its hand: the original switches the weapon itself on (0x100e11e0) and what it touches is hurt. 'swing': no
+   * blow of it has touched Rynn yet, 'touched': this one has. Null: judged by reach and direction.
+   */
+  readonly contact: 'swing' | 'touched' | null;
   /** The clip it strikes with, and the chance (%) that its weapon hits heavily. */
   readonly moveClip: string;
   readonly kind: EnemyKind | null;
-  readonly runningStrike: { left: number; at: number } | null;
+  readonly runningStrike: { left: number; seconds: number; at: number } | null;
   /** Another creature that struck it and that it fights now, instead of Rynn. */
   readonly foe: { readonly id: string } | null;
 }
@@ -71,6 +80,34 @@ function readEvents(raw: unknown): Map<number, PathEvent> | null {
 /** Rynn's own half width, and how big a crawler's claw is round its joint (m; the second is an estimate). */
 const RYNN_BODY = 0.35;
 const CLAW_SIZE = 0.25;
+/** Half the thickness of a blade or club, and which part of a swing can hurt (the way back does not). */
+const WEAPON_SIZE = 0.1;
+const STRIKES_FROM = 0.15;
+const STRIKES_TO = 0.85;
+
+interface HeldWeapon {
+  object: THREE.Object3D;
+  points: THREE.Vector3[];
+  last: THREE.Vector3[];
+  share: number | null;
+  done: boolean;
+}
+
+function pointsAlong(object: THREE.Object3D): HeldWeapon {
+  object.updateWorldMatrix(true, true);
+  const back = new THREE.Matrix4().copy(object.matrixWorld).invert();
+  const box = new THREE.Box3();
+  const p = new THREE.Vector3();
+  object.traverse((o) => {
+    const at = (o as THREE.Mesh).isMesh ? (o as THREE.Mesh).geometry.getAttribute('position') : null;
+    for (let i = 0; at && i < at.count; i += 1) box.expandByPoint(p.fromBufferAttribute(at as THREE.BufferAttribute, i).applyMatrix4(o.matrixWorld).applyMatrix4(back));
+  });
+  const size = box.isEmpty() ? new THREE.Vector3() : box.getSize(new THREE.Vector3());
+  const mid = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
+  const axis = size.x >= size.y && size.x >= size.z ? 'x' : size.y >= size.z ? 'y' : 'z';
+  const points = [0, 0.2, 0.4, 0.6, 0.8, 1].map((u) => { const q = mid.clone(); q[axis] += (u - 0.5) * size[axis]; return q; });
+  return { object, points, last: points.map((q) => q.clone()), share: null, done: false };
+}
 const CRAWLER_CLASS = 0x28;
 /** Orcs and trolls. */
 const ORC_CLASS = 0x31;
@@ -95,6 +132,9 @@ interface Search {
 }
 
 interface EnemyInternal extends EnemyActor {
+  maxHp: number;
+  /** Its health on Normal. */
+  fullHp: number;
   foe: EnemyInternal | null;
   /** A crawler on a ceiling or on its thread, or null. */
   hang: Hanging | null;
@@ -126,6 +166,8 @@ interface EnemyInternal extends EnemyActor {
   reaches: Record<string, number> | null;
   claws: number[];
   clawJoints: THREE.Object3D[] | null;
+  contact: 'swing' | 'touched' | null;
+  weapon: HeldWeapon | null | undefined;
   velocity: THREE.Vector3;
   /** Its class's own rules (guns, spells, taunts...), or null in bundles without them. */
   kind: EnemyKind | null;
@@ -135,7 +177,7 @@ interface EnemyInternal extends EnemyActor {
   /** Seconds left of running from Arokh. */
   scaredFor: number;
   /** A blow struck on the run: it goes on running while its arms swing. */
-  runningStrike: { left: number; at: number } | null;
+  runningStrike: { left: number; seconds: number; at: number } | null;
   /** Ducking (class "Defense %", "Defense Speed", "Defense Attack %", "Defend Radius"); 0 chance: never ducks. */
   defenseChance: number;
   defenseSpeed: number;
@@ -158,6 +200,19 @@ interface EnemyInternal extends EnemyActor {
   armorMultiplier: number;
   /** Fastest it can turn, rad/s (the class's "Max Turn Speed (rot/s)"; Infinity = old bundles, smoothing only). */
   turnRate: number;
+  /** "Turn Acceleration (rot/s^2)" in rad/s^2 (Infinity: old bundles), the speed it turns with now, and whether it turned in this step. */
+  turnGain: number;
+  turnSpeed: number;
+  turned: boolean;
+  /** How much its height changed in the last step, and how far the drawn body is still off the real height after a jump of it, m. */
+  climb: number;
+  lag: number;
+  /** Seconds it has been turning on the spot; how long its turning clip still has to go, and which one. */
+  turning: number;
+  turnClipLeft: number;
+  turnClip: 'turn_l' | 'turn_r';
+  /** Set down on its ground once, before anyone sees it. */
+  settled: boolean;
   /** Patrol walking speed, m/s (the class's "Walk Speed (lps)"), or null: a share of moveSpeed (old bundles). */
   walkSpeed: number | null;
   attackWindup: number;
@@ -332,6 +387,12 @@ function readLoopTo(raw: unknown, length: number): number | null {
 /** A fleeing enemy stops once Rynn is this far away, and runs again when she comes closer than FLEE_AGAIN. */
 const FLEE_SAFE = 16;
 const FLEE_AGAIN = 9;
+const ATTACK_CLIPS = ['attack_1', 'attack_2', 'attack_3', 'attack_4', 'attack_5', 'attack_6'] as const;
+/** 0x1011ac40: turning faster than 0.025 (read as rot/s) it steps round with its "Turn Left / Right" clips, each to its end. */
+const TURN_STEPS_FROM = 0.025 * Math.PI * 2;
+/** 0x1011ac40: it runs from 1.1 times its walking speed on, and stands below the square root of 0.125 of it. */
+const RUNS_ABOVE = 1.1;
+const STANDS_BELOW = Math.sqrt(0.125);
 const LOS_CHECK_INTERVAL = 0.25;
 const HP_BAR_WIDTH = 0.95;
 
@@ -343,6 +404,9 @@ function shortestAngleDiff(current: number, target: number): number {
   if (diff < -Math.PI) diff += Math.PI * 2;
   return diff;
 }
+
+/** As in the original the fraction is cut off (0x100f32c0). */
+export const scaledHealth = (full: number, scale: number): number => (full > 0 ? Math.max(1, Math.trunc(full * scale)) : full);
 
 export class EnemyManager {
   private lastPlayerPos: THREE.Vector3 | null = null;
@@ -577,15 +641,24 @@ export class EnemyManager {
     return true;
   }
 
-  private readonly frozen = new Map<string, number>();
+  private readonly frozen = new Map<string, { age: number; freezing: number; frozen: number; thawing: number; effect: string; look: IceLook }>();
 
-  /** The original's Freeze effect (class 0x20): the creature stands still for this long. */
-  freeze(id: string, seconds: number): void {
+  /** The original's Freeze effect (class 0x20): the creature stands still while it freezes, is frozen and thaws. */
+  freeze(id: string, freezing: number, frozen: number, thawing: number, effect: string): void {
     const enemy = this.enemiesById.get(id);
-    if (!enemy || enemy.state === 'dead') return;
-    this.frozen.set(id, Math.max(seconds, this.frozen.get(id) ?? 0));
+    if (!enemy || enemy.state === 'dead' || this.frozen.has(id)) return;
+    this.frozen.set(id, { age: 0, freezing, frozen, thawing, effect, look: new IceLook(enemy.root) });
     this.animationSystem.setFrozen(id, true);
   }
+
+  private thaw(id: string): void {
+    this.frozen.get(id)?.look.end();
+    if (this.frozen.delete(id)) this.animationSystem.setFrozen(id, false);
+  }
+
+  /** The ice of a creature bursts: shows its pieces and plays the effect's "Shattering Sound". */
+  onShatter: ((enemy: EnemyActor, effect: string) => void) | null = null;
+  onThaw: ((enemy: EnemyActor, effect: string) => void) | null = null;
 
   isFrozen(id: string): boolean {
     return this.frozen.has(id);
@@ -680,11 +753,12 @@ export class EnemyManager {
 
       const baseMaxHp = bal ? bal.maxHp.value : defaults.maxHp;
       const hasHpOverride = typeof def.params.hp === 'number' && def.params.hp > 0;
-      const maxHp = hasHpOverride
+      const fullHp = hasHpOverride
         ? (def.params.hp as number)
         : isPlateWartok
           ? Math.round(baseMaxHp * 1.25)
           : baseMaxHp;
+      const maxHp = scaledHealth(fullHp, this.healthScale);
 
       const damage = kind ? kind.damage : bal ? bal.damage.value : defaults.damage;
       const baseSpeed = bal ? bal.moveSpeed.value : defaults.moveSpeed;
@@ -793,6 +867,7 @@ export class EnemyManager {
         facingYaw,
         hp: maxHp,
         maxHp,
+        fullHp,
         damage,
         attackRange,
         attackArcDeg: defaults.attackArcDeg,
@@ -833,6 +908,15 @@ export class EnemyManager {
         // The class's "Armor %" (plate Wartok 40, leather 0); old bundles: 0.6 for plate.
         armorMultiplier: armorPct !== null ? 1 - armorPct / 100 : variant === 'plate' ? 0.6 : 1.0,
         turnRate: turnDeg !== null ? THREE.MathUtils.degToRad(turnDeg) : Infinity,
+        turnGain: Number(kind?.fields['Turn Acceleration (rot/s^2)']) > 0 ? Number(kind?.fields['Turn Acceleration (rot/s^2)']) * Math.PI * 2 : Infinity,
+        turnSpeed: 0,
+        turned: false,
+        settled: false,
+        climb: 0,
+        lag: 0,
+        turning: 0,
+        turnClipLeft: 0,
+        turnClip: 'turn_l',
         walkSpeed: num(def.params.walkSpeed),
         attackWindup: defaults.windup,
         attackDuration: defaults.duration,
@@ -876,6 +960,8 @@ export class EnemyManager {
         reaches: null,
         claws: Array.isArray(kind?.fields['Dmg Inflicting Chans']) ? (kind?.fields['Dmg Inflicting Chans'] as number[]) : [],
         clawJoints: null,
+        contact: null,
+        weapon: undefined,
         byTouch: kind?.rfl === CRAWLER_CLASS && Array.isArray(kind.fields['Dmg Inflicting Chans']),
 
         hpBarGroup,
@@ -953,6 +1039,9 @@ export class EnemyManager {
     }
     enemy.ignoringPlayer = false;
     if (enemy.hang?.phase === 'fall') return false; // dead already, it only has to land
+    // 0x100b9b50: struck while it is frozen or thawing (not while it still freezes), it bursts, whatever health it had.
+    const ice = this.frozen.get(enemyId);
+    const bursts = ice !== undefined && ice.age >= ice.freezing;
     // 0x101148e0: whoever struck it last is the one it fights.
     if (enemy.kind && !unmoved) {
       const by = this.enemiesById.get(sourceId);
@@ -972,12 +1061,12 @@ export class EnemyManager {
       dealt *= this.powers.curlUp(enemy.kind);
       fromBehind = behind;
     }
-    const mine = sourceId === 'player' ? this.damageFactor : 1;
     // Weapons and missiles with "Armor Piercing" ignore the class's "Armor %" altogether (0x10114c86).
-    const scaled = Math.max(1, Math.round(dealt * (piercing ? 1 : enemy.armorMultiplier) * mine));
-    const healthLeft = enemy.hp - scaled;
+    const scaled = Math.max(1, Math.round(dealt * (piercing ? 1 : enemy.armorMultiplier)));
+    const healthLeft = bursts ? 0 : enemy.hp - scaled;
     enemy.hp = Math.max(0, healthLeft);
-    const torn = this.bleeds?.(enemy, healthLeft, knockDirX, knockDirZ, blade) === true;
+    if (bursts) this.onShatter?.(enemy, ice.effect);
+    const torn = bursts || this.bleeds?.(enemy, healthLeft, knockDirX, knockDirZ, blade) === true;
     enemy.root.visible = true;
 
     const ratio = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
@@ -990,7 +1079,7 @@ export class EnemyManager {
     const kz = kLen > 1e-4 ? knockDirZ / kLen : 0;
 
     if (enemy.hp <= 0) {
-      if (this.frozen.delete(enemyId)) this.animationSystem.setFrozen(enemyId, false);
+      this.thaw(enemyId);
       if (enemy.hang && this.crawlers) {
         if (!torn && this.crawlers.killed(enemy, enemy.hang, sourceId)) return true;
         this.crawlers.drop(enemy.hang);
@@ -1100,6 +1189,9 @@ export class EnemyManager {
         this.layDown(enemy, dt, playerPos);
         continue;
       }
+      if (!enemy.settled) this.settle(enemy);
+      if (!enemy.turned) enemy.turnSpeed = 0;
+      enemy.turned = false;
 
       let dx = playerPos.x - enemy.position.x;
       let dz = playerPos.z - enemy.position.z;
@@ -1116,12 +1208,15 @@ export class EnemyManager {
       if (ice !== undefined) {
         enemy.velocity.x = 0;
         enemy.velocity.z = 0;
-        if (ice > dt) {
-          this.frozen.set(enemy.id, ice - dt);
+        const thaws = ice.freezing + ice.frozen;
+        const before = ice.age;
+        ice.age += dt;
+        if (ice.age < thaws + ice.thawing) {
+          ice.look.set(ice.age < ice.freezing ? ice.age / ice.freezing : ice.age < thaws ? 1 : 1 - (ice.age - thaws) / ice.thawing);
+          if (before < thaws && ice.age >= thaws) this.onThaw?.(enemy, ice.effect);
           continue;
         }
-        this.frozen.delete(enemy.id);
-        this.animationSystem.setFrozen(enemy.id, false);
+        this.thaw(enemy.id);
       }
 
       if (enemy.hang && this.crawlers) {
@@ -1293,7 +1388,8 @@ export class EnemyManager {
             enemy.attackCooldown = 0;
             enemy.clipTimed = true;
           }
-          this.animationSystem.playAction(enemy.id, anim, enemy.attackDuration);
+          if (anim === 'attack_4' || anim === 'attack_5' || anim === 'attack_6') this.animationSystem.playAction(enemy.id, 'attack_1', enemy.attackDuration, anim);
+          else this.animationSystem.playAction(enemy.id, anim, enemy.attackDuration);
         } else {
           this._moveDir.copy(this._toPlayer);
           this.addEnemySeparation(enemy, i, this._moveDir);
@@ -1338,9 +1434,11 @@ export class EnemyManager {
           }
         } else if (!enemy.attackDidStrike && enemy.stateTimer >= enemy.attackWindup) {
           enemy.attackDidStrike = true;
+          enemy.contact = this.weaponOf(enemy) ? 'swing' : null; // here it only meets others and things; Rynn below
           if (!enemy.disarmed) onAttack(enemy); // the weapon is what strikes (0x100e11e0)
           this.powers?.blow(enemy, enemy.attackDuration, playerPos);
         }
+        this.strikeByTouch(enemy, enemy.stateTimer / Math.max(0.1, enemy.attackDuration), playerPos, dt, onAttack);
         if (enemy.stateTimer >= enemy.attackDuration) {
           // A2: the class's perturbation spreads the delay between swings (inferred use; the delay itself is an estimate).
           enemy.attackCooldownTimer = enemy.attackCooldown * (1 + (Math.random() * 2 - 1) * enemy.attackCooldownJitter);
@@ -1386,6 +1484,7 @@ export class EnemyManager {
 
       const fromX = enemy.position.x;
       const fromZ = enemy.position.z;
+      const heightBefore = enemy.position.y;
       if (enemy.hang && this.crawlers) {
         this.crawlers.creep(enemy, enemy.hang, dt);
         movingSpeed = dt > 0 ? Math.hypot(enemy.position.x - fromX, enemy.position.z - fromZ) / dt : 0;
@@ -1425,6 +1524,13 @@ export class EnemyManager {
       }
 
       enemy.root.position.copy(enemy.position);
+      // Steps and steep ground: the body follows its feet's height over a moment, it does not leap.
+      // A slope is followed at once (else it would sink into the hill), only what comes as a jump is spread.
+      const rise = enemy.position.y - heightBefore, jump = rise - enemy.climb;
+      enemy.climb = THREE.MathUtils.clamp(rise, -0.15, 0.15);
+      if (this._capsuleResult.grounded && enemy.stood > 1 && Math.abs(jump) > 0.05 && Math.abs(jump) < CREATURE_STEP_M + 0.3) enemy.lag -= jump;
+      enemy.lag *= Math.exp(-14 * dt);
+      enemy.root.position.y += enemy.lag;
       enemy.root.rotation.set(0, enemy.facingYaw, 0);
 
       if (enemy.state === 'flee' && enemy.flight && dt > 0) {
@@ -1442,12 +1548,24 @@ export class EnemyManager {
         enemy.blocked = pressing && movingSpeed === 0 ? enemy.blocked + dt : Math.max(0, enemy.blocked - dt);
       }
       const normSpeed = enemy.moveSpeed > 0 ? movingSpeed / enemy.moveSpeed : 0;
-      if (movingSpeed > 0.35) {
-        this.animationSystem.setLocomotion(enemy.id, enemy.state === 'chase' || enemy.state === 'flee' || running ? 'run' : 'walk', normSpeed);
-      } else {
-        this.animationSystem.setLocomotion(enemy.id, 'idle', 0);
+      const still = movingSpeed <= (enemy.walkSpeed !== null ? Math.max(0.2, enemy.walkSpeed * STANDS_BELOW) : 0.35);
+      enemy.turning = still && Math.abs(enemy.turnSpeed) > TURN_STEPS_FROM ? enemy.turning + dt : 0;
+      enemy.turnClipLeft = still ? enemy.turnClipLeft - dt : 0;
+      if (enemy.turning > 0.12 && enemy.turnClipLeft <= 0) { // (not for the moment before it runs off)
+        enemy.turnClip = enemy.turnSpeed > 0 ? 'turn_l' : 'turn_r';
+        enemy.turnClipLeft = this.animationSystem.getClipDuration(enemy.id, enemy.turnClip) ?? 0;
       }
-      this.stepExtraIdle(enemy, dt, movingSpeed <= 0.35);
+      if (!still) {
+        const walk = enemy.walkSpeed;
+        const fast = walk !== null ? movingSpeed > walk * RUNS_ABOVE : enemy.state === 'chase' || enemy.state === 'flee' || running;
+        if (walk !== null) this.animationSystem.setPace(enemy.id, Math.max(0.8, (1.2 * movingSpeed) / Math.max(0.1, movingSpeed <= walk ? walk : enemy.moveSpeed)));
+        this.animationSystem.setLocomotion(enemy.id, fast ? 'run' : 'walk', normSpeed);
+      } else if (enemy.turnClipLeft > 0) {
+        this.animationSystem.setLocomotion(enemy.id, enemy.turnClip, 0);
+      } else {
+        this.animationSystem.setLocomotion(enemy.id, enemy.state === 'chase' || enemy.state === 'attack' ? 'stance' : 'idle', 0);
+      }
+      this.stepExtraIdle(enemy, dt, still && enemy.turnClipLeft <= 0);
     }
   }
 
@@ -1476,6 +1594,26 @@ export class EnemyManager {
   /** Ids of defeated enemies, for a saved game. */
   getDefeatedIds(): string[] {
     return [...this.enemies.filter((e) => e.state === 'dead').map((e) => e.id), ...this.diedUnseen];
+  }
+
+  /** Where the bodies lie, for a saved game: [id, x, y, z, yaw]. */
+  getBodies(): BodyPlace[] {
+    return this.enemies.filter((e) => e.state === 'dead' && e.root.visible).map((e) => [e.id, e.position.x, e.position.y, e.position.z, e.facingYaw]);
+  }
+
+  /** For a loaded game, after applyState: they lie where they fell (owner: "you kill [it] in very first location and go to ruins. [It] dissapears"). */
+  layBodies(bodies: unknown): void {
+    for (const b of Array.isArray(bodies) ? (bodies as BodyPlace[]) : []) {
+      const enemy = Array.isArray(b) && b.length === 5 ? this.enemiesById.get(b[0]) : undefined;
+      if (!enemy || enemy.state !== 'dead' || !b.slice(1).every((v) => Number.isFinite(v))) continue;
+      enemy.position.set(b[1], b[2], b[3]);
+      enemy.facingYaw = b[4];
+      enemy.root.position.copy(enemy.position);
+      enemy.root.rotation.set(0, enemy.facingYaw + (Number(enemy.root.userData.spin) || 0), 0);
+      enemy.root.visible = true;
+      this.animationSystem.poseDead(enemy.id);
+      enemy.deadFor = 60;
+    }
   }
 
   /** For a loaded game: wake what these triggers and messages woke, then take out the enemies already defeated. */
@@ -1590,6 +1728,11 @@ export class EnemyManager {
     return this.enemies;
   }
 
+  /** The living creatures that are really there (not those a scene hides), solid for Rynn. */
+  *getSolid(): Iterable<EnemyActor> {
+    for (const e of this.enemies) if (e.state !== 'dead' && e.root.visible) yield e;
+  }
+
   getAliveCount(): number {
     let alive = 0;
     for (let i = 0; i < this.enemies.length; i += 1) {
@@ -1671,14 +1814,32 @@ export class EnemyManager {
     }
   }
 
+  /** The level places some a little over or in their ground; the drop to it was seen when she came near (owner: "fallling into places"). */
+  private settle(enemy: EnemyInternal): void {
+    enemy.settled = true;
+    if (enemy.hang) return;
+    const p = enemy.position;
+    const f = this.collisionWorld.footing(p.x, p.y, p.z, 1, 3);
+    if (!f || f.steep) return;
+    p.y = f.y;
+    enemy.root.position.y = f.y;
+  }
+
   /** Turns towards yaw smoothly (rate per second), never faster than the class's "Max Turn Speed". */
   private turnToward(enemy: EnemyInternal, yaw: number, rate: number, dt: number): void {
+    if (dt <= 0) return;
     const diff = shortestAngleDiff(enemy.facingYaw, yaw);
-    let step = diff * Math.min(1, dt * rate);
-    const cap = enemy.turnRate * dt;
-    if (step > cap) step = cap;
-    else if (step < -cap) step = -cap;
-    enemy.facingYaw += step;
+    const gain = enemy.turnGain;
+    // It gathers speed and brakes ("Turn Acceleration (rot/s^2)"): turned round in half a second, the giants looked like toys.
+    let want = Number.isFinite(gain) ? Math.sign(diff) * Math.min(Math.abs(diff) * rate, Math.sqrt(2 * gain * Math.abs(diff))) : diff * Math.min(1 / dt, rate);
+    want = THREE.MathUtils.clamp(want, -enemy.turnRate, enemy.turnRate);
+    enemy.turnSpeed += THREE.MathUtils.clamp(want - enemy.turnSpeed, -gain * dt, gain * dt);
+    const step = enemy.turnSpeed * dt;
+    if (Math.abs(step) >= Math.abs(diff) && step * diff > 0) { // there
+      enemy.facingYaw += diff;
+      enemy.turnSpeed = 0;
+    } else enemy.facingYaw += step;
+    enemy.turned = true;
   }
 
   /** What it does to those it kills or wounds (Engine: blood). True: its body is torn to pieces. */
@@ -1688,8 +1849,18 @@ export class EnemyManager {
   }
 
   bleeds: ((enemy: EnemyActor, healthLeft: number, dirX: number, dirZ: number, blade: boolean) => boolean) | null = null;
-  /** Difficulty: what Rynn's blows are worth (1 = the original). */
-  damageFactor = 1;
+  private healthScale = 1;
+
+  /** Difficulty: creatures have their health times the scale (GameSettings.ts); changed in mid-game they keep their share. */
+  setHealthScale(scale: number): void {
+    if (scale === this.healthScale) return;
+    this.healthScale = scale;
+    for (const e of this.enemies) {
+      const share = e.hp / Math.max(1, e.maxHp);
+      e.maxHp = scaledHealth(e.fullHp, scale);
+      if (e.hp > 0) e.hp = e.maxHp * share;
+    }
+  }
 
   /** Carries it the way its clip goes, stretched over `seconds`; false when the clip has no way of its own. */
   private followClip(enemy: EnemyInternal, seconds: number, dt: number, dist: number): boolean {
@@ -1709,14 +1880,15 @@ export class EnemyManager {
 
   /** Whether one of its attacks gets as far as her. Crawlers know each clip's reach; the others go by "Attack Radius". */
   private reaches(enemy: EnemyInternal, dist: number): boolean {
-    if (!enemy.byTouch) return true;
+    const weapon = enemy.byTouch ? null : this.weaponOf(enemy);
+    if (!enemy.byTouch && !weapon) return true;
     if (!enemy.reaches) {
       const known = this.reachOf.get(enemy.kind?.cls ?? '');
       if (known) enemy.reaches = known;
       else {
         enemy.reaches = {};
-        for (const clip of ['attack_1', 'attack_2', 'attack_3']) {
-          if (this.animationSystem.getClipDuration(enemy.id, clip)) enemy.reaches[clip] = this.animationSystem.clipReach(enemy.id, clip, enemy.claws) + RYNN_BODY;
+        for (const clip of ATTACK_CLIPS) {
+          if (this.animationSystem.getClipDuration(enemy.id, clip)) enemy.reaches[clip] = this.animationSystem.clipReach(enemy.id, clip, enemy.claws, weapon ?? undefined) + (weapon ? RYNN_BODY * 0.6 : RYNN_BODY);
         }
         this.reachOf.set(enemy.kind?.cls ?? '', enemy.reaches);
       }
@@ -1726,6 +1898,46 @@ export class EnemyManager {
 
   private readonly reachOf = new Map<string, Record<string, number>>();
   private readonly _claw = new THREE.Vector3();
+
+  /** The weapon in its hand: the object and points along its longest side (in its own space); null without one. */
+  private weaponOf(enemy: EnemyInternal): HeldWeapon | null {
+    if (enemy.weapon === undefined) {
+      let object: THREE.Object3D | null = null;
+      enemy.root.traverse((o) => { if (o.name === 'held_weapon') object ??= o; });
+      enemy.weapon = object ? pointsAlong(object) : null;
+    }
+    return enemy.disarmed ? null : enemy.weapon;
+  }
+
+  /**
+   * A blow with a weapon hurts Rynn when the weapon gets to her body, and only then (owner, 25 Dec 2026: "wartoks can attack me on distance, without
+   * touching me"). `share`: how far the swing is. Between two steps the way of each point counts, not only where it is.
+   */
+  private strikeByTouch(enemy: EnemyInternal, share: number, playerPos: THREE.Vector3, dt: number, onAttack: EnemyAttackCallback): void {
+    const weapon = enemy.byTouch || enemy.foe ? null : this.weaponOf(enemy);
+    if (!weapon || dt <= 0) return;
+    const fresh = weapon.share === null || share < weapon.share;
+    if (fresh) weapon.done = false;
+    weapon.share = share;
+    let touches = false;
+    for (let i = 0; i < weapon.points.length; i += 1) {
+      const now = weapon.object.localToWorld(this._claw.copy(weapon.points[i]));
+      const was = weapon.last[i];
+      if (fresh) was.copy(now);
+      for (let k = 0; k <= 3 && !touches; k += 1) {
+        const u = k / 3;
+        const x = was.x + (now.x - was.x) * u, y = was.y + (now.y - was.y) * u, z = was.z + (now.z - was.z) * u;
+        const at = Math.max(playerPos.y + 0.15, Math.min(playerPos.y + 1.55, y));
+        touches = Math.hypot(x - playerPos.x, y - at, z - playerPos.z) < RYNN_BODY + WEAPON_SIZE;
+      }
+      was.copy(now);
+    }
+    if (!touches || weapon.done || share < STRIKES_FROM || share > STRIKES_TO) return;
+    weapon.done = true;
+    enemy.contact = 'touched';
+    onAttack(enemy);
+    enemy.contact = 'swing';
+  }
 
   /** One of its claws or fangs is at Rynn's body. */
   private touches(enemy: EnemyInternal, playerPos: THREE.Vector3): boolean {
@@ -1745,14 +1957,18 @@ export class EnemyManager {
     return false;
   }
 
-  /** One of its exported attack clips (attack_1..attack_3), at random; null when it has fewer than two. */
-  private pickAttackClip(enemy: EnemyInternal, dist: number): 'attack_1' | 'attack_2' | 'attack_3' | null {
-    const keys = (['attack_1', 'attack_2', 'attack_3'] as const).filter((k) => {
+  /** One of its exported attack clips (all the class lists, attack_1..attack_6), at random; null when it has fewer than two. */
+  private pickAttackClip(enemy: EnemyInternal, dist: number): (typeof ATTACK_CLIPS)[number] | null {
+    const keys = ATTACK_CLIPS.filter((k) => {
       const d = this.animationSystem.getClipDuration(enemy.id, k);
       return typeof d === 'number' && d > 0.1;
     });
     if (enemy.reaches) {
       const near = keys.filter((k) => dist <= (enemy.reaches as Record<string, number>)[k]);
+      if (enemy.kind && this.powers && keys.length > 1 && !enemy.byTouch) {
+        const own = keys[this.powers.pickAttack(enemy.kind, keys.length, enemy.hp / Math.max(1, enemy.maxHp), this.rynnHealth())];
+        if (near.includes(own)) return own;
+      }
       return near[Math.floor(Math.random() * near.length)] ?? null;
     }
     if (keys.length < 2) return null;
@@ -1833,7 +2049,11 @@ export class EnemyManager {
     if (run) {
       const before = run.left;
       run.left -= dt;
-      if (before > run.at && run.left <= run.at && dist <= enemy.attackRange && !enemy.disarmed) onAttack(enemy);
+      if (before > run.at && run.left <= run.at && dist <= enemy.attackRange && !enemy.disarmed) {
+        enemy.contact = this.weaponOf(enemy) ? 'swing' : null;
+        onAttack(enemy);
+      }
+      this.strikeByTouch(enemy, 1 - run.left / Math.max(0.1, run.seconds), playerPos, dt, onAttack);
       if (run.left <= 0) {
         enemy.runningStrike = null;
         enemy.attackCooldownTimer = Math.max(enemy.attackCooldownTimer, 0.3);
@@ -1846,7 +2066,7 @@ export class EnemyManager {
     const clip = this.animationSystem.getClipDuration(enemy.id, 'ub_strike');
     if (!clip) return;
     const seconds = this.powers.attackSeconds(k, clip);
-    enemy.runningStrike = { left: seconds, at: seconds * (1 - enemy.attackWindup / Math.max(0.1, enemy.attackDuration)) };
+    enemy.runningStrike = { left: seconds, seconds, at: seconds * (1 - enemy.attackWindup / Math.max(0.1, enemy.attackDuration)) };
     this.powers.attackSound(enemy);
     this.animationSystem.playUpperBody(enemy.id, 'ub_strike', seconds, k.upperJoint);
   }
@@ -2151,6 +2371,13 @@ export class EnemyManager {
   /** Orcs, goblins and knights drop what they hold, when a limb is lost and when they die. Giants keep theirs. */
   private disarm(enemy: EnemyInternal): void {
     if (enemy.disarmed || !enemy.kind || !DROPS_WEAPON.has(enemy.kind.rfl)) return;
+    // A troll's shield falls in the same moment (0x1010ffb0).
+    const shield = enemy.root.getObjectByName('held_shield');
+    if (shield?.visible) {
+      shield.updateWorldMatrix(true, false);
+      this.onDisarmed?.(enemy, shield);
+      shield.visible = false;
+    }
     let held: THREE.Object3D | null = null;
     enemy.root.traverse((o) => { if (o.name === 'held_weapon') held ??= o; });
     if (!held) return; // nothing in its hand, as the Wartok in the village's cellar

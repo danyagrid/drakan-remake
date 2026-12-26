@@ -32,6 +32,9 @@ const COMBO_MULT: readonly number[] = [1.0, 1.1, 1.35];
 export const REACTIONS = ['HSL', 'HSH', 'OSL', 'OSH', 'FSL', 'FSH'] as const;
 const REACTION_CLIPS = ['reel_h', 'reel_big_h', 'reel_o', 'reel_big_o', 'hit', 'reel_big'] as const;
 
+/** What a guard with empty hands takes off a blow. Ours (owner: "only small amount of damage"); with a weapon it is the original's 75 %. */
+const BARE_BLOCK = 0.25;
+
 export class CombatSystem {
   private readonly input: InputManager;
   private readonly onFootMode: OnFootMode;
@@ -43,6 +46,9 @@ export class CombatSystem {
   private readonly eventBus: EventBus;
 
   private maxHp = 100;
+  private fullHp = 100; // on Normal
+  private healthScale = 1;
+  private bareGuard = false;
   private hp = 100;
   private dead = false;
   private blocking = false;
@@ -138,7 +144,8 @@ export class CombatSystem {
   }
 
   setBalance(playerBalance: PlayerBalance): void {
-    this.maxHp = Math.max(1, playerBalance.maxHp.value);
+    this.fullHp = Math.max(1, playerBalance.maxHp.value);
+    this.maxHp = Math.max(1, Math.trunc(this.fullHp / this.healthScale));
     this.blockDamageReduction = Math.max(
       0,
       Math.min(0.95, playerBalance.blockDamageReduction?.value ?? 0.65),
@@ -151,6 +158,15 @@ export class CombatSystem {
     if (this.hp > this.maxHp) {
       this.hp = this.maxHp;
     }
+  }
+
+  /** Difficulty: her health is divided by the scale (GameSettings.ts). Changed in mid-game she keeps her share of it. */
+  setHealthScale(scale: number): void {
+    if (scale === this.healthScale) return;
+    const share = this.hp / this.maxHp;
+    this.healthScale = scale;
+    this.maxHp = Math.max(1, Math.trunc(this.fullHp / scale));
+    if (!this.dead) this.hp = Math.max(1, Math.round(this.maxHp * share));
   }
 
   healToFull(source: string): number {
@@ -262,13 +278,15 @@ export class CombatSystem {
     // Right-click block.
     const wantBlock = canCombat && this.swingTimer <= 0 && !this.onFootMode.isInAir() && this.input.isMouseDown(2);
     const low = this.onFootMode.isCrouched();
+    const bare = this.inventory.getEquippedWeapon().id === UNARMED_WEAPON_STATS.id;
     // Also when on-foot mode dropped it by itself (a dodge): held RMB raises the guard again at once.
-    if (wantBlock !== this.blocking || wantBlock !== this.onFootMode.isBlocking() || (wantBlock && low !== this.guardLow)) {
+    if (wantBlock !== this.blocking || wantBlock !== this.onFootMode.isBlocking() || (wantBlock && (low !== this.guardLow || bare !== this.bareGuard))) {
+      this.bareGuard = bare;
       this.guardLow = low;
       this.blocking = wantBlock;
       if (wantBlock) this.animationSystem.stopUpperBody('player', 0.1);
       this.onFootMode.setBlocking(this.blocking);
-      this.animationSystem.setGuarding('player', this.blocking, this.inventory.getSnapshot().equippedWeaponId === null || low);
+      this.animationSystem.setGuarding('player', this.blocking, low ? 'low' : this.bareGuard ? 'bare' : 'blade');
     }
 
     // A bow in her hand: the button shoots (ItemPowers), no swing.
@@ -283,7 +301,7 @@ export class CombatSystem {
 
       this.onFootMode.faceCameraForward();
       this.onFootMode.getForward(playerForward);
-      this.aimAtNearestEnemy(playerPos, playerForward);
+      if (this.onFootMode.swingMotion() === 'planted') this.aimAtNearestEnemy(playerPos, playerForward); // on the run she goes where the mouse points
       this.onFootMode.getForward(playerForward);
 
       if (this.comboWindowTimer > 0) {
@@ -524,8 +542,8 @@ export class CombatSystem {
     const fwdZ = -Math.cos(attacker.facingYaw);
     const cosHalfArc = Math.cos(attacker.attackArcDeg * 0.5 * DEG_TO_RAD);
 
-    // 1. Check hit against player in simulation space.
-    if (!this.dead) {
+    // 1. Check hit against player in simulation space (a weapon: once it touches her).
+    if (!this.dead && attacker.contact !== 'swing') {
       this.onFootMode.getFeetPosition(this._enemyTargetPos);
       const dx = this._enemyTargetPos.x - attacker.position.x;
       const dy = this._enemyTargetPos.y - attacker.position.y;
@@ -533,15 +551,16 @@ export class CombatSystem {
       const dist = Math.hypot(dx, dz);
       const maxDist = attacker.attackRange + 0.35;
 
-      if (attacker.byTouch || (dist <= maxDist && Math.abs(dy) <= 1.8 && !this.walled(attacker.position, attacker.hitHeight * 0.7, this._enemyTargetPos, 1.0, 0.35))) {
+      const touched = attacker.byTouch || attacker.contact === 'touched';
+      if (touched || (dist <= maxDist && Math.abs(dy) <= 1.8 && !this.walled(attacker.position, attacker.hitHeight * 0.7, this._enemyTargetPos, 1.0, 0.35))) {
         const dot = dist > 0.25 ? (dx * fwdX + dz * fwdZ) / dist : 1;
-        if (attacker.byTouch || dot >= cosHalfArc - 0.1) {
+        if (touched || dot >= cosHalfArc - 0.1) {
           if (!this.onFootMode.isInvulnerable()) {
             // A piercing weapon goes through Rynn's armour too (0x10082db0).
             const armorMult = attacker.kind?.pierces ? 1 : this.inventory.getArmorDamageMultiplier();
-            const raw = attacker.damage * armorMult * this.hurtFactor;
+            const raw = attacker.damage * armorMult;
             const amount = this.blocking
-              ? Math.max(1, Math.round(raw * (1 - this.blockDamageReduction)))
+              ? Math.max(1, Math.round(raw * (1 - (this.bareGuard ? BARE_BLOCK : this.blockDamageReduction))))
               : Math.max(1, Math.round(raw));
             // F3: a blocked hit does not push Rynn. No class field gives such a push and her block clip has no step,
             // so the old 2.2 m/s made her slide with her feet still (owner: "she slides backwards while blocking").
@@ -553,6 +572,8 @@ export class CombatSystem {
         }
       }
     }
+
+    if (attacker.contact === 'touched') return; // the others were asked at the height of the swing
 
     // 2. Friendly fire (e.g. Wartoks accidentally hitting nearby enemies or smashing barrels).
     const foe = attacker.foe?.id ?? null; // one that struck it: it means to hit it
@@ -602,8 +623,6 @@ export class CombatSystem {
 
   /** Set by the engine: does a ray from one point to another meet a wall, a closed door or a prop? */
   wallBetween: ((from: THREE.Vector3, to: THREE.Vector3) => boolean) | null = null;
-  /** Difficulty: how much of every wound Rynn takes (1 = the original). */
-  hurtFactor = 1;
   /** Set by the engine: Rynn bleeds; true: nothing is left of her. */
   bleeds: ((healthLeft: number, dirX: number, dirZ: number) => boolean) | null = null;
 
@@ -630,7 +649,7 @@ export class CombatSystem {
   /** Damage from things that are not a melee enemy, such as fireballs. */
   hurt(amount: number, sourceId: string): void {
     if (amount > 0 && !this.dead && !this.onFootMode.isInvulnerable()) {
-      const scaled = amount * (this.piercing.has(sourceId) ? 1 : this.inventory.getArmorDamageMultiplier()) * this.hurtFactor;
+      const scaled = amount * (this.piercing.has(sourceId) ? 1 : this.inventory.getArmorDamageMultiplier());
       this.applyDirectDamage(Math.max(1, Math.round(scaled)), sourceId, false, 0, 0);
     }
   }
@@ -706,11 +725,6 @@ export class CombatSystem {
     this.applyDirectDamage(this.hp, 'bond', false, 0, 0);
   }
 
-  /** A river swept her over a waterfall. */
-  dieInWaterfall(): void {
-    if (!this.dead && !this.invulnerable && !this.rising) this.applyDirectDamage(this.hp, 'fall', false, 0, 0);
-  }
-
   private applyDirectDamage(
     amount: number,
     sourceId: string,
@@ -725,11 +739,14 @@ export class CombatSystem {
     }
     const healthLeft = this.hp - amount;
     this.hp = Math.max(0, healthLeft);
-    const wound = !blocked && sourceId !== 'fall' && sourceId !== 'drowning' && sourceId !== 'bond';
+    const parried = blocked && !this.bareGuard; // bare arms stop no blade: it wounds her, only less
+    const wound = !parried && sourceId !== 'fall' && sourceId !== 'drowning' && sourceId !== 'bond';
     const torn = wound && this.bleeds?.(healthLeft, knockVx, knockVz) === true;
 
-    if (blocked) {
+    if (parried) {
       this.audioManager.play('block');
+    } else if (blocked && this.hp > 0) {
+      this.audioManager.play('player_hurt'); // she keeps her guard up
     } else if (this.hp > 0 && amount > 1) {
       this.flinch(swing, heavy, sourceId === 'fall');
     } else if (sourceId === 'fall' && this.landingSound) {

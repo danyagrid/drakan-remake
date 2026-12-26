@@ -19,6 +19,8 @@ from srsc import encode_png
 FLOAT, UINT8, UINT16, UINT32 = 5126, 5121, 5123, 5125
 ATLAS_SIZE, GUTTER = 2048, 8
 HELD = "held_weapon"  # mesh that is parented to the weapon_r node of a skinned model
+# Meshes that hang on a node of a skinned model: the weapon, a knight's second blade (0x101016c0), a troll's shield (0x10110370), eyes on a head (0x100f32c0).
+MOUNTS = {HELD: "weapon_r", "held_left": "weapon_l", "held_shield": "shield", "head_piece": "head_mount"}
 
 
 class Batch:
@@ -190,8 +192,9 @@ class Glb:
                 roots.append(first + i)
             else:
                 nodes[first + bone["parent"]].setdefault("children", []).append(first + i)
-            if bone["name"] == "weapon_r":
-                nodes[first + i].setdefault("children", []).extend(n for n in range(first) if nodes[n]["name"] == HELD)
+            hung = [n for n in range(first) if MOUNTS.get(nodes[n]["name"]) == bone["name"]]
+            if hung:
+                nodes[first + i].setdefault("children", []).extend(hung)
         joints = self.skin["nodes"]
         bind = array.array("f")
         for j in joints:
@@ -276,10 +279,10 @@ class Glb:
                 node = {"name": name, "mesh": len(meshes) - 1}
                 if name in self.extras:
                     node["extras"] = self.extras[name]
-                if self.skin and name != HELD:
+                if self.skin and name not in MOUNTS:
                     node["skin"] = 0
                 nodes.append(node)
-        roots = [i for i, n in enumerate(nodes) if not self.skin or n["name"] != HELD]
+        roots = [i for i, n in enumerate(nodes) if not self.skin or n["name"] not in MOUNTS]
         if self.skin:
             skinned = self._skin(nodes, roots, accessor)
         doc = {"asset": {"version": "2.0", "generator": self.generator}, "scene": 0,
@@ -287,8 +290,15 @@ class Glb:
                "materials": self.materials, "accessors": accessors, **skinned}
         if self.images:
             doc["images"] = [{"mimeType": "image/png", "bufferView": view(encode_png(*i))} for i in self.images]
-            doc["samplers"] = [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}]
-            doc["textures"] = [{"sampler": 0, "source": i} for i in range(len(self.images))]
+            # The original stops a picture at its edge unless a surface repeats it (drakan.exe: texture address 3, clamp): wrapped, a line of its
+            # other side showed along the edge.
+            doc["samplers"] = [{"magFilter": 9729, "minFilter": 9987, "wrapS": w, "wrapT": w} for w in (10497, 33071)]
+            repeats = set()
+            for i, mat in enumerate(self.materials):
+                tex = mat["pbrMetallicRoughness"].get("baseColorTexture")
+                if tex and any(b.uv and (min(b.uv) < -0.001 or max(b.uv) > 1.001) for parts in self.meshes.values() for k, b in parts.items() if k == i):
+                    repeats.add(tex["index"])
+            doc["textures"] = [{"sampler": 0 if i in repeats else 1, "source": i} for i in range(len(self.images))]
         while len(blob) % 4:
             blob.append(0)
         doc["bufferViews"] = views

@@ -20,7 +20,7 @@ window.__hanging = async (level = 'wartok_canyons', seconds = 25) => {
         const p = x.hang?.phase ?? x.state; if (!x.hang) t0 ??= i / 60;
         if (p !== last) { if (p === 'let_go') await new Promise((q) => setTimeout(q, 200)); // the thread's model
           r.phases.push(`${n(i / 60)} ${p} ${n(x.position.y)}`); last = p; }
-        if (!did && how !== 'plain' && (x.hang?.phase === 'sink' || x.hang?.phase === 'strike') && x.hang.t > 0.05) { did = true; m.applyDamage(x.id, how === 'killed' ? x.hp + 3 : 1, 'player', 1, 0); }
+        if (!did && how !== 'plain' && (x.hang?.phase === 'sink' || x.hang?.phase === 'strike') && x.hang.t > 0.05) { did = true; m.applyDamage(x.id, how === 'killed' ? x.hp * 20 + 3 /* it may curl up and take less */ : 1, 'player', 1, 0); }
         m.fixedUpdate(1 / 60, rynn, true, () => { hits++; }); A.update(1 / 60);
         const at = joint(x), d = at.distanceTo(was); if (last !== 'fall' && last !== 'chase' && last !== 'attack' && last !== 'dead' && d > r.jump) { // a leaping attack is not a slip
           r.jump = n(d); r.jumpAt = `${n(i / 60)} ${last}>${x.hang?.phase ?? x.state}`; } was = at;

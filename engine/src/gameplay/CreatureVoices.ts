@@ -48,7 +48,7 @@ export class CreatureVoices {
       const away = c.position.distanceTo(ear);
       if (m.loops) {
         if (m.stop) {
-          if (m.reach > 0 && away >= m.reach) this.hush(m);
+          if (m.reach > 0 && away >= m.reach + BEYOND) this.hush(m); // (a little further than it begins: at the very edge it stuttered)
         } else {
           const file = this.pick(m), reach = this.hooks.range(file);
           if (reach > 0 && away >= reach) continue;

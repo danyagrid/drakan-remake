@@ -281,6 +281,19 @@ PART 1. RULES (all owner decisions, 21-22 Dec 2026)
     24g. Check data across all entries, not one: e.g. how many clips carry loop: true (461 of 479), how many
          actors are missing at t=0.
     24h. Pair checks: player vs enemy and enemy vs enemy (overlap distance, push-out), not only one side.
+25. Free disk space from caches only, never by deleting browser profiles (owner, 25 Dec 2026), universal. In the
+    owner's words: "while deleting cache, you don't lose any data. Deleting browser profiles is ineffective and
+    cause data loss." The binding text is pipeline/SAFEGUARDS.md, section 2, "Freeing disk space". For tests:
+    25a. A test profile holds that run's saved games and settings: evidence. Keep it, and the profile of a failed
+         run above all. Its Cache folder is only a copy of the game data that the browser fetches again.
+    25b. When the disk gets tight, hold the queue first: a full disk makes runs fail for reasons that are not the
+         game's. Then measure the subfolders, and empty only "Default/Cache" and other caches of profiles that no
+         running browser uses. Measured on 25 Dec 2026: 7.6 of 8.2 GB of the profiles were cache.
+    25c. Start test browsers with a small cache (headless.mjs does: --disk-cache-size=1), so it does not fill up.
+    25d. Before a long set, look at the free space and reckon what the set will need. Repeat every run that broke
+         off while the disk was full before calling it a fault.
+    25e. Results, recordings and logs are never deleted to make room. Anything that is not a pure cache: name the
+         folder, its size and what would be lost, and ask the owner first.
 
 
 PART 2. SETTING UP A TEST
@@ -992,3 +1005,17 @@ PART 10. KNOWN TRAPS (each cost a run once)
 20vvvv. Compare a new export file by file with the one before (25 Dec 2026), universal. Only what was meant to change may differ. A harmless addition had swapped the names of two classes; nothing in the game showed it, a saved
      game would have.
 20wwww. Try what you add in a saved game too (25 Dec 2026): save, load, count again. That is how the lost potions and keys were found.
+20xxxx. How to find what the owner found first (25 Dec 2026), universal. The owner wrote: "write such test guidelines and actual tests that will cover such issues. Also think of your approach to test future ones so
+     such pointing out will get redundant". 49 points had passed every check because the checks pressed one key at a time, on one body, in one place, and looked for bugs already known. From now on:
+     a) Play like a person: several keys at once, the mouse turning, short taps, blows on the run, keys let go in the middle of a move (asplayer.js, asarokh.js).
+     b) Look for anything unnatural in every picture (a joint that leaps, feet that slide, a heading in jerks, a body off its ground), never only for the one known bug.
+     c) Rynn AND Arokh. The owner: "They're both playable characters". A movement fix is done when both were run.
+     d) Frame rates 40, 60, 144 and an uneven one; both kinds of weapon and empty hands.
+     e) Every level, reached through its real exits too, on foot and riding, and back again. A level opened directly behaves differently from one arrived in.
+20yyyy. Abuse the game (25 Dec 2026), universal. The owner: "you should test for such cases if player abuses game mechanics". Fly and roll into every wall and ceiling, leave the map, leave a level from its highest corner,
+     dismount and call at the wrong moment, mash keys in every state, hold a button for a minute, die in every way, come back to a place already emptied.
+20zzzz. Look at pictures of every level, every person and every kind of prop (shots.js, people.js). Broken textures, missing water edges and people who were never exported cannot be found by numbers.
+21aaaa. An export drops nothing (25 Dec 2026). The owner: "any export shouldn't drop any clips or scripts". completeness.py after every export; then the list of class fields that neither exporter nor engine names; then
+     fields whose exported value is 0 or empty everywhere, which mostly means that they were read wrongly.
+21bbbb. Check the original before a change, and the neighbours after it (25 Dec 2026). The owner: "whenever we introduce a change, don't forget to check original". Then the regression set, compared with the saved results.
+21cccc. A run that gave no answer says nothing about the game (25 Dec 2026). The whole-game run stopped on its first page while three browsers were open; alone it ran clean. Repeat it alone before calling it a fault or a pass.

@@ -109,8 +109,8 @@ export class FixedLoop {
       return;
     }
     this.lastFrameMs = performance.now();
+    this.rafId = requestAnimationFrame(this.tickBound); // asked for first: an error in one frame must not stop the game for good
     this.step(nowMs);
-    this.rafId = requestAnimationFrame(this.tickBound);
   }
 
   /** One frame: fixed steps for the time since the last frame, then a render. */

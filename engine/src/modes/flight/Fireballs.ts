@@ -79,6 +79,9 @@ interface Puff {
   spin: number;
   /** Scale per second set by the caller (flame stream), or 0: the sheet's own growth rate. */
   growRate: number;
+  /** A flame that will meet a wall: at this age, and the wall's normal there. */
+  wallAt: number;
+  wall: THREE.Vector3 | null;
 }
 
 interface Ball {
@@ -226,7 +229,7 @@ export class Fireballs {
     }
     for (let i = 0; i < PUFF_POOL; i += 1) {
       this.puffs.push({
-        sprite: null, mesh: null, sheet: null, velocity: new THREE.Vector3(), age: 0, span: 0, size: 1, scale: 1,
+        wallAt: Infinity, wall: null, sprite: null, mesh: null, sheet: null, velocity: new THREE.Vector3(), age: 0, span: 0, size: 1, scale: 1,
         fade: 0, growTo: 0, spin: 0, growRate: 0,
       });
     }
@@ -252,6 +255,8 @@ export class Fireballs {
       }
     }
   }
+
+  private readonly _lick = new THREE.Vector3();
 
   /**
    * One step of a flame stream (Arokh's breath): fire puffs leave `from` along `direction` at `speed` and burn out
@@ -284,6 +289,15 @@ export class Fireballs {
       puff.growRate = (puff.growTo - puff.scale) / Math.max(0.05, life);
       puff.fade = life * 0.35;
       puff.spin = (Math.random() * 2 - 1) * 4;
+      // Each lick meets walls by itself (owner, 25 Dec 2026: "make the flame collide if it touches a wall"): there it stops and spreads over the wall.
+      const fast = puff.velocity.length();
+      const way = this._lick.copy(puff.velocity).divideScalar(fast);
+      this.collision.raycast(this._p.copy(from), way, length + 1, this._hit);
+      puff.span = Math.max(0.05, length / speed);
+      if (this._hit.hit) {
+        puff.wallAt = Math.max(0, this._hit.distance - 0.4 - (puff.sprite?.position.distanceTo(from) ?? 0)) / fast;
+        (puff.wall ??= new THREE.Vector3()).copy(this._hit.normal);
+      }
       if (puff.sprite) {
         puff.sprite.material.rotation = Math.random() * Math.PI * 2;
       }
@@ -502,6 +516,7 @@ export class Fireballs {
     puff.fade = 0;
     puff.spin = 0;
     puff.growRate = 0;
+    puff.wallAt = Infinity;
     this.applyLook(puff, flat);
     return puff;
   }
@@ -555,6 +570,20 @@ export class Fireballs {
       const rate = puff.growRate || (part.growthRate ?? (puff.growTo - puff.scale) / Math.max(0.001, puff.span - puff.age + dt));
       puff.scale = Math.min(puff.growTo, puff.scale + rate * dt);
       if (puff.sprite && puff.sprite.visible) {
+        if (puff.age >= puff.wallAt && puff.wall) {
+          // Along the wall, outward from where it struck, slower and soon gone.
+          const v = puff.velocity;
+          const fast = v.length();
+          v.addScaledVector(puff.wall, -v.dot(puff.wall));
+          v.x += (Math.random() * 2 - 1) * fast * 0.3;
+          v.y += (Math.random() * 2 - 1) * fast * 0.3;
+          v.z += (Math.random() * 2 - 1) * fast * 0.3;
+          v.addScaledVector(puff.wall, -v.dot(puff.wall)).setLength(fast * 0.22).addScaledVector(puff.wall, 0.4);
+          puff.wallAt = Infinity;
+          puff.span = Math.min(puff.span, puff.age + 0.32);
+          puff.fade = 0.25;
+          puff.growTo = Math.max(puff.scale, Math.min(puff.growTo, puff.scale + 0.5));
+        }
         puff.sprite.position.addScaledVector(puff.velocity, dt);
         puff.sprite.material.rotation += puff.spin * dt;
       }

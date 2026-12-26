@@ -60,6 +60,7 @@ def main():
     Handler.bundle = bundle
     Handler.extensions_map.update({".js": "text/javascript", ".json": "application/json", ".glb": "model/gltf-binary",
                                    ".wav": "audio/wav", ".mjs": "text/javascript"})
+    http.server.ThreadingHTTPServer.request_queue_size = 256  # with the default of 5 it refused connections in bursts, and a level did not load
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", a.port), functools.partial(Handler, directory=str(build)))
     print("serving %s + %s at http://127.0.0.1:%d/   (Ctrl+C stops)" % (build.relative_to(ROOT), bundle.relative_to(ROOT), a.port))
     srv.serve_forever()

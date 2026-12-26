@@ -676,6 +676,30 @@ export class InteractableSystem {
     this.updateAnimationsAndDebris(dt, null);
   }
 
+  /** Barrels and the like that a giant may lift. */
+  forEachLiftable(visit: (id: string, box: THREE.Box3) => void): void {
+    for (const d of this.destructibles) if (d.alive && d.root.visible && !d.scriptOnly && !d.unseen) visit(d.id, d.box);
+  }
+
+  /** A giant has it in his hand, or it flies; false when it is broken. */
+  carryDestructible(id: string, center: THREE.Vector3, turn: THREE.Vector3 | null): boolean {
+    const d = this.destructibles.find((x) => x.id === id);
+    if (!d || !d.alive) return false;
+    this.collisionWorld.removeChunk(d.collisionChunkId);
+    d.box.getCenter(this._burstAt);
+    const move = center.clone().sub(this._burstAt);
+    d.root.position.add(move);
+    d.box.translate(move);
+    d.position.add(move);
+    if (turn && turn.lengthSq() > 0) {
+      // About its middle, not its foot.
+      const by = new THREE.Quaternion().setFromAxisAngle(turn.clone().normalize(), turn.length());
+      d.root.position.sub(center).applyQuaternion(by).add(center);
+      d.root.quaternion.premultiply(by);
+    }
+    return true;
+  }
+
   damageDestructible(id: string, damage: number): boolean {
     let target: DestructibleRecord | null = null;
     for (let i = 0; i < this.destructibles.length; i += 1) {
@@ -801,7 +825,7 @@ export class InteractableSystem {
       const from = typeof params.from === 'string' ? params.from : null;
       if (from && !dead.includes(from)) continue;
       const root = from ? this.worldManager.getSpawnedEntities().find((e) => e.def.id === from)?.root : null;
-      const held = root?.getObjectByName('held_weapon') ?? null;
+      const held = root?.getObjectByName(params.hung === 'shield' ? 'held_shield' : 'held_weapon') ?? null;
       if (from && !held) continue;
       this.dynamicDropCounter = Math.max(this.dynamicDropCounter, Number(/_drop_(\d+)$/.exec(t.id)?.[1]) || 0);
       const spawned = this.worldManager.spawnDynamicEntity({
@@ -824,7 +848,7 @@ export class InteractableSystem {
     this.dynamicDropCounter += 1;
     const spawned = this.worldManager.spawnDynamicEntity({
       id: `${enemyId}_drop_${this.dynamicDropCounter}`, type: 'pickup_weapon', position: [at.x, at.y, at.z], rotation: [0, 0, 0], scale: [1, 1, 1], model: null,
-      params: { weaponId, damage, from: enemyId, ...(takeable ? {} : { takeable: false }) },
+      params: { weaponId, damage, from: enemyId, ...(takeable ? {} : { takeable: false }), ...(held.name === 'held_shield' ? { hung: 'shield' } : {}) },
     });
     const low = layWeapon(spawned, held);
     this.registerPickup(spawned, this.pickups.length, true);
@@ -1354,7 +1378,7 @@ export class InteractableSystem {
     if (box.isEmpty()) {
       return this.clearRay(playerPos, item.position, REACH_CHEST) || (lowItem && this.clearRay(playerPos, item.position, REACH_KNEE));
     }
-    return this.clearToBox(playerPos, box, REACH_CHEST) || (lowItem && this.clearToBox(playerPos, box, REACH_KNEE));
+    return this.clearToBox(playerPos, box, REACH_CHEST) || (lowItem && (this.clearToBox(playerPos, box, REACH_KNEE) || this.clearToTop(playerPos, box)));
   }
 
   /**
@@ -1374,6 +1398,16 @@ export class InteractableSystem {
     if (entry < 0.05) return true; // she stands in its box
     this.collisionWorld.raycast(this._reachFrom, this._reachDir, entry, this._reachHit);
     return !this._reachHit.hit || this._reachHit.distance >= entry - BOX_REACH_TOLERANCE;
+  }
+
+  /** The Flame Sword of the Wartok Canyons stands with its middle in a stone: what sticks out of it is enough to take hold of. */
+  private clearToTop(playerPos: THREE.Vector3, box: THREE.Box3): boolean {
+    this._reachFrom.set(playerPos.x, playerPos.y + REACH_CHEST, playerPos.z);
+    box.getCenter(this._reachDir).setY(box.max.y - Math.min(0.1, (box.max.y - box.min.y) / 4)).sub(this._reachFrom);
+    const dist = this._reachDir.length();
+    if (dist < 0.05) return true;
+    this.collisionWorld.raycast(this._reachFrom, this._reachDir.multiplyScalar(1 / dist), dist, this._reachHit);
+    return !this._reachHit.hit || this._reachHit.distance >= dist - BOX_REACH_TOLERANCE;
   }
 
   private readonly _reachRay = new THREE.Ray();

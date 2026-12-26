@@ -178,7 +178,7 @@ export class WorldManager {
       }
     }
 
-    if (!usedProceduralFallback && level.waterVolumes.length > 0) {
+    if (!usedProceduralFallback && level.waterVolumes.some((v) => !v.unseen)) {
       this.createWaterSurfaceVisuals(level);
     }
 
@@ -289,7 +289,8 @@ export class WorldManager {
     }
   }
 
-  isPointUnderwater(x: number, y: number, z: number): boolean {
+  /** `seen`: only water one can see (the original also has undrawn surfaces, over the rifts). */
+  isPointUnderwater(x: number, y: number, z: number, seen = false): boolean {
     const level = this.activeLevel;
     if (!level) {
       return false;
@@ -297,7 +298,7 @@ export class WorldManager {
     const volumes = level.waterVolumes;
     for (let i = 0; i < volumes.length; i += 1) {
       const vol = volumes[i];
-      if (y >= vol.bounds[0][1] && y < waterSurfaceOf(vol, x, z)) {
+      if (y >= vol.bounds[0][1] && !(seen && vol.unseen) && y < waterSurfaceOf(vol, x, z)) {
         return true;
       }
     }
@@ -364,8 +365,8 @@ export class WorldManager {
       color: '#1b607a',
       emissive: '#082532',
       emissiveIntensity: 0.45,
-      roughness: 0.15,
-      metalness: 0.15,
+      roughness: 1, // smooth it mirrored the sun as a white spot, even in caves; the original's water has no such light (Grotto, 25 Dec 2026)
+      metalness: 0,
       transparent: true,
       opacity: 0.56,
       side: THREE.DoubleSide,
@@ -379,6 +380,7 @@ export class WorldManager {
     const indices: number[] = [];
     for (let i = 0; i < level.waterVolumes.length; i += 1) {
       const vol = level.waterVolumes[i];
+      if (vol.unseen) continue; // the original has it for its effects only (owner: "Why there's water everywhere?")
       const { bounds: [lo, hi], surfaceY } = vol;
       const base = positions.length / 3;
       if (!vol.corners) {

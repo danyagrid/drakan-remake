@@ -1,0 +1,22 @@
+// Dies in every way a player can and looks where she is while and after she gets up ("YOU DIED", option "The Fallen"). Needs goto.js.
+//   await __rising() -> per way of dying: how high her feet are over the ground, the mode, whether she can walk
+window.__rising = async (o = {}) => {
+  const e = window.__engine, P = e.onFootMode, F = e.flightMode, I = e.input, C = e.combatSystem, V = P.feetPos.constructor, out = [], z = (ms) => new Promise((r) => setTimeout(r, ms)), hit = { hit: false, distance: 0, point: new V(), normal: new V() };
+  const mode = () => e.controlModes.getActiveModeId(), until = async (f, ms) => { const t = performance.now(); while (performance.now() - t < ms) { if (f()) return true; await z(40); } return false; };
+  const over = () => { const p = P.feetPos; e.collisionWorld.raycast(new V(p.x, p.y + 0.6, p.z), new V(0, -1, 0), 60, hit); return hit.hit ? +(hit.distance - 0.6).toFixed(2) : 99; };
+  const drawn = () => { let low = 1e9; const q = new V(); P.avatarGroup.updateMatrixWorld(true); P.avatarGroup.traverse((b) => { if (b.isBone) low = Math.min(low, b.getWorldPosition(q).y); }); e.collisionWorld.raycast(new V(P.feetPos.x, P.feetPos.y + 0.6, P.feetPos.z), new V(0, -1, 0), 60, hit); return +(low - (hit.hit ? hit.point.y : -99)).toFixed(2); };
+  const ways = { foot: async () => {}, running: async () => { I.pressVirtualKey('KeyW'); await z(700); }, jump: async () => { I.pressVirtualKey('KeyW'); I.pressVirtualKey('Space'); await z(350); },
+    saddle_ground: async () => { F.reveal?.(); F.startInSaddle(); e.controlModes.setMode('flight'); await z(500); }, saddle_air: async () => { F.reveal?.(); F.startInSaddle(); e.controlModes.setMode('flight'); await z(400); I.pressVirtualKey('Space'); await z(1800); },
+    getting_off: async () => { F.reveal?.(); F.startInSaddle(); e.controlModes.setMode('flight'); await z(600); I.pressVirtualKey('KeyE'); await z(350); }, just_off: async () => { F.reveal?.(); F.startInSaddle(); e.controlModes.setMode('flight'); await z(600); I.pressVirtualKey('KeyE'); await z(150); I.releaseVirtualKey('KeyE'); await until(() => mode() === 'on_foot', 6000); await z(100); } };
+  const keys = ['KeyW', 'Space', 'KeyE'];
+  for (const [way, go] of Object.entries(ways)) { if (o.only && !o.only.includes(way)) continue; if (/saddle|off/.test(way) && !F.hasArokh()) continue;
+    const row = { way, before: '', during: [], after: [], bad: [] }; out.push(row);
+    try { await until(() => !C.isDead() && !e.soulReturn.isRunning() && e.controlModes.isEnabled(), 15000); if (o.checkpoint !== false) { const p = P.feetPos; e.checkpoint.valid = true; e.checkpoint.position = [p.x, p.y + 0.05, p.z]; } else e.checkpoint.valid = false;
+      const at = P.feetPos.clone(); await go(); row.before = `${mode()} ${over()} m`; if (mode() === 'flight') F.damage(1e6); else { C.invulnerable = false; C.shielded = false; C.applyDirectDamage(1e6, 'test', false, 0, 0); } keys.forEach((k) => I.releaseVirtualKey(k));
+      const died = await until(() => C.isDead() || e.soulReturn.isRunning(), 15000); if (!died) { row.bad.push('did not die'); continue; } if (!e.soulReturn.isRunning()) { e.soulReturn.begin(1.5); e.deathOverlayTimer = -1; e.hud.setDead(false); } const risen = await until(() => e.soulReturn.phase === 'rising', o.wait ?? 30000); if (!risen) { row.bad.push('did not rise: ' + e.soulReturn.phase); row.after = [mode(), over(), drawn(), e.controlModes.isEnabled(), C.isDead(), e.cutscenePlayer.isPlaying(), P.lookDown, F.state, P.avatarGroup.visible]; continue; }
+      while (e.soulReturn.isRunning()) { row.during.push([over(), drawn()]); await z(500); } await z(900); row.after = [mode(), over(), drawn(), P.grounded, e.controlModes.isEnabled(), P.avatarGroup.visible, P.locomotionState ?? P.state ?? ''];
+      const a = P.feetPos.clone(); I.pressVirtualKey('KeyW'); await z(700); I.releaseVirtualKey('KeyW'); const b = P.feetPos.clone(); row.walked = +Math.hypot(b.x - a.x, b.z - a.z).toFixed(2); await z(400);
+      if (mode() !== 'on_foot') row.bad.push('not on foot'); if (over() > 0.15) row.bad.push('hangs ' + over()); if (row.during.some((d) => d[0] > 0.15 || d[1] > 0.45)) row.bad.push('floats while rising'); if (row.walked < 0.3) row.bad.push('cannot walk'); row.home = +at.distanceTo(P.feetPos).toFixed(1);
+    } catch (x) { row.bad.push('threw ' + String(x.stack).slice(0, 300)); } keys.forEach((k) => I.releaseVirtualKey(k)); }
+  return out;
+};

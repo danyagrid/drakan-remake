@@ -59,6 +59,8 @@ function clipSecond(t: number): number {
   for (let i = -4; i <= 4; i += 1) sum += at(t + (i / 8) * PACE_SOFT);
   return sum / 9;
 }
+/** She has sat up, she crouches, she straightens (s into getting up). */
+const STEPS_OF_RISING = [0.05, 2.3, 4.9] as const;
 const FLARES = ['soul_flare_01', 'soul_flare_02'] as const;
 
 export class SoulReturn {
@@ -138,12 +140,12 @@ export class SoulReturn {
           this.hooks.lookDown(1 - u * u * (3 - 2 * u));
         }
         this.lights(dt, this.t < RISING * 0.7 ? 26 : 0, true);
+        this.winding(dt);
         if (this.t >= RISING) {
           this.hooks.feet(this.body);
-          for (let i = 0; i < 14; i += 1) {
-            this.v.set(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1).normalize().multiplyScalar(2.4);
-            this.hooks.streak('health_fx_starburst', this.at.copy(this.body).setY(this.body.y + 1), 0.12, 0.5, 0.5, this.gold, this.v);
-          }
+          this.burst(26, 1, 2.8);
+          this.ring(22, 3.2);
+          this.hooks.sound('audio/original/crystalup_2.wav');
           this.phase = 'none';
           this.hooks.locked(false);
         }
@@ -165,6 +167,54 @@ export class SoulReturn {
     this.phase = phase;
     this.t = 0;
     this.due = 0;
+  }
+
+  /**
+   * While she gets up (owner, 25 Dec 2026: "add effects while she goes up"): two lines of lights wind up round her, as high as she has got and
+   * faster towards the end, and with every step of it (she sits, crouches, stands) a ring of light runs out over the ground.
+   */
+  private winding(dt: number): void {
+    const share = Math.min(1, this.t / ON_FEET);
+    const before = this.turn;
+    this.turn += dt * (2.2 + 5 * share);
+    const top = 0.35 + 1.45 * share * share * (3 - 2 * share);
+    this.hooks.feet(this.body);
+    for (let k = Math.ceil(before / 0.16); k * 0.16 <= this.turn; k += 1) {
+      const a = k * 0.16;
+      const u = ((k * 0.021) % 1);
+      const r = 0.75 - 0.3 * u;
+      for (const side of [0, Math.PI]) {
+        this.at.set(this.body.x + Math.cos(a + side) * r, this.body.y + 0.05 + top * u, this.body.z + Math.sin(a + side) * r);
+        this.v.set(-Math.sin(a + side) * 0.7, 0.35 + 0.5 * share, Math.cos(a + side) * 0.7);
+        this.mixed.copy(side ? this.red : this.gold);
+        this.hooks.streak(FLARES[side ? 1 : 0], this.at, 0.1, 0.35, 0.75, this.mixed, this.v);
+      }
+    }
+    for (const when of STEPS_OF_RISING) {
+      if (this.t < when || this.t - dt >= when) continue;
+      this.ring(16, 1.6 + when * 0.15);
+      this.burst(8, 0.5, 1.4);
+    }
+  }
+
+  private turn = 0;
+
+  /** Lights running out over the ground from where she is. */
+  private ring(count: number, speed: number): void {
+    this.hooks.feet(this.body);
+    for (let i = 0; i < count; i += 1) {
+      const a = (i / count) * Math.PI * 2;
+      this.v.set(Math.cos(a) * speed, 0.12, Math.sin(a) * speed);
+      this.at.set(this.body.x + Math.cos(a) * 0.25, this.body.y + 0.12, this.body.z + Math.sin(a) * 0.25);
+      this.hooks.streak(FLARES[i % 2], this.at, 0.11, 0.55, 0.7, i % 2 ? this.red : this.gold, this.v);
+    }
+  }
+
+  private burst(count: number, up: number, speed: number): void {
+    for (let i = 0; i < count; i += 1) {
+      this.v.set(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1).normalize().multiplyScalar(speed);
+      this.hooks.streak('health_fx_starburst', this.at.copy(this.body).setY(this.body.y + up), 0.13, 0.5, 0.55, this.gold, this.v);
+    }
   }
 
   /** Lights out of her lying body, or from around back into it. */

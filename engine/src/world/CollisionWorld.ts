@@ -30,9 +30,12 @@ interface CollisionChunk {
   mound: boolean;
 }
 
-/** The original's slope limits for Rynn (normal y): the land (dragon.rfl 0x100827dc, sqrt 0.7: 33 degrees) and objects (0x100089c0: 45 degrees). */
-const LAND_LIMIT = Math.sqrt(0.7);
-const OBJECT_LIMIT = 0.7;
+/** The original's slope limits for Rynn (normal y): the land (dragon.rfl 0x100827dc, sqrt 0.7: 33 degrees) and objects (0x100089c0: 45 degrees).
+ *  Ours are looser: 53 and 60 degrees. The owner, 25 Dec 2026: "blocks some good UX and doesn't let reach certain objects. Make it isn't that strict". */
+const LAND_LIMIT = 0.6; // the original: sqrt 0.7
+/** Ground this close under her feet carries her. */
+const NEAR_GROUND_M = 0.15;
+const OBJECT_LIMIT = 0.5; // the original: 0.7
 
 const MAX_SOLVE_ITERATIONS = 3;
 // The original's limit (dragon.rfl, Rynn's ground update near 0x1005b67b: a surface whose normal y is below 0.47 is
@@ -122,6 +125,7 @@ export class CollisionWorld {
         const dist = tri.closestPointToSegment(this._activeSeg, this._triPoint, this._capPoint);
         if (dist < this._activeRadius) {
           const depth = this._activeRadius - dist;
+          let steepFace = false;
           this._delta.subVectors(this._capPoint, this._triPoint);
           const lenSq = this._delta.lengthSq();
           if (lenSq > EPSILON) {
@@ -150,7 +154,19 @@ export class CollisionWorld {
           // a slope's normal, gravity and the push-out together crept anyone standing on a slope downhill every frame
           // (Wave 6, F3: Rynn slid 0.08 m/s standing or blocking on a 14 degree slope, 2 m in 12 s; no hit involved).
           if (this._pushDir.y >= WALKABLE_NORMAL_Y) this._delta.set(0, depth / this._pushDir.y, 0);
-          else this._delta.copy(this._pushDir).multiplyScalar(depth);
+          else {
+            this._delta.copy(this._pushDir).multiplyScalar(depth);
+            // A face too steep to stand on pushes her aside, never up: walking on against it lifted her step by step, and she hung 0.4 to 0.7 m in the
+            // air in her falling pose (found 26 Dec 2026 at the banks of the lakes). The edge of a step still lets her round bottom roll over it.
+            if (this._offGround && this._pushDir.y > 0.05) {
+              tri.getNormal(this._faceNormal);
+              const flat = Math.hypot(this._pushDir.x, this._pushDir.z);
+              if (Math.abs(this._faceNormal.dot(this._pushDir)) > 0.985 && flat > 0.3) {
+                this._delta.set(this._pushDir.x, 0, this._pushDir.z).multiplyScalar(depth / (flat * flat));
+                steepFace = true;
+              }
+            }
+          }
           this._activeAccumFeet.add(this._delta);
           this._activeSeg.start.add(this._delta);
           this._activeSeg.end.add(this._delta);
@@ -168,6 +184,7 @@ export class CollisionWorld {
           } else {
             this._iterWallHit = true;
             this._activeWallNormal.copy(this._pushDir);
+            this._activeWallSteep = steepFace;
           }
         }
       },
@@ -311,7 +328,7 @@ export class CollisionWorld {
     const f = this._footing;
     f.y = this._probeHit.point.y;
     f.normal.copy(this._probeHit.normal);
-    f.steep = f.normal.y <= (this._hitMound ? WALKABLE_NORMAL_Y : this._hitLand ? LAND_LIMIT : OBJECT_LIMIT);
+    f.steep = f.normal.y <= (this._hitMound ? WALKABLE_NORMAL_Y : this._hitLand ? this.landLimit : this.objectLimit);
     return f;
   }
 
@@ -339,6 +356,19 @@ export class CollisionWorld {
   lastHitLand(): boolean {
     return this._hitLand;
   }
+
+  /** Whether steep faces push her aside only (a field, so that a check can compare). */
+  steepAside = true;
+  /** She swims: a bank may lift her. */
+  swims = false;
+  /** Whether running down a slope keeps her at the height at which she rests on it (a field, so that a check can compare). */
+  restOnSlope = true;
+  private _activeWallSteep = false;
+  private _offGround = false;
+  private readonly _faceNormal = new THREE.Vector3();
+  /** From which slope on ground stops her. Fields, so that a check can compare other limits. */
+  landLimit = LAND_LIMIT;
+  objectLimit = OBJECT_LIMIT;
 
   private readonly _footing = { y: 0, normal: new THREE.Vector3(), steep: false };
   private _hitLand = false;
@@ -369,7 +399,16 @@ export class CollisionWorld {
     const horizSpeedSq = preHorizX * preHorizX + preHorizZ * preHorizZ;
     const preY = velocity.y;
 
+    // With ground close under her feet the plain push is right (in the corner of a floor and a wall the other one made her shiver).
+    this._offGround = this.steepAside && !this.swims;
+    if (this._offGround) {
+      this._downRay.origin.set(feetPos.x, feetPos.y + 0.3, feetPos.z);
+      this._downRay.direction.set(0, -1, 0);
+      this.raycastInternal(this._downRay, 0.3 + NEAR_GROUND_M, this._downHit);
+      this._offGround = !(this._downHit.hit && this._downHit.normal.y >= WALKABLE_NORMAL_Y);
+    }
     this.depenetrateCapsule(feetPos, velocity, radius, height, MAX_SOLVE_ITERATIONS, outResult);
+    this._offGround = false;
 
     // 3-stage Quake/Source-style capsule stair sweep when grounded and blocked by a riser.
     if (wasGrounded && outResult.hitWall && maxStepHeight > 0 && horizSpeedSq > 0.01) {
@@ -502,8 +541,13 @@ export class CollisionWorld {
           // she stays up there instead of being snapped back to the floor below (engine fix, no original rule).
           outResult.grounded = true;
           velocity.y = 0;
+        } else if (drop > 0.05 && drop <= snapDist && this.restOnSlope && this.wouldLift(feetPos, this._downHit.point.y, this._downHit.normal.y, radius, height)) {
+          outResult.grounded = true; // she leans on something low: pulled down into it she was lifted again, every other frame
+          velocity.y = 0;
         } else if (drop >= -0.02 && drop <= snapDist) {
-          feetPos.y = this._downHit.point.y;
+          // At the height at which the round bottom of her body rests on the slope. Set down to the point under her feet she was lifted again in the next
+          // step: running down a hill she went up and down by 0.1 to 0.2 m every other frame (found 26 Dec 2026).
+          feetPos.y = this._downHit.point.y + (this.restOnSlope ? radius * (1 / this._downHit.normal.y - 1) : 0);
           outResult.grounded = true;
           outResult.groundNormal.copy(this._downHit.normal);
           velocity.y = 0;
@@ -573,6 +617,14 @@ export class CollisionWorld {
       if (this._iterWallHit) {
         outResult.hitWall = true;
         if (velocity) {
+          if (this._activeWallSteep) {
+            // Her own way into it ends there; only her fall slides down along it.
+            const n = this._activeWallNormal, flat = Math.hypot(n.x, n.z), into = (velocity.x * n.x + velocity.z * n.z) / flat;
+            if (into < 0) {
+              velocity.x -= (into * n.x) / flat;
+              velocity.z -= (into * n.z) / flat;
+            }
+          }
           const dot = velocity.dot(this._activeWallNormal);
           if (dot < 0) {
             velocity.addScaledVector(this._activeWallNormal, -dot);
@@ -592,6 +644,21 @@ export class CollisionWorld {
         break;
       }
     }
+  }
+
+  /** How far she would be pushed up if her feet were set down at height `y`. */
+  private liftFrom(feetPos: THREE.Vector3, y: number, radius: number, height: number): number {
+    this._candidateFeet.set(feetPos.x, y, feetPos.z);
+    this.depenetrateCapsule(this._candidateFeet, null, radius, height, MAX_SOLVE_ITERATIONS, this._stepSolveResult);
+    return this._candidateFeet.y - y;
+  }
+
+  /** Whether something other than the slope itself would push her up again to where she is. */
+  private wouldLift(feetPos: THREE.Vector3, y: number, normalY: number, radius: number, height: number): boolean {
+    const lift = this.liftFrom(feetPos, y, radius, height);
+    const rest = radius * (1 / normalY - 1);
+    const drop = feetPos.y - y;
+    return lift > rest + 0.05 || (drop > rest + 0.02 && lift >= drop - 0.03);
   }
 
   /** True when a walkable surface at her feet's height lies under the rim of her feet (8 rays at 0.9 radius). */

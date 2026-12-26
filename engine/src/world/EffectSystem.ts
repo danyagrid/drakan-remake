@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Ribbon, reachOf } from './Ribbon';
+import { breakApart } from './Pieces';
 import { PieceBody } from './PieceBody';
 import type { IAssetProvider } from '../assets/IAssetProvider';
 import type { RaycastHit } from '../core/types';
@@ -100,6 +101,8 @@ const STREAM = 107;
 const FLARE = 135;
 const SPARKS = 134;
 const MISSILE = 8;
+/** A throwing axe: a weapon that flies (class 0x71, only giants have one). */
+const THROWN_AXE = 0x71;
 /** Arokh's breath weapons that fly: ice (0x2A), lightning ball (0x55), bouncing gas (0x46), and what flies beside a shot (0x7A). */
 const ICE_SHOT = 42;
 const LIGHTNING_BALL = 85;
@@ -189,6 +192,9 @@ interface Sprite {
   /** Where it was one game step ago: drawn in between at high frame rates. */
   px?: number; py?: number; pz?: number;
 }
+
+/** So many shot arrows stay in the world (ours, for the frame rate). */
+const MAX_STUCK = 40;
 
 interface Solid {
   /** Its own materials while it fades out. */
@@ -429,6 +435,8 @@ export class EffectSystem {
       s.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     }
     for (const s of this.solids) s.root.removeFromParent();
+    for (const s of this.stuck) s.root.removeFromParent();
+    this.stuck = [];
     for (const p of this.pools) p.mesh.removeFromParent();
     this.pools = [];
     for (const h of this.helices) h.ribbon.dispose();
@@ -604,7 +612,7 @@ export class EffectSystem {
     for (const p of look?.pictures ?? []) void this.sheet(p.sheet, p.frames, p.fps, look?.additive === true || this.additiveClass(cls));
     if (look?.model) this.model(look.model);
     const f = this.classes[cls]?.fields ?? {};
-    for (const key of ['Spawn Object', 'Smoke Object', 'Lightning Object', 'Spawned Explosions', 'Special Effect', 'Special Effect (TRACER!)', 'Strike Explosion', 'Stream Link', 'Pool Object', 'Explosion Generator']) {
+    for (const key of ['Spawn Object', 'Smoke Object', 'Lightning Object', 'Spawned Explosions', 'Special Effect', 'Special Effect (TRACER!)', 'Strike Explosion', 'Stream Link', 'Pool Object', 'Splash Generator', 'Spark Generator', 'Explosion Generator']) {
       for (const next of this.classRefs(f[key])) this.preload(next, depth + 1, seen);
     }
   }
@@ -1212,12 +1220,17 @@ export class EffectSystem {
     s.b = s.b2 = color.b;
   }
 
+  /** How a spark class lays its picture along its way: field "UV Rotation" (44 of the original's 53 spark classes set it). */
+  private sparkMode(cls: string): 3 | 4 {
+    return this.num(this.classes[cls]?.fields ?? {}, 'UV Rotation') !== 0 ? 4 : 3;
+  }
+
   /** One streak in the picture of a class, drawn along its way as the sparks are; it fades over the last third (SoulReturn). */
   streak(cls: string, at: THREE.Vector3, width: number, length: number, life: number, color: THREE.Color, velocity: THREE.Vector3): void {
     const speed = velocity.length();
     const s = speed > 1e-4 ? this.blank(this.sheetOf(cls) ?? this.plain(), at) : null;
     if (!s) return;
-    s.mode = 1;
+    s.mode = this.sparkMode(cls);
     s.ax = velocity.x / speed;
     s.ay = velocity.y / speed;
     s.az = velocity.z / speed;
@@ -1238,11 +1251,26 @@ export class EffectSystem {
     return Math.max(0, Math.hypot(p.x - this.player.x, p.y - y, p.z - this.player.z) - RYNN_RADIUS);
   }
 
-  private solid(cls: string, rfl: number, f: Fields, at: THREE.Vector3, velocity: THREE.Vector3, turn: THREE.Quaternion, owner: number): Solid | null {
+  /**
+   * A thing falls into pieces of its own shape (0x100a0470), each an object of the class `cls` that flies off at up to
+   * 2000 wu/s along each axis of the world, as the original throws them.
+   */
+  shatter(source: THREE.Object3D, cls: string, least: number, most: number, ice = false): number {
+    const c = this.classes[cls];
+    if (!c) return 0;
+    const pieces = breakApart(source, least, most, ice);
+    for (const p of pieces) {
+      this._v.set(Math.random(), Math.random(), -Math.random()).multiplyScalar(2000 * WU);
+      this.solid(cls, c.rfl ?? PUSHABLE, c.fields ?? {}, p.center, this._v.clone(), new THREE.Quaternion(), -1, p.body);
+    }
+    return pieces.length;
+  }
+
+  private solid(cls: string, rfl: number, f: Fields, at: THREE.Vector3, velocity: THREE.Vector3, turn: THREE.Quaternion, owner: number, piece?: THREE.Object3D): Solid | null {
     if (this.solids.length >= MAX_SOLIDS) return null;
     const look = this.looks[cls];
     const root = new THREE.Group();
-    const source = look?.model ? this.model(look.model) : null;
+    const source = piece ?? (look?.model ? this.model(look.model) : null);
     if (source) {
       const body = source.clone();
       if (rfl === ARROW) body.rotation.y = -Math.PI / 2; // an arrow's model lies along x, its tip at -x
@@ -1253,7 +1281,7 @@ export class EffectSystem {
     this.group.add(root);
     const box = source ? new THREE.Box3().setFromObject(source) : null;
     const radius = box ? Math.max(0.05, box.getSize(this._w).length() / 2 / Math.sqrt(3)) : 0.1;
-    const missile = rfl === MISSILE || rfl === ARROW || rfl === MAGMA || rfl === ICE_SHOT || rfl === LIGHTNING_BALL || rfl === BOUNCER || rfl === FOLLOWER;
+    const missile = rfl === MISSILE || rfl === THROWN_AXE || rfl === ARROW || rfl === MAGMA || rfl === ICE_SHOT || rfl === LIGHTNING_BALL || rfl === BOUNCER || rfl === FOLLOWER;
     const boulder = rfl === PUSHABLE;
     const dir = velocity.clone();
     if (dir.lengthSq() < 1e-8) dir.set(0, 0, -1).applyQuaternion(turn);
@@ -1270,7 +1298,7 @@ export class EffectSystem {
       age: 0,
       life: missile ? this.num(f, 'Life Time (sec)', 5) : boulder ? this.num(f, 'LifeTime (0=Forever)') || Infinity : rfl === SPLATTER ? this.num(f, 'Life Time', 1) : 2,
       ignore: missile ? this.num(f, 'Ignore Building & Ground Collisions (s)') : rfl === SMOKE ? Infinity : 0,
-      damage: missile ? this.num(f, 'Damage') : 0,
+      damage: missile ? this.num(f, rfl === THROWN_AXE ? 'Damage Maximum' : 'Damage') : 0,
       damagePerSpeed: boulder && this.num(f, 'Damage Player', 1) ? this.num(f, 'Damage (per lu/s)') / LU : 0,
       bounce: boulder ? Math.min(0.6, this.num(f, 'Elasticity') * 0.25) : -1,
       radius,
@@ -1287,8 +1315,13 @@ export class EffectSystem {
       bounces: rfl === BOUNCER ? this.num(f, 'Max Bounces') : 0,
       carried: [], glow: null, leader: null, angle: 0, body: null,
     };
-    // A piece: a pushable with a "LifeTime" that hurts nobody.
-    if (boulder && box && Number.isFinite(made.life) && made.damagePerSpeed === 0) made.body = new PieceBody(root, made.velocity, box);
+    // A piece: a pushable with a "LifeTime". Only a round one that hurts is a boulder and rolls. (Eight of a crossbow's nine parts hurt too: as
+    // boulders its boards hovered and rolled off; owner's find, 25 Dec 2026.)
+    if (boulder && box && Number.isFinite(made.life)) {
+      const size = box.getSize(this._w);
+      const round = Math.min(size.x, size.y, size.z) > 0.7 * Math.max(size.x, size.y, size.z);
+      if (made.damagePerSpeed === 0 || !round) made.body = new PieceBody(root, made.velocity, box);
+    }
     this.solids.push(made);
     if (missile) {
       if (rfl !== FOLLOWER) this.playFrom(this.sounds(f['Launch Sound'])[0], at);
@@ -1340,8 +1373,58 @@ export class EffectSystem {
     for (const m of s.fading) m.opacity = alpha;
   }
 
+  /** Did this shot, boulder or piece meet her (or her on Arokh) on this step's way? Then it hurts her, once. */
+  private strikeRynn(s: Solid, dt: number, step: number): boolean {
+    if (!s.hits || s.mine || s.touched) return false;
+    const reach = s.bounce >= 0 ? s.radius : Math.min(0.4, s.radius);
+    const hp = Math.round(s.damagePerSpeed > 0 ? s.damagePerSpeed * s.velocity.length() : s.damage);
+    // A fast bolt passes several metres in one step: look along the way it came.
+    const looks = s.bounce >= 0 ? 1 : Math.min(8, Math.max(1, Math.ceil(step / 0.6)));
+    for (let n = 0; n < looks; n += 1) {
+      this._v.copy(s.root.position).addScaledVector(s.velocity, (-dt * n) / looks);
+      const near = this.playerDistance(this._v) <= reach || (!this.hasPlayer && (this.hooks.riderDistance?.(this._v) ?? Infinity) <= reach);
+      if (!near) continue;
+      s.touched = true;
+      if (hp >= 1) this.hurtRynn(this._v, reach, hp, s.cls);
+      return true;
+    }
+    return false;
+  }
+
+  /** Shot arrows that stay where they hit, oldest first. */
+  private stuck: Array<{ cls: string; root: THREE.Object3D; dir: THREE.Vector3 }> = [];
+  private stuckLook = 0;
+
+  private stick(cls: string, root: THREE.Object3D, dir: THREE.Vector3): void {
+    this.stuck.push({ cls, root, dir: dir.clone() });
+    if (this.stuck.length > MAX_STUCK) this.stuck.shift()!.root.removeFromParent();
+  }
+
+  /** The shot arrow she touches, taken out of the world; null when there is none. */
+  takeStuck(feet: THREE.Vector3, radius: number, height: number): { cls: string; root: THREE.Object3D } | null {
+    for (let i = 0; i < this.stuck.length; i += 1) {
+      const p = this.stuck[i].root.position;
+      if (Math.hypot(p.x - feet.x, p.z - feet.z) > radius || p.y < feet.y - 0.3 || p.y > feet.y + height) continue;
+      const [s] = this.stuck.splice(i, 1);
+      s.root.removeFromParent();
+      return s;
+    }
+    return null;
+  }
+
   private stepSolids(dt: number): void {
     this.stepPools(dt);
+    this.stuckLook -= dt;
+    if (this.stuckLook <= 0 && this.stuck.length > 0) {
+      // What it stuck in is gone (a gate that opened, a broken crate): it does not hang in the air.
+      this.stuckLook = 0.5;
+      this.stuck = this.stuck.filter((s) => {
+        this._hit.hit = false;
+        this.collision.raycast(this._v.copy(s.root.position).addScaledVector(s.dir, -0.3), s.dir, 0.7, this._hit);
+        if (!this._hit.hit) s.root.removeFromParent();
+        return this._hit.hit;
+      });
+    }
     for (let i = this.solids.length - 1; i >= 0; i -= 1) {
       const s = this.solids[i];
       if (!s) continue;
@@ -1380,12 +1463,13 @@ export class EffectSystem {
       if (s.body) {
         s.body.step(dt, s.gravity, this.collision);
         if (s.life - s.age < PIECE_FADE_S) this.fadePiece(s, Math.max(0, (s.life - s.age) / PIECE_FADE_S));
+        if (!s.body.resting) this.strikeRynn(s, dt, s.velocity.length() * dt);
         if (s.age < s.life) continue;
       }
       s.velocity.y -= s.gravity * dt;
       let end = s.age >= s.life;
       if (s.bounce >= 0 && s.life - s.age < PIECE_FADE_S) this.fadePiece(s, Math.max(0, (s.life - s.age) / PIECE_FADE_S));
-      let struck = false;
+      let struck = false, stays = false;
       const step = s.velocity.length() * dt;
       if (step > 1e-6) {
         this._d.copy(s.velocity).normalize();
@@ -1418,9 +1502,14 @@ export class EffectSystem {
             this.playFrom(list[Math.floor(Math.random() * list.length)], s.root.position);
           } else {
             struck = true;
+            // "Collision Type" 0 (plain and burning arrows): the shot stays where it hit, and she can take it back (0x100acd10, 0x100b2030).
+            const own0 = this.classes[s.cls];
+            stays = s.mine && own0?.rfl === ARROW && this.num(own0.fields ?? {}, 'Collision Type') === 0;
             const stain = this.classRef(this.classes[s.cls]?.fields?.['Pool Object']);
             const own = stain ? this.classes[stain] : null;
             if (stain && own) this.pool(stain, own.fields ?? {}, this._hit.point.clone(), this._hit.normal.clone());
+            const splash = this.classRef(this.classes[s.cls]?.fields?.['Splash Generator']); // 0x100d8e30: together with the stain
+            if (splash) this.spawn(splash, this._hit.point.clone().add(this._w.set(0, 100 * WU, 0)), new THREE.Vector3(), new THREE.Quaternion().setFromAxisAngle(this._w.set(1, 0, 0), Math.PI / 2), s.owner);
           }
         } else {
           s.root.position.addScaledVector(this._d, step);
@@ -1462,26 +1551,14 @@ export class EffectSystem {
           this.spawn(s.smoke, this._v, this._w.set(0, 0, 0), s.root.quaternion, s.owner, 1);
         }
       }
-      if (s.hits && !s.mine && !s.touched) {
-        const reach = s.bounce >= 0 ? s.radius : Math.min(0.4, s.radius);
-        const hp = Math.round(s.damagePerSpeed > 0 ? s.damagePerSpeed * s.velocity.length() : s.damage);
-        // A fast bolt passes several metres in one step: look along the way it came.
-        const looks = s.bounce >= 0 ? 1 : Math.min(8, Math.max(1, Math.ceil(step / 0.6)));
-        for (let n = 0; n < looks && !s.touched; n += 1) {
-          this._v.copy(s.root.position).addScaledVector(s.velocity, (-dt * n) / looks);
-          const near = this.playerDistance(this._v) <= reach || (!this.hasPlayer && (this.hooks.riderDistance?.(this._v) ?? Infinity) <= reach);
-          if (!near) continue;
-          s.touched = true;
-          if (hp >= 1) this.hurtRynn(this._v, reach, hp, s.cls);
-          if (s.bounce < 0) struck = true;
-        }
-      }
+      if (this.strikeRynn(s, dt, step) && s.bounce < 0) struck = true;
       if (struck) this.playFrom(this.sounds(this.classes[s.cls]?.fields?.['Impact Sound'])[0], s.root.position);
       end ||= struck;
       if (end) {
         const at = this.solids.indexOf(s);
         if (at >= 0) this.solids.splice(at, 1);
-        s.root.removeFromParent();
+        if (stays) this.stick(s.cls, s.root, this._d);
+        else s.root.removeFromParent();
         for (const m of s.fading ?? []) m.dispose();
         for (const e of s.carried) this.endEmitter(e);
         if (s.glow) s.glow.life = 0;
@@ -1661,6 +1738,7 @@ export class EffectSystem {
     const base = this.num(f, 'Release Base Radius (wu)') * WU;
     const first = this._c.set(String(f['Initial Color'] ?? '#ffffff')).clone();
     const last = this._c.set(String(f['Final Color'] ?? '#ffffff'));
+    const mode = this.sparkMode(e.cls);
     for (; e.owed >= 1; e.owed -= 1) {
       const sheet = this.sheetOf(e.cls);
       const s = sheet && this.blank(sheet, e.position);
@@ -1668,7 +1746,7 @@ export class EffectSystem {
       const tilt = THREE.MathUtils.degToRad(min + Math.random() * (max - min));
       const round = Math.random() * Math.PI * 2;
       const dir = this._v.set(Math.sin(tilt) * Math.cos(round), Math.cos(tilt), Math.sin(tilt) * Math.sin(round)).applyQuaternion(e.quaternion);
-      s.mode = 1;
+      s.mode = mode;
       s.ax = dir.x;
       s.ay = dir.y;
       s.az = dir.z;
@@ -1831,7 +1909,7 @@ export class EffectSystem {
         const t = s.age - s.spinDelay;
         s.turn = s.spinUp > 0 && t < s.spinUp ? (s.spin / s.spinUp) * t * t * 0.5 : s.turn + s.spin * dt;
       }
-      if (s.mode === 1) {
+      if (s.mode === 1 || s.mode > 2) {
         s.head += s.headSpeed * dt;
         if (s.head - s.tail >= s.reach && s.reach > 0) {
           // Let go: the far end keeps its speed, the near end follows at its own.
@@ -2229,9 +2307,9 @@ export class EffectSystem {
       const x = s.px === undefined ? s.x : s.x + (s.px - s.x) * back;
       const y = s.py === undefined ? s.y : s.y + (s.py - s.y) * back;
       const z = s.pz === undefined ? s.z : s.z + (s.pz - s.z) * back;
-      if (s.mode === 1) {
+      if (s.mode === 1 || s.mode > 2) {
         const len = Math.max(0.01, s.head - s.tail);
-        s.sheet.batch.add(x + s.ax * s.tail, y + s.ay * s.tail, z + s.az * s.tail, s.width, 1, 0, frame, r, g, b, a, 1, s.ax * len, s.ay * len, s.az * len);
+        s.sheet.batch.add(x + s.ax * s.tail, y + s.ay * s.tail, z + s.az * s.tail, s.width, 1, 0, frame, r, g, b, a, s.mode, s.ax * len, s.ay * len, s.az * len);
       } else {
         s.sheet.batch.add(x, y, z, s.width * s.scale, s.height * s.scale, s.turn, frame, r, g, b, a, s.mode);
       }

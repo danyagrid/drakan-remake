@@ -1,7 +1,7 @@
 /**
  * The three logos before the title (owner, 25 Dec 2026): "replace psygnosus with claudenosis and sur* software with vibe software, owl should be
  * replaced with claude and S* software should be done in a style of typical ai generated picture"; "third logo: one similar to copilot (be creative)
- * and it's titeled copilotka"; "copilotka by microslop"; "if the logos are animated or have fade in/away, try to overtake it".
+ * and it's titeled copilotka"; "copilotka by microslop"; later that day: "Copilotka by Micromyagki", "replace claude through klod", "vibin' software"; "if the logos are animated or have fade in/away, try to overtake it".
  * Jokes, drawn here from scratch: no picture of the originals is used, and the credits page keeps the real makers.
  *
  * Movement and times are the original's, from its Intro Level (scenes "Intro 1", "Intro 2" and "Intro 3", the faders' fields and the clip "owl spin"):
@@ -19,12 +19,12 @@ const RAYS: ReadonlyArray<[number, number]> = [
 
 const spark = RAYS.map(([a, l]) => `<path transform="rotate(${a})" d="M-3.4 0 L-4.6 ${-l} Q0 ${-l - 4} 4.6 ${-l} L3.4 0 Z"/>`).join('');
 
-const CARD = `<svg viewBox="0 0 256 256" role="img" aria-label="Claudenosis, made with Claude">
+const CARD = `<svg viewBox="0 0 256 256" role="img" aria-label="Klodenosis, made with Klod">
   <path fill-rule="evenodd" fill="#fff" d="M44 4 H212 A14 14 0 0 1 226 18 V238 A14 14 0 0 1 212 252 H44 A14 14 0 0 1 30 238 V18 A14 14 0 0 1 44 4 Z"/>
   <path d="M35 21 a12 12 0 0 1 12 -12 h162 a12 12 0 0 1 12 12 v163 h-186 z" fill="#5d2468"/>
   <path d="M35 188 h186 v47 a12 12 0 0 1 -12 12 h-162 a12 12 0 0 1 -12 -12 z" fill="#050505"/>
-  <text x="128" y="221" text-anchor="middle" textLength="172" lengthAdjust="spacingAndGlyphs" fill="#fff" font-size="27" font-weight="800">CLAUDENOSIS</text>
-  <text x="128" y="239" text-anchor="middle" fill="#cfcfcf" font-size="10" letter-spacing="1">made with Claude</text>
+  <text x="128" y="221" text-anchor="middle" textLength="172" lengthAdjust="spacingAndGlyphs" fill="#fff" font-size="27" font-weight="800">KLODENOSIS</text>
+  <text x="128" y="239" text-anchor="middle" fill="#cfcfcf" font-size="10" letter-spacing="1">made with Klod</text>
 </svg>`;
 const BALL = `<svg viewBox="0 0 256 256">
   <defs><radialGradient id="ol-sky" cx=".4" cy=".3" r=".8"><stop offset="0" stop-color="#e6f7fc"/><stop offset=".55" stop-color="#5cb8dc"/><stop offset="1" stop-color="#14557f"/></radialGradient></defs>
@@ -43,7 +43,7 @@ const FINGERS = [-58, -37, -15, 8, 31, 55].map((x, i) =>
 
 /** Everything a picture made by an AI "has to" have: violet into orange, a glowing ball, glossy letters, stars, a hand with a finger too many, letters
  *  that are almost letters. */
-const VIBE = `<svg viewBox="0 0 384 256" role="img" aria-label="Vibe Software">
+const VIBE = `<svg viewBox="0 0 384 256" role="img" aria-label="Vibin' Software">
   <defs>
     <linearGradient id="ol-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b0b4b"/><stop offset=".45" stop-color="#7a2bd6"/><stop offset=".75" stop-color="#ff5fa8"/><stop offset="1" stop-color="#ffb35c"/></linearGradient>
     <radialGradient id="ol-ball" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#fff"/><stop offset=".25" stop-color="#a6f6ff"/><stop offset=".65" stop-color="#4d7bff"/><stop offset="1" stop-color="#4313a3"/></radialGradient>
@@ -60,8 +60,8 @@ const VIBE = `<svg viewBox="0 0 384 256" role="img" aria-label="Vibe Software">
     <circle class="ol-float" cx="192" cy="76" r="47" fill="url(#ol-ball)"/>
     <ellipse class="ol-float" cx="176" cy="56" rx="17" ry="9" fill="#fff" opacity=".75" transform="rotate(-28 176 56)"/>
     <g text-anchor="middle" font-weight="900" style="paint-order:stroke" stroke-linejoin="round">
-      <text x="192" y="176" font-size="88" letter-spacing="4" fill="#2a0b66" opacity=".7" filter="url(#ol-blur)">VIBE</text>
-      <text x="192" y="172" font-size="88" letter-spacing="4" fill="url(#ol-gloss)" stroke="#3a0f86" stroke-width="7">VIBE</text>
+      <text x="192" y="176" font-size="72" letter-spacing="2" fill="#2a0b66" opacity=".7" filter="url(#ol-blur)">VIBIN'</text>
+      <text x="192" y="172" font-size="72" letter-spacing="2" fill="url(#ol-gloss)" stroke="#3a0f86" stroke-width="7">VIBIN'</text>
       <text x="192" y="206" font-size="27" letter-spacing="9" fill="#fff" stroke="#3a0f86" stroke-width="5">SOFTWARE</text>
       <text x="192" y="231" font-size="9" letter-spacing="3" fill="#ffe9fb" opacity=".85" font-weight="600">EXPERIENCNG TH FUTVRE OF INOVATOIN</text>
     </g>
@@ -70,7 +70,7 @@ const VIBE = `<svg viewBox="0 0 384 256" role="img" aria-label="Vibe Software">
 </svg>`;
 
 /** A co-pilot of our own: goggles, a friendly face, bands of colour, and a pilotka (the folded side cap) on top. */
-const PILOT = `<svg viewBox="0 0 384 256" role="img" aria-label="Copilotka by Microslop">
+const PILOT = `<svg viewBox="0 0 384 256" role="img" aria-label="Copilotka by Micromyagki">
   <defs>
     <linearGradient id="ol-left" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#37b7f5"/><stop offset=".55" stop-color="#2a6df0"/><stop offset="1" stop-color="#35c98a"/></linearGradient>
     <linearGradient id="ol-right" x1="1" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#b45cf0"/><stop offset=".5" stop-color="#f2559b"/><stop offset="1" stop-color="#ffb340"/></linearGradient>
@@ -131,7 +131,7 @@ const TUMBLE: ReadonlyArray<[number, number, number, number]> = [
 const farAway = (t: number): number => 16.6 / (57.9 - 41.3 * Math.min(1, t / 3.85));
 const flyIn = (t: number): number => 1 / Math.max(0.02, 1 - (t - 11.92) / 2.07);
 
-function claudenosis(stage: HTMLElement): number {
+function klodenosis(stage: HTMLElement): number {
   const card = part(stage, 'ol-card', CARD), ball = part(stage, 'ol-ball', BALL), ring = part(stage, 'ol-ring', RING);
   const presents = part(stage, 'ol-low', 'PRESENTS'), glint = part(stage, 'ol-glint', `<svg viewBox="0 0 256 256">${star(166, 62, 26, '#fff', 0)}</svg>`);
   for (const el of [ball, ring]) {
@@ -153,10 +153,10 @@ function claudenosis(stage: HTMLElement): number {
   return 14.5;
 }
 
-function vibeSoftware(stage: HTMLElement): number {
+function vibinSoftware(stage: HTMLElement): number {
   // From, to (in widths of the stage) and size of the soft pieces that drift by.
   const pieces: Array<[string, number, number, number, number, number, number]> = [
-    ['V', 0.35, -0.9, 0.3, 1.1, 0.35, 10.1], ['b', 0.38, 1.3, 0.35, -1.0, 0.4, 6.2], ['i', 0.52, 0.1, -0.9, 0.2, 0.3, 4.1], ['E', 0.57, 0.6, -1.2, 0.7, 1.2, 10], ['VIBE', 0.48, 1.4, 0.05, -1.6, 0, 8.0],
+    ['V', 0.35, -0.9, 0.3, 1.1, 0.35, 10.1], ['b', 0.38, 1.3, 0.35, -1.0, 0.4, 6.2], ['i', 0.52, 0.1, -0.9, 0.2, 0.3, 4.1], ['N', 0.57, 0.6, -1.2, 0.7, 1.2, 10], ["VIBIN'", 0.48, 1.4, 0.05, -1.6, 0, 8.0],
   ];
   for (const [text, from, x0, y0, x1, y1, to] of pieces) {
     const el = part(stage, 'ol-soft', text), at = (x: number, y: number): string => `translate(${x * 100}%,${y * 100}%)`, mid = (from + to) / 2;
@@ -173,8 +173,11 @@ function vibeSoftware(stage: HTMLElement): number {
   return 10.24;
 }
 
+/** Second of the third card at which the name bursts. */
+const HIT = 3.6;
+
 function copilotka(stage: HTMLElement): number {
-  const STANDS = 2.6, HIT = 3.6; // the title's fade in is 2.5 s
+  const STANDS = 2.6; // the title's fade in is 2.5 s
   const pilot = part(stage, 'ol-pilot', PILOT), name = part(stage, 'ol-name', ''), by = part(stage, 'ol-by', '');
   const letters = (el: HTMLElement, text: string): HTMLElement[] => [...text].map((c) => {
     const span = document.createElement('span');
@@ -185,7 +188,7 @@ function copilotka(stage: HTMLElement): number {
   name.style.bottom = '13%';
   by.style.bottom = '6%';
   for (const el of [name, by]) el.style.opacity = '1';
-  const all = [...letters(name, 'Copilotka'), ...letters(by, 'by Microslop'), pilot];
+  const all = [...letters(name, 'Copilotka'), ...letters(by, 'by Micromyagki'), pilot];
   all.forEach((el, i) => {
     // Every piece its own way and turn, past the viewer, gone within half a second as the title's letters.
     const angle = i * 2.4, far = 90 + ((i * 37) % 60), gone = HIT + 0.33 + ((i * 7) % 5) * 0.05;
@@ -199,7 +202,47 @@ function copilotka(stage: HTMLElement): number {
   return HIT + 1;
 }
 
-export async function playOpeningLogos(root: HTMLElement = document.body): Promise<void> {
+/** What the original plays with its own three cards (Intro 1, Intro 2, and the blow that bursts the title in Intro 3): file and second. */
+const CARD_SOUNDS: ReadonlyArray<readonly [file: string, at: number]> = [
+  ['audio/original/psygnosis.wav', 0],
+  ['audio/original/mysterion_8_st.wav', 0.285],
+  ['audio/original/logobust_1.wav', HIT],
+];
+export const OPENING_SOUNDS = CARD_SOUNDS.map(([file]) => file);
+
+/**
+ * Browsers keep a page silent until its player has done something, so the opening would run without its sounds (owner, 25 Dec 2026: "intros have
+ * no sound"). Ours, the original needs none: a line that waits for the first click or key. Not shown where sound is allowed at once.
+ */
+export async function askForSound(sounding: () => Promise<boolean>, root: HTMLElement = document.body): Promise<void> {
+  const screen = document.createElement('div');
+  screen.className = 'ol-ask';
+  screen.textContent = 'Click or press any key';
+  Object.assign(screen.style, {
+    position: 'fixed', inset: '0', zIndex: '9999', display: 'grid', placeItems: 'center', background: '#000', color: '#b9ad94',
+    font: '500 clamp(15px, 2.2vmin, 22px)/1.4 Georgia, serif', letterSpacing: '0.12em', cursor: 'pointer',
+  });
+  root.append(screen);
+  try {
+    for (;;) {
+      await new Promise<void>((done) => {
+        const go = (e: Event): void => {
+          e.preventDefault();
+          for (const type of ['keydown', 'pointerup']) window.removeEventListener(type, go, true);
+          done();
+        };
+        for (const type of ['keydown', 'pointerup']) window.addEventListener(type, go, true);
+      });
+      // (Escape does not count for the browser: wait for the next one)
+      if ((await sounding()) || navigator.userActivation?.hasBeenActive !== false) return;
+    }
+  } finally {
+    screen.remove();
+  }
+}
+
+/** `play` starts a sound and returns how to stop it: a card that is skipped takes its sound along. */
+export async function playOpeningLogos(root: HTMLElement = document.body, play: (file: string) => () => void = () => () => undefined): Promise<void> {
   const screen = document.createElement('div');
   screen.className = 'ol';
   const style = document.createElement('style');
@@ -214,14 +257,17 @@ export async function playOpeningLogos(root: HTMLElement = document.body): Promi
   screen.addEventListener('pointerdown', skip);
   root.append(style, screen);
   try {
-    for (const logo of [claudenosis, vibeSoftware, copilotka]) {
+    for (const [i, logo] of [klodenosis, vibinSoftware, copilotka].entries()) {
       const stage = document.createElement('div');
       stage.className = 'ol-stage';
       screen.replaceChildren(stage);
       const seconds = logo(stage);
+      const [file, at] = CARD_SOUNDS[i];
+      let hush = (): void => undefined;
+      const sound = setTimeout(() => { hush = play(file); }, at * 1000);
       await new Promise<void>((done) => {
         const timer = setTimeout(done, seconds * 1000);
-        next = () => { clearTimeout(timer); done(); };
+        next = () => { clearTimeout(timer); clearTimeout(sound); hush(); done(); };
       });
     }
   } finally {

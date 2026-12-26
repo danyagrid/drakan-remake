@@ -971,3 +971,84 @@ Whole way: guide section 4.72. Tests: `dropped.js`, `routes.js`, `nerves.js`.
 - **Open:** nothing known that can be done here. A question for the owner: other weapons show our class names ("Magic Axe") where the original shows its own ("Mithril Axe").
 - **Not tested:** a real phone, sounds by ear, whole levels by hand.
 - **Answered by the owner, 25 Dec 2026:** the original's weapon names everywhere (built, release b15, test `weaponnames.js`, guide 4.73). They stay until the owner says otherwise.
+
+## Bugs the owner found by playing, 25 Dec 2026 (evening; release b16 waits for them)
+
+The owner's words in quotes. State: open unless noted.
+
+1. "intros have no sound": our logo cards never had one, and the first click was swallowed. Fix written, being tested.
+2. "main menu song strats while intro is playing": the title scene's own data starts song 4 at 0.185 s (`452_intro_3`), the menu's song. To be told to the owner.
+3. "rynn still hops in the first cutscene": the camera cuts twice within 9 ms at 54.93 s; she jumped with the first. Fix written, being tested.
+4. "scene with warkoc, spear and villager victim has new bugs in it, jumping sinking": let go 26 ms before the cut; sank 0.2 m at a cut key. Fix written, being tested. The same in b15, not new.
+5. "making multiple moves at same time, like attacking, croaching and spamming other keys breaks her behaviour"
+6. "she can roll through enemies. Intended behaviour?"
+7. "while blocking with hands, moving camera doesn't move her feet"
+8. "you kill warlock in very first location and go to ruins. Warlock dissapears"
+9. "moving WD at same time and looking to the side: the animation is stuttery"
+10. "side jump over the fence is broken"
+11. "running and attacking causes slow walking automatically"
+12. "wartoks can attack me on distance, without touching me. I'm not sure it's original game's behaviour"
+13. "write such test guidelines and actual tests that will cover such issues. Also think of your approach to test future ones so such pointing out will get redundant"
+14. "you can move your camera so that youll see through walls"
+15. "spamming WA breaks animation"
+16. "running and jumping animation is broken"
+17. "health bar doesn't render propery"
+
+Checks: `scenecheck/asplayer.js` (plays as a person does) reproduces 5, 7, 11, 15 and 16; `bodies.js` 3 and 4; `openingsound.js` 1 and 2.
+
+Wishes, same evening: "darks souls animation is great. But change the text to \"YOU DIED\" and add effects while she goes up"
+18. "water plump animation should only play if you are jumping in"
+19. "swimming over edges is broken"
+20. "swimming against a wall is broken"
+21. "also your blocking from accessing unaccessable areas blocks some good UX and doesn't let reach certain objects. Make it isn't that strict"
+22. "crush on ctrl + W + left mouseclick"
+Decision on 2 (owner, 25 Dec 2026): "you can keep main menu music playing while geralt intro plays. If you removed it, revert the changes. Don't reintroduce any bugs again" - kept: the song starts with the title scene (as in the original's own data) and goes on into the menu.
+22 is the browser's own Ctrl+W "close tab" (owner: "i think that's it"); no error in the game with those keys in 18 tries.
+23. "match original flame stamina"
+24. "if you hold right click on arokh too long, it will spam the sound (unpleasent for ears)"
+    "check original"
+25. "destroying crossbow breaks its physics of the particles"
+26. "in grotto dragons disappear randomly, before and after dying"
+27. "flying against the floor on arokh is broken and delayed"
+Permission (owner, 25 Dec 2026): "if you need to inspect original files, you can do it ANYTIME" (reading only).
+28. "i think arokh has too much health."
+29. "make the flame collide if it touches a wall"
+Standing rule (owner, 25 Dec 2026): "whenever we introduce a change, don't forget to check original"
+30. "moving from grotto to grimstone mines: you can fly over textures, then you can't unmount arokh."
+31. "Also traps don't hit arokh?"
+32. "when changing map, locations, it scrolls over the map. It shouldn't happen"
+33. "shift WD and looking to left on arokh is broken. I thought you already fixed this bug" - "Why? They're both playable characters": every movement fix is checked on Rynn AND on Arokh.
+34. "fighting system on dragons doesn't feel like original at all"
+35. "giants on grotto are gliding and looking at you and fallling into places. do they have complete set of scripts?"
+36. "well you can add completing all scripts to pending": compare every node, link, field and message of the original's scripts with what we run, for ALL levels; list what is missing, then build it.
+37. "you can fly over the map in grotto easily and some cave decorations aren't rendered properly"
+38. "you should test for such cases if player abuses game mechanics": checks that try to break the game on purpose, all levels, Rynn and Arokh (out of the map, through walls and ceilings, mashing, leaving or dismounting at awkward moments); rule for the testing guide.
+39. "after dark souls respawn animation; rynn is flying"
+40. "giants sounds break after she unmounts arokh"
+   Measured for 35 (glide.js, Grotto, seen from the saddle, 25 Dec 2026): the giants' standing clip leaps 3.37 m at every repeat; 173 degrees turned in 0.5 s with still feet; height leaps to 0.5 m in one picture while running on slopes.
+   Measured for 39 (rising.js): NOT reproduced yet in 10 ways of dying (Grotto, Mines; with and without a checkpoint).
+41. "jumping into water may cause your death?" (check the height against the original)
+42. "rynns hair isn't moving during ds animation"
+43. "going out of water has a weird animation"
+44. Rule: "any export shouldn't drop any clips or scripts": the exporter takes every clip of every model and every script node, field and link; an automatic check compares each export with the original and fails on anything missing.
+   Causes found: 30 giants stood in their raw model pose until ~40 m away and then dropped into "ready"; turning clips (Turn Left / Right) and turn acceleration left out; 41 the "deadly fall" mark stayed on her in the water and killed her at the next step on land; 37 nothing threw Arokh back outside the level's layers (original 0x10053ea0 does).
+45. "arokh on islands is missing original details" (which details is not known yet: compare his model, textures, armour and effects there with the original)
+46. "after direct load game gives mircro stutters" (loading a level directly)
+47. "you can call him while he's caught: that's weird" (Arokh must not answer the call while captured; check the original's rule)
+48. "textures on riftworld are broken"
+49. "Why there's water everywhere?" (Rift World)
+   47: "Initial Mode" 0 is NOT captivity (first guess, wrong): 0x100573c0 seats Rynn in the saddle with it (starts riding in the air). Look at levels where he is placed hidden (Succubus Lair).
+
+### Where the work stopped (25 Dec 2026, usage limit) - nothing since b15 is committed, b16 is not built
+The states in the numbered list above are out of date. New since then, in the working tree, types check:
+- Giants lift and throw (`gameplay/Throwing.ts`, `EnemyPowers` act 'lift'; 0x100f7be0, 0x100f9550). `scenecheck/throwers.js`: Grotto, Alwarren
+  throw, hits on Arokh seen. Not working in the test: the four giants of islands_night stood still (cause unknown). No pictures looked at.
+- Rocks, falling trees, plates and hazards stood still while she rode Arokh; they go on now (`LevelLogicSystem.fixedUpdate`). No regression run yet.
+- Export v31 (all levels, validator: 0 errors): shields, glowing eyes, knights' second blade, torch sounds, throwing axe. completeness.py not run on
+  it. Servers 5191/5198 still use v29. Loudness and number of torch sounds at once in play not checked.
+- `completeness.py` also checks what hangs on a creature (found 76 in v29's mines and volcano).
+- Ice (0x100b9b50, 0x100ba5e0, 0x100ba4d0): a frozen or thawing creature that is struck bursts into pieces of its own shape and dies; blue look; a
+  broken arrow falls apart too (0x100b2030, 0x100a0470). `world/Pieces.ts`, `scenecheck/icebreak.js`. No pictures looked at.
+Still to do: force field "Spark Generator", blood "Splash Generator"; pictures (shields, eyes, throwing, ice); `dragonduel.js` fails where Arokh is
+absent at the start; README entries for throwers/icebreak; ASSET_CONTRACT additions; findings into the notes; regression set and `w_normal` on v31;
+remove `zz_*` from exports; build and test b16; logs; commit and push.

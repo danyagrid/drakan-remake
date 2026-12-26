@@ -27,6 +27,17 @@ within them, stop and ask the project owner.
 - Before deleting or overwriting anything, look at what is there. When unsure, do not delete it: ask.
 - Tests that delete things run on dummy files made for the test, inside `pipeline/tmp/`.
 - If any function could threaten files or data, fix it immediately and say so. Reporting it is not enough.
+- Freeing disk space: delete what can be made again, never what holds the only copy (owner's rule, 25 December 2026).
+  - Measure first. Find which subfolder really takes the space and remove only that, never the whole folder around it.
+  - Data that a program makes again by itself (browser `Cache`, `Code Cache`, shader caches) may be deleted, if it lies
+    inside the project, we made it ourselves, and no running program uses it. Go by what is inside, not only by the name.
+  - Never delete the container to get rid of its cache. A browser profile also holds saved games, settings and other
+    site data (`Local Storage`, `IndexedDB`); deleting it frees little more and loses data for good. The same goes for
+    work folders, test results, recordings and logs.
+  - Everything else (old builds, exports, downloads, profiles): name the folder, its size and what would be lost, and
+    ask the owner first. When it is not clear whether something can be made again, treat it as the only copy.
+  - Better still, stop the growth at its source, for example with a small cache limit for test browsers.
+  - Afterwards say what was deleted, how much it freed and what stayed, and write it in the log.
 
 ## 3. Privacy first
 - No personal data in git, in files for others, in commit messages, or in requests to outside services. That means

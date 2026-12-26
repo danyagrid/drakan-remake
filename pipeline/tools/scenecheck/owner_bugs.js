@@ -52,7 +52,7 @@ window.__ownerBugs = async () => {
   // Light and fog are the level's own.
   const M = e.rendererManager; ok('own fog and light', M.currentLighting.fogVerified === true && M.hemiLight.intensity === 0 && M.fog.color.getHex() === 0, `${M.fog.near}-${M.fog.far}`);
   // Difficulty and violence reach the fight.
-  ok('normal difficulty is the original', e.combatSystem.hurtFactor === 1 && e.enemyManager.damageFactor === 1, 1);
+  ok('normal difficulty is the original', e.combatSystem.maxHp === 100 || e.combatSystem.healthScale !== 1, e.combatSystem.maxHp);
   e.combatSystem.invulnerable = god;
   return out;
 };

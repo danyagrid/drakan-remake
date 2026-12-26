@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 
-/** How a sprite stands: facing the camera, stretched along an axis (sparks, rain, lightning), or lying flat. */
-export type SpriteMode = 0 | 1 | 2;
+/**
+ * How a sprite stands: 0 facing the camera, 1 stretched along an axis (rain, lightning), 2 lying flat. 3 and 4 are the original's sparks (class
+ * 0x86, dragon.rfl 0x100a94e0), stretched too: 3 has the picture's top at the inner end; 4 ("UV Rotation") lies on its side, its left edge there.
+ */
+export type SpriteMode = 0 | 1 | 2 | 3 | 4;
 
 const VERTEX = /* glsl */ `
 attribute vec3 iPos;
@@ -13,10 +16,11 @@ varying vec2 vUv2;
 varying vec4 vColor2;
 #include <fog_pars_vertex>
 void main() {
-  vUv2 = vec2((uv.x + floor(iShape.w)) / frames, uv.y);
+  vec2 face = iAxis.w > 3.5 ? vec2(position.y + 0.5, uv.x) : iAxis.w > 2.5 ? vec2(uv.x, 1.0 - uv.y) : uv;
+  vUv2 = vec2((face.x + floor(iShape.w)) / frames, face.y);
   vColor2 = iColor;
   vec4 mvPosition;
-  if (iAxis.w > 1.5) {
+  if (iAxis.w > 1.5 && iAxis.w < 2.5) {
     float c = cos(iShape.z), s = sin(iShape.z);
     vec2 p = vec2(position.x * iShape.x, position.y * iShape.y);
     mvPosition = viewMatrix * vec4(iPos + vec3(c * p.x - s * p.y, 0.0, s * p.x + c * p.y), 1.0);

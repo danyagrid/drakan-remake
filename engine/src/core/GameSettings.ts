@@ -1,9 +1,9 @@
 /**
  * What the player sets under Options, kept in localStorage ("drakan.settings"). Sound, music and violence are settings of
  * the original too, with its defaults (drakan.exe settings table: Sound Volume 100, Music Volume 60, Violence 2). The
- * original also stores a "Difficulty", but nothing in it ever reads it: what the levels do is ours (owner, 24 Dec 2026).
+ * original asks for the difficulty when a new game starts (Easy, Normal, Hard); here it can also be changed later. "Impossible" is ours (owner, 25 Dec 2026).
  */
-export type Difficulty = 'easy' | 'normal' | 'hard';
+export type Difficulty = 'easy' | 'normal' | 'hard' | 'impossible';
 
 export interface GameSettings {
   /** 0-100. */
@@ -28,12 +28,20 @@ const ON_PHONE = typeof window !== 'undefined' && window.matchMedia('(pointer: c
 export const DEFAULT_SETTINGS: Readonly<GameSettings> = { sound: 100, music: 60, gamma: ON_PHONE ? 160 : 120, violence: 2, difficulty: 'normal', soulReturn: false, openingLogos: true, titleGuest: 'geralt_swords', titleWords: 'Geralt Pictures Presents' };
 export const TITLE_WORDS_MAX = 60;
 
-/** What a difficulty changes: how much Rynn's wounds and her blows count. Normal is the original, untouched. */
-export const DIFFICULTIES: Readonly<Record<Difficulty, { label: string; note: string; hurt: number; blows: number }>> = {
-  easy: { label: 'Easy', note: 'Wounds count 60%, your blows 130%', hurt: 0.6, blows: 1.3 },
-  normal: { label: 'Normal', note: 'The original values', hurt: 1, blows: 1 },
-  hard: { label: 'Hard', note: 'Wounds count 150%, your blows 80%', hurt: 1.5, blows: 0.8 },
+/**
+ * The original's rule (dragon.rfl 0x1013a900; main menu class, "Easy Scale (%)" 75, "Hard Scale (%)" 128): creatures and turrets have their health
+ * times the scale (0x100f32c0, 0x10026700), Rynn and Arokh theirs divided by it (0x100826f0). Navaros reads his unscaled (0x1011db20).
+ * Impossible follows the same rule; its 190 is our number: very hard, but what she survives at full health on Hard does not kill her at once
+ * (a war giant's blow of 50 leaves her 2, one of 100 leaves Arokh 5).
+ */
+export const DIFFICULTIES: Readonly<Record<Difficulty, { label: string; note: string; scale: number }>> = {
+  easy: { label: 'Easy', note: 'Rynn 133 health, enemies 75%', scale: 0.75 },
+  normal: { label: 'Normal', note: 'Rynn 100 health, enemies 100%', scale: 1 },
+  hard: { label: 'Hard', note: 'Rynn 78 health, enemies 128%', scale: 1.28 },
+  impossible: { label: 'Impossible', note: 'Rynn 52 health, enemies 190%', scale: 1.9 },
 };
+
+export const DIFFICULTY_ORDER: readonly Difficulty[] = ['easy', 'normal', 'hard', 'impossible'];
 
 const STORAGE_KEY = 'drakan.settings';
 const listeners = new Set<(s: Readonly<GameSettings>) => void>();

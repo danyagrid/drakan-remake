@@ -21,7 +21,7 @@ window.__useAll = async (rounds = 4) => {
   const done = new Set(), calm = async () => { await waitFor(() => !e.cutscenePlayer.isPlaying() && e.sceneDepth === 0, 60000); await T.onFoot(); };
   const answered = (n) => sent.has(n.id) || (n.links ?? []).some((l) => got.has(l));
   const kinds = {
-    pick: (n) => /^(key|crystal|weapon|armor|potion|elemental_crystal|item|power_up)$/.test(n.kind) && T.ent(n.entity),
+    pick: (n) => /^(key|crystal|weapon|bow|armor|potion|magic_potion|arrows|elemental_crystal|item|power_up)$/.test(n.kind) && T.ent(n.entity),
     lever: (n) => n.kind === 'switch' && (n.links ?? []).length > 0, lock: (n) => n.kind === 'lock', plate: (n) => n.kind === 'pressure_plate', way: (n) => n.kind === 'detector',
   };
   const use = {

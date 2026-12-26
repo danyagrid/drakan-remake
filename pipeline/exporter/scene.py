@@ -261,7 +261,7 @@ def is_scripted_break(ex, item):
 def is_machine(ex, item):
     """Placed parts that move or collapse. They are exported as entities of their own instead of baked scenery."""
     o, cls, f, _, model = item
-    if model is None or model.skinned or not model.polys:
+    if model is None or not model.polys or (model.skinned and not ex.is_posed(item)):
         return False
     if cls.rfl == 0x4A:
         return True  # a force field: scripts raise and drop it
@@ -420,14 +420,22 @@ def sounds(ex):
     out = []
     for item in ex.items:
         o, cls, f, _, _ = item
+        db, node = ex.dbs[o.cls[1]], o.index
+        if cls.rfl == 0x14 and o.flags & srsc.OBJ_VISIBLE and isinstance(f.get("Sound Effect Object"), tuple) and f["Sound Effect Object"][0]:
+            # Every flame puts its crackling where it stands (0x100a0290). A number of its own: messages to the flame do not reach the sound.
+            db, sid = db.follow(f["Sound Effect Object"])
+            cls, node = db.classes().get(sid) if db else None, -o.index
+            if cls is None:
+                continue
+            f = cls.fields
         if cls.rfl != 0x06:
             continue
-        files = [x for x in (ex.shared.sound(ex.dbs[o.cls[1]], r) for r in f.get("Sounds", [])) if x]
+        files = [x for x in (ex.shared.sound(db, r) for r in f.get("Sounds", [])) if x]
         if files:
-            out.append({"node": o.index, "class": cls.name, "position": [ex.m(c) for c in o.pos], "files": files,
+            out.append({"node": node, "class": cls.name, "position": [ex.m(c) for c in o.pos], "files": files,
                         "playMode": f.get("Play Mode"), "period": round(f.get("Average Period (sec)", 0), 3),
                         "periodDeviation": round(f.get("Period random deviation", 0), 3), "location": f.get("Location"),
-                        "triggered": bool(ex.incoming[o.index]),
+                        "triggered": bool(node >= 0 and ex.incoming[o.index]),
                         # Each sound record's own Volume (millibel, 0 = full) and Dropoff (0-30; it grows with how far the
                         # sound should carry: torch 4, drip 6-8, waterfall 22, thunder 30, so read as a range in LU).
                         "volumes": [ex.shared.sound_info[x]["volume"] for x in files],

@@ -1,0 +1,10 @@
+// Does moving the listener cost more and more? 30 looped sounds round her: 10 s of real play, then with the sound suspended as in the menu (60,000 pictures = 17 minutes),
+// then a sound clock that never started (no click yet: an offline context), told the way the game does it. Needs goto.js.  await __ears()
+window.__ears = async () => { const e = window.__engine, a = e.audioManager, z = (ms) => new Promise((r) => setTimeout(r, ms)), out = [], P = e.rendererManager.camera.position; const path = Object.keys(a.records).find((k) => a.records[k].dropoff > 0);
+  const stops = []; for (let i = 0; i < 30; i++) stops.push(a.playLoop(path, { x: P.x + (i % 6) * 2, y: P.y, z: P.z + (i % 5) * 2 })); await z(10000);
+  const cost = (n) => { const t = performance.now(); for (let i = 0; i < n; i++) a.listen({ x: P.x + Math.sin(i) * 3, y: P.y, z: P.z }); return +((performance.now() - t) / n * 1000).toFixed(1); };
+  const say = (w) => out.push([w, 'state', a.ctx?.state, 'clock', +(a.ctx?.currentTime ?? -1).toFixed(1), 'placed', a.placed.size, 'us per picture', cost(50)]);
+  say('10 s of play'); a.held = true; await a.ctx.suspend(); await z(300); say('suspended'); for (let k = 1; k <= 6; k++) { for (let j = 0; j < 20; j++) { const t = performance.now(); cost(500); if (performance.now() - t > 1500) { out.push(['gave up: 500 pictures take ms', performance.now() - t]); k = 99; break; } } say(`suspended, ${k * 10000} pictures`); await z(0); }
+  a.held = false; const t0 = performance.now(); await a.ctx.resume(); await z(1500); say('going again'); out.push(['resume took ms', Math.round(performance.now() - t0 - 1500)]); stops.forEach((f) => f());
+  const real = a.ctx, was = a.placed, off = new OfflineAudioContext(1, 48000, 48000); a.ctx = off; a.placed = new Set(Array.from({ length: 30 }, (_, i) => ({ gain: off.createGain(), path, at: { x: P.x + i % 6, y: P.y, z: P.z }, extra: 0, loop: true })));
+  for (let k = 0; k <= 4; k++) { say(`never started, ${k * 3000} pictures`); if (out.at(-1).at(-1) > 5000) break; cost(3000); await z(0); } a.ctx = real; a.placed = was; return out; };

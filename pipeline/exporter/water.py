@@ -21,6 +21,7 @@ from collections import defaultdict
 
 from srsc import LAYER_BETWEEN, LAYER_CEILING
 
+UNSEEN = 0xFFFE     # texture reference of a cell that is never drawn (Rift World, Volcano: over the rifts); the mark "unseen": no look of water
 FLAT_LU = 0.001     # a cell whose corners differ by more is sloped and keeps its own volume
 MARGIN = 0.05
 
@@ -41,7 +42,7 @@ def water_volumes(layers):
     stats). corners/flip/mask are set for sloped or half-hole cells only; mask bit 1 = triangle "left", 2 = "right";
     flip 1 = diagonal a-d (triangles a c d / a d b), 0 = diagonal b-c (a c b / b c d), as the terrain mesh."""
     cols = defaultdict(list)  # (x, z) -> [(kind, avg, corners, flip, mask)]
-    lowest = 0.0
+    lowest, unseen = 0.0, set()
     for layer in layers:
         for i, cell in enumerate(layer.cells):
             mask = (0 if is_hole(cell.left) else 1) | (0 if is_hole(cell.right) else 2)
@@ -51,6 +52,8 @@ def water_volumes(layers):
             h = cell_heights(layer, col, row)
             lowest = min(lowest, min(h))
             cols[(layer.x + col, layer.z + row)].append((layer.kind, sum(h) / 4, h, cell.flip, mask))
+            if layer.kind == LAYER_BETWEEN and UNSEEN in (cell.left[0], cell.right[0]):
+                unseen.add((layer.x + col, layer.z + row, h))
 
     flat, single, sloped = defaultdict(dict), [], 0  # flat[surface][cell] = bottom
     below_bottom = {}  # (cell, surface) -> True when the column has layers under the water's bottom
@@ -58,25 +61,28 @@ def water_volumes(layers):
         for kind, s, h, flip, mask in entries:
             if kind != LAYER_BETWEEN:
                 continue
+            hidden = (*key, h) in unseen
+            if hidden and any(k not in (LAYER_BETWEEN, LAYER_CEILING) and max(abs(p - q) for p, q in zip(h, o)) <= MARGIN for k, _, o, _, _ in entries):
+                continue  # an undrawn copy of the floor at the same height: no depth, and what lies under that floor is dry
             under = [a for k, a, _, _, _ in entries if k != LAYER_CEILING and a < s - MARGIN]
             bottom = max(under) if under else lowest - 1.0
             if max(h) - min(h) <= FLAT_LU and mask == 3:
-                flat[round(s, 3)][key] = bottom
-                below_bottom[key, round(s, 3)] = any(a < bottom - MARGIN for _, a, _, _, _ in entries)
+                flat[round(s, 3), hidden][key] = bottom
+                below_bottom[key, round(s, 3), hidden] = any(a < bottom - MARGIN for _, a, _, _, _ in entries)
             else:
                 sloped += 1
                 single.append({"box": (key[0], bottom - MARGIN, key[1], key[0] + 1, max(h), key[1] + 1),
-                               "corners": tuple(h), "flip": int(bool(flip)), "mask": mask})
+                               "corners": tuple(h), "flip": int(bool(flip)), "mask": mask, "unseen": hidden})
 
     boxes = []
-    for s, cells in flat.items():
+    for (s, hidden), cells in flat.items():
         todo = set(cells)
 
         def fits(key, low):
             """Cell can join a box with this bottom without wetting anything dry: same bottom, or nothing under it."""
             if key not in todo:
                 return False
-            return abs(cells[key] - low) <= MARGIN or (cells[key] > low and not below_bottom[key, s])
+            return abs(cells[key] - low) <= MARGIN or (cells[key] > low and not below_bottom[key, s, hidden])
 
         while todo:
             x0, z0 = min(todo, key=lambda k: (k[1], k[0]))
@@ -94,5 +100,5 @@ def water_volumes(layers):
                         x1, z1, bottom, grew = nx, nz, low, True
                         break
             todo -= {(x, z) for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)}
-            boxes.append({"box": (x0, bottom - MARGIN, z0, x1 + 1, s, z1 + 1), "corners": None, "flip": 0, "mask": 3})
+            boxes.append({"box": (x0, bottom - MARGIN, z0, x1 + 1, s, z1 + 1), "corners": None, "flip": 0, "mask": 3, "unseen": hidden})
     return boxes + single, {"water_cells": sum(len(c) for c in flat.values()) + sloped, "sloped_cells": sloped}

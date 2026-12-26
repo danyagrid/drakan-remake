@@ -485,6 +485,14 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.menu-difficulty button small {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.72em;
+  opacity: 0.75;
+  text-transform: none;
+}
+
 .options-volumes {
   display: grid;
   gap: 8px;

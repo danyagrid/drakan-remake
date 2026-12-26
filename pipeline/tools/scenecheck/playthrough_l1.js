@@ -120,6 +120,20 @@
     const fight = async (id, ms = 45000) => {
       const en = enemy(id); if (!en) return { ok: false, info: 'no enemy ' + id };
       const start = performance.now(); let swings = 0, potions = 0;
+      if (opts.sense) { // as a careful player: guard up near it, a blow in the gap after each of its attacks, a potion when she is low
+        const real = I.isMouseDown; let guard = false, was = '', gap = 0, last = performance.now(); I.isMouseDown = (b) => (b === 2 ? guard : real.call(I, b));
+        try {
+          while (performance.now() - start < ms * 3 && en.hp > 0 && en.state !== 'dead' && !CS.isDead()) {
+            const p = en.root.position, f = feet(), d = Math.hypot(f.x - p.x, f.z - p.z); of.facingYaw = of.cameraYaw = yawTo([f.x, 0, f.z], [p.x, 0, p.z]);
+            const now = performance.now(); gap -= (now - last) / 1000; last = now; const st = en.state === 'attack' && en.attackDidStrike ? 'spent' : en.state; if (st === 'spent' && was !== 'spent') gap = 0.7; was = st; // its blow is out: it cannot duck now
+           
+            if (d > 2.6) { guard = false; await goNear([p.x, p.y, p.z], 1.6); continue; }
+            if (hp() < CS.getMaxHp() * 0.45 && potions < 4) { await tap('KeyQ'); potions++; }
+            const strike = en.state === 'idle' || en.state === 'stagger' || gap > 0 || !(en.defenseChance > 0) && (en.state !== 'attack' && en.attackCooldownTimer > 0.35);
+            guard = !strike; if (strike && !CS.isSwinging()) { await click(0); swings++; } else await sleep(40);
+          }
+        } finally { delete I.isMouseDown; }
+      }
       while (performance.now() - start < ms && en.hp > 0 && en.state !== 'dead' && !CS.isDead()) {
         const p = en.root.position;
         const f = feet();
@@ -181,7 +195,7 @@
       const s = inv.getSnapshot ? inv.getSnapshot() : inv.getState();
       const keys = (s.keys || []).length, weapon = inv.getEquippedWeapon();
       const mode = e.controlModes.getActiveModeId();
-      const ok = mode === 'on_foot' && keys === 0 && (!weapon || /unarmed/i.test(weapon.name || weapon.id || '')) && hp() === 100;
+      const ok = mode === 'on_foot' && keys === 0 && (!weapon || /unarmed/i.test(weapon.name || weapon.id || '')) && hp() === CS.getMaxHp();
       return { ok, info: `mode ${mode}, keys ${keys}, weapon ${weapon ? weapon.name || weapon.id : 'none'}, hp ${hp()}` };
     });
 

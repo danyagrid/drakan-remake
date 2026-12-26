@@ -344,6 +344,7 @@ export class EnemyRoutes {
   private act(id: string, r: Route, p: Point, at: THREE.Vector3): void {
     r.clip = p.clips.length ? this.hooks.clipFor(id, p.clips[r.index]) : null;
     r.left = r.clip ? this.hooks.length(id, r.clip) ?? 0 : 0;
+    if (p.choose !== 0) r.left = Math.max(0, r.left - 0.034); // the next clip takes over before this one starts again (a picture of its first pose showed)
     if (r.clip) this.hooks.play(id, r.clip, true);
     else this.hooks.stop(id);
     const sound = p.sounds[r.index];

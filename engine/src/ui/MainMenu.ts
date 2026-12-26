@@ -1,4 +1,4 @@
-import { changeSettings, DIFFICULTIES, getSettings, TITLE_WORDS_MAX } from '../core/GameSettings';
+import { changeSettings, DIFFICULTIES, DIFFICULTY_ORDER, getSettings, TITLE_WORDS_MAX } from '../core/GameSettings';
 import pkg from '../../package.json';
 import type { IAssetProvider } from '../assets/IAssetProvider';
 import type { AudioManager } from '../audio/AudioManager';
@@ -291,7 +291,7 @@ export class MainMenu {
         btn.addEventListener('click', () => {
           this.sound('main_gui_button_click_sound');
           if (b.id === 'new_game') {
-            this.choose?.({ level: data.firstLevel });
+            this.showDifficulty(data.firstLevel);
           } else if (b.id === 'save') {
             void this.showSave();
           } else if (b.id === 'quit') {
@@ -343,6 +343,33 @@ export class MainMenu {
         board.classList.add('with-crystals');
       }
     });
+  }
+
+  /** The original's page before a new game: "Select Level of Difficulty" (0x1013a900). */
+  private showDifficulty(level: string): void {
+    this.inList = true;
+    this.dropCrystals();
+    const card = document.createElement('div');
+    card.className = 'menu-quit-card';
+    const actions = document.createElement('div');
+    actions.className = 'menu-quit-actions menu-difficulty';
+    for (const id of DIFFICULTY_ORDER) {
+      const btn = Object.assign(document.createElement('button'), { type: 'button' });
+      btn.append(DIFFICULTIES[id].label, Object.assign(document.createElement('small'), { textContent: DIFFICULTIES[id].note }));
+      if (getSettings().difficulty === id) btn.setAttribute('aria-current', 'true');
+      btn.addEventListener('click', () => {
+        this.sound('button_click_sound');
+        changeSettings({ difficulty: id });
+        this.choose?.({ level });
+      });
+      actions.appendChild(btn);
+    }
+    const back = Object.assign(document.createElement('button'), { type: 'button', className: 'minor', textContent: 'Back to Menu' });
+    back.addEventListener('click', () => this.back());
+    actions.appendChild(back);
+    card.append(Object.assign(document.createElement('h2'), { textContent: 'Select Level of Difficulty' }), actions);
+    this.el.replaceChildren(card);
+    actions.querySelector<HTMLButtonElement>('[aria-current]')?.focus();
   }
 
   private showQuitOverlay(): void {
@@ -527,7 +554,7 @@ export class MainMenu {
     const choices = (title: string, badge: string, options: Array<{ label: string; note: string; on: boolean; pick: () => void }>): void => {
       this.optionsSectionHeader(list, title, badge);
       const group = document.createElement('div');
-      group.className = 'options-quality-group options-three';
+      group.className = options.length === 3 ? 'options-quality-group options-three' : 'options-quality-group';
       group.setAttribute('role', 'group');
       group.setAttribute('aria-label', title);
       for (const o of options) {
@@ -547,7 +574,7 @@ export class MainMenu {
       }
       list.appendChild(group);
     };
-    choices('Difficulty', 'Works at once', (['easy', 'normal', 'hard'] as const).map((id) => ({
+    choices('Difficulty', 'Works at once', DIFFICULTY_ORDER.map((id) => ({
       label: DIFFICULTIES[id].label, note: DIFFICULTIES[id].note, on: set.difficulty === id, pick: () => changeSettings({ difficulty: id }) })));
     choices('Violence', 'As in the original', ([[0, 'None', 'No blood'], [1, 'Blood', 'Blood only'], [2, 'Full', 'Blood and body parts']] as const).map(([v, label, note]) => ({
       label, note, on: set.violence === v, pick: () => changeSettings({ violence: v }) })));

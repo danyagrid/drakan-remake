@@ -175,6 +175,8 @@ This document defines the strict interface between `pipeline/` (offline exporter
     (maxX, maxZ); the surface at a point is the cell's triangle there. `surfaceY` is then the highest corner.
   - `diagonal` (with `corners`): `"ad"` (triangles a-c-d, a-d-b) or `"bc"` (a-c-b, b-c-d).
   - `triangles` (with `corners`): bit 1 = first triangle holds water, bit 2 = second (the other is a hole).
+  - `unseen` (optional, true): the original never draws this surface (Rift World, Volcano: over the rifts). It counts for swimming, but
+    has no look: no surface, no tint under it.
 - `extras` (v1.3, optional):
   - `logic`, `atmosphere`: paths of the level's `logic.json` and `atmosphere.json`.
   - `cutscenes`: the scenes of the level (`{ id, file, ... , next? }`).
@@ -183,6 +185,7 @@ This document defines the strict interface between `pipeline/` (offline exporter
 - `physics` (optional): `{ "gravity": { "value": m/s^2, "verified": true } }`, the level's own gravity (original
   Level Properties "Gravity (wu/s^2)" / 2048 x 4 m: 6000 -> 11.72 in most levels, 4096 -> 8.0 in the intro and the
   book). Without it the engine uses `balance.json` `player.gravity`.
+  `flightCeiling` (optional, same form, metres): Level Properties "Flight Ceiling (wu)" / 512, a world height no dragon rider flies over.
 
 ### 4.2 Entity Record (`entities[]`)
 Each entity has:

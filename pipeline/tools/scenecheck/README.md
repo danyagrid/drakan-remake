@@ -98,9 +98,40 @@ The owner's finds of 25 Dec 2026 (most need `moves.js`):
 - `onfloor.js` (`await __onFloor([...levels])`, rows in `window.__of`; needs `goto.js`): who falls or dies in the first five seconds.
 - `overlays.js` (`await __overlays(level, [...scenes])`, rows in `window.__ov`): head, neck and arm clips of scenes that never show.
 - `headless.mjs` (Node 22; usage at the top of the file): one check in a hidden browser of its own, with memory and time limit; `stalls` holds the call stack of a page that does not answer. Two at a time at most.
+- Disk space: keep the browser profile of every run (saved games, settings). When space is short, empty only its `Default/Cache`, never while its browser runs (rule 25 of `pipeline/handbook/TESTING_GUIDE.txt`, `pipeline/SAFEGUARDS.md` section 2).
 - `freeze.js` (`await __freeze()` in the first tab, `__frozenAt()` in a second one): which code ran when a page stopped answering.
 - `hanging.js` (`await __hanging()`, needs `goto.js`, Wartok Canyons): every hanging spider: hangs, lets go, sinks, strikes, lands; one struck and one killed on its thread.
 - `nerves.js` (`await __nerves('mines')`, needs `goto.js`): running from dragon breath inside and outside 6 m, share that cowers, turning on another creature and back, the two cries.
 - `dropped.js` (`await __dropped(['mines', 'volcano'])`, `await __covers('mines')`, needs `goto.js`): weapons that fall with a limb or at death, where they lie, their sound, what Rynn is offered, what a saved game keeps; orcs
   behind cover (`side` -1: right behind it, seen from Rynn).
 - `weaponnames.js` (`await __weaponNames(['ruined_village', 'volcano'])`, needs `goto.js`): every weapon and bow shows the original's name, in her hand, when taken and on the ground.
+
+## Checks that play like a person, and abuse the game (25 Dec 2026, release b16)
+
+Load them like the others (copy to the served export as `zz_<name>.js`, `headless.mjs --load ...`); remove every `zz_*` before a validator run or a release. `goto.js` first where noted.
+
+- `asplayer.js` (`await __asPlayerAll({ fps: [40, 60, 144] })`, needs `moves.js`): Rynn with several keys at once, taps, blows on the run, the mouse turning; every picture looked at for leaps, flicker, jerks, sliding feet.
+- `asarokh.js` (`await __asArokhAll({ fps: [40, 60, 144] })`): the same for Arokh, in the air and on the ground.
+- `swimedges.js` (`await __swimEdges({ walls: 12, edges: 12 })`, needs `moves.js`): swimming against walls and over edges.
+- `waterjump.js` (needs `moves.js`): jumps and falls into water, swimming ashore, walking out.
+- `rollfence.js` (`__through(n)`, `__fence(ids)`, needs `moves.js`): passing through living creatures; the side jump over a fence.
+- `slopeways.js` (`__slopeWays`, `__slopeLimits`, need `reachwalk.js`; `__steepThings()` alone, a second per level): what a slope limit cuts off.
+- `reachwalk.js` (`await __reachWalk({ start, targets })`): can she walk there?
+- `camwalls.js` (needs `goto.js`): does the camera look through a wall? `bad`: the middle or two corners of the picture are behind it; `thin`: one corner.
+- `flyout.js` (`__flyOut()`, `__flyRam()`, needs `goto.js`) and `highexit.js` (`await __highexit(from, to, places)`): out of the map; arrivals from odd exit places.
+- `glide.js` (`await __glide({ only, ride, seconds })`, needs `goto.js`), `turnwatch.js` (`await __turnwatch(/name/, 9)`): creatures that glide, turn on still feet or drop into place.
+- `rising.js` (`await __rising()`, needs `goto.js`): dies in every way, looks where she is after getting up.
+- `bodies.js`: every person of a scene in every frame: hops and sinking. `bodystays.js`: does a body stay where it fell, through a visit elsewhere and back?
+- `insight.js`: can a body vanish while on the screen (its sphere against its joints)?
+- `soundlog.js` (`await __soundlog({ near, seconds })`, needs `goto.js`): every sound and loop while riding, landing, dismounting. `openingsound.js`: what is heard while the game opens, by the browser's real rules (`headless.mjs --sound real --press 2.5 --early ...`).
+- `moversounds.js` (`await __moverSounds(secs)`, needs `goto.js`): gates, lifts, blades: start, running and stop sound; no loop goes on while the thing stands still.
+- `flame.js` (`__flame({ seconds: 30 })`): Arokh's flame with the button held down.
+- `crossbow.js` (`__crossbow(n)`): every piece of a broken crossbow. `arrowback.js` (`await __arrowBack(30)`, needs `goto.js`): shot arrows stay, are taken back or break.
+- `arokhtraps.js` (`__arokhTraps()`): which traps hurt Arokh.
+- `dragonfight.js` (`await __dragonFight({ n, secs, move, kill })`): what each enemy dragon does. `dragonduel.js` (`await __dragonDuel({ n, secs, dodge })`, needs `goto.js`): a real duel on Arokh, both sides shooting.
+- `arokhalone.js` (`await __arokhAlone(id)`, `await __arokhBites(id)`, needs `goto.js`): Arokh without his rider: fights, follows, comments; the bite. Islands and Canyons: `--draw 40`.
+- `ships.js`, `people.js` (need `goto.js`): the pirate ships; every person and creature of a level in picture sheets.
+- `loadhitch.js` (`__loadHitch(seconds)`): hitches in the first seconds after loading.
+- `shots.js` (`await __shots([{ at, look, name }], { cols, quality })`), then `python shotsave.py <result.json>`: pictures of any place, for looking at.
+- `whatis.js` (`__whatis([{ at, look, px }])`): what is seen at this point of the picture?
+- `pipeline/tools/completeness.py`: compares an export with the original: every model, clip and script that is not in it. Run after every export.

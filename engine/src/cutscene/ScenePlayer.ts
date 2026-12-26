@@ -141,6 +141,8 @@ interface LiveActor {
   overlayIn: Map<THREE.AnimationAction, { start: number; seconds: number; over: boolean }>;
   /** How far the feet hang below the actor's origin when standing (0: not a person kept on the ground). */
   standFoot: number;
+  /** Held up in the last picture because the pose reached under the floor. */
+  poseHeld?: boolean;
   lift: number;
   liftSet: boolean;
   /** The clip whose fall is under way (see keepOnGround). */
@@ -463,6 +465,7 @@ export class ScenePlayer {
       // terrain (owner's 1.2a frame: running Wartocks on the ground; Heuge Y3 hung 8.5 m over a dip; Wave 6).
       (!hasFallen(a) && keyWalk));
     let poseDrop = 0;
+    let held = false; // up by what the pose of this very picture reaches under the floor
     if (this.groundAt && a.root && a.standFoot > 0 && !a.heldBy && a.body) {
       const p = a.root.position;
       if (travel) {
@@ -549,10 +552,14 @@ export class ScenePlayer {
         }
         // Nor does she sink into it: a pose reaching a little deeper than she stands (Islands Night 11.1 s: Rynn's "5_6kneel", 10 cm)
         // is held up as it is posed now, and the next clip has nothing to spring back from (owner: "rynn hops").
-        if (settled && ground !== null && typeof lowest === 'number' && p.y + lowest * a.root.scale.y + want < ground - 0.02) {
+        // (looked at from 5 cm above the floor on: the exported lowest point is a sample, and right at the limit the hold came and went)
+        if (settled && ground !== null && typeof lowest === 'number' && p.y + lowest * a.root.scale.y + want < ground + 0.05) {
           const live = lowestSkinY(a.root);
           const under = live === null ? 0 : ground - live;
-          if (under > want && under < MAX_POSE_LIFT) want = under;
+          if (under > want && under < MAX_POSE_LIFT) {
+            want = under;
+            held = under > 0.02;
+          }
         }
       }
       // Gravity inside a clip: a grounded creature's pose never climbs above its own deepest stance in that clip unless
@@ -598,6 +605,15 @@ export class ScenePlayer {
       if (a.root) a.root.position.y += a.lift - poseDrop;
       return;
     }
+    // Held up by the pose: it goes with the pose, in and out. Eased, the body sank first and rose afterwards (a real jump is glided by SeamSmoother).
+    if (held || a.poseHeld) {
+      a.poseHeld = held;
+      a.liftFrom = undefined;
+      a.lift = want;
+      a.liftSet = true;
+      if (a.root) a.root.position.y += a.lift - poseDrop;
+      return;
+    }
     // While the body moves from one pose to the next its floor height goes the same way (Mines, interrogation at 31.4 s: Rynn stood up
     // over 0.85 s, was lifted in 0.2 s, and dipped 0.6 m at a slow picture rate).
     if (!travel && a.liftSet && (a.kept ?? 0) > 0) {
@@ -615,7 +631,8 @@ export class ScenePlayer {
 
   /** The floor held him in the last picture, on this key or the one that led here: he stays on it. */
   private onFloor(a: LiveActor): boolean {
-    return a.liftSet && a.settledKey !== undefined && a.settledKey >= a.keyIndex - 1 && (a.lift < -0.01 || a.touched === true);
+    // (also in the first picture of a new cut key, when his height starts afresh: 1.2a's spearman sank 0.2 m there and was lifted out again)
+    return a.settledKey !== undefined && a.settledKey >= a.keyIndex - 1 && ((a.liftSet && a.lift < -0.01) || a.touched === true);
   }
 
   /** How far one round of the body's clip carries it over the ground (m, unscaled). */
@@ -1121,12 +1138,53 @@ function jumpOf(keys: SceneKey[], i: number): number {
   const a = keys[i - 1].position, b = keys[i].position;
   return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
 }
+const SHORTEST_SHOT = 0.034; // s: one picture of the original
+const EVENT_SYNC = 0.1; // s: showing, hiding, taking or letting go this close to a cut goes with it
+
+/**
+ * A "shot" shorter than a picture is a slip of whoever set the keys: 1.1 cuts at 54.932 s (8 cm) and again at 54.941 s. Whether a picture fell
+ * between the two was chance, and then Rynn stood in her next place in the old shot for one frame (owner: "rynn still hops in the first
+ * cutscene"). The next shot begins where the slip did.
+ */
+function dropSlips(data: SceneData, cams: SceneData['actors']): void {
+  const frames = data.keyframes;
+  let start = -1; // first key of the shot that is on
+  for (let i = 1; i < frames.length; i += 1) {
+    if (frames[i].time - frames[i - 1].time >= 0.005) continue;
+    if (start > 0 && frames[i].time - frames[start].time < SHORTEST_SHOT) {
+      frames[i].time = frames[start].time;
+      frames.splice(start, i - start);
+      i = start;
+    }
+    start = i;
+  }
+  for (const c of cams) {
+    const keys = c.keys ?? [];
+    for (let i = keys.length - 2; i > 0; i -= 1) {
+      if (keys[i].curve !== 'cut' || keys[i + 1].curve !== 'cut' || keys[i + 1].time - keys[i].time >= SHORTEST_SHOT) continue;
+      keys[i + 1].time = keys[i].time;
+      keys.splice(i, 1);
+    }
+  }
+}
+
 function syncCutsToCamera(data: SceneData): void {
   const cams = data.actors.filter((a) => a.class === 'camera');
+  dropSlips(data, cams);
   // A camera that travels metres within a picture's time cuts too (Volcano 9.1, 12.323 to 12.33 s, keyed "linear").
   const cuts = cams.flatMap((c) => (c.keys ?? []).filter((k, i, all) => k.curve === 'cut'
     || (i > 0 && k.time - all[i - 1].time < 0.034 && k.position && all[i - 1].position && jumpOf(all, i) > 1)).map((k) => k.time));
   if (!cuts.length) return;
+  for (const a of data.actors) {
+    // 1.2a, 46.25 s: the Wartok let go of the man on his spear 26 ms before the cut, and he dropped 2 m in view.
+    const events = a.class === 'camera' ? [] : a.events ?? [];
+    for (const e of events) {
+      if (e.time <= 0 || (typeof e.visible !== 'boolean' && typeof e.attachTo !== 'number')) continue;
+      const c = cuts.reduce((x, y) => (Math.abs(y - e.time) < Math.abs(x - e.time) ? y : x));
+      if (Math.abs(c - e.time) <= EVENT_SYNC) e.time = c;
+    }
+    events.sort((x, y) => x.time - y.time);
+  }
   for (const a of data.actors) {
     if (a.class === 'camera' || !a.keys) continue;
     const moved: Array<[number, number]> = []; // [old time, new time]

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BARE_GUARD, BARE_GUARD_HOLD_S, makeBareGuard } from './BareGuard';
 
 /** jump: taking off; fall: in the air; climb: on a ladder (speed sign = up or down). */
 export type LocomotionAnimState =
@@ -7,10 +8,12 @@ export type LocomotionAnimState =
   | 'gstrafe_l' | 'gstrafe_r' | 'wstrafe_l' | 'wstrafe_r' | 'backpedal'
   // Turning on the spot with the mouse: Rynn's "Turn Left" / "Turn Right" clips.
   | 'turn_l' | 'turn_r'
+  // Creatures: waiting in a fight ("Combat Ready").
+  | 'stance'
   // The rest of her original moves: crouching, sliding, pushing, ladder rests, swimming.
   | 'crouch' | 'waddle' | 'slide_fwd' | 'slide_back' | 'push' | 'ladder_rest_ul' | 'ladder_rest_ur' | 'ladder_rest_dr'
   | 'tread' | 'uw_rest' | 'backstroke' | 'dive';
-const DIRECT_LOCOMOTION = new Set(['gstrafe_l', 'gstrafe_r', 'wstrafe_l', 'wstrafe_r', 'backpedal', 'turn_l', 'turn_r',
+const DIRECT_LOCOMOTION = new Set(['gstrafe_l', 'gstrafe_r', 'wstrafe_l', 'wstrafe_r', 'backpedal', 'turn_l', 'turn_r', 'stance',
   'crouch', 'waddle', 'slide_fwd', 'slide_back', 'push', 'ladder_rest_ul', 'ladder_rest_ur', 'ladder_rest_dr',
   'tread', 'uw_rest', 'backstroke', 'dive']);
 export type ActionAnimState =
@@ -71,6 +74,8 @@ const _bq2 = new THREE.Quaternion();
 const _identity = new THREE.Quaternion();
 
 interface ActorAnimEntry {
+  pace: number;
+  hair: { parts: { bone: THREE.Object3D; at: { evaluate(t: number): ArrayLike<number> }; rest: THREE.Quaternion }[]; length: number; second: number; until: number; share: number } | null;
   id: string;
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer | null;
@@ -107,6 +112,9 @@ interface ActorAnimEntry {
   locomotion: LocomotionAnimState;
   speedNorm: number;
   guarding: boolean;
+  /** The arms' part of the guard while the legs step round, and the second at which the whole clip goes on afterwards. */
+  guardArms?: THREE.AnimationAction | null;
+  guardBack?: number;
   /** The block clip is a whole parry (blade up, down again): it waits with the blade up while the block is held. */
   parry: boolean;
   guardAgain: boolean; // raised again while the blade was still going down: the clip starts over
@@ -123,11 +131,14 @@ const UPPER_BODY_DEFAULT_JOINT = 'j_01_upperbody';
 const UPPER_BODY_PEAK_WEIGHT = 40;
 const UPPER_BODY_BLEND_IN = 0.09;
 const UPPER_BODY_BLEND_OUT = 0.16;
+/** How fast a joint may turn while one pose passes into another (rad/s), and the longest that may take (s). */
+const BLEND_TURN = 4.5;
+const BLEND_LONGEST = 0.24;
 const ONE_SHOT_BLEND = 0.1;
 const LOCOMOTION_BLEND = 0.2;
 /** Rynn's whole block clip (block02, 0.64 s) and the part of it at which the blade is up in front of her. */
 const PARRY_CLIP = 'parry';
-const BARE_GUARD_CLIP = 'crouch_defend';
+const LOW_GUARD_CLIP = 'crouch_defend';
 /** The original's guard (0x1005d990, 0x1005ec90): raised 1.5 times faster, held after 0.3 s of the clip (0.45 s crouched). */
 const PARRY_HOLD_S = 0.3;
 const LOW_GUARD_HOLD_S = 0.45;
@@ -213,6 +224,15 @@ function mapClipsToActions(
     }
   }
 
+  // No "Defense Animations": the giants' "Duck", the crawlers' "Defend" (they curl up).
+  if (!mapped.block) {
+    const own = clips.find((c) => c.name === 'duck') ?? clips.find((c) => c.name === 'curl');
+    if (own) {
+      mapped.block = mixer.clipAction(own);
+      mapped.block.setLoop(THREE.LoopOnce, 1);
+      mapped.block.clampWhenFinished = true;
+    }
+  }
   if (attackClips.length > 0) {
     mapped.attack_1 = mixer.clipAction(attackClips[0]);
     mapped.attack_2 = mixer.clipAction(attackClips[1 % attackClips.length]);
@@ -246,6 +266,33 @@ export function atRest(root: THREE.Object3D): void {
   });
 }
 
+/**
+ * The renderer leaves out what lies outside the picture, going by a sphere round each skinned mesh that it measures once, in the pose of that moment
+ * and per piece of the body: 0.7 m for a giant whose arms reach 4.8 m further. Bodies vanished in plain sight (owner, 25 Dec 2026: "in grotto
+ * dragons disappear randomly, before and after dying"). One sphere for the whole body, wide enough for every clip.
+ */
+function roundWholeBody(root: THREE.Object3D): void {
+  const box = new THREE.Box3();
+  const at = new THREE.Vector3();
+  const meshes: THREE.SkinnedMesh[] = [];
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    if ((o as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(o as THREE.SkinnedMesh);
+    if ((o as THREE.Bone).isBone) box.expandByPoint(o.getWorldPosition(at));
+  });
+  if (box.isEmpty()) return;
+  const sphere = box.getBoundingSphere(new THREE.Sphere());
+  const back = new THREE.Matrix4();
+  for (const mesh of meshes) {
+    const own = sphere.clone().applyMatrix4(back.copy(mesh.matrixWorld).invert());
+    own.radius *= WHOLE_BODY;
+    mesh.boundingSphere = own;
+  }
+}
+
+/** How much farther than at rest a clip may carry a body (falling, leaping, wings spread). */
+const WHOLE_BODY = 3.5;
+
 export class AnimationSystem {
   private readonly actors = new Map<string, ActorAnimEntry>();
   private readonly actorList: ActorAnimEntry[] = [];
@@ -258,6 +305,7 @@ export class AnimationSystem {
   ): void {
     this.unregisterActor(id);
     atRest(root);
+    if (clips?.length) roundWholeBody(root);
 
     const hasClips = Boolean(clips && clips.length > 0);
     const mixer = hasClips ? new THREE.AnimationMixer(root) : null;
@@ -314,6 +362,8 @@ export class AnimationSystem {
       baseCapeRotX: cape ? cape.rotation.x : 0,
 
       locomotion: 'idle',
+      pace: 0,
+      hair: null,
       speedNorm: 0,
       guarding: false,
       parry: false,
@@ -333,6 +383,8 @@ export class AnimationSystem {
       action.clampWhenFinished = true;
       clipActions.block = action;
       entry.parry = true;
+      const bare = rawClips.has(BARE_GUARD) ? null : makeBareGuard(root, rawClips);
+      if (bare) rawClips.set(BARE_GUARD, bare);
     }
 
     this.actors.set(id, entry);
@@ -374,15 +426,21 @@ export class AnimationSystem {
     entry.speedNorm = normalizedSpeed;
   }
 
-  /** `bare`: she guards with empty hands (the crouched block's clip, without the weapon). */
-  setGuarding(id: string, guarding: boolean, bare = false): void {
+  /** How fast a creature's walking and running clips go (EnemyAI's stride, 0x101131f0); 0: at the clip's own pace. */
+  setPace(id: string, tempo: number): void {
+    const entry = this.actors.get(id);
+    if (entry) entry.pace = tempo;
+  }
+
+  /** `how`: 'low' crouched (her crouched block), 'bare' standing with empty hands (BareGuard.ts). */
+  setGuarding(id: string, guarding: boolean, how: 'blade' | 'low' | 'bare' = 'blade'): void {
     const entry = this.actors.get(id);
     if (!entry || entry.dead) {
       return;
     }
     if (guarding && !entry.guarding && entry.activeClipState === 'block') entry.guardAgain = true;
     if (guarding && entry.parry && entry.mixer) {
-      const source = (bare && this.resolveSourceClip(entry, BARE_GUARD_CLIP)) || this.resolveSourceClip(entry, PARRY_CLIP);
+      const source = (how !== 'blade' && this.resolveSourceClip(entry, how === 'low' ? LOW_GUARD_CLIP : BARE_GUARD)) || this.resolveSourceClip(entry, PARRY_CLIP);
       if (source && entry.clipActions.block?.getClip() !== source) {
         const action = entry.mixer.clipAction(source);
         action.setLoop(THREE.LoopOnce, 1);
@@ -431,7 +489,7 @@ export class AnimationSystem {
   }
 
   /** How far ahead of the body's start these joints ("j_07_...") get in the course of a clip, its own way included (m). */
-  clipReach(id: string, state: AnimState | string, channels: readonly number[]): number {
+  clipReach(id: string, state: AnimState | string, channels: readonly number[], held?: { object: THREE.Object3D; points: readonly THREE.Vector3[] }): number {
     const entry = this.actors.get(id);
     const clip = entry ? entry.clipActions[state as AnimState]?.getClip() ?? this.resolveSourceClip(entry, state) : null;
     if (!entry || !clip) return 0;
@@ -449,12 +507,16 @@ export class AnimationSystem {
     mixer.clipAction(clip).play();
     let reach = 0;
     const p = new THREE.Vector3();
-    for (let i = 0; i <= 14; i += 1) {
-      const t = (clip.duration * i) / 14.001;
+    for (let i = 0; i <= 24; i += 1) {
+      const t = (clip.duration * i) / 24.001;
       mixer.setTime(t);
       entry.root.updateMatrixWorld(true);
       const ahead = way ? -travelAt(way, t)[1] : 0;
       for (const j of joints) reach = Math.max(reach, ahead - entry.root.worldToLocal(j.getWorldPosition(p)).z);
+      for (const q of held?.points ?? []) {
+        const at = held ? entry.root.worldToLocal(held.object.localToWorld(p.copy(q))) : p;
+        if (at.y > 0.1 && at.y < 1.7 && Math.abs(at.x) < 0.6) reach = Math.max(reach, ahead - at.z); // where it could meet her, standing in front
+      }
     }
     mixer.stopAllAction();
     mixer.uncacheRoot(entry.root);
@@ -531,6 +593,41 @@ export class AnimationSystem {
     action.timeScale = 0;
     action.time = Math.max(0, Math.min(source.duration - 1e-3, second));
     return true;
+  }
+
+  /**
+   * While a pose is held still her hair keeps moving (owner: "rynns hair isn't moving during ds animation"): the hair joints alone go on with another of
+   * her own clips, from the clip's rest. Asked for again at every step; it ends by itself a moment after the last call.
+   */
+  swayHair(id: string, clip: string, seconds: number): void {
+    const entry = this.actors.get(id);
+    if (!entry) return;
+    if (!entry.hair) {
+      const source = this.resolveSourceClip(entry, clip);
+      const parts: { bone: THREE.Object3D; at: { evaluate(t: number): ArrayLike<number> }; rest: THREE.Quaternion }[] = [];
+      for (const track of source?.tracks ?? []) {
+        const [name, what] = track.name.split('.');
+        if (what !== 'quaternion' || !/hair/i.test(name)) continue;
+        const bone = entry.root.getObjectByName(name);
+        const at = (track as unknown as { createInterpolant(): { evaluate(t: number): ArrayLike<number> } }).createInterpolant();
+        // The middle of the clip's way counts as its rest: the held pose stays the hair's middle.
+        if (bone) parts.push({ bone, at, rest: new THREE.Quaternion().fromArray(at.evaluate((source?.duration ?? 0) / 2)).invert() });
+      }
+      entry.hair = { parts, length: source?.duration ?? 1, second: 0, until: 0, share: 0 };
+    }
+    entry.hair.second = seconds % entry.hair.length;
+    entry.hair.until = 0.1;
+  }
+
+  private stepHair(entry: ActorAnimEntry, dt: number): void {
+    const h = entry.hair;
+    if (!h || (h.until <= 0 && h.share <= 0)) return;
+    h.until -= dt;
+    h.share = Math.min(1, Math.max(0, h.share + (h.until > 0 ? dt : -dt) * 2.5));
+    for (const p of h.parts) {
+      _bq.fromArray(p.at.evaluate(h.second)).premultiply(p.rest); // how far from the rest
+      p.bone.quaternion.multiply(_bq2.identity().slerp(_bq, h.share));
+    }
   }
 
   /** The model's clip that came from this one of the original (a way point's animation), or null. */
@@ -699,15 +796,19 @@ export class AnimationSystem {
       }
 
       if (entry.mixer) {
+        effectiveState = this.stepRoundInGuard(entry, effectiveState);
         this.syncMixerClip(entry, effectiveState, effectiveState === 'block' && entry.guardAgain);
         entry.guardAgain = false;
+        if (entry.guardBack && effectiveState === 'block' && entry.activeMixerAction) entry.activeMixerAction.time = entry.guardBack; // still up: not raised again
+        entry.guardBack = 0;
         if (effectiveState === 'block' && entry.parry && entry.activeMixerAction) {
           const block = entry.activeMixerAction;
-          const hold = block.getClip().name === PARRY_CLIP ? PARRY_HOLD_S : LOW_GUARD_HOLD_S;
+          const hold = block.getClip().name === PARRY_CLIP ? PARRY_HOLD_S : block.getClip().name === BARE_GUARD ? BARE_GUARD_HOLD_S : LOW_GUARD_HOLD_S;
           block.timeScale = !entry.guarding ? 1 : block.time >= hold ? 0 : GUARD_RAISE_RATE;
         }
         this.updateUpperBody(entry, dt);
         this.updateMixer(entry, dt);
+        this.stepHair(entry, dt);
         continue;
       }
 
@@ -715,6 +816,40 @@ export class AnimationSystem {
         this.applyProceduralPose(entry, effectiveState, dt);
       }
     }
+  }
+
+  /**
+   * Turning on the spot with the guard up: the legs step round as in her turn clips, the arms hold the guard (owner: "while blocking with hands, moving
+   * camera doesn't move her feet").
+   */
+  private stepRoundInGuard(entry: ActorAnimEntry, state: AnimState): AnimState {
+    const block = entry.clipActions.block?.getClip();
+    const turns = state === 'block' && entry.guarding && entry.parry && block && (entry.locomotion === 'turn_l' || entry.locomotion === 'turn_r');
+    const hold = !block ? 0 : block.name === PARRY_CLIP ? PARRY_HOLD_S : block.name === BARE_GUARD ? BARE_GUARD_HOLD_S : LOW_GUARD_HOLD_S;
+    if (turns && (entry.guardArms || (entry.activeClipState === 'block' && (entry.activeMixerAction?.time ?? 0) >= hold))) {
+      if (!entry.guardArms) {
+        const arms = this.getUpperBodyAction(entry, block, UPPER_BODY_DEFAULT_JOINT);
+        if (!arms) return state;
+        this.changeClips(entry, LOCOMOTION_BLEND, () => {
+          arms.reset();
+          arms.setLoop(THREE.LoopOnce, 1);
+          arms.clampWhenFinished = true;
+          arms.time = hold;
+          arms.timeScale = 0;
+          arms.setEffectiveWeight(UPPER_BODY_PEAK_WEIGHT);
+          arms.play();
+        });
+        entry.guardArms = arms;
+      }
+      return entry.locomotion as AnimState;
+    }
+    if (entry.guardArms) {
+      const arms = entry.guardArms;
+      this.changeClips(entry, state === 'block' ? LOCOMOTION_BLEND : ONE_SHOT_BLEND, () => arms.stop());
+      entry.guardArms = null;
+      if (state === 'block') entry.guardBack = hold;
+    }
+    return state;
   }
 
   /** The block was let go while she stands: the blade goes down as recorded. Any move or action ends it. */
@@ -805,10 +940,15 @@ export class AnimationSystem {
     if (b.pending) {
       b.pending = false;
       b.elapsed = 0;
+      let far = 0;
       for (let k = 0; k < raw.length; k += 7) {
         for (let a = 0; a < 3; a += 1) offset[k + a] = shown[k + a] - raw[k + a];
         _bq.fromArray(shown, k + 3).multiply(_bq2.fromArray(raw, k + 3).invert()).toArray(offset, k + 3);
+        far = Math.max(far, 2 * Math.acos(Math.min(1, Math.abs(offset[k + 6]))));
       }
+      // The farther a joint has to go, the longer it takes: at one fixed time her legs leapt on landing out of a cartwheel.
+      // (Not into a blow: that has to be there at once.)
+      if (!/^(attack|lunge|hit)/.test(entry.activeClipState ?? '')) b.seconds = Math.max(b.seconds, Math.min(BLEND_LONGEST, far / BLEND_TURN));
     }
     b.elapsed += dt;
     const u = b.elapsed / b.seconds;
@@ -959,7 +1099,7 @@ export class AnimationSystem {
     } else if (!nextAction && desiredState === 'run') {
       nextAction = entry.clipActions.walk;
     } else if (!nextAction && DIRECT_LOCOMOTION.has(desiredState)) {
-      nextAction = desiredState === 'turn_l' || desiredState === 'turn_r'
+      nextAction = desiredState === 'turn_l' || desiredState === 'turn_r' || desiredState === 'stance'
         ? entry.clipActions.idle
         : entry.clipActions.run ?? entry.clipActions.walk; // older bundles without the clip
     } else if (!nextAction && (desiredState === 'jump' || desiredState === 'fall')) {
@@ -975,6 +1115,7 @@ export class AnimationSystem {
     }
 
     if (!forceRestart && entry.activeMixerAction === nextAction && entry.activeClipState === desiredState) {
+      if (entry.pace > 0 && (desiredState === 'walk' || desiredState === 'run')) nextAction.timeScale = entry.pace;
       if (desiredState === 'climb') {
         nextAction.timeScale = entry.speedNorm; // hands and feet move only while she climbs; backwards going down
       } else if (desiredState === 'waddle') {

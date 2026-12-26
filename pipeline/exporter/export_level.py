@@ -27,7 +27,7 @@ import srsc  # noqa: E402
 from cab_extract import GameFiles  # noqa: E402
 from characters import (BOSS_CLIPS, DRAGON_CLIPS, ENEMY_CLIPS, FLYER_CLIPS, PLAYER_CLIPS, MOVE_CLIPS, Character, body_volume, clip_move, joint_node, other_body,  # noqa: E402
                         read_clip, read_skeleton, vertex_weights)
-from gltf_writer import HELD, Glb  # noqa: E402
+from gltf_writer import HELD, MOUNTS, Glb  # noqa: E402
 from scene import slug  # noqa: E402
 import light  # noqa: E402
 from water import is_hole, water_volumes  # noqa: E402
@@ -61,7 +61,6 @@ ENEMIES = {SPIDER: "enemy_spider", SCAVENGER: "enemy_scavenger", ORC: "enemy_war
 FLYERS = {FLYER, SUCCUBUS, QUEEN}
 CLIPS = {PLAYER: PLAYER_CLIPS, AROKH: DRAGON_CLIPS, **{k: FLYER_CLIPS for k in FLYERS},
          0x41: {"flying": "Bat Flying", "hanging": "Bat Hanging"}, BOSS: BOSS_CLIPS}
-FRIENDLY = re.compile(r"slave|lady|hueges", re.I)
 BREAKABLE = re.compile(r"barrel|crate|jug|glass|plate", re.I)
 
 # Output name -> (database, sound name). Missing names are reported, never guessed.
@@ -144,7 +143,9 @@ def apply(r, v):
 
 
 def is_enemy(cls):
-    return cls.rfl in ENEMIES and not FRIENDLY.search(cls.name)
+    # Slaves and the hidden Hueges of the Succubus Lair too: to the original they are creatures like any other. Left out as
+    # "friendly" before 25 Dec 2026, they were missing from the levels.
+    return cls.rfl in ENEMIES
 
 
 def enemy_key(cls):
@@ -162,6 +163,23 @@ def normal(a, b, c):
 def unit(n):
     length = math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2)
     return (n[0] / length, n[1] / length, n[2] / length) if length > 1e-12 else (0.0, 1.0, 0.0)
+
+
+def is_soft(rgba):
+    """Is this picture really half see-through (glass, cloud, force field, web), and not only cut out with smooth edges?
+
+    The original (drakan.exe 0x0043ce70, 0x0043ceb0; two passes: over 200 of 255 solid, then all over 5 blended without hiding what is
+    behind) keeps every pixel over 5. A plain cut at half lost the Rift World's cloud rings and vortex, the force doors and webs altogether.
+    """
+    counts = [0] * 256
+    for v in rgba[3::4]:
+        counts[v] += 1
+    seen = sum(counts[6:])
+    soft = sum(counts[6:201])
+    return seen > 0 and (soft > 0.5 * seen or (soft > 0.3 * seen and counts[0] < 0.02 * sum(counts)))
+
+
+MOUNTED_BY = {HELD: "Weapon Object", "held_left": "Left Weapon Object", "held_shield": "Shield Object", "head_piece": "Head attachment object"}
 
 
 class Exporter:
@@ -236,7 +254,7 @@ class Exporter:
         if key not in self.images:
             t = tex[0]
             digest = hashlib.sha1(b"%d:" % t.width + t.rgba).hexdigest()
-            self.images[key] = (digest, (t.width, t.height, t.rgba, t.has_alpha), t.has_alpha)
+            self.images[key] = (digest, (t.width, t.height, t.rgba, t.has_alpha), "soft" if t.has_alpha and is_soft(t.rgba) else t.has_alpha)
             surface = self.surface(tdb, tid)
             if surface:
                 self.shared.surfaces.setdefault(digest, surface)
@@ -257,7 +275,7 @@ class Exporter:
 
     def material(self, glb, db, ref, double, additive=False):
         key, image, alpha = self.texture(db, ref) if ref else (None, None, False)
-        mode = "BLEND" if additive else "MASK" if alpha else "OPAQUE"
+        mode = "BLEND" if additive or alpha == "soft" else "MASK" if alpha else "OPAQUE"
         color = (1, 1, 1, 1) if image else (0.5, 0.5, 0.5, 1)
         return glb.material((key, double, mode), image, color, mode, double, emissive=additive), mode
 
@@ -307,7 +325,9 @@ class Exporter:
             for corners, ref in tris:
                 if is_hole(ref):
                     continue
-                if ref[0] == INVISIBLE_TEX and node != "water_no_collision":
+                if ref[0] == INVISIBLE_TEX and node == "water_no_collision":
+                    continue  # never drawn, and water is not solid (Rift World, Volcano: they showed as sheets of water over the floors)
+                if ref[0] == INVISIBLE_TEX:
                     # Invisible cell (texture ref 0xfffe, documented in OpenDrakan Layer.cpp next to the hole 0xffff):
                     # solid but never drawn. Its own node; the engine keeps it for collision and does not draw it.
                     b = glb.batch(INVISIBLE_NODE, glb.material(("invisible", INVISIBLE_NODE), None, **mat_args))
@@ -364,7 +384,7 @@ class Exporter:
         "Backstory": all ten paintings at once, one picture seen; owner: "the book cutscene still shows only one
         picture"). They are left to the scene player, which draws and toggles them."""
         if getattr(self, "_toggled", None) is None:
-            self._toggled = set()
+            self._toggled, self._actors = set(), set()
             # Only scenes the level plays (the same rule as sequences.export): draft scenes also name the stomp cart
             # and its wheels, which must stay in the world.
             used = {(d.path, i) for o, _, f, _, _ in self.items for v in f.values() for r in (v if isinstance(v, list) else [v])
@@ -376,9 +396,17 @@ class Exporter:
                             continue
                         seq = sequences.read_sequence(db.archive("ssd").record(0x0311, e.id))
                         for a in seq["actors"]:
+                            self._actors.add(a["object"])
                             if any(kind == 6 for kind, _, _ in a["actions"]):
                                 self._toggled.add(a["object"])
         return self._toggled
+
+    def is_posed(self, item):
+        """A jointed "building" that no played scene uses: it stands in its rest pose as part of the level (Wartok Canyons:
+        the troll in the web and the queen; Ruined Village: an orc). Before 25 Dec 2026 all of them were left out as actors."""
+        o, cls, _, _, model = item
+        self.scene_toggled()
+        return cls.rfl == BUILDING and model is not None and model.skinned and o.id not in self._actors
 
     def scene_moved(self):
         """Ids of level objects that a scene without a camera places or moves while the game goes on (the Rift Crystal's
@@ -438,7 +466,7 @@ class Exporter:
                             dst.corner(batch.pos[3 * c:3 * c + 3], batch.nrm[3 * c:3 * c + 3], batch.uv[2 * c:2 * c + 2])
                 self.skipped["invisible walls (Bounding Box)"] += 1
                 continue
-            if model.skinned or cls.name.startswith("Fire Fly Axis"):
+            if (model.skinned and not self.is_posed((o, cls, fields, mdb, model))) or cls.name.startswith("Fire Fly Axis"):
                 self.skipped["posed cutscene actors" if model.skinned else "editor markers"] += 1
                 continue
             place, spin, flip = self.placement(o)
@@ -562,6 +590,12 @@ class Exporter:
                     a, b = roll["tracks"][0][0][1][9:12], roll["tracks"][0][-1][1][9:12]
                     self.player_roll = (math.hypot(b[0] - a[0], b[2] - a[2]) * M_PER_LU, roll["duration"])
                     self.player_moves = {n: clip_move(who.clips[n], n) for n in MOVE_CLIPS if n in who.clips}
+                if who.more:
+                    rest = Glb()
+                    rest.skin = who.only_more().skin(M_PER_LU)
+                    self.add_model(rest, lambda mode: name, mdb, model, lambda v: (v[0] * M_PER_LU, (v[1] - foot) * M_PER_LU, v[2] * M_PER_LU), None,
+                                   weights=who.weights)
+                    self.shared.write_once("models/more/%s.glb" % name, rest.to_bytes())
                 self.characters[name] = {"clips": {k: round(c["duration"], 2) for k, c in who.clips.items()},
                                          "missing": who.missing, "joints": len(who.joints)}
             self.add_model(glb, lambda mode: name, mdb, model,
@@ -572,9 +606,11 @@ class Exporter:
                     self.add_model(glb, lambda mode: name, pdb, piece,
                                    lambda v: (v[0] * M_PER_LU, v[1] * M_PER_LU, v[2] * M_PER_LU), None)
             fields = dict(animated[1], **({"Weapon Object": weapon} if weapon is not None else {})) if animated else None
-            held = self.held_weapon(animated[0], fields) if glb.skin and cls.rfl not in (PLAYER, AROKH) and glb.skin["extra"] else None
-            if held:
-                self.add_model(glb, lambda mode: HELD, *held, lambda v: tuple(c * M_PER_LU for c in v), None)
+            there = {n["name"] for n in glb.skin["extra"]} if glb.skin and cls.rfl not in (PLAYER, AROKH) else set()
+            for mesh, node in MOUNTS.items():
+                hung = self.held_weapon(animated[0], fields, key=MOUNTED_BY[mesh]) if node in there else None
+                if hung:
+                    self.add_model(glb, lambda mode: mesh, *hung, lambda v: tuple(c * M_PER_LU for c in v), None)
             rel = self.shared.write_once("models/%s.glb" % name, glb.to_bytes())
             self.model_files[key] = (rel, foot, glb.triangles())
         return self.model_files[key][:2]
@@ -631,9 +667,9 @@ class Exporter:
         return rel
 
     @staticmethod
-    def held_weapon(db, fields, with_class=False):
-        """-> (model database, model) of the weapon that a character carries, or None. with_class: also its class."""
-        ref = fields.get("Weapon Object", (0, 0))
+    def held_weapon(db, fields, with_class=False, key="Weapon Object"):
+        """-> (model database, model) of the weapon (or shield, or eyes) that a character carries, or None. with_class: also its class."""
+        ref = fields.get(key, (0, 0))
         wdb, wid = db.follow(ref) if isinstance(ref, tuple) and ref[0] else (None, 0)
         weapon = wdb.classes().get(wid) if wdb and wid else None
         mdb, mid = wdb.follow(weapon.model) if weapon else (None, 0)
@@ -1353,6 +1389,8 @@ class Exporter:
             if v["corners"]:  # sloped or half-hole cell: the surface is the layer's own triangles
                 vol.update({"corners": [m(h) for h in v["corners"]], "diagonal": "ad" if v["flip"] else "bc",
                             "triangles": v["mask"]})
+            if v["unseen"]:
+                vol["unseen"] = True
             volumes.append(vol)
         if player:
             o, foot = player[0], self.model_files[player[3].path, player[4].id][1]
@@ -1412,6 +1450,8 @@ class Exporter:
             level["covers"] = hides
         if props is not None:  # optional (contract v1.x): the level's own gravity, m/s^2
             level["physics"] = {"gravity": {"value": round(props["Gravity (wu/s^2)"] / 2048 * M_PER_LU, 4), "verified": True}}
+            if "Flight Ceiling (wu)" in props:
+                level["physics"]["flightCeiling"] = {"value": round(props["Flight Ceiling (wu)"] / 2048 * M_PER_LU, 3), "verified": True}
         self.write_json(root + "level.json", level)
         if player:
             self.balance(player, balance)

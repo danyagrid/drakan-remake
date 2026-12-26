@@ -1,0 +1,26 @@
+WHAT THE LEVEL RUNS LEFT UNUSED, AND WHY (25 Dec 2026)
+======================================================
+useall.js puts her next to everything that can be used and lists what gave no answer. Causes from the level data and the original's scripts; numbers are the level's object ids.
+
+A FAULT OF THE REMAKE
+  Succubus Lair 361 health potion, and with it 362 invisibility potion and 735 twenty magic arrows. They start hidden. The last way point (378) of a Huge's walk (creature 363, way
+    points 366, 367, 368, 380, 369, 378) sends On to timer 987, which sends On to all three.
+    [binary 0x100c2e70, used by every kind of item] On makes a hidden item visible. [measured] The remake ignored On for items: after the timer's message all three were still hidden.
+    Only the potion was listed because the check did not know magic potions and arrows as things to pick up. So the check had a gap too.
+    Searched in all levels: the only hidden items that get such a message besides these are Wartok 536 (rune, shown by a scene) and 1137 (chain mail, shown by a visibility toggler).
+
+RIGHT AS IT IS
+  Volcano 1112 button 01: 1112 and 1315 lie in the same place. When the object 1111 burns, timers swap them: the first goes, the second comes. The check burns everything first.
+    [measured] In a fresh level the first button answers.
+  Volcano 436 detector: carries scene 9.1, hidden, disabled at the start, nothing in the level sends it a message. How scene 9.1 starts instead: see the cutscene check.
+  Islands 2355 detector: any message switches a detector over; lever switch_01 (391) switches this one, it belongs to a kill zone (2357).
+  Alwarren 1012 detector: "Detect Which?" 3, the dragon or creatures, not Rynn. 1023: switched off when Barrier Crystal 5 is taken.
+  Ruined Village 1275 and 1687 detectors: switched off by taking the Flamebook (419) and by detector 1165.
+  Ruined Village 779 great sword, 969 to 974 and 1117 clubs, 975 to 977 axes: hidden, and nothing in the level ever sends them a message; 1590 short sword is hidden by a scene
+    (ORIGINAL_SCRIPTS_REFERENCE, what is shown or hidden when a scene ends).
+  Clubs, troll axe (Wartok 1630), slave's pick (Mines 1352): not for Rynn [binary 0x10070680].
+  Rift Crystal 152 and the detectors 759 to 779: parts of its puzzle, which its own check solves from beginning to end (riftcrystal.js).
+
+NOT SETTLED
+  SETTLED: Islands 938 pressure plate is right as it is (PROCESS.txt, step 10).
+  SETTLED: Wartok 672 Flame Sword was a fault of the remake, corrected (PROCESS.txt, step 9).

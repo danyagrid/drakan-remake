@@ -156,7 +156,7 @@
         }
       }
       if (++n % 400 === 0) window.__reachWalkProgress = n;
-      if (n % 400 === 0 && performance.now() - yieldAt > 30) { await new Promise((r) => setTimeout(r, 0)); yieldAt = performance.now(); }
+      if (performance.now() - yieldAt > 30) { await new Promise((r) => setTimeout(r, 0)); yieldAt = performance.now(); }
     }
     cells = [...seen.values()];
     const out = { nodes: seen.size, frontierCut: head < queue.length, reached: {}, debug: opts.debug ? dbgLog : undefined };

@@ -1,15 +1,33 @@
 import * as THREE from 'three';
 
+const _p = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+
+type Sampler = { evaluate(t: number): ArrayLike<number> };
+
 /** Plays one named clip at a time with cross-fades. */
 export class ClipPlayer {
   public current = '';
   private readonly mixer: THREE.AnimationMixer;
   private readonly actions = new Map<string, THREE.AnimationAction>();
+  private readonly bones: THREE.Object3D[] = [];
+  /** The pose last shown, and the pose a blend starts from (position and rotation of every bone). */
+  private readonly shown: Float32Array;
+  private readonly from: Float32Array;
+  private blendFor = 0;
+  private blendAt = 0;
+  private readonly clips = new Map<string, THREE.AnimationClip>();
+  /** A clip that plays on one limb only, over whatever the body does (the original's bite plays from the neck up, 0x100498a0). */
+  private over: { limbs: Array<{ i: number; place: Sampler | null; turn: Sampler | null }>; at: number; length: number; speed: number } | null = null;
 
   constructor(root: THREE.Object3D, clips: readonly THREE.AnimationClip[]) {
     this.mixer = new THREE.AnimationMixer(root);
+    root.traverse((o) => { if ((o as THREE.Bone).isBone) this.bones.push(o); });
+    this.shown = new Float32Array(this.bones.length * 7);
+    this.from = new Float32Array(this.bones.length * 7);
     for (const clip of clips) {
       this.actions.set(clip.name, this.mixer.clipAction(clip));
+      this.clips.set(clip.name, clip);
     }
   }
 
@@ -27,26 +45,93 @@ export class ClipPlayer {
     if (this.current === name) {
       return true;
     }
-    const last = this.actions.get(this.current);
+    // The original blends from the pose last shown (drakan.exe 0x004167d0). Fading the two clips against each other instead made
+    // him leap when keys were tapped quickly: a clip half faded out counted in full again (tail 1.5 m in one picture, 25 Dec 2026).
+    if (this.current && fade > 0) {
+      this.from.set(this.shown);
+      this.blendFor = fade;
+      this.blendAt = 0;
+    } else {
+      this.blendFor = 0;
+    }
+    this.mixer.stopAllAction();
     next.reset();
     next.setEffectiveWeight(1);
     next.setEffectiveTimeScale(speed);
     next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
     next.clampWhenFinished = once;
     next.play();
-    if (last && fade > 0) {
-      // The original blends from the pose last shown: the clip that gives way stands still (drakan.exe 0x004167d0).
-      last.paused = true;
-      next.crossFadeFrom(last, fade, false);
-    } else {
-      last?.stop();
-    }
     this.current = name;
     return true;
   }
 
+  /** Plays `name` once on `limb` and what hangs from it, over the running clip. */
+  playOver(name: string, limb: THREE.Object3D, speed = 1): boolean {
+    const clip = this.clips.get(name);
+    if (!clip) return false;
+    const limbs = [];
+    for (let i = 0; i < this.bones.length; i += 1) {
+      let up: THREE.Object3D | null = this.bones[i];
+      while (up && up !== limb) up = up.parent;
+      if (!up) continue;
+      const of = (what: string): Sampler | null => {
+        const track = clip.tracks.find((t) => t.name === `${this.bones[i].name}.${what}`) as unknown as { createInterpolant(): Sampler } | undefined;
+        return track?.createInterpolant() ?? null;
+      };
+      limbs.push({ i, place: of('position'), turn: of('quaternion') });
+    }
+    this.over = { limbs, at: 0, length: clip.duration, speed };
+    return true;
+  }
+
+  /** How far the clip on the limb has come (0 to 1), or -1 when none plays. */
+  overAt(): number {
+    return this.over ? this.over.at / this.over.length : -1;
+  }
+
   update(dt: number): void {
+    if (this.over) this.wearPose(); // the clip below writes only what changed in it
     this.mixer.update(dt);
+    this.blendAt += dt;
+    const u = this.blendFor > 0 ? this.blendAt / this.blendFor : 1;
+    const { bones, shown, from } = this;
+    if (u < 1) {
+      const k = u * u * (3 - 2 * u);
+      for (let i = 0, j = 0; i < bones.length; i += 1, j += 7) {
+        const b = bones[i];
+        b.position.lerp(_p.fromArray(from, j), 1 - k);
+        b.quaternion.slerp(_q.fromArray(from, j + 3), 1 - k);
+      }
+    } else {
+      this.blendFor = 0;
+    }
+    for (let i = 0, j = 0; i < bones.length; i += 1, j += 7) {
+      bones[i].position.toArray(shown, j);
+      bones[i].quaternion.toArray(shown, j + 3);
+    }
+    if (this.over) this.stepOver(dt);
+  }
+
+  private wearPose(): void {
+    for (let i = 0, j = 0; i < this.bones.length; i += 1, j += 7) {
+      this.bones[i].position.fromArray(this.shown, j);
+      this.bones[i].quaternion.fromArray(this.shown, j + 3);
+    }
+  }
+
+  private stepOver(dt: number): void {
+    const o = this.over!;
+    o.at += dt * o.speed;
+    if (o.at >= o.length) {
+      this.over = null;
+      return;
+    }
+    const k = Math.min(1, o.at / 0.15, (o.length - o.at) / 0.25);
+    for (const l of o.limbs) {
+      const b = this.bones[l.i];
+      if (l.place) b.position.lerp(_p.fromArray(l.place.evaluate(o.at) as number[]), k);
+      if (l.turn) b.quaternion.slerp(_q.fromArray(l.turn.evaluate(o.at) as number[]), k);
+    }
   }
 
   dispose(): void {

@@ -1,3 +1,4 @@
+import { scaledHealth } from './EnemyAI';
 import * as THREE from 'three';
 import type { CollisionWorld } from '../world/CollisionWorld';
 import type { SpawnedEntity } from '../world/WorldManager';
@@ -52,6 +53,14 @@ export class Turrets {
     private readonly loadModel: (path: string) => Promise<THREE.Object3D | null>,
   ) {}
 
+  private healthScale = 1;
+
+  /** Difficulty: health times the scale (GameSettings.ts). */
+  setHealthScale(scale: number): void {
+    for (const f of this.turrets) if (f.hp > 0) f.hp *= scale / this.healthScale;
+    this.healthScale = scale;
+  }
+
   spawn(entities: readonly SpawnedEntity[]): void {
     this.clear();
     const serial = this.serial;
@@ -64,7 +73,7 @@ export class Turrets {
       const pitch = Array.isArray(p.pitch) ? (p.pitch as number[]) : [-45, 45];
       const e = this._e.setFromQuaternion(root.quaternion);
       const t: Turret = {
-        id: ent.def.id, root, chunk: `turret_${ent.def.id}`, hp: num(p.hp, 45), range: num(p.range, 80), detect: num(p.detectRadius, 90),
+        id: ent.def.id, root, chunk: `turret_${ent.def.id}`, hp: scaledHealth(num(p.hp, 45), this.healthScale), range: num(p.range, 80), detect: num(p.detectRadius, 90),
         reload: num(p.reload, 2), aimSpeed: num(p.aimSpeed, 1), shots: Math.max(1, num(p.shots, 1)), height: num(p.fireHeight, 0),
         pitchMin: THREE.MathUtils.degToRad(num(pitch[0], -45)), pitchMax: THREE.MathUtils.degToRad(num(pitch[1], 45)),
         projectile: String(p.projectile ?? ''), explosion: typeof p.explosion === 'string' ? p.explosion : null,

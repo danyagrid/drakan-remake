@@ -557,6 +557,40 @@ export class RendererManager {
     }
   }
 
+  /**
+   * Hands the whole level to the graphics card while the loading screen is still up: every model, picture and shader, seen or not. Otherwise
+   * each one goes over in the frame it is first looked at, felt as small hitches after loading (Grotto: 159 of 187 pictures were still waiting
+   * when play began, 25 Dec 2026). Drawn into a single pixel; lamps keep their state, because their number is part of every shader.
+   */
+  warmUp(): void {
+    if (window.matchMedia('(pointer: coarse)').matches) { // a phone has no room for every picture of a level: only the shaders
+      this.renderer.compile(this.scene, this.camera);
+      return;
+    }
+    const was: Array<[THREE.Object3D, boolean, boolean]> = [];
+    this.scene.traverse((o) => {
+      if ((o as THREE.Light).isLight) return;
+      was.push([o, o.visible, o.frustumCulled]);
+      o.visible = true;
+      o.frustumCulled = false;
+    });
+    const layers = this.camera.layers.mask;
+    this.camera.layers.enableAll(); // what is too far away waits on a layer of its own
+    try {
+      this.renderer.setScissor(0, 0, 1, 1);
+      this.renderer.setScissorTest(true);
+      if (this.currentQuality.cheapMaterials) this.cheapMaterials.render(this.renderer, this.scene, this.camera);
+      else this.renderer.render(this.scene, this.camera);
+    } finally {
+      this.renderer.setScissorTest(false);
+      this.camera.layers.mask = layers;
+      for (const [o, visible, culled] of was) {
+        o.visible = visible;
+        o.frustumCulled = culled;
+      }
+    }
+  }
+
   getStats(out: RenderStats): void {
     out.drawCalls = this.renderer.info.render.calls;
     out.triangles = this.renderer.info.render.triangles;
