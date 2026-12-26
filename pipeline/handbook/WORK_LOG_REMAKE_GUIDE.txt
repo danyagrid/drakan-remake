@@ -626,3 +626,4 @@ Owner: "fix these glitches", then "all glitches and bugs you found, all differen
 smaller ones); built: blasts, creatures against dragons, crystals, blades, lightning, the hanging spider. Guide 4.91, testing rules 21ww to 21yy, checks blasts.js, scenelifts.js, scenetrace.js, scenefloor.js.
 Final regression of 26 Dec: 110 runs, no errors. Whole game first 75 of 81: the test did not wait for the loading (same on the older build); mended, 81 of 81 with credits on both. 300 flights in the Grotto: none through rock.
 Boulders in Wartok Canyons and on the Islands: no breakable ones there, so nothing to check. Arokh's flame in a turn and the aiming mark looked at in pictures: right.
+Release b16 built anew from export v37 (the one before is kept as superseded_26dec_v35_b16): menu, difficulty, music and first scene checked from file://, no errors. The APK was built, not started.
