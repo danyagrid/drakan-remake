@@ -136,7 +136,6 @@ export class CutscenePlayer {
   playScene(track: CutsceneData, actors: ScenePlayer, onComplete: CutsceneCompleteCallback, onAbort: (() => void) | null = null): void {
     this.stopInternal(false, false);
     this.onAbort = onAbort;
-    this.baseFov = this.camera.fov;
     this.onComplete = onComplete;
     this.actors = actors;
     this.startCameraTrack(track);
@@ -177,7 +176,6 @@ export class CutscenePlayer {
     onComplete: CutsceneCompleteCallback,
   ): Promise<void> {
     this.stopInternal(false, false);
-    this.baseFov = this.camera.fov;
     this.onComplete = onComplete;
 
     // Priority 1: HTML5 <video> if declared and present in any asset layer.

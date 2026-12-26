@@ -20,7 +20,7 @@ window.__dropped = async (levels) => {
         await step(2.5);
         const mine = I.pickups.slice(before).filter((p) => p.params.from === x.id), name = `${x.kind.cls}/${w ?? '-'}/${limb ? 'limb' : 'death'}`;
         if (!wants || !held) { if (mine.length) r.bad.push([name, 'must keep it']); else r.none.push(name); continue; }
-        if (mine.length !== 1) { r.bad.push([name, x.id, 'fell', mine.length]); continue; }
+        const shields = mine.filter((m) => m.params?.hung === 'shield' || m.record?.params?.hung === 'shield').length; if (shields) { const k = mine.findIndex((m) => (m.params ?? m.record?.params)?.hung === 'shield'); mine.splice(k, 1); r.shields = (r.shields ?? 0) + 1; } if (mine.length !== 1) { r.bad.push([name, x.id, 'fell', mine.length]); continue; }
         const p = mine[0], low = (() => { let y = Infinity; p.root.updateMatrixWorld(true); p.root.traverse((o) => { if (!o.isMesh) return; const a = o.geometry.attributes.position, v = x.position.clone(); for (let i = 0; i < a.count; i++) y = Math.min(y, v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld).y); }); return y; })();
         const g = m.collisionWorld.footing(p.root.position.x, p.root.position.y, p.root.position.z, 0.6, 1), off = g ? +(low - g.y).toFixed(3) : null;
         if (off === null || Math.abs(off) > 0.03) r.bad.push([name, 'off the ground', off]);

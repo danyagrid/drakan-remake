@@ -1019,3 +1019,41 @@ PART 10. KNOWN TRAPS (each cost a run once)
      fields whose exported value is 0 or empty everywhere, which mostly means that they were read wrongly.
 21bbbb. Check the original before a change, and the neighbours after it (25 Dec 2026). The owner: "whenever we introduce a change, don't forget to check original". Then the regression set, compared with the saved results.
 21cccc. A run that gave no answer says nothing about the game (25 Dec 2026). The whole-game run stopped on its first page while three browsers were open; alone it ran clean. Repeat it alone before calling it a fault or a pass.
+20xxxx. A check that repeats the formula of the code proves nothing (25 Dec 2026), universal: let a real blow land and read what is left of her health.
+20yyyy. When a check fails, look for the cause before calling the check wrong (25 Dec 2026), universal: "feet 3.7 cm high" was first explained away as a bad baseline. It was a real fault (stretched joints left out).
+20zzza. Ask an inner state for its end, not only its start (25 Dec 2026), universal: "he is landing" was true and never ended. Ask 100 places, not one (survey over the level's floor).
+20zzzb. Compare two ways through the same thing only after the same time (25 Dec 2026), universal: watching a scene takes a minute, skipping it a second, and the level's clocks run on.
+20zzzc. One test page that has run long can go bad by itself. Repeat a surprising row alone in a fresh page before you call it a fault of the game, and write down that it happened.
+20zzzd. A check's "the game stands still" needs the game's own clock, not only positions (Engine.elapsedSec).
+20zzzf. A page that hangs: ask which process works and whose memory grows (headless.mjs `busy`). Page busy, script heap flat, memory growing = the browser is keeping something for you (sound changes, events).
+20zzzg. A hidden test browser has had no click: its sound is suspended and its sound clock stands at 0. Start it with --autoplay-policy=no-user-gesture-required, and test the suspended case on purpose.
+20zzze. Do not delete the browser profiles of test runs before their findings are settled, and ask first (owner, 25 Dec 2026).
+20zzzz. After a change of rules play the whole game in ONE session, by the real exits (wholegame.js), on the easiest and on the hardest rule.
+Rules added 26 Dec 2026, all universal:
+21a. Follow every flag of a check to its frame before you call it harmless. One "pose flips" at a lake shore led to hanging in the air in five levels.
+21b. Give a fix a switch (a field) and run old and new in the same page, over places from all levels. Two of four ideas for the slopes looked right at one place and made others worse.
+21c. Compare what a fix costs too: how far she gets, not only what it repairs.
+21d. Ask of a check that finds nothing what it cannot see (completeness.py and the trolls' shields).
+21e. Two or three game pages at once are the limit on this computer: three with software graphics were running when the whole PC froze (26 Dec 2026; that they caused it is likely, not proven). Two at most.
+21f. After a crash of the computer look for files that end in zeros, before using any: one script was damaged, no source file.
+Rules added 26 Dec 2026, second part, after "detect such things in the future" (owner), all universal:
+21g. List the original's data that is exported and never used (unused_data.py). "Weapon Hit Sounds" and "Weapon Speed" had been in our files for days while every blade sounded and swung the same.
+21h. Test a choice with every input that leads to it, not with one: which swing for W, S, A, D and every pair, with each kind of weapon (strikes.js).
+21i. A sound has a moment and a cause. Check when it comes and which file for which material, not only that something is heard.
+21j. While something covers the picture (loading screen, film, menu), list everything that sounds. Expected: only what belongs to the cover.
+21k. A fault is fixed when the check that shows it is silent at that very moment. A line that is still in the list is the fault, until its picture was looked at.
+21m. A cause found once is searched for in the whole code at once, before the fix is called done. The spun hair and the spread wings were one and the same mistake in two files.
+21n. After every movement wait, and compare the pose of rest with a clean one (landing.js, __restPose). A fault that stays is not seen by checks that look for leaps.
+21l. Ask a new check for its raw values once (which mesh, which material), before trusting "ok".
+Rules added 26 Dec 2026, third part, after "regressions are CLEARLY NOT being detected" (owner), all universal:
+21o. Play scenes at several picture rates (30, 60, 144, 165). A fault of 33 cm on a fast screen was 3.5 cm at 60 Hz, below our limit.
+21p. Watch every figure in the picture, not only the heroine (scenepops.js, footslide.js).
+21q. A level that was just loaded is not the level the player is in. Repeat checks after things were hidden, shown, moved, saved and loaded: the trees were right in every fresh level.
+21r. A check that finds nothing on the old, faulty build is blind. Run it there first. Two of three tree checks were: their ray was too short, or she never got up there.
+21s. "How did she get there" and "does it hold her" are two questions. Ask the second for every surface; it needs no luck.
+21t. After loosening or tightening any slope or collision limit: treestand, treeclimb, climb, roomfloor, roompush.
+21u. Start places must be real rooms. Where floor and ceiling touch there is rock, and she falls for ever.
+21v. A number in the data is no rule. Look for the code that reads it, for each class of creature (whoflees.js).
+21w. A model that changes its clip: measure the first bone in the world at every step, not only the model's own place. A flash of one picture shows there and nowhere else (queenmoves.js: body).
+21x. A view, a mode, a pose that a button switches on: list everything that must end it (weapon, water, death, mount, scene, level) and test each one (bowview.js).
+21y. A check that waits between steps lets the game itself go on; what moves in that moment is not the thing tested.

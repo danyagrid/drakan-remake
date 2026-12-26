@@ -126,3 +126,37 @@ STEPS
     Fixed in assets/LayeredAssetProvider.ts: a request that breaks off is sent again after 0.25, 1 and 2.5 s; "not there" stays final. Broken on purpose in the new build: level.json once and
     three times, logic.json, manifest.json twice, ten sounds: the level is up after 7 to 10 s. 30 models in a row: still trying when the check ended. serve_frozen.py lets 256 wait.
 33  Regression, 48 of 49 run: t06*, tg2 the same; st_m better (the troll no longer sticks; saved before the fix); w_normal: 80 of 81, credits reached. Its one bad row is the start of the Grotto.
+THE FIRST FOUR ANSWERS, WHAT WENT WRONG ON THE WAY
+1  Read the original for each point first. My note that nothing reads the difficulty was wrong: it is chosen at New Game and scales health.
+2  Guard with empty hands: searched all her clips for fists before the face with bent elbows. The take-off of her jump has it. Legs from her block stance.
+3  Mistakes on the way: joints' stretch left out (she floated 3.7 cm); fists too far to her right; health drifted when the difficulty was changed back and forth (rounding); a check that only repeated the formula.
+4  Impossible was 200% first. At 50 health one blow of a war giant (50) kills; the owner wants it possible: 190%, she keeps 2.
+THE OWNER'S OWN BUG LIST, AND WHAT CAME OF IT (25 to 26 Dec 2026)
+34  The owner played and wrote 49 points, word for word in pipeline/PLANS_AND_FIXES_v0.1.0-pre-alpha_wave6.md; what became of each is in the table there. Release b16 was held for them.
+35  My checks had missed most of them because each looked for one known fault. asplayer.js and asarokh.js press keys as a person does and look at every picture for anything that is not natural.
+36  "Fighting system on dragons doesn't feel like original at all": right. The dragons' minds were ours. Read and rebuilt (guide 4.76). Their breath had done a fraction of the original's damage.
+37  "any export shouldn't drop any clips or scripts": completeness.py. It first said nothing was missing while the trolls had no shields; it did not look at what hangs on creatures. Now it does.
+38  Giants throw. First only small things: I had read squared volumes as volumes. Then "the giants of Islands at night stand still": no fault, they throw at Arokh and he is not there.
+39  27 folders with old builds and exports were moved to a second drive with the owner's leave. Nothing was deleted.
+40  A command of mine wrote a file of one byte outside the project folder, in the system's temporary folder. The owner was told. It is still there.
+41  26 Dec, 1 o'clock: the owner's PC froze while three test pages ran with software graphics. One script of mine was full of zeros afterwards; 231 changed files of the project, git's own data and 1419 sounds are
+    unharmed. Two pages at most from now on.
+42  The swimming check still complained at some banks. Followed frame by frame: water that ends before the bank, then her hanging in the air, then shaking on slopes, which nobody had noticed.
+    Four ideas, each measured in 6 levels with old and new rule side by side; two were taken back. Numbers: guide 4.78.
+43  "Wartoks can attack me on distance": I had made weapons touch her and thought it done. A check that measures the gap at every hit showed the scavengers, which have no weapon, still hit from 2.9 m.
+44  The regression set and the whole game were run again after everything: 12 of 12 the same, 81 of 81 steps, credits. Numbers: RESULTS.txt.
+45  Four new reports of the owner (music under the loading screen, the hop in the first scene, the running strike, the sound of blades) and "detect such things in the future": each got a check of its own first,
+    and `unused_data.py` lists what the original has and our code never names. Guide 4.80.
+46  The hop had been called fixed. The check had listed it all along; I had taken the line for a cut.
+47  The first version of the new hit sounds found the health bar over a creature's head; the second measured creatures that were not in their place yet. Both seen only because the check printed raw values.
+48  "arokhs wings are bugged after landing": the same mistake as with the hair, in another file. Guide 4.81.
+49  Outdated b16 of 25 Dec set aside as pipeline/dist/superseded_25dec_b16; release numbers now count on from the highest one there, since older builds were moved to another drive.
+50  Correction to 46: that hop was only one of several. "rynn stiiiil jumps in the cutscene": the checks had run at 60 pictures a second, the owner's screen shows more. Guide 4.82.
+51  Trees: three causes were believed before the right one. First that the trees in the land were climbable (never seen), then the step search; the test with all surfaces found nothing in a fresh level. Reading who else puts
+    collision back showed it: hide and show. Proven by doing just that on the old build.
+52  Cellar: random play, pushing at walls, saving and loading found nothing. Comparing the floors of the house switched on and off did.
+53  Fleeing: the number was in the data of every creature, so it had been used for every creature. The original's code reads it for orcs and trolls.
+54  Search for gaps: 212 fields of the original that our code never names. Several that looked promising were nothing: sky lightning (no object set), the shimmer of the crimson knights (switched off in the data).
+55  Queen: believed a new export was needed for her four clips. They had been in the model for a day, under act_1 to act_4 ("any export shouldn't drop any clips").
+56  First feeding check said the scavenger did not notice her: the check had put her inside the slope. On the ground all 8 of 8 noticed within 0.2 s; 6 ate.
+57  A hop of 1.4 m in the queen's body led to the flash at every change of clips, for Arokh too.

@@ -179,11 +179,11 @@ def release_version(wanted):
 
 
 def free_folder(base):
-    """base, or base_b2, base_b3 ... : the first name not taken. An earlier release is never replaced."""
-    path, n = base, 2
-    while path.exists():
-        path, n = base.with_name("%s_b%d" % (base.name, n)), n + 1
-    return path
+    """base, or base_b<N> with the number after the highest one there (older ones may have been moved away). An earlier release is never replaced."""
+    taken = [int(m.group(1)) for p in base.parent.glob(base.name + "_b*") if (m := re.fullmatch(re.escape(base.name) + r"_b(\d+)", p.name))]
+    if not taken and not base.exists():
+        return base
+    return base.with_name("%s_b%d" % (base.name, max(taken, default=1) + 1))
 
 
 README_SITE = """DRAKAN REMAKE {version} (export v{export}) - PC AND ANDROID

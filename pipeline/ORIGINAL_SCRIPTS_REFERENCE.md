@@ -830,3 +830,23 @@ Added 25 Dec 2026, late night. Correction: slot 4 "Ignore Collisions?" of a way 
 | The drop, the fall, on the ground | 0x1011d780 -> 0x100c2290, 0x100c2670, 0x100c27c0 |
 | What Rynn may take | 0x10070680 (slot 0x19 "Player Weapon") |
 | Own volume, choice of cover, running to it | 0x10110810, 0x10113390, 0x1010f8c0 |
+## Additions, 26 Dec 2026
+
+| What | Where in dragon.rfl |
+|---|---|
+| Enemy dragons: choice, flight, attack, dodge, death | 0x100ec270; 0x100efb90, 0x100f0d90; 0x100ef190, 0x100ef630; 0x100f09c0; 0x100eea10 |
+| Arokh without a rider: fight, follow, bite, messages | 0x1004b650, 0x1004cf60; 0x1004b9c0; 0x100494e0; 0x10056550 |
+| Giants throw: search, lift, throw, flight, landing | 0x100f7be0; 0x100f90d0; 0x100f9550; 0x100f9f30; 0x100fa2f0 |
+| Ice: states, struck, burst, colour | 0x100b9090; 0x100b9b50; 0x100ba5e0; 0x100ba4d0 |
+| Shields; eyes; second blade | 0x10110370, 0x1010ffb0; 0x10118240; 0x101016c0 |
+| Force field contact; sparks | 0x10099630; 0x100a8640 |
+| Blows by body parts | 0x10117c40 |
+| Movers and their sounds; ships | 0x10038ef0, 0x10039e70; 0x1011b570 |
+| Correction: reaction to noises; tempo of walking clips | 0x10112560; 0x101131f0 |
+| Rynn's swing by movement; when the blade hurts | 0x1005d990; 0x100691f0, 0x100de0d0, 0x100de1a0 |
+| Weapon speed; swoosh; cry | 0x100e12d0; 0x100e04d0, 0x10049dc0; 0x1005f6f0 |
+| Hit sound by material; blade against ground and walls | 0x100df770; 0x100dfb70 |
+| Arokh lands: start, sinking, down | 0x1004a630; 0x10051370; 0x1004a7b0 |
+### Scavenger's meal, queen, succubus on the ground, bow view (26 Dec 2026)
+
+Rules and addresses in guide 4.83. Engine: `EnemyAI.stepMeal`, `EnemyDragons.bodyAct`, `OnFootMode.lookAlong`. Checks: `feeding.js`, `queenmoves.js`, `bowview.js`.

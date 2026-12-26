@@ -81,6 +81,7 @@ export class ItemPowers {
     private readonly hooks: PowerHooks,
   ) {
     combat.shootBow = () => this.shoot();
+    combat.bowView = () => this.num(this.fields(this.inventory.getEquippedWeapon().id), 'Zoomed FOV', 40);
     combat.bladeHit = (id) => {
       const effect = this.ref(this.fields(this.inventory.getEquippedWeapon().id)['Damage Effect']);
       if (effect) this.afflict(id, effect);

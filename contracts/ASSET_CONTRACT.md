@@ -364,3 +364,18 @@ keyed height.
 - `level.json`, `covers`: things big enough for a creature of the level to hide behind: `at` (middle, metres), `radius`, `box` (12 numbers: a corner, then three edges), `entity` (its id, when it is one).
 - `params.coverVolume` of orcs and trolls: smallest box volume (m^3) that hides them. `params.takeable: false` of a placed weapon: Rynn cannot take it.
 - `extras.itemModels` also lists the weapons that a creature drops and Rynn may take. Without any of these: no hiding, everything can be taken, no model in her hand.
+## Optional additions, 25 Dec 2026 (export v31)
+
+- `models/more/`: models of the original that no placed object uses. The engine needs none of them; they are there so that an export drops nothing.
+- Clips: every clip of a model is exported, also those no rule names; `extras.source` is the original's name.
+- Creatures: what they carry hangs on named joints: node `held_shield` on joint `shield`, `head_piece` (glowing eyes) on `head_mount`, `held_left` (second blade) on `weapon_l`. Without them nothing is drawn there.
+- Slaves and Navy Hueges are creatures like the others; figures that a level places in a pose keep it.
+- Pictures with soft edges have `alphaMode: BLEND`; samplers clamp where the original does.
+- `atmosphere.json` `sounds[]`: torches have a negative `node` (minus the index of the object), since no script node belongs to them.
+- `fx/effects.json`: class `throwingaxe` (original class 0x71) with a `model`.
+## Optional additions, 26 Dec 2026 (export v32)
+
+- Models: a material's `extras.surface` names its material class (as in the levels). Without it a blade sounds as on the default surface.
+- `fx/fx.json` `surfaces.*.weaponHitNotes`: how far the pitch of a hit may shift, in notes, up or down.
+- **`objects_no_footing`** (export v33, optional): a node of `world.glb` with the trees that are part of the level. Extras `collision: true`, `footing: false` (it stands in the way, nobody stands on it) and `trunks: [[x, y, z], ...]`.
+- `fleeBelowHp` (26 Dec 2026): the engine uses it for class 49 (0x31, orcs and trolls) only, like the original.

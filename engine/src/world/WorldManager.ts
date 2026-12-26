@@ -72,7 +72,12 @@ export function waterSurfaceOf(vol: WaterVolumeDef, x: number, z: number): numbe
 }
 
 /** Standing trees: she cannot climb them (owner, 24 Dec 2026). A felled one ("push tree", "Log") is a way across. */
-const TREES = /^(large|med|small) ?tree/i;
+const TREES = /\btree|^(large|med|small) ?tree|fan palm/i;
+
+/** A thing nobody stands on. Every place that puts a thing's collision back must ask: the village's trees lost this when a script hid and showed them. */
+export function hasNoFooting(def: object): boolean {
+  return TREES.test(String((def as { className?: unknown }).className ?? ''));
+}
 
 export class WorldManager {
   public readonly rootGroup = new THREE.Group();
@@ -162,7 +167,15 @@ export class WorldManager {
         this.rootGroup.add(chunkRoot);
         this.loadedRoots.push(chunkRoot);
         if (chunk.collision) {
+          // Trees that are part of the level stand in the way, nobody stands on them (owner: "you can climb on trees again"). Taken out of the land.
+          const trees: THREE.Object3D[] = [];
+          chunkRoot.traverse((obj) => { if (obj.userData.footing === false) trees.push(obj); });
+          for (const t of trees) t.visible = false;
           this.collisionWorld.addChunk(chunk.id, chunkRoot, false, true);
+          trees.forEach((t, k) => {
+            t.visible = true;
+            this.collisionWorld.addChunk(`${chunk.id}_trees${k}`, t, true, false, false, t.userData.trunks as number[][] | undefined);
+          });
         }
       } else if (!usedProceduralFallback) {
         usedProceduralFallback = true;
@@ -497,7 +510,7 @@ export class WorldManager {
       this.loadedRoots.push(root);
 
       if (entity.type === 'prop_static' && entity.params.collidable === true) {
-        this.collisionWorld.addChunk(`prop_${entity.id}`, root, TREES.test(String((entity as { className?: unknown }).className ?? '')));
+        this.collisionWorld.addChunk(`prop_${entity.id}`, root, hasNoFooting(entity));
       }
 
       this.spawnedEntities.push({

@@ -1052,3 +1052,71 @@ The states in the numbered list above are out of date. New since then, in the wo
 Still to do: force field "Spark Generator", blood "Splash Generator"; pictures (shields, eyes, throwing, ice); `dragonduel.js` fails where Arokh is
 absent at the start; README entries for throwers/icebreak; ASSET_CONTRACT additions; findings into the notes; regression set and `w_normal` on v31;
 remove `zz_*` from exports; build and test b16; logs; commit and push.
+## Wave 6, owner's answers and the whole game played through (25 Dec 2026, night; release b16)
+
+- **Done:** four difficulties by the original's rule (guide 4.74), asked at New Game; kickboxing guard; no deadly height for waterfalls; swimming follows the mouse from just below where the camera rests (20 degrees, was 30).
+- **Played through:** see debug/2026-12-25_playthrough/RESULTS.txt.
+- **Fixed, found by the new checks:** Arokh's landing that never ended (shores and water, ledges); items that a message should bring out (0x100c2e70: the prisoner's gifts in the Succubus
+  Lair); the Flame Sword that could not be taken; loudness changes that piled up in the browser while the sound stood still (long stay in the menu: slower and slower, in the end no answer); Rynn set down at Arokh's height in a level that starts on foot; an error in one picture stopped the game for good.
+- **Logos:** Klodenosis ("made with Klod"), Vibin' Software, Copilotka by Micromyagki (owner). Open: the spark on the Klodenosis card still looks like Claude's mark.
+- **Not tested:** a real phone, sounds by ear, whole levels by hand.
+### States of the 49 points, 26 Dec 2026 (these count; the older remarks in the list above stay as history)
+
+| No. | State |
+|---|---|
+| 1, 3, 4 | Fixed: cards have sound, no hop and no sinking at camera cuts (`bodies.js`, `openingsound.js`). |
+| 2 | Kept, owner's decision: the original's own data starts the song there. |
+| 5, 7, 9, 11, 15, 16 | Fixed; `asplayer.js`: no sliding feet, no slow running, no flicker. Left: a hand or foot moves 0.1 to 0.3 m in one picture in rolls and when she strikes while landing. |
+| 6 | Fixed. Not intended: the original pushes her out of living things (0x100657f0). |
+| 8 | Checked: the body stays (`bodystays.js`). |
+| 10 | Checked, works (`rollfence.js`). |
+| 12 | Fixed. Creatures without a weapon were judged by distance (scavengers hit from up to 2.9 m). As in the original (0x10117c40) only what touches her hurts; an unarmed Wartok cannot hurt her (`blowgap.js`, guide 4.79). |
+| 13 | Done: testing guide, `asplayer.js`, `asarokh.js` and the others of 25 and 26 Dec. |
+| 14 | Fixed (`camwalls.js`: at most 0.57% of camera places look into a corner). |
+| 17 | Fixed. "YOU DIED" with lights and rising sparks is built. |
+| 18, 43 | Fixed (`waterjump.js`). |
+| 19, 20 | Fixed 26 Dec: the water's outline ends before the bank, she flickered between swimming and falling (`swimedges.js`, up to 26 changes in 3 s, now only the one way out). |
+| 21 | Done: slopes stop her later than in the original (ours, `CREATIVE_ADDITIONS.md`). |
+| 22 | Not ours: Ctrl+W closes the browser's tab. |
+| 23, 24, 25, 26 | Fixed. |
+| 27 | Fixed (`skim.js`: he follows the ground; only rock walls stop him). |
+| 28 | 200 is the original's number. Enemy dragons had hit far too weakly: fixed. |
+| 29 | Fixed (`skim.js`: at most 0.4% of the flames reach behind a wall, by less than 1 m). |
+| 30, 33, 37 | Fixed. |
+| 31 | Fixed: traps, rocks and hazards go on and hurt him while she rides. |
+| 32 | Checked on 8 arrivals, 5 riding and 3 on foot: the camera stands still from the first picture (`arrivalcam.js`; one more arrival, Canyons to Mines, showed only one picture before the time was up). |
+| 34 | Rebuilt from the original (guide 4.76). Duels: Volcano one won, one lost; Canyons won in 4 to 8 s. The Rift World's flyers come by script and were not fought in a test. |
+| 35, 36 | Done: giants no longer glide or drop, and throw. All scripts were compared with the original; what is left is in `debug/2026-12-25_playthrough/UNUSED.txt`. |
+| 38 | Done: `flyout.js`, `highexit.js`, `soak.js`, mashing in `asplayer.js`. |
+| 39, 40 | Not seen again in repeated tries (`rising.js`, `soundlog.js`). 39 may have been the hanging in the air of guide 4.78: a guess. Please tell us if either comes back. |
+| 41 | As in the original: only the speed of a fall on ground counts. The mark that killed her later on land is fixed. |
+| 42 | Fixed. The hair moved, but spun round while she got up (our fault); now it sways. What is left of quick movement is the original clip's own (`arrivalcam.js`, guide 4.79). |
+| 44 | Done: `completeness.py` after every export. |
+| 45 | OPEN: which details? Compared with the original his model, textures and armour are the same. |
+| 46, 47, 48, 49 | Fixed. |
+| 50 | "music plays while loading screen". Fixed: nothing of a level sounds before its loading screen is gone (`strikes.js`, `__loadingMusic`). |
+| 51 | "rynn still jumps in the very first cutscene". Fixed at last (29.87 s: a clip began again for two pictures); looked for in all scenes (`cliptrace.js`, guide 4.80). |
+| 52 | "she attacks only to the left now while running??". Fixed: with A or D held she swings to that side. Straight on it is always the same swing in the original too. |
+| 53 | "i think sword attack sound isn't original". Right: one sound for everything. Now by material, at the original's moment, each weapon at its own speed. |
+| 54 | "you can mount arokh in vulcano??". As in the original: he waits there from the start, and the way out opens only for him. |
+| 55 | "arokhs wings are bugged after landing". Fixed: they never folded (our fault of 25 Dec). He also lands as in the original now (guide 4.81). |
+| 56 | "rynn stiiiil jumps in the cutscene", "like the dialog before Rynn and her brother see wartoks". Correction to 51 (26 Dec 2026): that was one hop of several. While walking in a scene the floor was looked for from 1.5 m above her feet, so a rock counted as floor: up 33 cm at 8.7 s on a 144 Hz screen, 3.5 cm at 60 Hz, which is all our checks ran at. Fixed; `scenepops.js`. |
+| 57 | "there are clear regressions that weren't detected i.e. wartok just sliding in the first cutscene". Same cause (25.0 to 25.7 s). Fixed; every visible figure is checked now, not only Rynn. |
+| 58 | "you can climb on trees again". Our fault: the village hides and shows its trees while she walks about, and a tree that came back had lost its mark "nobody stands on it". Fixed; also for the trees that are part of the land (export v33). `treestand.js`. |
+| 59 | "falling through the floor in the cellar". A house that is switched off took its floor with it: she fell 5.8 m from the back room of the village house into its cellar. Fixed: it is on while she is inside. `roomfloor.js`. The fall was set up by hand; that the owner fell at this very place is likely, not proven. |
+| 60 | "enemies are running away from you? original?". Half: orcs and trolls do run with little health left. Scavengers, goblins and giants did too in ours since 21 Dec, and never in the original. Fixed; `whoflees.js`. |
+| 61 | "how original game handles trees?". As solid things, face by face; no rule of their own. Guide 4.82. Our rule that nobody stands on a tree is stricter (owner's wish, 24 Dec). |
+
+Found by our own checks, 26 Dec 2026: she hung in the air at steep faces and shook on slopes (guide 4.78); stones, rocks and traps stood still while she rode; trolls had no shields.
+The section "Where the work stopped" above is done, except what this table calls open. Islands at night: the giants stand still because Arokh is not there; no fault.
+
+OPEN, not urgent: `unused_data.py` still lists 223 of 1135 fields of the original that our code never names. Many are for network play, particles or are read nowhere in the original. Looked at and left: Rynn's lines "can't use",
+"no room" (need the original's bag), stairs clips (read nowhere). Not looked at yet: the queen's "Butt Attack", the succubus on the ground, the scavenger's feeding and quick bite, bows' zoom, lights' flicker, throwing axes that come back.
+NEXT (owner, 26 Dec 2026: "after you are done, you can just find any other inconsistencies and unimplemented features/bugs. If it's 100% complete, start testing"): work off the list above of what was not looked at yet, look for more, then the full testing.
+### Gaps against the original, found by searching (26 Dec 2026)
+
+Done: scavengers eat; the queen's drop and belly attacks; the succubus on the ground; the view along the bow; flash of flying bodies at a change of clips (our fault). Guide 4.83.
+
+Open, in this order: throwing axes come back into her hand ("Respawn time") and glance off with a sound; bleeding after a lost limb ("Bleeding Damage"); slaves that run ("Flee Percentage" 30);
+torches flicker by the original's numbers (rate 6, amount 0.5); her words "I can't use that", "I can't reach that"; sounds when she pushes things; goblins reload after 10 or 15 shots; Navaros: light hit
+sound, turning range by number of heads; loop sound of the tornado; blood pools with several pictures; the Islands (45). The rest of the 212 fields: `pipeline/tools/unused_data.py`.

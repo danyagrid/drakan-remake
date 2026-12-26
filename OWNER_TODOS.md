@@ -56,16 +56,16 @@ Sizes, shapes and rules: [FORMAT.txt](art_kit/FORMAT.txt). All templates in one 
 - 24 Dec 2026: keys 1 to 3 draw the first three weapons, 4 goes through the others.
 - 24 Dec 2026: when Arokh is shot down, Rynn dies too. No red flash when she is hit. Three difficulties.
 - 25 Dec 2026: weapons show the original's own names (Mithril Axe, not Magic Axe). You will say so if that changes.
+- 25 Dec 2026: difficulties are Easy, Normal, Hard as in the original, and Impossible: "possible but very very hard". Asked at New Game, can be changed under Options.
+- 25 Dec 2026: block with empty hands is a kickboxing guard that takes off only a little (25%).
+- 25 Dec 2026: waterfalls kill only where they do in the original. Swimming follows the mouse. "FALLEN" stays an option (now "YOU DIED", with lights and sparks as she gets up; 25 Dec 2026).
 - All differences from the original are listed in [CREATIVE_ADDITIONS.md](pipeline/CREATIVE_ADDITIONS.md).
 
 ## Open since 24 Dec 2026
 
 | Question | What you may need | Status |
 |---|---|---|
-| Difficulty: Easy counts her wounds 60% and her blows 130%, Hard 150% and 80%. The numbers are mine. Do they suit you? | Options, Difficulty | Open |
-| A river that carries her over a drop of 4 m or more kills her. Is that the right height? | | Open |
-| Block with empty hands uses her crouched block. Do you want another pose? | Right mouse button, unarmed | Open |
-| Death and return in the style of Dark Souls is built, but off (Options). Do you like the word "FALLEN", the colours of the lights, how long it takes, and shall it be on? | Options | Open |
+| Death and return in the style of Dark Souls is built, but off (Options). The word is "YOU DIED" now (you, 25 Dec 2026). Do you like the colours of the lights and how long it takes? It stays an option (you, 25 Dec 2026). | Options | Open |
 | The last level is almost black, as in the original's files. Keep it, or brighten that level? | Brightness under Options helps everywhere | Open |
 
 ## Open since 25 Dec 2026
@@ -73,7 +73,6 @@ Sizes, shapes and rules: [FORMAT.txt](art_kit/FORMAT.txt). All templates in one 
 | Question | What you may need | Status |
 |---|---|---|
 | Your own health sphere, whenever you like. Until then the original's claw stays | `art_kit/draw_here/health_sphere/` (on your PC only), sizes in `art_kit/FORMAT.txt` | Later, with you |
-| Opening logos (Claudenosis, Vibe Software, Copilotka by Microslop) and Geralt on the branch: do shapes and words suit you? Before anything is published: "Copilotka by Microslop" and the Claude spark play with other companies' names, so decide then whether they stay. Shall the original logo sounds play with them? | Start the game; Options | Open |
-| Swimming where she looks: how far she leans and how steeply you must look down to dive are made to fit | Any deep water | Open |
+| Opening logos (your names of 25 Dec 2026: Klodenosis, Vibin' Software, Copilotka by Micromyagki) and Geralt on the branch: do shapes and words suit you? The spark on the Klodenosis card still looks like Claude's mark: decide on it before anything is published. Shall the original logo sounds play with them? | Start the game; Options | Open |
 
 - 25 Dec 2026: you do your to-dos later; nothing waits for them.

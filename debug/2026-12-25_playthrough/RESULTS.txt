@@ -1,0 +1,19 @@
+THE WHOLE GAME BY SCRIPT, IN ONE SESSION
+========================================
+Script: pipeline/tools/scenecheck/wholegame.js (New Game to the credits, through the real exits).
+26 Dec 2026, last run before release b16, export v32, difficulty Normal: 81 of 81 steps, credits reached, no errors on the page, 312 s.
+  Ruined Village 26 of 26, Wartok Canyons 21 of 21, Grimstone Mines 15 of 15, Grotto 10 of 10, to the last level 9 of 9, then the last fight and the end.
+The script puts her next to her targets. It shows that nothing blocks the way; it does not replace playing the levels on foot.
+
+REGRESSION SET, SAME DAY
+  12 checks (levels 2 to 4, movement, guard, stairs, walls, doors, levers, bodies, dropped weapons, hanging spiders, frightened creatures, random walks through 7 levels):
+  all the same as before the last changes, no errors. Arokh with 15 ways of holding keys, in the air and on the ground: no leaping joints.
+
+NEW CHECKS, SAME DAY
+  Swings: 4 weapons with 8 ways of moving, 32 of 32 as in the original's table. Hit sounds: every creature of the Mines and the Succubus Lair answers with its own material.
+  Loading screens (Canyons, Mines, Grotto): nothing sounds under them. Opening with real sound: logos, silence, then the menu's song through the title scene.
+  Clips that start over in scenes: all scenes of all 13 levels; the visible ones are gone. Arokh's pose of rest after ten other clips: 0 m off (before: up to 4.5 m).
+  Release b16 opened from the disk: menu, music, difficulty, first scene, second level, no errors.
+
+NOT TESTED
+  A real phone, a real graphics card on this computer, sounds by ear, whole levels walked by hand.

@@ -246,7 +246,21 @@ export class AudioManager {
     return this.start(path, at, false, 1, extra);
   }
 
+  private waiting: Array<() => void> | null = null;
+  /** While a loading screen is up every new sound waits for its end. */
+  setWaiting(waiting: boolean): void {
+    if (waiting === (this.waiting !== null)) return;
+    const held = this.waiting ?? [];
+    this.waiting = waiting ? [] : null;
+    for (const go of held) go();
+  }
+
   private start(path: string, at: Place | null, loop: boolean, rate: number, extra: number): () => void {
+    if (this.waiting) { // the level is not seen yet: it sounds when the loading screen is gone
+      let stop: (() => void) | null = null, gone = false;
+      this.waiting.push(() => { if (!gone) stop = this.start(path, at, loop, rate, extra); });
+      return () => { gone = true; stop?.(); };
+    }
     let stopped = false;
     let node: AudioBufferSourceNode | null = null;
     let gain: GainNode | null = null;

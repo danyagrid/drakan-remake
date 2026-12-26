@@ -1,3 +1,4 @@
+import type { SurfaceSounds } from '../gameplay/HitSounds';
 import { REACTIONS } from '../gameplay/CombatSystem';
 import { PlaceLight } from '../world/PlaceLight';
 import { setPlaceTable } from '../render/SurfaceLight';
@@ -42,6 +43,7 @@ import { MainMenu } from '../ui/MainMenu';
 import { TouchControls } from '../ui/TouchControls';
 import { CollisionWorld } from '../world/CollisionWorld';
 import { WorldManager } from '../world/WorldManager';
+import type { WaterQueryResult } from './types';
 import { ScenePlayer, type SceneData } from '../cutscene/ScenePlayer';
 import { createMapOverlay, type MapOverlayHandle } from '../ui/MapOverlay';
 import { SkySystem } from '../world/SkySystem';
@@ -221,6 +223,8 @@ export class Engine {
   private readonly hudRoot: HTMLElement;
   private cameraShake = 0;
   private readonly _bladeTip = new THREE.Vector3();
+  private readonly _bladeWay = new THREE.Vector3();
+  private readonly _bladeOn: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
   /** The ground shaking under giants' blows (m), dying away. */
   private enemyShake = 0;
   private enemyPowers!: EnemyPowers;
@@ -577,6 +581,11 @@ export class Engine {
       hurt: (amount) => (this.flightMode.isActive() ? this.flightMode.damage(amount) : this.combatSystem.hurt(amount, 'enemy_dragon')),
       play: (file, at) => this.audioManager.playFile(file, at),
     });
+    const wet: WaterQueryResult = { inWater: false, submerged: false, surfaceY: 0, bottomY: 0, volumeId: '' };
+    this.enemyDragons.inWater = (x, y, z) => {
+      this.worldManager.queryWater(x, y, y, z, wet);
+      return wet.inWater;
+    };
     this.enemyDragons.reloadOf = (cls) => {
       const v = this.effectClasses[cls]?.fields?.['Reloading Time (sec)'];
       return typeof v === 'number' ? v : 1;
@@ -678,6 +687,14 @@ export class Engine {
     );
     this.onFootMode.creatures = () => this.enemyManager.getSolid();
     this.onFootMode.onWeaponInHand = (id, model, held) => this.effects.wear(id, model, held, () => this.combatSystem.isSwinging());
+    this.combatSystem.modelOf = (id) => (id === 'arokh' ? this.flightMode.getFigures().body : this.enemyDragons.rootOf(id));
+    this.combatSystem.bladeMeets = (from, to) => {
+      this._bladeWay.copy(to).sub(from);
+      const long = this._bladeWay.length();
+      if (long < 0.05) return null;
+      this.collisionWorld.raycast(from, this._bladeWay.divideScalar(long), long, this._bladeOn);
+      return this._bladeOn.hit ? this._bladeOn : null;
+    };
     this.combatSystem.flyerStrike = (at, forward, range, cosArc, minY, maxY, damage, struck) => {
       let hits = this.enemyDragons.strike(at, forward, range, cosArc, minY, maxY, damage, struck);
       if (!struck.has('arokh') && this.flightMode.struckByRynn(at, forward, range, cosArc)) struck.add('arokh');
@@ -973,7 +990,8 @@ export class Engine {
     type Sounds = Array<{ sound?: string } | null> | { sound?: string } | undefined;
     const files = (v: Sounds): string[] =>
       (Array.isArray(v) ? v : [v]).map((x) => x?.sound).filter((x): x is string => typeof x === 'string');
-    const fx = await this.assetProvider.loadJson<{ surfaces?: Record<string, { rynnFootsteps?: string[] }> }>('fx/fx.json');
+    const fx = await this.assetProvider.loadJson<{ surfaces?: Record<string, { rynnFootsteps?: string[] } & SurfaceSounds> }>('fx/fx.json');
+    this.combatSystem.hitSounds.setTable(fx?.surfaces ?? {});
     const steps: Record<string, string[]> = {};
     for (const [name, surface] of Object.entries(fx?.surfaces ?? {})) {
       if (surface.rynnFootsteps?.length) {
@@ -1000,6 +1018,8 @@ export class Engine {
         swooshes[id] = list;
       }
     }
+    this.combatSystem.setWeaponSpeeds(Object.fromEntries(Object.entries(classes)
+      .map(([id, cls]) => [id, Number((cls.fields as Record<string, unknown>)['Weapon Speed'] ?? 1)])));
     this.combatSystem.setTwoHanded(new Set(Object.entries(classes)
       .filter(([, cls]) => (cls.fields as Record<string, unknown>)['Weapon Type'] === 1).map(([id]) => id)));
     this.onFootMode.setSheatheSound(files(classes.rynn?.fields['Sheathe Sound'])[0] ?? null);
@@ -1164,6 +1184,8 @@ export class Engine {
 
   /** False while a level loads, until Rynn stands where she starts. */
   private levelPlaced = false;
+  /** The loading screen is gone. Until then nothing of the level is heard (owner: "music plays while loading screen"). */
+  private levelShown = false;
 
   /** Set by New Game: the next level load plays its opening even if an earlier game finished that level. */
   private freshStart = false;
@@ -1913,6 +1935,8 @@ export class Engine {
     this.loadingScreen.setProgress(15, 'Loading world chunks...');
     this.activeLevelId = levelId;
     this.levelPlaced = false;
+    this.levelShown = false;
+    if (levelId !== 'intro') this.audioManager.setWaiting(true); // (the title loads while the logos sound)
     this.layersRead = [];
     this.flightTop = null;
     this.music.unloadLevel();
@@ -2105,7 +2129,10 @@ export class Engine {
       } else if (loaded) this.chapterStart = loaded;
     } finally {
       this.loadingScreen.hide();
+      this.audioManager.setWaiting(false);
     }
+    this.levelShown = true;
+    this.atmosphere.start();
     // Start Mode 0 faders: the level opens from black as it is first seen (not again when it is restored as she left it).
     if (!this.levelRestored) this.levelLogic.startLevelFaders();
 
@@ -2647,7 +2674,7 @@ export class Engine {
     // Sound never stops the frame: a bad position (NaN) or a browser audio error only skips this update.
     if (Number.isFinite(cam.position.x + cam.position.y + cam.position.z + this._zonePos.x + this._zonePos.y + this._zonePos.z)) {
       try {
-        if (this.levelPlaced) this.atmosphere.update(frameDt, cam.position, this._listenerFwd, cam.up, this._zonePos);
+        if (this.levelShown) this.atmosphere.update(frameDt, cam.position, this._listenerFwd, cam.up, this._zonePos);
         this.music.update(frameDt);
       } catch (err) {
         if (!this.atmosphereWarned) {

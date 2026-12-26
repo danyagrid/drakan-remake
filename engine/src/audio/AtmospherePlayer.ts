@@ -118,6 +118,8 @@ export interface AtmospherePlayerHandle {
   /** The level's layers with their light (world/PlaceLight.ts). */
   readonly layers: readonly unknown[];
   loadLevel(levelId: string, resumeSong?: number | null): Promise<boolean>;
+  /** Call it when the loading screen goes away. */
+  start(): void;
   unloadLevel(): void;
   update(
     dt: number,
@@ -251,6 +253,9 @@ export function createAtmospherePlayer(
   let homeCurrent: CurrentRuntime | null = null;
   /** A loaded game brought its song: the zone she stands in does not start another one. */
   let resumed = false;
+  /** The level's first song, until the level is seen; and whether it is. */
+  let waitingSong = 0;
+  let shown = false;
   const bufferCache = new Map<string, AudioBuffer | null>();
   const bufferInflight = new Map<string, Promise<AudioBuffer | null>>();
 
@@ -521,8 +526,17 @@ export function createAtmospherePlayer(
     });
   };
 
+  /** The loading screen is gone: only now the level is heard. */
+  const start = (): void => {
+    shown = true;
+    if (waitingSong > 0 && musicPlayer) void musicPlayer.playSong(waitingSong, 0, 0);
+    waitingSong = 0;
+  };
+
   const unloadLevel = (): void => {
     loadSeq += 1;
+    waitingSong = 0;
+    shown = false;
     for (let i = 0; i < soundRuntimes.length; i += 1) {
       stopSoundRuntime(soundRuntimes[i]);
     }
@@ -635,9 +649,9 @@ export function createAtmospherePlayer(
       hasActiveZone = true;
       _activeZone.node = -1;
       _activeZone.songId = startSong;
-      if (musicPlayer) {
-        void musicPlayer.playSong(startSong, 0, 0);
-      }
+      // Not yet: the level is still loading, and its song was heard under the loading screen (owner). start() plays it.
+      waitingSong = startSong;
+      if (shown) start(); // (the file came later than the level)
     }
 
     return true;
@@ -937,6 +951,7 @@ export function createAtmospherePlayer(
       return data?.water ?? null;
     },
     loadLevel,
+    start,
     unloadLevel,
     update,
     triggerSoundNode,

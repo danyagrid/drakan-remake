@@ -318,3 +318,31 @@ All in the guide, 4.72, with the addresses. In short:
 - [binary 0x1010ffb0, 0x100fc2c0, 0x10103110] Orcs, trolls, goblins and knights drop their weapon when they lose a limb or die; it falls, sounds and stays.
 - [binary 0x10070680] Rynn cannot take weapons with "Player Weapon" 0.
 - [binary 0x10113390, 0x1010f8c0] Cover: the first object it bumps into whose box is at least 0.354 of its own body's volume; it goes to the side away from Rynn and cowers.
+## Difficulty (25 Dec 2026, corrects "stored, no code reads it" above)
+
+- [binary 0x1013a900] Chosen at New Game: 0x1017a978 = "Easy Scale (%)" 75, 100, or "Hard Scale (%)" 128, as a factor.
+- [binary 0x100f32c0, 0x10026700] Creatures and turrets: health x factor. [0x100826f0] Rynn and Arokh: health / factor. Fraction cut off. Navaros unscaled (0x1011db20). Damage and speed do not change.
+## Enemy dragons, Arokh alone, throwing, ice (26 Dec 2026)
+
+Corrections: 0x10112560 is the reaction to noises and 0x101131f0 the tempo of walking and running clips; earlier notes of 25 Dec that call them "turning" are wrong.
+
+- [binary 0x100ec150] Enemy dragons (class 0x1E): 0x100ec270 chooses, 0x100efb90 and 0x100f0d90 fly, 0x100ef190 and 0x100ef630 attack, 0x100f09c0 dodges, 0x100eea10 dies. `gameplay/EnemyDragons.ts`.
+- [binary 0x1004b650] Arokh without a rider: fights (0x1004cf60), follows within "Follow Human Distance" (0x1004b9c0), bites (0x100494e0). `modes/flight/FlightMode.ts`.
+- [binary 0x100f7a20] Giants lift and throw; the search compares squared volumes, 0.0002 to 0.09. `gameplay/Throwing.ts`.
+- [binary 0x100b9090, 0x100b9b50, 0x100ba5e0] Frozen creatures burst when struck. `world/Pieces.ts`. Pieces cut by 0x100a0470.
+- [binary 0x10099630] Force field: sound and sparks at the point of contact every 0.65 s.
+- [binary 0x100657f0] Rynn is pushed out of living things.
+- [binary 0x10117c40] Blows by body parts: only the joints in "Dmg Inflicting Chans" hurt, and only where they touch. `gameplay/EnemyAI.ts` (`touches`, `harmless`).
+- The way there: guide sections 4.76 to 4.79.
+## Rynn's swings and the sound of blades (26 Dec 2026)
+
+- [binary 0x1005d990] Swing by movement: 0x77 standing, 0x7e moving, 0x90/0x91 with a strafe key held (also with forward), 0x7a crouched, 0x76/0x99 in the air. `OnFootMode.swingMotion`.
+- [binary 0x100691f0, 0x100de0d0, 0x100de1a0] Seconds at which a blade hurts, once per window. `CombatSystem.STRIKES`.
+- [binary 0x100e12d0] "Weapon Speed" (0x18) times the clip's speed.
+- [binary 0x100e04d0, 0x1005f6f0] Swoosh when the blade goes live; cry up to 0.1 s later, 50 of 101.
+- [binary 0x100df770, 0x100dfb70] Hit sound by the material nearest to the blade, also on ground and walls. `gameplay/HitSounds.ts`.
+- [binary 0x1004a630, 0x10051370, 0x1004a7b0] Arokh's landing: clip "Landing" from 4 m over the ground on, sinking for 2.2 s, then "Ready". `FlightMode.startLanding`.
+## Trees, and who runs away (26 Dec 2026)
+
+- [binary 0x100046e0, 0x100089c0] Things are tested face by face; trees have no rule of their own. Remake: nobody stands on a tree (owner), `WorldManager.hasNoFooting`.
+- [binary 0x1010f070] "Flee Health Limit" makes only orcs and trolls run. Goblins, giants, scavengers, mages, knights and crawlers have the number and never read it. `EnemyAI.wantsToFlee`.

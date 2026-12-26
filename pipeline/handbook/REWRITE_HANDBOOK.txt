@@ -107,3 +107,16 @@ Through things   EnemyRoutes.ts passesThrough, EnemyAI.ts throughThings, Collisi
 Weapons          EnemyAI.ts disarm -> Engine.ts onDisarmed -> InteractableSystem.ts dropWeapon, layWeapon; saved as "loose" (restoreLoose), with all other loose items
 Cover            EnemyAI.ts coverAt, stepPanic; level.json covers, params coverVolume
 Tests            dropped.js
+Added 26 Dec 2026 (guide 4.75 to 4.83).
+Swings           CombatSystem.ts: the side follows her movement and the weapon's speed; the blade hurts only where and when it touches. strikes.js
+Hit sounds       HitSounds.ts: by weapon and by the material struck
+Landing          FlightMode.ts: Arokh's landing clip to its end, wings folded. landing.js
+Sounds wait      AudioManager.ts: nothing plays before the loading screen is gone. soundlog.js
+Scene floors     ScenePlayer.ts: first within 0.35 m of the keyed feet, then wide. scenepops.js at 60 AND 144 pictures a second
+Trees            every place that puts a collision back asks hasNoFooting. treestand.js
+Houses           LevelLogicSystem.ts showRooms: a house stays while she is inside. roomfloor.js
+Who runs         orcs and trolls only (class 0x31). whoflees.js
+Meal             EnemyAI.ts stepMeal. feeding.js
+Queen, succubus  EnemyDragons.ts bodyAct. queenmoves.js
+Bow view         OnFootMode.ts lookAlong; the picture's angle must go back in every case. bowview.js
+Clip change      ClipPlayer.ts play: never show the bare model between two clips

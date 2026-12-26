@@ -14,6 +14,12 @@ export class ClipPlayer {
   /** The pose last shown, and the pose a blend starts from (position and rotation of every bone). */
   private readonly shown: Float32Array;
   private readonly from: Float32Array;
+  /**
+   * The pose as the clip gives it, before any blend. three.js writes a joint only when the value of its clip changes, so a joint that the
+   * clip holds still kept what the blend had left in it: after every landing his wings stayed spread, 4.5 m from where they rest (owner,
+   * 26 Dec 2026: "arokhs wings are bugged after landing").
+   */
+  private readonly raw: Float32Array;
   private blendFor = 0;
   private blendAt = 0;
   private readonly clips = new Map<string, THREE.AnimationClip>();
@@ -25,6 +31,8 @@ export class ClipPlayer {
     root.traverse((o) => { if ((o as THREE.Bone).isBone) this.bones.push(o); });
     this.shown = new Float32Array(this.bones.length * 7);
     this.from = new Float32Array(this.bones.length * 7);
+    this.raw = new Float32Array(this.bones.length * 7);
+    this.keep(this.raw);
     for (const clip of clips) {
       this.actions.set(clip.name, this.mixer.clipAction(clip));
       this.clips.set(clip.name, clip);
@@ -36,7 +44,7 @@ export class ClipPlayer {
   }
 
   /** Returns false when the model has no such clip; the running clip then goes on. */
-  play(name: string, fade = 0.25, once = false, speed = 1): boolean {
+  play(name: string, fade = 0.25, once = false, speed = 1, at = 0): boolean {
     const next = this.actions.get(name);
     if (!next) {
       return false;
@@ -61,6 +69,16 @@ export class ClipPlayer {
     next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
     next.clampWhenFinished = once;
     next.play();
+    next.time = Math.min(at, next.getClip().duration);
+    this.keep(this.raw);
+    // Stopping the old clip puts the bones back to the bare model: whoever is drawn before the next update showed that for one picture.
+    if (this.blendFor > 0) {
+      this.wear(this.shown);
+    } else {
+      this.mixer.update(0);
+      this.keep(this.raw);
+      this.keep(this.shown);
+    }
     this.current = name;
     return true;
   }
@@ -90,8 +108,9 @@ export class ClipPlayer {
   }
 
   update(dt: number): void {
-    if (this.over) this.wearPose(); // the clip below writes only what changed in it
+    this.wear(this.raw);
     this.mixer.update(dt);
+    this.keep(this.raw);
     this.blendAt += dt;
     const u = this.blendFor > 0 ? this.blendAt / this.blendFor : 1;
     const { bones, shown, from } = this;
@@ -105,17 +124,21 @@ export class ClipPlayer {
     } else {
       this.blendFor = 0;
     }
-    for (let i = 0, j = 0; i < bones.length; i += 1, j += 7) {
-      bones[i].position.toArray(shown, j);
-      bones[i].quaternion.toArray(shown, j + 3);
-    }
+    this.keep(shown);
     if (this.over) this.stepOver(dt);
   }
 
-  private wearPose(): void {
+  private keep(pose: Float32Array): void {
     for (let i = 0, j = 0; i < this.bones.length; i += 1, j += 7) {
-      this.bones[i].position.fromArray(this.shown, j);
-      this.bones[i].quaternion.fromArray(this.shown, j + 3);
+      this.bones[i].position.toArray(pose, j);
+      this.bones[i].quaternion.toArray(pose, j + 3);
+    }
+  }
+
+  private wear(pose: Float32Array): void {
+    for (let i = 0, j = 0; i < this.bones.length; i += 1, j += 7) {
+      this.bones[i].position.fromArray(pose, j);
+      this.bones[i].quaternion.fromArray(pose, j + 3);
     }
   }
 

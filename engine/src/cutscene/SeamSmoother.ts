@@ -17,6 +17,8 @@ const CUT_SECONDS = 0.1;
  */
 const BODY_FASTER = 5;
 const BODY_LEAST = 0.05;
+/** The same in the picture where a key or clip takes over: a hop of 3 cm shows (1.1, 22.7 s). */
+const BODY_LEAST_SWITCH = 0.015;
 const BODY_MOST = 1.8;
 const BODY_SECONDS = 0.22;
 const BODY_SECONDS_PER_M = 0.25;
@@ -95,7 +97,7 @@ export class SeamSmoother {
   }
 
   /** The body's place: the first joint, which carries a clip's own travel, with the root's place and heading. */
-  private glideBody(dt: number, seen: boolean, sinceCut: number): void {
+  private glideBody(dt: number, seen: boolean, sinceCut: number, switched: boolean): void {
     const joint = this.bones[0];
     if (!joint) return;
     this.root.updateMatrix();
@@ -117,7 +119,7 @@ export class SeamSmoother {
     const over = _step.clone().addScaledVector(this.bodySpeed, -dt);
     const far = over.length();
     const again = this.bodyJumped;
-    this.bodyJumped = far > BODY_LEAST && far > BODY_FASTER * dt && far > this.bodySpeed.length() * dt;
+    this.bodyJumped = far > (switched ? BODY_LEAST_SWITCH : BODY_LEAST) && (switched || far > BODY_FASTER * dt) && far > this.bodySpeed.length() * dt;
     if (this.bodyJumped && again) {
       this.bodySpeed.copy(_step).divideScalar(dt); // as far again in the next frame: it moves, that was no jump
       this.bodyJumped = false;
@@ -146,9 +148,9 @@ export class SeamSmoother {
   }
 
   /** After the frame's pose is set. `seen`: the actor is drawn; `sinceCut`: s since the camera (or the actor) jumped. */
-  apply(dt: number, seen: boolean, sinceCut: number, actions: ReadonlyMap<string, THREE.AnimationAction>): void {
+  apply(dt: number, seen: boolean, sinceCut: number, actions: ReadonlyMap<string, THREE.AnimationAction>, newKey = false): void {
     const seam = this.clipsChanged(actions);
-    if (this.moves) this.glideBody(dt, seen, sinceCut);
+    if (this.moves) this.glideBody(dt, seen, sinceCut, seam || newKey);
     if (!seen || dt <= 0) {
       this.known = false;
       this.left = 0;

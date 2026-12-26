@@ -23,6 +23,9 @@ const APART_FROM = 31.25, TOGETHER_UNDER = 7.8125, APART_SECONDS = 180;
 // breathes at it while it is before him (cosine GUARD_AIM), GUARD_BURST seconds at most until it leaves his aim. Further from Rynn than
 // "Follow Human Distance" (0x1004b9c0) he takes off after her.
 const GUARD_SIGHT = 16, GUARD_LOOK = 1, GUARD_AIM = 0.8, GUARD_BURST = 5;
+const LANDING_HEIGHT = 4; // m over the ground at which the landing clip begins (2048 wu)
+const LANDING_TIME = 2.2; // s
+const LANDING_SPEED = 6; // m/s: faster he does not begin to land (ours)
 const FOLLOW_TRY = 3; // s between two looks for a place to land by her (inferred)
 // On the ground, with Rynn in the saddle, his main fire is a bite while a creature is this near his head (0x100494e0: 1122 wu); its clip runs 1.3 times as fast.
 const BITE_REACH = 2.19, BITE_LOOK = 0.2, BITE_SPEED = 1.3, BITE_FROM = 0.3, BITE_TO = 0.5, BITE_HURTS = 2.7; // the part of the clip that hurts, and how near, are inferred
@@ -109,7 +112,7 @@ const FIRE_CONE = THREE.MathUtils.degToRad(32);
  * ahead and 30 m up, wherever he stood. Now, if he is in the world within CALL_FROM_MAX of the landing place, he takes
  * off from where he is and flies there at his cruise speed (the class's "Max Fly Speed" 4.5 lu/s = 18 m/s, verified);
  * from further away, or the first time, he comes in from the sky (CALL_SKY_* ahead or from his own direction).
- * The original class also has "Follow Human Distance" 10 lu (40 m); its use is not known (not traced in the binary).
+ * The original class also has "Follow Human Distance" 10 lu (40 m): how near he keeps to her while he follows by himself (0x1004b9c0).
  */
 const CALL_FROM_MAX = 150; // m (inferred)
 const CALL_SKY_DIST = 70; // m out and
@@ -514,6 +517,7 @@ export class FlightMode implements IControlMode {
     this.known = true;
     this.root.visible = true;
     this.state = 'called';
+    this.settle = -1;
     this.timer = 0;
     this.yaw = this.prevYaw = Math.atan2(-(place.x - this.callFrom.x), -(place.z - this.callFrom.z));
   }
@@ -746,13 +750,21 @@ export class FlightMode implements IControlMode {
         const k = u * u * (3 - 2 * u); // eases out of the start and into the landing
         // Straight from where he started to the landing place, over an arc when he takes off from the ground.
         this.pos.lerpVectors(this.callFrom, this.callTarget, k);
-        this.pos.y += this.callArc * 4 * k * (1 - k);
+        this.pos.y += this.callArc * 4 * k * (1 - k) + LANDING_HEIGHT * k; // he comes to 4 m over the place and lands from there
         // He faces where he flies, and turns to face Rynn over the last fifth.
         if (u > 0.8) this.yaw += angle(this.yaw, this.landYaw) * Math.min(1, dt * 4);
         this.pos.y = Math.max(this.pos.y, this.hooks.waterSurfaceAt(this.pos.x, this.pos.z, this.pos.y) + WATER_CLEARANCE);
-        this.anim.play(u < 0.6 ? 'soar' : 'hover', 0.4);
-        this.flap(dt);
+        if (u < 1) this.anim.play(u < 0.6 ? 'soar' : 'hover', 0.4);
+        else if (this.settle < 0) {
+          this.startLanding(LANDING_HEIGHT);
+          this.landY = this.callTarget.y + LANDING_HEIGHT;
+        }
         if (u >= 1) {
+          this.landY += this.sinkOn(dt) * dt;
+          this.pos.y = Math.max(this.callTarget.y, this.landY);
+        } else this.flap(dt);
+        if (u >= 1 && this.landY <= this.callTarget.y) {
+          this.settle = -1;
           this.state = 'waiting';
           this.anim.play('idle', 0.5);
           if (this.greets) this.say('Meet At Cave Entrance Sounds');
@@ -1121,6 +1133,21 @@ export class FlightMode implements IControlMode {
     const sideTop = this.stat('strafeSpeed', 18) * (this.throttle > 6 ? 0.45 : 0.7);
     this.strafe = approach(this.strafe, side * sideTop, this.stat('strafeAccel', 60) * 0.5 * dt);
     this.climb = approach(this.climb, lift * this.stat('hoverClimbSpeed', 16), this.stat('climbAccel', 40) * 0.5 * dt);
+    if (this.settle >= 0) {
+      if (this.state === 'landing' && lift <= 0 && ahead === 0 && side === 0) this.climb = this.sinkOn(dt);
+      else {
+        this.settle = -1; // she wants to fly on
+        this.climb = Math.max(0, this.climb);
+        if (this.state === 'landing') this.state = 'air';
+      }
+    } else if (lift <= 0 && ahead === 0 && side === 0 && this.timer > 0.5 && Math.abs(this.throttle) < LANDING_SPEED && (this.state === 'landing' || down)
+      && this.canLandWithin(LANDING_HEIGHT + 0.5)) {
+      this.state = 'landing';
+      this.landingFrom = this.pos.y;
+      this.landingFor = 0;
+      this.startLanding(Math.max(0.1, this.pos.y - this._hit.point.y));
+      this.climb = this.sink;
+    }
 
     const moving = Math.min(1, Math.abs(this.throttle) / 6);
     this.turnTo(this.aimYaw, dt, 1);
@@ -1171,6 +1198,7 @@ export class FlightMode implements IControlMode {
     const wantsDown = down || this.state === 'landing' || Math.abs(this.throttle) < 4;
     if (this._solve.grounded && this._solve.groundNormal.y > 0.75 && wantsDown && lift <= 0) {
       this.state = 'ground';
+      this.settle = -1;
       this.landAt = null;
       this.climb = 0;
       this.velocity.y = 0;
@@ -1199,7 +1227,7 @@ export class FlightMode implements IControlMode {
         this.state = 'air';
         this.landAt = null;
       } else {
-        this.climb = approach(this.climb, -7, 40 * dt);
+        if (this.settle < 0) this.climb = approach(this.climb, -7, 40 * dt);
         // Hanging on a ledge or a rock he comes no lower: he flies on and says so, instead of landing for ever.
         this.landingFor += dt;
         if (this.landingFor > 0.8) {
@@ -1208,6 +1236,7 @@ export class FlightMode implements IControlMode {
           else if (this.landingFrom - this.pos.y < 0.3 && !this.landAt && this.findLanding()) this.landAside = Infinity;
           else if (this.landingFrom - this.pos.y < 0.3) {
             this.landAt = null;
+            this.settle = -1;
             this.state = 'air';
             this.climb = 0;
             if (!this.noFly) this.cannotLand();
@@ -1218,7 +1247,7 @@ export class FlightMode implements IControlMode {
       }
     }
 
-    if (this.timer >= 0) {
+    if (this.timer >= 0 && this.settle < 0) {
       // The original's choice (0x10051370): slowing down, "Fly-->Hover" plays to its end, then he hovers; sideways and
       // up have clips of their own; he soars only diving, nose under the soar angle; between the two speeds he goes on
       // with what he does.
@@ -1242,6 +1271,26 @@ export class FlightMode implements IControlMode {
       }
     }
     this.breathe(dt);
+  }
+
+  /** Time left of the landing clip while he comes down (-1: he is not landing), and how fast he sinks. */
+  private settle = -1;
+  private sink = 0;
+  private landY = 0;
+
+  /** The original (0x1004a630): from 4 m over the ground on the clip "Landing" plays, wings folding, from further on the lower he already is. */
+  private startLanding(height: number): void {
+    const share = THREE.MathUtils.clamp(height / LANDING_HEIGHT, 0.05, 1);
+    this.settle = LANDING_TIME * share;
+    this.sink = (-1.8 * height) / this.settle;
+    this.anim?.play('landing', 0.25, true, 1, LANDING_TIME - this.settle);
+  }
+
+  /** One step of sinking (0x10051370). */
+  private sinkOn(dt: number): number {
+    this.settle = Math.max(0, this.settle - dt);
+    this.sink -= this.sink * 0.3 * dt;
+    return Math.min(this.sink, -1);
   }
 
   private readonly _was = new THREE.Vector3();

@@ -49,6 +49,8 @@ export interface EnemyActor {
    * blow of it has touched Rynn yet, 'touched': this one has. Null: judged by reach and direction.
    */
   readonly contact: 'swing' | 'touched' | null;
+  /** The damage of the part of its body that touches her ("Damage To Inflict"), or null: the weapon's. */
+  readonly partDamage: number | null;
   /** The clip it strikes with, and the chance (%) that its weapon hits heavily. */
   readonly moveClip: string;
   readonly kind: EnemyKind | null;
@@ -80,17 +82,17 @@ function readEvents(raw: unknown): Map<number, PathEvent> | null {
 /** Rynn's own half width, and how big a crawler's claw is round its joint (m; the second is an estimate). */
 const RYNN_BODY = 0.35;
 const CLAW_SIZE = 0.25;
-/** Half the thickness of a blade or club, and which part of a swing can hurt (the way back does not). */
+/** Giants: what they step on while they walk or run is hurt (0x1001e7e0), once in this long (estimate). */
+const GIANT_CLASS = 0x3b;
+const TRAMPLE_S = 1;
+const FOOT_SIZE = 0.35;
+/** Half the thickness of a blade or club. */
 const WEAPON_SIZE = 0.1;
-const STRIKES_FROM = 0.15;
-const STRIKES_TO = 0.85;
 
 interface HeldWeapon {
   object: THREE.Object3D;
   points: THREE.Vector3[];
   last: THREE.Vector3[];
-  share: number | null;
-  done: boolean;
 }
 
 function pointsAlong(object: THREE.Object3D): HeldWeapon {
@@ -106,11 +108,14 @@ function pointsAlong(object: THREE.Object3D): HeldWeapon {
   const mid = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
   const axis = size.x >= size.y && size.x >= size.z ? 'x' : size.y >= size.z ? 'y' : 'z';
   const points = [0, 0.2, 0.4, 0.6, 0.8, 1].map((u) => { const q = mid.clone(); q[axis] += (u - 0.5) * size[axis]; return q; });
-  return { object, points, last: points.map((q) => q.clone()), share: null, done: false };
+  return { object, points, last: points.map((q) => q.clone()) };
 }
 const CRAWLER_CLASS = 0x28;
 /** Orcs and trolls. */
 const ORC_CLASS = 0x31;
+const SCAVENGER_CLASS = 0x29;
+/** Its way to a body is blocked: it lets it be for so long (ours). */
+const MEAL_GIVEN_UP_S = 20;
 /** Orcs and trolls, goblins, knights. */
 const DROPS_WEAPON: ReadonlySet<number> = new Set([ORC_CLASS, 0x58, 0x44]);
 
@@ -147,6 +152,14 @@ interface EnemyInternal extends EnemyActor {
   coverVolume: number | null;
   limbLost: boolean;
   disarmed: boolean;
+  /** It holds no weapon and its class names no part of its body that hurts: its blows do nothing (0x10117c40). */
+  harmless: boolean;
+  byTouch: boolean;
+  /** How far its swing is, and which of the clip's strikes have hit already (one bit each). */
+  swing: { share: number; used: number };
+  /** The damage of the part that touches her, when it is not the weapon. */
+  partDamage: number | null;
+  trampleWait: number;
   search: Search | null;
   /** Seconds until it looks for a way point again. */
   lookAgain: number;
@@ -159,6 +172,9 @@ interface EnemyInternal extends EnemyActor {
   fallSeconds: number;
   /** Seconds left of an extra idle clip. */
   extraIdle: number;
+  /** A scavenger at a body: whose, what it does there, for how much longer; how long it has not come nearer. */
+  meal: { body: EnemyInternal | null; does: 'go' | 'feed' | 'pause'; left: number; nearest: number; stuck: number } | null;
+  noMealFor: number;
   lies: boolean;
   /** The clip whose way carries it now (attack, flinch, answer to a duck). */
   moveClip: string;
@@ -251,7 +267,7 @@ interface EnemyInternal extends EnemyActor {
   /** Holds at its first waypoint without noticing Rynn ("Ignore Player?"), until a message moves it or it is hit. */
   ignoringPlayer: boolean;
   wander: boolean;
-  /** At or below this health it runs away from Rynn ("Flee Health Limit"; 0 = never). */
+  /** At or below this health it runs away from Rynn ("Flee Health Limit"; 0 = never; orcs and trolls only, see wantsToFlee). */
   fleeBelowHp: number;
   /** What it leaves when it dies ("Death Items Discarded"), taken once by takeDrops. */
   drops: unknown[];
@@ -839,6 +855,11 @@ export class EnemyManager {
       const facingYaw = Math.atan2(-ahead.x, -ahead.z);
       spawned.root.rotation.set(0, facingYaw, 0);
 
+      // 0x10117c40: the parts of its body its class names hurt where they touch; without them and without a weapon a blow does nothing.
+      const parts = kind?.fields['Dmg Inflicting Chans'];
+      const armed = spawned.root.getObjectByName('held_weapon') !== undefined;
+      const hurtsBy = !kind || armed ? 'weapon' : Array.isArray(parts) && parts.length > 0 ? 'body' : 'nothing';
+
       const hpBarGroup = new THREE.Group();
       hpBarGroup.position.set(0, defaults.hpBarY, 0);
       hpBarGroup.visible = false;
@@ -928,6 +949,8 @@ export class EnemyManager {
         deadFor: 0,
         fallSeconds: 0,
         extraIdle: 0,
+        meal: null,
+        noMealFor: 0,
         lies: false,
         losCheckTimer: Math.random() * LOS_CHECK_INTERVAL,
         patrolAngle: Math.random() * Math.PI * 2,
@@ -962,7 +985,11 @@ export class EnemyManager {
         clawJoints: null,
         contact: null,
         weapon: undefined,
-        byTouch: kind?.rfl === CRAWLER_CLASS && Array.isArray(kind.fields['Dmg Inflicting Chans']),
+        byTouch: hurtsBy === 'body',
+        harmless: hurtsBy === 'nothing',
+        swing: { share: 1, used: 0 },
+        partDamage: null,
+        trampleWait: 0,
 
         hpBarGroup,
         hpBarFill: fillMesh,
@@ -1254,6 +1281,7 @@ export class EnemyManager {
       if (enemy.attackCooldownTimer > 0) {
         enemy.attackCooldownTimer = Math.max(0, enemy.attackCooldownTimer - dt);
       }
+      if (enemy.kind?.rfl === GIANT_CLASS && playerAlive) this.trample(enemy, dt, playerPos, onAttack);
       this.powers?.tick(enemy, dt, playerPos, enemy.state === 'attack' && enemy.attackDidStrike);
       if (enemy.duckTimer > 0) {
         enemy.duckTimer = Math.max(0, enemy.duckTimer - dt);
@@ -1283,7 +1311,11 @@ export class EnemyManager {
 
       let running = false;
       let pressing = false;
-      if (enemy.state === 'idle' && routes) {
+      const meal = enemy.kind?.rfl === SCAVENGER_CLASS ? this.stepMeal(enemy, dt, distSq, playerPos, playerAlive) : null;
+      if (meal !== null) {
+        movingSpeed = meal;
+        running = meal > (enemy.walkSpeed ?? enemy.moveSpeed * PATROL_WALK_SHARE) * 1.05;
+      } else if (enemy.state === 'idle' && routes) {
         movingSpeed = this.stepRoute(enemy, routes, dt, playerPos, playerAlive, distSq);
         running = movingSpeed > (enemy.walkSpeed ?? enemy.moveSpeed * PATROL_WALK_SHARE) * 1.05;
       } else if (enemy.state === 'idle') {
@@ -1426,19 +1458,16 @@ export class EnemyManager {
           this.turnToward(enemy, targetYaw, 8.0, dt);
         }
         if (enemy.byTouch) {
-          // A crawler hurts with its own claws and fangs ("Dmg Inflicting Chans"): only where they really touch her.
-          const share = enemy.stateTimer / Math.max(0.1, enemy.attackDuration);
-          if (!enemy.attackDidStrike && share > 0.12 && share < 0.92 && this.touches(enemy, playerPos)) {
-            enemy.attackDidStrike = true;
-            onAttack(enemy);
-          }
+          // Without a weapon it hurts with parts of its own body ("Dmg Inflicting Chans", 0x10117c40): only where they really touch her. Scavengers struck
+          // her from up to 2.9 m away while this was known of crawlers only (found 26 Dec 2026).
+          if (enemy.stateTimer >= enemy.attackWindup && enemy.stateTimer - dt < enemy.attackWindup) this.powers?.blow(enemy, enemy.attackDuration, playerPos);
         } else if (!enemy.attackDidStrike && enemy.stateTimer >= enemy.attackWindup) {
           enemy.attackDidStrike = true;
           enemy.contact = this.weaponOf(enemy) ? 'swing' : null; // here it only meets others and things; Rynn below
-          if (!enemy.disarmed) onAttack(enemy); // the weapon is what strikes (0x100e11e0)
+          if (!enemy.disarmed && !enemy.harmless) onAttack(enemy); // the weapon is what strikes (0x100e11e0)
           this.powers?.blow(enemy, enemy.attackDuration, playerPos);
         }
-        this.strikeByTouch(enemy, enemy.stateTimer / Math.max(0.1, enemy.attackDuration), playerPos, dt, onAttack);
+        this.strikeByTouch(enemy, enemy.moveClip, enemy.stateTimer / Math.max(0.1, enemy.attackDuration), playerPos, dt, onAttack);
         if (enemy.stateTimer >= enemy.attackDuration) {
           // A2: the class's perturbation spreads the delay between swings (inferred use; the delay itself is an estimate).
           enemy.attackCooldownTimer = enemy.attackCooldown * (1 + (Math.random() * 2 - 1) * enemy.attackCooldownJitter);
@@ -1575,7 +1604,7 @@ export class EnemyManager {
    * a flag of the running clip, was not followed).
    */
   private stepExtraIdle(enemy: EnemyInternal, dt: number, still: boolean): void {
-    const calm = still && enemy.state === 'idle' && !this.guided(enemy)?.active(enemy.id) && !enemy.search;
+    const calm = still && enemy.state === 'idle' && !enemy.meal && !this.guided(enemy)?.active(enemy.id) && !enemy.search;
     if (enemy.extraIdle > 0) {
       enemy.extraIdle -= dt;
       if (!calm) {
@@ -1883,14 +1912,14 @@ export class EnemyManager {
     const weapon = enemy.byTouch ? null : this.weaponOf(enemy);
     if (!enemy.byTouch && !weapon) return true;
     if (!enemy.reaches) {
-      const known = this.reachOf.get(enemy.kind?.cls ?? '');
+      const known = this.reachOf.get((enemy.kind?.cls ?? '') + (enemy.byTouch ? '/body' : ''));
       if (known) enemy.reaches = known;
       else {
         enemy.reaches = {};
         for (const clip of ATTACK_CLIPS) {
           if (this.animationSystem.getClipDuration(enemy.id, clip)) enemy.reaches[clip] = this.animationSystem.clipReach(enemy.id, clip, enemy.claws, weapon ?? undefined) + (weapon ? RYNN_BODY * 0.6 : RYNN_BODY);
         }
-        this.reachOf.set(enemy.kind?.cls ?? '', enemy.reaches);
+        this.reachOf.set((enemy.kind?.cls ?? '') + (enemy.byTouch ? '/body' : ''), enemy.reaches);
       }
     }
     return Object.values(enemy.reaches).some((r) => dist <= r);
@@ -1913,14 +1942,15 @@ export class EnemyManager {
    * A blow with a weapon hurts Rynn when the weapon gets to her body, and only then (owner, 25 Dec 2026: "wartoks can attack me on distance, without
    * touching me"). `share`: how far the swing is. Between two steps the way of each point counts, not only where it is.
    */
-  private strikeByTouch(enemy: EnemyInternal, share: number, playerPos: THREE.Vector3, dt: number, onAttack: EnemyAttackCallback): void {
-    const weapon = enemy.byTouch || enemy.foe ? null : this.weaponOf(enemy);
-    if (!weapon || dt <= 0) return;
-    const fresh = weapon.share === null || share < weapon.share;
-    if (fresh) weapon.done = false;
-    weapon.share = share;
+  private strikeByTouch(enemy: EnemyInternal, clip: string, share: number, playerPos: THREE.Vector3, dt: number, onAttack: EnemyAttackCallback): void {
+    if (dt <= 0 || (enemy.foe && !enemy.byTouch)) return;
+    const weapon = enemy.byTouch ? null : this.weaponOf(enemy);
+    if (!weapon && enemy.claws.length === 0) return;
+    const fresh = share < enemy.swing.share;
+    if (fresh) enemy.swing.used = 0;
+    enemy.swing.share = share;
     let touches = false;
-    for (let i = 0; i < weapon.points.length; i += 1) {
+    for (let i = 0; weapon && i < weapon.points.length; i += 1) {
       const now = weapon.object.localToWorld(this._claw.copy(weapon.points[i]));
       const was = weapon.last[i];
       if (fresh) was.copy(now);
@@ -1932,15 +1962,49 @@ export class EnemyManager {
       }
       was.copy(now);
     }
-    if (!touches || weapon.done || share < STRIKES_FROM || share > STRIKES_TO) return;
-    weapon.done = true;
+    // Each strike of the clip (0x100fe770) hurts once, by the weapon or by a part of its body, whichever is there first (0x10100c20, 0x10100c70).
+    const strikes = this.strikesOf(enemy, clip);
+    const which = strikes.findIndex(([from, to], n) => share >= from && share <= to && (enemy.swing.used & (1 << n)) === 0);
+    if (which < 0) return;
+    const byPart = !touches && enemy.claws.length > 0 && this.touches(enemy, playerPos);
+    if (!touches && !byPart) return;
+    strikes.forEach(([from, to], n) => { if (share >= from && share <= to) enemy.swing.used |= 1 << n; });
+    enemy.attackDidStrike = enemy.attackDidStrike || enemy.byTouch;
+    enemy.partDamage = byPart ? num0(enemy.kind?.fields['Damage To Inflict']) : null;
     enemy.contact = 'touched';
     onAttack(enemy);
-    enemy.contact = 'swing';
+    enemy.partDamage = null;
+    enemy.contact = weapon ? 'swing' : null;
   }
 
+  private trample(enemy: EnemyInternal, dt: number, playerPos: THREE.Vector3, onAttack: EnemyAttackCallback): void {
+    enemy.trampleWait = Math.max(0, enemy.trampleWait - dt);
+    if (enemy.trampleWait > 0 || enemy.foe || enemy.claws.length === 0 || (enemy.state !== 'chase' && enemy.state !== 'idle')) return;
+    if (Math.hypot(enemy.velocity.x, enemy.velocity.z) < 0.4 || !this.touches(enemy, playerPos, FOOT_SIZE)) return;
+    enemy.trampleWait = TRAMPLE_S;
+    enemy.partDamage = num0(enemy.kind?.fields['Damage To Inflict']);
+    enemy.contact = 'touched';
+    onAttack(enemy);
+    enemy.partDamage = null;
+    enemy.contact = null;
+  }
+
+  /** The strikes of one of its clips, looked up once per class. A clip in which nothing gets fast enough has none, and does not hurt. */
+  private strikesOf(enemy: EnemyInternal, clip: string): [number, number][] {
+    const key = `${enemy.kind?.cls ?? enemy.type}/${enemy.byTouch}/${clip}`;
+    let known = this.strikesAt.get(key);
+    if (!known) {
+      const hand = Number(enemy.kind?.fields['Weapon Channel'] ?? -1);
+      known = this.animationSystem.clipStrikes(enemy.id, clip, enemy.byTouch || hand < 0 ? enemy.claws : [hand, ...enemy.claws]);
+      this.strikesAt.set(key, known);
+    }
+    return known;
+  }
+
+  private readonly strikesAt = new Map<string, [number, number][]>();
+
   /** One of its claws or fangs is at Rynn's body. */
-  private touches(enemy: EnemyInternal, playerPos: THREE.Vector3): boolean {
+  private touches(enemy: EnemyInternal, playerPos: THREE.Vector3, size = CLAW_SIZE * Math.max(1, enemy.hitHeight / 2)): boolean {
     if (!enemy.clawJoints) {
       const found: THREE.Object3D[] = [];
       enemy.root.traverse((o) => {
@@ -1949,10 +2013,11 @@ export class EnemyManager {
       });
       enemy.clawJoints = found;
     }
+    // (a giant's hand is as big as she is)
     for (const j of enemy.clawJoints) {
       j.getWorldPosition(this._claw);
       const y = Math.max(playerPos.y + 0.2, Math.min(playerPos.y + 1.45, this._claw.y));
-      if (Math.hypot(this._claw.x - playerPos.x, this._claw.y - y, this._claw.z - playerPos.z) < RYNN_BODY + CLAW_SIZE) return true;
+      if (Math.hypot(this._claw.x - playerPos.x, this._claw.y - y, this._claw.z - playerPos.z) < RYNN_BODY + size) return true;
     }
     return false;
   }
@@ -2049,11 +2114,11 @@ export class EnemyManager {
     if (run) {
       const before = run.left;
       run.left -= dt;
-      if (before > run.at && run.left <= run.at && dist <= enemy.attackRange && !enemy.disarmed) {
+      if (!enemy.byTouch && before > run.at && run.left <= run.at && dist <= enemy.attackRange && !enemy.disarmed && !enemy.harmless) {
         enemy.contact = this.weaponOf(enemy) ? 'swing' : null;
         onAttack(enemy);
       }
-      this.strikeByTouch(enemy, 1 - run.left / Math.max(0.1, run.seconds), playerPos, dt, onAttack);
+      this.strikeByTouch(enemy, 'ub_strike', 1 - run.left / Math.max(0.1, run.seconds), playerPos, dt, onAttack);
       if (run.left <= 0) {
         enemy.runningStrike = null;
         enemy.attackCooldownTimer = Math.max(enemy.attackCooldownTimer, 0.3);
@@ -2181,6 +2246,74 @@ export class EnemyManager {
     enemy.velocity.z *= 0.8;
   }
 
+  /**
+   * A scavenger that sees nobody eats what lies about (0x1010ace0, 0x1010c8d0): the nearest body within its "Detect Radius", also Rynn's own.
+   * It runs there, waddles from its "Approach Radius" on (0x1010b360), feeds once within the "Feeding Radius" (0x1010ad20), waits for its
+   * "Feeding Break" and up to half of it more (0x1010afa0), and feeds again. Null: it does something else.
+   */
+  private stepMeal(enemy: EnemyInternal, dt: number, distSq: number, playerPos: THREE.Vector3, playerAlive: boolean): number | null {
+    if (enemy.noMealFor > 0) enemy.noMealFor -= dt;
+    const f = enemy.kind?.fields;
+    const seen = enemy.state === 'idle' && playerAlive && !enemy.ignoringPlayer && enemy.losCheckTimer <= 0 && this.notices(enemy, distSq, playerPos);
+    if (!f || enemy.state !== 'idle' || enemy.seenPath || enemy.search || enemy.noMealFor > 0 || seen) {
+      this.endMeal(enemy);
+      return null; // the usual thoughts follow, and see her too
+    }
+    const rynn = !playerAlive && this.rynnHealth() <= 0;
+    if (enemy.meal && !(enemy.meal.body ? enemy.meal.body.state === 'dead' && enemy.meal.body.root.visible : rynn)) this.endMeal(enemy);
+    if (!enemy.meal) {
+      if (enemy.losCheckTimer > 0) return null;
+      const reach = num0(f['Detect Radius (lu)']) * 4;
+      let best = reach * reach, body: EnemyInternal | null = null, found = false;
+      if (rynn && distSq < best) { best = distSq; found = true; }
+      for (const other of this.enemies) {
+        if (other === enemy || other.state !== 'dead' || !other.root.visible) continue;
+        const d = other.position.distanceToSquared(enemy.position);
+        if (d < best) { best = d; body = other; found = true; }
+      }
+      if (!found) return null;
+      enemy.meal = { body, does: 'go', left: 0, nearest: Infinity, stuck: 0 };
+    }
+    if (enemy.losCheckTimer <= 0) enemy.losCheckTimer = LOS_CHECK_INTERVAL;
+    const meal = enemy.meal, at = meal.body ? meal.body.position : playerPos;
+    const far = at.distanceTo(enemy.position), near = Math.max(1, num0(f['Feeding Radius (lu)']) * 4);
+    meal.left -= dt;
+    if (meal.does === 'feed') {
+      this.halt(enemy);
+      if (meal.left > 0) return 0;
+      const wait = num0(f['Feeding Break(s)']);
+      meal.does = 'pause';
+      meal.left = wait * (1 + Math.random() * 0.5);
+    }
+    if (far <= near * (meal.does === 'pause' ? 1.1 : 1)) { // 1.2 times the square
+      this.halt(enemy);
+      this.turnToward(enemy, Math.atan2(-(at.x - enemy.position.x), -(at.z - enemy.position.z)), 6.0, dt);
+      if (meal.left > 0) return 0;
+      const length = this.animationSystem.getClipDuration(enemy.id, 'feed');
+      if (length && this.animationSystem.playMove(enemy.id, 'feed', undefined, false, 0.05, 0.25)) {
+        meal.does = 'feed';
+        enemy.extraIdle = 0;
+        meal.left = length;
+      } else meal.left = 1;
+      return 0;
+    }
+    meal.does = 'go';
+    if (far < meal.nearest - 0.1) {
+      meal.nearest = far;
+      meal.stuck = 0;
+    } else if ((meal.stuck += dt) > 2) {
+      this.endMeal(enemy);
+      enemy.noMealFor = MEAL_GIVEN_UP_S;
+      return null;
+    }
+    return this.goTo(enemy, at, far > num0(f['Approach Radius (lu)']) * 4, dt);
+  }
+
+  private endMeal(enemy: EnemyInternal): void {
+    if (enemy.meal?.does === 'feed') this.animationSystem.endMove(enemy.id);
+    enemy.meal = null;
+  }
+
   /** Walks or runs straight to a place; stands before deep water. */
   private goTo(enemy: EnemyInternal, to: THREE.Vector3, run: boolean, dt: number): number {
     const dx = to.x - enemy.position.x;
@@ -2200,7 +2333,12 @@ export class EnemyManager {
     return Math.min(pace, Math.hypot(enemy.velocity.x, enemy.velocity.z));
   }
 
+  /**
+   * Only orcs and trolls run when they have little health left (0x1010f070). Every creature carries the number, but the code of the others
+   * never reads it: scavengers used to run off after one hit (owner, 26 Dec 2026: "enemies are running away from you? original?").
+   */
   private wantsToFlee(enemy: EnemyInternal): boolean {
+    if (enemy.kind && enemy.kind.rfl !== ORC_CLASS) return false;
     return enemy.fleeBelowHp > 0 && enemy.hp <= enemy.fleeBelowHp;
   }
 
@@ -2382,6 +2520,8 @@ export class EnemyManager {
     enemy.root.traverse((o) => { if (o.name === 'held_weapon') held ??= o; });
     if (!held) return; // nothing in its hand, as the Wartok in the village's cellar
     enemy.disarmed = true;
+    enemy.byTouch = enemy.claws.length > 0; // a troll goes on with its fists
+    enemy.reaches = null;
     const weapon = held as THREE.Object3D;
     const drawn = !enemy.body || enemy.body.hands.length === 0 || enemy.body.blades > 0.5;
     weapon.updateWorldMatrix(true, false);

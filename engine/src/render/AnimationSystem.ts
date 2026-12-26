@@ -75,7 +75,7 @@ const _identity = new THREE.Quaternion();
 
 interface ActorAnimEntry {
   pace: number;
-  hair: { parts: { bone: THREE.Object3D; at: { evaluate(t: number): ArrayLike<number> }; rest: THREE.Quaternion }[]; length: number; second: number; until: number; share: number } | null;
+  hair: { parts: { bone: THREE.Object3D; at: { evaluate(t: number): ArrayLike<number> }; rest: THREE.Quaternion; pose: THREE.Quaternion; shown: THREE.Quaternion }[]; length: number; second: number; until: number; share: number } | null;
   id: string;
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer | null;
@@ -89,6 +89,8 @@ interface ActorAnimEntry {
   upperBodyAction: THREE.AnimationAction | null;
   upperBodyElapsed: number;
   upperBodyDuration: number;
+  /** The action is fitted to its duration even where that makes it slower than recorded. */
+  actionExact?: boolean;
   blend: PoseBlend | null;
   idleFor: number;
   rig: ProceduralRigParts | null;
@@ -525,8 +527,55 @@ export class AnimationSystem {
     return reach;
   }
 
+  /**
+   * When a clip strikes, as shares of its length: 0x100fe770 looks at the striking joints every 1/30 s. A strike begins when one is faster (against the body)
+   * than 3.5 LU/s and ends when it is slower than 2 LU/s and the body does not leap; 1/30 s before and 0.1 s after belong to it. Only then a blow hurts, once each.
+   */
+  clipStrikes(id: string, state: AnimState | string, channels: readonly number[]): [number, number][] {
+    const entry = this.actors.get(id);
+    const clip = entry ? entry.clipActions[state as AnimState]?.getClip() ?? this.resolveSourceClip(entry, state) : null;
+    const out: [number, number][] = [];
+    if (!entry || !clip || clip.duration <= 0) return out;
+    const joints = channels.map((c) => { let j: THREE.Object3D | null = null; entry.root.traverse((o) => { if (Number(/^j_(\d+)_/.exec(o.name)?.[1]) === c) j ??= o; }); return j as THREE.Object3D | null; });
+    const bones: THREE.Object3D[] = [];
+    entry.root.traverse((o) => { if ((o as THREE.Bone).isBone) bones.push(o); });
+    if (bones.length === 0) return out;
+    const shown = new Float32Array(bones.length * 7);
+    readPose(bones, shown);
+    const way = this.clipTravel(id, state);
+    const mixer = new THREE.AnimationMixer(entry.root);
+    mixer.clipAction(clip).play();
+    const step = 1 / 30, LU = 4, count = Math.ceil(clip.duration / step - 1e-3) - 1; // the last look is before its end
+    const at = (t: number): THREE.Vector3[] => {
+      mixer.setTime(Math.min(t, clip.duration * 0.9999));
+      entry.root.updateMatrixWorld(true);
+      const body = entry.root.worldToLocal(bones[0].getWorldPosition(new THREE.Vector3()));
+      const moved = body.clone();
+      if (way) { const w = travelAt(way, t); moved.x += w[0]; moved.z += w[1]; }
+      return [moved, ...joints.map((j) => (j ? entry.root.worldToLocal(j.getWorldPosition(new THREE.Vector3())).sub(body) : new THREE.Vector3()))];
+    };
+    const poses = Array.from({ length: count + 1 }, (_, i) => at(i * step));
+    for (let j = 1; j <= joints.length; j += 1) {
+      let since = -1;
+      for (let i = 1; i <= count; i += 1) {
+        const speed = poses[i][j].distanceTo(poses[i - 1][j]) / step / LU;
+        if (speed > 3.5 && since < 0) since = (i - 1) * step;
+        const calm = speed < 2 && poses[i][0].distanceTo(poses[i - 1][0]) / LU < 1 / 30;
+        if (since >= 0 && (calm || i === count)) {
+          out.push([since / clip.duration, (i * step + 0.1) / clip.duration]);
+          since = -1;
+        }
+      }
+    }
+    mixer.stopAllAction();
+    mixer.uncacheRoot(entry.root);
+    writePose(bones, shown);
+    entry.root.updateMatrixWorld(true);
+    return out;
+  }
+
   /** `clip`: the clip to show, when it is not the one mapped to the action (a two-handed weapon's swing). */
-  playAction(id: string, action: ActionAnimState, durationSec = 0.4, clip?: string): void {
+  playAction(id: string, action: ActionAnimState, durationSec = 0.4, clip?: string, exact = false): void {
     const entry = this.actors.get(id);
     if (!entry) {
       return;
@@ -548,6 +597,7 @@ export class AnimationSystem {
     }
     entry.actionElapsed = 0;
     entry.actionDuration = Math.max(0.05, durationSec);
+    entry.actionExact = exact;
     if (action === 'death') {
       entry.dead = true;
       entry.guarding = false;
@@ -604,14 +654,14 @@ export class AnimationSystem {
     if (!entry) return;
     if (!entry.hair) {
       const source = this.resolveSourceClip(entry, clip);
-      const parts: { bone: THREE.Object3D; at: { evaluate(t: number): ArrayLike<number> }; rest: THREE.Quaternion }[] = [];
+      const parts: { bone: THREE.Object3D; at: { evaluate(t: number): ArrayLike<number> }; rest: THREE.Quaternion; pose: THREE.Quaternion; shown: THREE.Quaternion }[] = [];
       for (const track of source?.tracks ?? []) {
         const [name, what] = track.name.split('.');
         if (what !== 'quaternion' || !/hair/i.test(name)) continue;
         const bone = entry.root.getObjectByName(name);
         const at = (track as unknown as { createInterpolant(): { evaluate(t: number): ArrayLike<number> } }).createInterpolant();
         // The middle of the clip's way counts as its rest: the held pose stays the hair's middle.
-        if (bone) parts.push({ bone, at, rest: new THREE.Quaternion().fromArray(at.evaluate((source?.duration ?? 0) / 2)).invert() });
+        if (bone) parts.push({ bone, at, rest: new THREE.Quaternion().fromArray(at.evaluate((source?.duration ?? 0) / 2)).invert(), pose: new THREE.Quaternion(), shown: new THREE.Quaternion(0, 0, 0, 0) });
       }
       entry.hair = { parts, length: source?.duration ?? 1, second: 0, until: 0, share: 0 };
     }
@@ -626,7 +676,11 @@ export class AnimationSystem {
     h.share = Math.min(1, Math.max(0, h.share + (h.until > 0 ? dt : -dt) * 2.5));
     for (const p of h.parts) {
       _bq.fromArray(p.at.evaluate(h.second)).premultiply(p.rest); // how far from the rest
-      p.bone.quaternion.multiply(_bq2.identity().slerp(_bq, h.share));
+      // The mixer writes a joint only when its clip's value changes: while a pose is held ours is still there, and must not be added to itself (her hair spun round).
+      const own = p.bone.quaternion;
+      if (own.x === p.shown.x && own.y === p.shown.y && own.z === p.shown.z && own.w === p.shown.w) own.copy(p.pose);
+      p.pose.copy(own);
+      p.shown.copy(own.multiply(_bq2.identity().slerp(_bq, h.share)));
     }
   }
 
@@ -683,6 +737,7 @@ export class AnimationSystem {
     clip: string,
     seconds: number,
     rootJoint = UPPER_BODY_DEFAULT_JOINT,
+    exact = false,
   ): void {
     const entry = this.actors.get(entityId);
     if (!entry || entry.dead || !entry.mixer || !clip || !Number.isFinite(seconds) || seconds <= 0) {
@@ -701,7 +756,7 @@ export class AnimationSystem {
 
     const clipDur = Math.max(0.05, nextAction.getClip().duration);
     const reqDur = Math.max(0.05, seconds);
-    const timeScale = clipDur > reqDur ? Math.min(2.5, clipDur / reqDur) : 1;
+    const timeScale = clipDur > reqDur || exact ? Math.min(2.5, clipDur / reqDur) : 1;
     const totalDuration = Math.min(reqDur, clipDur / timeScale);
 
 
@@ -727,6 +782,11 @@ export class AnimationSystem {
   setFrozen(entityId: string, frozen: boolean): void {
     if (frozen) this.frozen.add(entityId);
     else this.frozen.delete(entityId);
+  }
+
+  /** The model of an actor. */
+  rootOf(id: string): THREE.Object3D | null {
+    return this.actors.get(id)?.root ?? null;
   }
 
   /** The upper-body clip an actor is playing now (its file name), or null. */
@@ -1137,7 +1197,7 @@ export class AnimationSystem {
       // One-shot clips are fitted to the gameplay duration, but never slower than recorded or over 2.5x.
       next.timeScale =
         ONE_SHOT_STATES.has(desiredState) && desiredState !== 'death'
-          ? Math.min(2.5, Math.max(1, next.getClip().duration / entry.actionDuration))
+          ? Math.min(2.5, Math.max(entry.actionExact ? 0.4 : 1, next.getClip().duration / entry.actionDuration)) // (a heavy weapon's swing is slower than recorded)
           : 1;
       // Always at full weight: three.js fills missing weight with the bind pose (the T-pose bug).
       next.setEffectiveWeight(1);

@@ -28,14 +28,40 @@ interface Kind {
   suicide: number;
   flinch: number;
   sting: number;
+  /** The queen's "Butt Attack %(0-100)"; below zero: it has no such attack. */
+  butt: number;
+  /** "Landing Range (lu)" of a succubus; 0: it never lands. */
+  landing: number;
+  /** "WalkSpeed" on the ground. */
+  walk: number;
   avoid: number;
   weapons: string[];
   fields: Record<string, unknown>;
 }
 
 /** rest: nothing noticed. follow: along its way points. near: closes in. hold: hovers before its target. dodge: off to a new place.
- * sting, back: a drone's dive and its way out of it. ram: a run past the target. hit: the blow shows. fall, crash, lie: its death. */
-type Mind = 'rest' | 'follow' | 'near' | 'hold' | 'dodge' | 'sting' | 'back' | 'ram' | 'hit' | 'fall' | 'crash' | 'lie';
+ * sting, back: a drone's dive and its way out of it. ram: a run past the target. hit: the blow shows. fall, crash, lie: its death.
+ * above, spin, drop, bounce: the queen falls on her target. beside, belly: she throws herself at it.
+ * land, down, ground, slash, spit, rise: a succubus comes down, walks, strikes with a wing, shoots and takes off again. */
+type Mind = 'rest' | 'follow' | 'near' | 'hold' | 'dodge' | 'sting' | 'back' | 'ram' | 'hit' | 'fall' | 'crash' | 'lie'
+  | 'above' | 'spin' | 'drop' | 'bounce' | 'beside' | 'belly' | 'land' | 'down' | 'ground' | 'slash' | 'spit' | 'rise';
+
+/** In these it finishes what it began. */
+const BUSY: ReadonlySet<Mind> = new Set<Mind>(['sting', 'back', 'hit', 'above', 'spin', 'drop', 'bounce', 'beside', 'belly', 'land', 'down', 'ground', 'slash', 'spit', 'rise']);
+const ON_GROUND: ReadonlySet<Mind> = new Set<Mind>(['down', 'ground', 'slash', 'spit']);
+/** How far the queen's own clips carry her, in metres (measured in the clips): the spin 2.2 down and 1.5 ahead, the bounce 1.4 up and 3.6 ahead, the belly 1.5 ahead. */
+const RISE_UP = 2.9, LIFT_S = 0.2;
+const SPIN_DOWN = 2.2, SPIN_AHEAD = 1.5, BOUNCE_UP = 1.4, BOUNCE_AHEAD = 3.6, BELLY_AHEAD = 1.5;
+/** Two of three attacks of the queen are with her body (0x10109a00). */
+const QUEEN_BODY = 0.66;
+/** The belly hurts up to this part of its clip (0x101094f0). */
+const BELLY_HURTS_S = 0.6;
+/** Seconds into her ground shot until the missile leaves (0x1010cdf0). */
+const SPIT_AT_S = 1;
+/** Twice the reach of the wing tip in "wingslash" (0x1010d320). */
+const WING_M = 2.8;
+/** She gives up a place that she does not reach (0x10109a00). */
+const PLACE_GIVEN_UP_S = 5;
 
 interface Path {
   points: THREE.Vector3[];
@@ -81,6 +107,16 @@ interface Flyer {
   startedDormant: boolean;
   /** Seconds since its death. */
   busy: number;
+  /** Clips by the class's field that names them. */
+  own: Map<string, string>;
+  /** Where its next body attack starts from, seen from its target: metres up, metres off. */
+  up: number;
+  off: number;
+  /** Seconds in this state. */
+  t: number;
+  /** Height its last clip gave its body and its root still has to take over while the clips blend. */
+  lift: number;
+  liftAt: number;
 }
 
 export type FlyerShot = (from: THREE.Vector3, direction: THREE.Vector3, damage: number) => void;
@@ -284,6 +320,12 @@ export class EnemyDragons {
         dormant: def.params.dormant === true,
         startedDormant: def.params.dormant === true,
         busy: 0,
+        own: new Map(clips.flatMap((c) => ((c.userData.fields as string[] | undefined) ?? []).map((field): [string, string] => [field, c.name]))),
+        up: 0,
+        off: 0,
+        t: 0,
+        lift: 0,
+        liftAt: 0,
       });
     }
   }
@@ -309,7 +351,10 @@ export class EnemyDragons {
       neckCos: Math.cos(THREE.MathUtils.degToRad(own('Side Neck Limit', 25))),
       suicide: own('Suicide Run % (0-100)', 0),
       flinch: own('Hit Reaction Percent (0-100)', 10),
-      sting: f['Physical Attack'] || f['Belly Attack'] ? own('Physical Attack Damage', 0) : 0,
+      sting: f['Physical Attack'] ? own('Physical Attack Damage', 0) : 0,
+      butt: f['Belly Attack'] ? own('Butt Attack %(0-100)', 25) : -1,
+      landing: f['Landing'] ? own('Landing Range (lu)', 0) * LU : 0,
+      walk: own('WalkSpeed', 0.5) * LU,
       avoid: own('Avoidance Distance (lu)', 2) * LU,
       weapons: (Array.isArray(list) ? list : []).map((w) => (w as { class?: string } | null)?.class).filter((c): c is string => !!c),
       fields: f,
@@ -384,6 +429,13 @@ export class EnemyDragons {
       if (dist < 200) f.anim.update(dt);
       f.since += dt;
       f.left -= dt;
+      if (f.lift > 0) {
+        // As the clip player blends: smooth in, smooth out.
+        const u = f.liftAt / LIFT_S, v = Math.min(1, u + dt / LIFT_S);
+        pos.y += f.lift * (v * v * (3 - 2 * v) - u * u * (3 - 2 * u));
+        f.liftAt += dt;
+        if (v >= 1) f.lift = 0;
+      }
       const sees = targetAlive && this.notices(f, target, dist);
       if (sees && !f.hunting) {
         this.sound(f, 'I See You Snd');
@@ -395,7 +447,7 @@ export class EnemyDragons {
           f.mind = 'follow';
         }
       }
-      if (!sees && f.hunting && f.mind !== 'hit') f.mind = 'near'; // on to where it saw her last (0x100ec870)
+      if (!sees && f.hunting && !BUSY.has(f.mind)) f.mind = 'near'; // on to where it saw her last (0x100ec870)
       f.hunting = sees;
       if (sees) this.think(f, target, dist, shoot);
       this.act(f, dt, target, dist);
@@ -405,7 +457,7 @@ export class EnemyDragons {
   /** 0x100efb90: what it does about her. */
   private think(f: Flyer, target: THREE.Vector3, dist: number, shoot: FlyerShot): void {
     const k = f.kind, pos = f.root.position;
-    if (f.mind === 'sting' || f.mind === 'back' || f.mind === 'hit') return;
+    if (BUSY.has(f.mind)) return;
     if (f.mind === 'follow') {
       if (f.first) return;
       f.mind = 'near';
@@ -431,6 +483,21 @@ export class EnemyDragons {
       return;
     }
     if (f.since < f.reload) return;
+    if (k.butt >= 0 && f.own.has('Butt Attack') && Math.random() < QUEEN_BODY) {
+      // 0x10109a00, 0x10109b00: straight above her target or a little off it, or level with it: from there the clip itself brings her onto it.
+      const butt = Math.random() * 100 < k.butt;
+      f.mind = butt ? 'above' : 'beside';
+      f.up = butt ? (1 + Math.random()) * 1.75 * SPIN_DOWN : 0.4;
+      f.off = butt ? (0.75 + Math.random() * 0.5) * SPIN_AHEAD : (1.3 + Math.random() * 0.5) * BELLY_AHEAD;
+      f.t = 0;
+      f.stung = false;
+      return;
+    }
+    if (k.landing > 0 && dist <= k.landing && this.landingPlace(f, target, dist)) {
+      f.mind = 'land';
+      f.t = 0;
+      return;
+    }
     if (k.weapons.length === 0 && k.sting > 0) {
       this.dive(f, dist);
       return;
@@ -448,6 +515,212 @@ export class EnemyDragons {
     }
     this.fire(f, dist, shoot);
     this.dodge(f, pos, k.strafe * 2, false, target);
+  }
+
+  /** 0x1010d4c0: next to her, on ground that lies no more than 1 lu higher or lower than she does. */
+  private landingPlace(f: Flyer, target: THREE.Vector3, dist: number): boolean {
+    const flat = Math.max(0.1, Math.hypot(this._to.x, this._to.z)), off = Math.min(flat, Math.max(2, dist * 0.5));
+    const x = target.x - (this._to.x / flat) * off, z = target.z - (this._to.z / flat) * off;
+    const g = this.collision.footing(x, target.y, z, LU, LU * 2);
+    if (!g || g.steep || Math.abs(g.y - target.y) >= LU || this.inWater(x, g.y + 0.5, z)) return false;
+    this._try.set(x, g.y + 1.5, z);
+    if (!this.seesClear(f.root.position, this._try)) return false;
+    f.goal.set(x, g.y, z);
+    return true;
+  }
+
+  /** Nobody lands in water. */
+  inWater: (x: number, y: number, z: number) => boolean = () => false;
+
+  /** Its body has reached her: once for each attack. */
+  private touch(f: Flyer, at: THREE.Vector3, reach: number, damage: number): boolean {
+    if (f.stung || this.hooks.distance(at) >= reach) return false;
+    f.stung = true;
+    this.hooks.hurt(damage);
+    return true;
+  }
+
+  private begin(f: Flyer, mind: Mind, field: string, fade: number): void {
+    f.mind = mind;
+    f.t = 0;
+    const clip = f.own.get(field) ?? '';
+    f.left = f.anim.play(clip, fade, true) ? f.anim.duration(clip) : 0.5;
+  }
+
+  /** The queen's two attacks with her body and a succubus on the ground. True: it was one of these. */
+  private bodyAct(f: Flyer, dt: number, target: THREE.Vector3, dist: number): boolean {
+    const k = f.kind, pos = f.root.position, r = f.root.rotation, hurts = num(k.fields['Physical Attack Damage'], 10);
+    const forth = (m: number): void => { pos.x -= Math.sin(r.y) * m; pos.z -= Math.cos(r.y) * m; };
+    f.t += dt;
+    switch (f.mind) {
+      case 'above':
+      case 'beside': {
+        const flat = Math.max(0.1, Math.hypot(this._to.x, this._to.z));
+        f.goal.set(target.x - (this._to.x / flat) * f.off, target.y + f.up, target.z - (this._to.z / flat) * f.off);
+        const left = pos.distanceTo(f.goal);
+        if (left < 0.8) {
+          f.velocity.set(0, 0, 0);
+          if (f.mind === 'above') this.begin(f, 'spin', 'Start Butt Attack', 0.15);
+          else this.begin(f, 'belly', 'Belly Attack', 0.15);
+        } else if (f.t > PLACE_GIVEN_UP_S || !f.hunting) this.dodge(f, pos, k.strafe * 2, false, f.hunting ? target : null);
+        else this.drift(f, dt, target);
+        this.move(f, dt);
+        return true;
+      }
+      case 'spin':
+        r.x -= r.x * Math.min(1, dt * 8);
+        r.z -= r.z * Math.min(1, dt * 8);
+        forth((SPIN_AHEAD * dt) / 0.67);
+        if (f.left <= 0) {
+          this.begin(f, 'drop', 'Butt Attack', 0);
+          pos.y -= SPIN_DOWN; // the clip had carried her down, the next one starts at its root again
+          f.velocity.set(0, -k.speed, 0);
+        }
+        return true;
+      case 'drop': {
+        f.velocity.set(0, Math.max(-k.speed * 3, f.velocity.y - k.speed * 6 * dt), 0);
+        const fall = -f.velocity.y * dt;
+        this._hit.hit = false;
+        this.collision.raycast(pos, this._ray.set(0, -1, 0), fall + 0.6, this._hit);
+        const down = this._hit.hit;
+        if (!down) pos.y -= fall;
+        if (f.left <= 0 && f.t < 3) f.left = f.anim.play(f.own.get('Butt Attack') ?? '', 0, true) ? f.anim.duration(f.own.get('Butt Attack') ?? '') : 0.5;
+        if (this.touch(f, pos, 1.6, hurts) || down || f.t >= 3) {
+          if (down) this.sound(f, 'Hit Ground Sound');
+          f.velocity.set(0, 0, 0);
+          this.begin(f, 'bounce', 'End Butt Attack', 0.05);
+        }
+        return true;
+      }
+      case 'bounce':
+        if (!this.wallAhead(f, 1.5)) forth((BOUNCE_AHEAD * dt) / 1.03);
+        if (f.left <= 0) {
+          this.leave(f, target);
+        }
+        return true;
+      case 'belly': {
+        if (!this.wallAhead(f, 1.5)) forth((BELLY_AHEAD * dt) / 1.33);
+        // She darts 3.5 m ahead of her place in the clip and comes back.
+        const dart = Math.min(2.8, Math.max(0, f.t - 0.05) * 7);
+        this._try.set(pos.x - Math.sin(r.y) * dart, pos.y, pos.z - Math.cos(r.y) * dart);
+        if (f.t < BELLY_HURTS_S * 1.33) this.touch(f, this._try, 1.4, hurts);
+        if (f.left <= 0) this.leave(f, target);
+        return true;
+      }
+      case 'land': {
+        const left = pos.distanceTo(f.goal);
+        if (left < 0.12) {
+          pos.y = f.goal.y;
+          f.velocity.set(0, 0, 0);
+          this.begin(f, 'down', 'Landing', 0.2);
+          return true;
+        }
+        if (f.t > PLACE_GIVEN_UP_S || !f.hunting) {
+          this.leave(f, target);
+          return true;
+        }
+        // The last metres without the feelers that keep a flyer off the ground.
+        this._want.subVectors(f.goal, pos).multiplyScalar(Math.min(k.speed, left * 2 + 0.5) / left);
+        this.push(f, this._want, k.strafeAccel * 1.8, dt);
+        this.steer(f, target, dt);
+        f.anim.play('idle', 0.3);
+        if (left > 2.5) this.move(f, dt);
+        else pos.addScaledVector(f.velocity, dt);
+        return true;
+      }
+      case 'down':
+        this.stand(f, dt);
+        if (f.left <= 0) f.mind = 'ground';
+        return true;
+      case 'ground': {
+        this.stand(f, dt);
+        if (!f.hunting && f.t > 2) {
+          this.begin(f, 'rise', 'Take Off', 0.2);
+          return true;
+        }
+        if (f.hunting) f.t = 0;
+        // 0x1010e0b0: behind her: she turns and shoots, then takes off. Near enough: a wing. Else she walks there.
+        if (this.ahead(f, dist) < 0) {
+          this.begin(f, 'spit', 'Ground Ranged Attack', 0.2);
+          f.stung = false;
+          return true;
+        }
+        if (dist < WING_M) {
+          this.begin(f, 'slash', 'Ground Attack', 0.15);
+          f.stung = false;
+          return true;
+        }
+        this.steer(f, target, dt);
+        const step = k.walk * dt, x = pos.x - Math.sin(r.y) * step, z = pos.z - Math.cos(r.y) * step;
+        const g = this.collision.footing(x, pos.y, z, 0.6, 0.8);
+        if (!g || g.steep || this.wallAhead(f, 0.9) || this.inWater(x, g.y + 0.5, z)) this.begin(f, 'spit', 'Ground Ranged Attack', 0.2); // she cannot walk there (ours: shoots and is off)
+        else {
+          pos.set(x, g.y, z);
+          f.anim.play(f.own.get('Walk') ?? 'ground_idle', 0.25);
+        }
+        return true;
+      }
+      case 'slash':
+        this.stand(f, dt);
+        this.steer(f, target, dt * 0.5);
+        if (f.t > 0.25 && f.t < 0.75) {
+          this._try.set(pos.x - Math.sin(r.y) * 1.2, pos.y + 1, pos.z - Math.cos(r.y) * 1.2);
+          this.touch(f, this._try, 1.4, hurts);
+        }
+        if (f.left <= 0) {
+          f.mind = 'ground';
+          f.t = 0;
+        }
+        return true;
+      case 'spit':
+        this.stand(f, dt);
+        this.steer(f, target, dt);
+        if (f.t >= SPIT_AT_S && f.since >= f.reload && f.hunting && k.weapons.length) {
+          const cls = k.weapons[Math.floor(Math.random() * k.weapons.length)];
+          f.since = 0;
+          f.reload = Math.max(0.1, this.reloadOf(cls));
+          this._want.set(pos.x, pos.y + 1.4, pos.z);
+          this._dir.subVectors(target, this._want).normalize();
+          this._want.addScaledVector(this._dir, 0.8);
+          this.hooks.shoot(cls, this._want.clone(), this._dir.clone());
+        }
+        if (f.left <= 0) this.begin(f, 'rise', 'Take Off', 0.2);
+        return true;
+      case 'rise':
+        if (f.left <= 0) this.leave(f, target);
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /** On its feet: upright, still, on the ground under it. */
+  private stand(f: Flyer, dt: number): void {
+    const pos = f.root.position, r = f.root.rotation, ease = Math.min(1, dt * 8);
+    f.velocity.set(0, 0, 0);
+    r.x -= r.x * ease;
+    r.z -= r.z * ease;
+    const g = this.collision.footing(pos.x, pos.y, pos.z, 0.6, 1.5);
+    if (g) pos.y += (g.y - pos.y) * ease;
+    if (f.mind === 'ground') r.x = 0;
+  }
+
+  private wallAhead(f: Flyer, far: number): boolean {
+    const p = f.root.position, y = f.root.rotation.y;
+    this._hit.hit = false;
+    this.collision.raycast(this._try.set(p.x, p.y + 1, p.z), this._ray.set(-Math.sin(y), 0, -Math.cos(y)), far, this._hit);
+    return this._hit.hit;
+  }
+
+  /** Off to a new place in the air. The height a take-off clip gave its body becomes its own. */
+  private leave(f: Flyer, target: THREE.Vector3): void {
+    f.lift = f.mind === 'rise' ? RISE_UP : f.mind === 'bounce' ? BOUNCE_UP : 0;
+    f.liftAt = 0;
+    f.velocity.set(0, 0, 0);
+    f.since = 0; // a second until the next attack (0x101098c0, 0x1010cdf0)
+    f.reload = 1;
+    f.anim.play('idle', LIFT_S);
+    this.dodge(f, f.root.position, f.kind.strafe * 2, false, f.hunting ? target : null);
   }
 
   /** Cosine between its nose and her. */
@@ -501,6 +774,7 @@ export class EnemyDragons {
 
   private act(f: Flyer, dt: number, target: THREE.Vector3, dist: number): void {
     const k = f.kind, pos = f.root.position;
+    if (this.bodyAct(f, dt, target, dist)) return;
     switch (f.mind) {
       case 'rest':
         this.steer(f, null, dt);
@@ -744,6 +1018,11 @@ export class EnemyDragons {
     }
   }
 
+  /** The model of one of them, for the sound of a blade on it. */
+  rootOf(id: string): THREE.Object3D | null {
+    return this.flyers.find((f) => f.id === id)?.root ?? null;
+  }
+
   /** Rynn's blade: the same reach, height and arc as against enemies on the ground. Counts each only once per swing. */
   strike(at: THREE.Vector3, forward: THREE.Vector3, range: number, cosArc: number, minY: number, maxY: number, damage: number, struck: Set<string>): number {
     let hits = 0;
@@ -769,7 +1048,11 @@ export class EnemyDragons {
     if (f.hp > 0) {
       f.hunting = true; // it knows now where she is
       this.sound(f, 'Got Hit Sounds');
-      if (damage > 3 && f.mind !== 'hit' && Math.random() * 100 < f.kind.flinch && f.anim.play('hit', 0.1, true)) {
+      if (ON_GROUND.has(f.mind)) {
+        if (damage > 3 && f.mind === 'ground' && Math.random() * 100 < f.kind.flinch) this.begin(f, 'down', 'Ground Hit Reaction', 0.1); // on its feet again after it
+        return;
+      }
+      if (damage > 3 && !BUSY.has(f.mind) && Math.random() * 100 < f.kind.flinch && f.anim.play('hit', 0.1, true)) {
         f.mind = 'hit';
         f.left = f.anim.duration('hit');
       }
@@ -777,8 +1060,15 @@ export class EnemyDragons {
     }
     f.dead = true;
     f.busy = 0;
-    f.mind = 'fall';
-    f.anim.play('fall', 0.2);
+    if (ON_GROUND.has(f.mind)) {
+      // "Ground Death": it sinks down where it stands.
+      f.mind = 'crash';
+      f.goal.copy(f.root.position);
+      f.left = f.anim.play('death', 0.15, true) ? f.anim.duration('death') + 0.4 : 0;
+    } else {
+      f.mind = 'fall';
+      f.anim.play('fall', 0.2);
+    }
     this.sound(f, 'Death Sound list');
     this.eventBus.emit('enemy:killed', { entityId: f.id, enemyType: 'enemy_dragon', killerId });
   }

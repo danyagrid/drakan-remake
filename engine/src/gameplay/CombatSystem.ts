@@ -7,13 +7,28 @@ import type { OnFootMode } from '../modes/onfoot/OnFootMode';
 import type { ActionAnimState, AnimationSystem } from '../render/AnimationSystem';
 import type { EnemyActor, EnemyManager } from './EnemyAI';
 import type { InteractableSystem } from './InteractableSystem';
+import { HitSounds } from './HitSounds';
 import { UNARMED_WEAPON_STATS, type Inventory } from './Inventory';
 
 /** A dead body on the ground reaches this high (m). */
 const BODY_TOP = 0.5;
 const DEG_TO_RAD = Math.PI / 180;
-/** Share of swings with a grunt: an estimate, the original picks per attack animation. */
-const GRUNT_CHANCE = 0.6;
+/** 0x1005f6f0: 50 of 101 swings come with a grunt, up to 0.1 s after the blade goes live. */
+const GRUNT_CHANCE = 50 / 101;
+const GRUNT_LATER_S = 0.1;
+/**
+ * When each of her swings strikes, in seconds of its clip (the original's own table, filled at 0x100691f0). Only then the blade hurts, and as it
+ * goes live it swooshes (0x100e04d0). The turn of 180 degrees strikes three times, the leap twice.
+ */
+const STRIKES: Record<string, readonly (readonly [number, number])[]> = {
+  attack_1: [[0.15, 0.4]], attack_2: [[0.3, 0.4]], attack_3: [[0.15, 0.35]],
+  ub_swing_1: [[0.15, 0.4]], ub_swing_2: [[0.15, 0.4]], ub_swing_3: [[0.15, 0.4]],
+  th_rm: [[0.15, 0.35]], th_ub: [[0.15, 0.35]], th_rl: [[0.25, 0.5]], th_rh: [[0.3, 0.5]],
+  ub_side_swing_l: [[0.2, 0.4]], ub_side_swing_r: [[0.1, 0.3]],
+  tumble_l_strike: [[0.8, 1]], tumble_r_strike: [[0.7, 1]],
+  sa_thrust: [[0.25, 0.6]], sa_left: [[0.45, 0.7]], sa_right: [[0.45, 0.8]], sa_spin: [[0.3, 0.6]],
+  sa_half: [[0.15, 0.4], [0.55, 0.8], [0.9, 1.2]], sa_leap: [[0.35, 0.5], [1, 1.2]],
+};
 const COMBO_ANIMS: readonly ActionAnimState[] = ['attack_1', 'attack_2', 'attack_3'];
 /**
  * The clips of the three standing swings. Never "RL" (attack_3): that one is recorded on one knee, and as the third
@@ -69,8 +84,11 @@ export class CombatSystem {
     this.specialDamage = factors;
   }
   private swingDuration = 0.36;
-  private hitActiveStart = 0.08;
-  private hitActiveEnd = 0.24;
+  /** The strikes of the swing she makes (s from its start), which of them has begun, and when she grunts. */
+  private strikes: [number, number][] = [];
+  private strikeAt = -1;
+  private gruntAt = Infinity;
+  private metWall = false;
   private attackCooldownTimer = 0;
   private comboWindowTimer = 0;
   private drownTickTimer = 0;
@@ -122,6 +140,7 @@ export class CombatSystem {
     this.interactables = interactables;
     this.animationSystem = animationSystem;
     this.audioManager = audioManager;
+    this.hitSounds = new HitSounds(audioManager);
     this.eventBus = eventBus;
 
     this.resolveEnemyAttackBound = this.resolveEnemyAttack.bind(this);
@@ -207,6 +226,7 @@ export class CombatSystem {
   fixedUpdate(dt: number, playerPos: THREE.Vector3, playerForward: THREE.Vector3): void {
     if (this.dead) {
       this.onFootMode.consumeFallImpactSpeed();
+      this.onFootMode.lookAlong(null);
       return;
     }
 
@@ -276,7 +296,8 @@ export class CombatSystem {
     if (canCombat || this.onFootMode.isSwimming()) this.swingAfterRoll = false;
 
     // Right-click block.
-    const wantBlock = canCombat && this.swingTimer <= 0 && !this.onFootMode.isInAir() && this.input.isMouseDown(2);
+    const bow = this.inventory.isBow(this.inventory.getEquippedWeapon().id);
+    const wantBlock = !bow && canCombat && this.swingTimer <= 0 && !this.onFootMode.isInAir() && this.input.isMouseDown(2);
     const low = this.onFootMode.isCrouched();
     const bare = this.inventory.getEquippedWeapon().id === UNARMED_WEAPON_STATS.id;
     // Also when on-foot mode dropped it by itself (a dodge): held RMB raises the guard again at once.
@@ -290,8 +311,10 @@ export class CombatSystem {
     }
 
     // A bow in her hand: the button shoots (ItemPowers), no swing.
-    const bow = this.inventory.isBow(this.inventory.getEquippedWeapon().id);
     if (bow && canCombat && !this.blocking && this.input.isMouseDown(0)) this.shootBow?.();
+    // The second button with a bow (0x1005d990): she looks along it, nearer; pressed again: back.
+    if (!bow || !canCombat) this.onFootMode.lookAlong(null);
+    else if (this.input.wasMousePressed(2)) this.onFootMode.lookAlong(this.onFootMode.isLookingAlong() ? null : this.bowView());
 
     // Left-click melee swing with 3-hit combo window.
     if (!bow && (canCombat || this.onFootMode.canRollStrike()) && this.attackCooldownTimer <= 0 && wantSwing) {
@@ -326,49 +349,77 @@ export class CombatSystem {
       const ubLength = ubClip ? this.animationSystem.getClipDuration('player', ubClip) : null;
       const upperBody = !!ubClip && !!ubLength && ubLength > 0.1;
       const clipLength = upperBody ? ubLength : this.animationSystem.getClipDuration('player', move?.clip ?? swing);
-      this.swingDuration = clipLength && clipLength > 0.1 ? clipLength : Math.min(0.42, Math.max(0.24, weapon.attackCooldown * 0.85));
+      // Each weapon has its own speed ("Weapon Speed", 0x100e12d0): a hammer 0.8, a long sword 0.9, a scimitar 1.2.
+      const rate = weapon.id === UNARMED_WEAPON_STATS.id ? 1 : this.weaponSpeeds[weapon.id] || 1;
+      this.swingDuration = clipLength && clipLength > 0.1 ? clipLength / rate : Math.min(0.42, Math.max(0.24, weapon.attackCooldown * 0.85));
       this.swingTimer = this.swingDuration;
-      this.hitActiveStart = this.swingDuration * 0.2; // hit window inside the swing: estimate
-      this.hitActiveEnd = this.swingDuration * 0.68;
+      const played = upperBody && ubClip ? ubClip : move?.clip ?? swing;
+      this.strikes = clipLength && STRIKES[played] ? STRIKES[played].map(([from, to]) => [from / rate, Math.min(to / rate, this.swingDuration)])
+        : [[this.swingDuration * 0.2, this.swingDuration * 0.68]]; // (older bundles without the clip)
+      this.strikeAt = -1;
+      this.gruntAt = Infinity;
       this.attackCooldownTimer = clipLength && clipLength > 0.1 ? this.swingDuration : weapon.attackCooldown;
       this.comboWindowTimer = this.attackCooldownTimer + 0.55;
       this.swingHitIds.clear();
       this.enemyManager.onPlayerSwing(playerPos, playerForward); // Wartoks that see it coming may duck
 
       if (upperBody && ubClip) {
-        this.animationSystem.playUpperBody('player', ubClip, this.swingDuration);
+        this.animationSystem.playUpperBody('player', ubClip, this.swingDuration, undefined, true);
       } else {
-        this.animationSystem.playAction('player', COMBO_ANIMS[this.comboStep], this.swingDuration, move?.clip ?? swing);
+        this.animationSystem.playAction('player', COMBO_ANIMS[this.comboStep], this.swingDuration, move?.clip ?? swing, true);
       }
       this.onFootMode.startAttack(this.swingDuration);
-      if (move && !move.upper) this.onFootMode.carryAttack(move.clip);
-      // Empty hands: no blade, so no swoosh (the swing still hits, with the unarmed numbers).
-      const armed = weapon.id !== UNARMED_WEAPON_STATS.id;
-      const swooshes = this.originalSounds.swooshes[weapon.id];
-      if (!armed) {
-        // nothing: a punch makes no blade sound
-      } else if (swooshes?.length) {
-        this.audioManager.playFile(swooshes[Math.floor(Math.random() * swooshes.length)]);
-      } else {
-        this.audioManager.play('sword_swing');
-      }
-      const grunts = this.originalSounds.grunts;
-      if (grunts.length && Math.random() < GRUNT_CHANCE) {
-        const grunt = grunts[Math.floor(Math.random() * grunts.length)];
-        this.audioManager.playFile(grunt);
-        this.onHeard?.(grunt, true);
-      }
-
+      if (move && !move.upper) this.onFootMode.carryAttack(move.clip, rate);
     }
 
     if (this.swingTimer > 0) {
       this.swingTimer = Math.max(0, this.swingTimer - dt);
       const elapsed = this.swingDuration - this.swingTimer;
 
-      if (elapsed >= this.hitActiveStart && elapsed <= this.hitActiveEnd) {
+      for (let n = 0; n < this.strikes.length; n += 1) {
+        // (a strike shorter than a slow picture still comes once)
+        if (elapsed < this.strikes[n][0] || (elapsed > this.strikes[n][1] && this.strikeAt >= n)) continue;
+        if (this.strikeAt < n) this.beginStrike(n);
         this.evaluatePlayerSwingHits(playerPos, playerForward);
       }
+      if (elapsed >= this.gruntAt) {
+        this.gruntAt = Infinity;
+        const grunts = this.originalSounds.grunts;
+        if (grunts.length && Math.random() < GRUNT_CHANCE) this.cry(grunts[Math.floor(Math.random() * grunts.length)], true);
+      }
     }
+  }
+
+  /** The blade goes live: it swooshes, and can hurt everybody once more. */
+  private beginStrike(n: number): void {
+    this.strikeAt = n;
+    this.swingHitIds.clear();
+    this.metWall = false;
+    this.gruntAt = this.strikes[n][0] + Math.random() * GRUNT_LATER_S;
+    const weapon = this.inventory.getEquippedWeapon();
+    if (weapon.id === UNARMED_WEAPON_STATS.id) return; // a punch makes no blade sound
+    const swooshes = this.originalSounds.swooshes[weapon.id];
+    if (swooshes?.length) this.audioManager.playFile(swooshes[Math.floor(Math.random() * swooshes.length)]);
+    else this.audioManager.play('sword_swing');
+  }
+
+  private weaponSpeeds: Record<string, number> = {};
+  setWeaponSpeeds(speeds: Record<string, number>): void {
+    this.weaponSpeeds = speeds;
+  }
+
+  readonly hitSounds: HitSounds;
+  /** Set by the engine: the model of a dragon or another thing that is no creature on foot; what the blade meets on its way through the level. */
+  modelOf: ((id: string) => THREE.Object3D | null) | null = null;
+  bladeMeets: ((from: THREE.Vector3, to: THREE.Vector3) => { point: THREE.Vector3; surface?: string } | null) | null = null;
+  private readonly _grip = new THREE.Vector3();
+  private readonly _tip = new THREE.Vector3();
+
+  /** What she strikes sounds by what it is made of, where the blade is. */
+  private bladeSound(root: THREE.Object3D | null, near: THREE.Vector3, height: number): void {
+    if (this.onFootMode.bladeLine(this._grip, this._tip)) this._grip.lerp(this._tip, 0.6);
+    else this._grip.copy(near).setY(near.y + height * 0.6);
+    this.hitSounds.strike(root, this._grip);
   }
 
   /** For a loaded game. */
@@ -390,6 +441,8 @@ export class CombatSystem {
 
   /** Set by the engine: Rynn's bow; what her blade does besides the cut (Flame Sword, Ice Sword). */
   shootBow: (() => void) | null = null;
+  /** "Zoomed FOV" of the bow in her hand. */
+  bowView: () => number = () => 40;
   bladeHit: ((enemyId: string) => void) | null = null;
   /** The invulnerability potion works. */
   shielded = false;
@@ -443,6 +496,14 @@ export class CombatSystem {
     const maxReachY = swingOriginY + 1.15;
 
     const hitsBefore = this.swingHitIds.size;
+    // The blade goes into the ground, a wall or a post: it sounds like that, once a strike (0x100dfb70).
+    if (!this.metWall && this.bladeMeets && this.onFootMode.bladeLine(this._grip, this._tip)) {
+      const met = this.bladeMeets(this._grip, this._tip);
+      if (met) {
+        this.metWall = true;
+        this.hitSounds.play(met.surface || 'dirt', met.point);
+      }
+    }
 
     // 1. Check enemies (using verticalReachLow so low spiders on the floor are hit reliably).
     const enemies = this.enemyManager.getEnemies();
@@ -480,7 +541,7 @@ export class CombatSystem {
       if (body) {
         this.swingHitIds.add(enemy.id);
         this.enemyManager.strikeBody(enemy.id, damage, dx, dz, weapon.id !== UNARMED_WEAPON_STATS.id);
-        this.audioManager.play('hit');
+        this.bladeSound(enemy.root, enemy.position, BODY_TOP);
         continue;
       }
       if (this.enemyManager.isDucking(enemy.id)) {
@@ -490,14 +551,18 @@ export class CombatSystem {
       this.swingHitIds.add(enemy.id);
       this.enemyManager.applyDamage(enemy.id, damage, 'player', dx, dz, weapon.id !== UNARMED_WEAPON_STATS.id, this.piercing.has(weapon.id));
       this.bladeHit?.(enemy.id);
-      this.audioManager.play('hit');
+      this.bladeSound(enemy.root, enemy.position, enemy.hitHeight);
       const share = this.healthSteal[weapon.id] ?? 0;
       if (share > 0 && !this.dead && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + (damage * share) / 100);
     }
 
     // Flying enemies that come within reach of the blade.
+    const before = new Set(this.swingHitIds);
     const flyerHits = this.flyerStrike?.(playerPos, playerForward, weapon.range, cosHalfArc - 0.15, minReachY, maxReachY, damage, this.swingHitIds) ?? 0;
-    if (flyerHits > 0) this.audioManager.play('hit');
+    if (flyerHits > 0) {
+      const id = [...this.swingHitIds].find((x) => !before.has(x));
+      this.bladeSound((id !== undefined && this.modelOf?.(id)) || null, playerPos, 1.6);
+    }
 
     // 2. Check destructible props (barrels/crates).
     const destructibles = this.interactables.getDestructibles();
@@ -530,8 +595,8 @@ export class CombatSystem {
 
       if (this.walled(playerPos, 1.0, prop.position, prop.height * 0.6, prop.hitRadius)) continue;
       this.swingHitIds.add(prop.id);
+      this.bladeSound((prop as { root?: THREE.Object3D }).root ?? null, prop.position, prop.height);
       this.interactables.damageDestructible(prop.id, damage);
-      this.audioManager.play('hit');
     }
 
     if (this.swingHitIds.size > hitsBefore) this.inventory.wearEquipped(this.swingHitIds.size - hitsBefore);
@@ -543,7 +608,7 @@ export class CombatSystem {
     const cosHalfArc = Math.cos(attacker.attackArcDeg * 0.5 * DEG_TO_RAD);
 
     // 1. Check hit against player in simulation space (a weapon: once it touches her).
-    if (!this.dead && attacker.contact !== 'swing') {
+    if (!this.dead && attacker.contact !== 'swing' && !(attacker.byTouch && attacker.foe)) { // claws at another creature do not touch her
       this.onFootMode.getFeetPosition(this._enemyTargetPos);
       const dx = this._enemyTargetPos.x - attacker.position.x;
       const dy = this._enemyTargetPos.y - attacker.position.y;
@@ -558,7 +623,7 @@ export class CombatSystem {
           if (!this.onFootMode.isInvulnerable()) {
             // A piercing weapon goes through Rynn's armour too (0x10082db0).
             const armorMult = attacker.kind?.pierces ? 1 : this.inventory.getArmorDamageMultiplier();
-            const raw = attacker.damage * armorMult;
+            const raw = (attacker.partDamage ?? attacker.damage) * armorMult;
             const amount = this.blocking
               ? Math.max(1, Math.round(raw * (1 - (this.bareGuard ? BARE_BLOCK : this.blockDamageReduction))))
               : Math.max(1, Math.round(raw));
@@ -567,13 +632,19 @@ export class CombatSystem {
             const knockScale = dist > 0.05 && !this.blocking ? 4.2 / dist : 0;
             const swing = this.animationSystem.clipSwing(attacker.id, attacker.runningStrike ? 'ub_strike' : attacker.moveClip);
             const heavy = Math.floor(Math.random() * 100) + 1 <= (attacker.kind?.heavyHitPct ?? 0);
+            const bladed = attacker.contact === 'touched' && !attacker.byTouch && attacker.partDamage == null;
+            if (bladed && !(this.blocking && !this.bareGuard)) {
+              // Its weapon on her: flesh, or the mail she wears (0x100df770 is the same for every weapon).
+              this._grip.copy(this._enemyTargetPos).lerp(attacker.position, 0.2).setY(this._enemyTargetPos.y + 1.1);
+              this.hitSounds.strike(this.animationSystem.rootOf('player'), this._grip);
+            }
             this.applyDirectDamage(amount, attacker.id, this.blocking, dx * knockScale, dz * knockScale, swing, heavy);
           }
         }
       }
     }
 
-    if (attacker.contact === 'touched') return; // the others were asked at the height of the swing
+    if (attacker.contact === 'touched' && !(attacker.byTouch && (attacker.foe || attacker.friendlyFire))) return; // the others were asked at the height of the swing
 
     // 2. Friendly fire (e.g. Wartoks accidentally hitting nearby enemies or smashing barrels).
     const foe = attacker.foe?.id ?? null; // one that struck it: it means to hit it
@@ -596,7 +667,8 @@ export class CombatSystem {
         const dot = dist > 0.25 ? (dx * fwdX + dz * fwdZ) / dist : 1;
         if (dot >= cosHalfArc - 0.12) {
           this.enemyManager.applyDamage(other.id, ffDamage, attacker.id, dx, dz);
-          this.audioManager.play('hit');
+          this._grip.copy(other.position).setY(other.position.y + other.hitHeight * 0.6);
+          this.hitSounds.strike(other.root, this._grip);
         }
       }
     }
@@ -744,7 +816,8 @@ export class CombatSystem {
     const torn = wound && this.bleeds?.(healthLeft, knockVx, knockVz) === true;
 
     if (parried) {
-      this.audioManager.play('block');
+      this.onFootMode.getFeetPosition(this._grip);
+      this.hitSounds.play('sword', this._grip.setY(this._grip.y + 1.2)); // blade on blade: all five of the original's, not always "sword01"
     } else if (blocked && this.hp > 0) {
       this.audioManager.play('player_hurt'); // she keeps her guard up
     } else if (this.hp > 0 && amount > 1) {

@@ -1,0 +1,293 @@
+Assistant messages of 2026-12-26, in order.
+
+[00:36:10] Export v31 is complete: the extended check finds nothing missing. Now the still giants.
+
+[00:39:51] Splitting that per level, and reading the force field code meanwhile.
+
+[00:41:21] Islands night has no Arokh at all, so the still giants there were my test's fault. The check itself needs to count real seconds. Now the sparks and splashes.
+
+[00:42:58] I've taken test pictures of the new shields, glowing eyes, second blades, throwing giants and shattering ice. Now I'm looking at whether they came out right.
+
+[00:44:06] The slave's eyes are fine, and tiny. The green blades are the crystals it's mining with its pickaxe. Next: the blue tint, and where the ice pieces go.
+
+[00:44:34] The pieces stay for their full 10 seconds. They'd only rolled down the slope, out of the picture. I'll measure the blue exactly and check sparks and torches together.
+
+[00:46:12] The sparks do work: 30 per touch, very small, and my check just sampled between bursts. Now Rynn's movement: the plays-like-a-person check for on foot and on Arokh, plus the swimming edges.
+
+[00:49:04] Swimming against banks still flickers between swimming and standing. That's your bug 20, probably brought back when I relaxed the slope limit. Tracing it.
+
+[00:51:58] Hanging is gone in all four levels, and she gets just as far as before. Running the remaining levels, the swimming check again, and the reach checks.
+
+[00:52:56] On land it's better everywhere, but in the water the old behaviour was right: gliding up along a bank is what a swimmer should do. So the new rule applies on foot only.
+
+[00:53:49] Those three are fine: she climbs out and walks up the bank. So the real fault is the gap between the water's outline and the bank. A swimmer should count as in the water while it's still at her side.
+
+[00:54:20] The flicker went from up to 26 changes down to at most 3. I'll look at exactly which frames the rest come from.
+
+[00:56:00] The extended check found something older: in 15–27 % of runs, with or without my rule, her height jitters by a centimetre or more. I'll look at a few of those places.
+
+[00:57:18] Good progress, but some places still jitter. Looking at the worst ones, including a new spot where she stops sooner than before.
+
+[01:11:10] No response requested.
+
+[01:11:13] The app's restart stopped my three test servers and cut off the last check. First I'll see whether that last edit went in, then start the servers again.
+
+[01:11:28] The edit is in and type-checks. Checking that the servers are up, then repeating the comparison that was cut off.
+
+[01:11:33] A freeze can leave files that were just being written filled with zeros, and that's what happened to this small run script. I'm checking whether any source files, notes or git data were hit too.
+
+[01:13:41] That check reads a lot of files, so it carries on in the background. Meanwhile I'll rewrite the small run script and test with one or two game copies at a time instead of three.
+
+[01:14:06] Volcano's jitter went from 3 runs to 1. One stubborn place remains in Ruined Village; I'll look at it with the damage check still running.
+
+[01:14:26] What's left there is one corner of a ruin, passed in a sixth of a second, plus single 5 cm unevennesses on slopes. That's fine. Next the two rockier levels.
+
+[01:14:43] Git's data is intact, but my file check tripped over a browser profile in use. I'm repeating it without those, and split in two so it's quicker.
+
+[01:20:00] Same as the earlier good result, and no sliding or slow running. One new swimming spot trembles ([361, 421]); I'll trace that while building the test copy.
+
+[01:21:29] The Rift World's flyers only appear by script, so I'll let the check bring one in. I'm also writing the check for flame at walls and for flying pressed against the floor (your bugs 29 and 27).
+
+[01:22:14] Flames seem to get through in the Grotto, but licks left over from the previous spot are probably being counted from the new one. And the dive went upwards. Correcting both in the check.
+
+[01:23:05] All real rock walls, so he's doing the right thing. Bugs 27 and 29 are checked. Now Arokh at other frame rates, and his behaviour on his own in Ruined Village.
+
+[01:24:08] While that runs, I'll write the documentation, starting with the bug list's states and the list of check tools.
+
+[01:24:18] `notes6.py` with the earlier findings hasn't been run yet. I'll read the rest of it, then write the new part, with all findings since then, as guide sections 4.76 to 4.79.
+
+[01:24:26] The tests are progressing. Writing the second notes script now, with everything found and fixed since. It only runs once the results are in.
+
+[01:25:16] Good results so far; the `dropped` call just needed its level list. Correcting the contract text from the real files, and writing the bug list's states and the process log.
+
+[01:25:54] I'll write the missing check for bug 12: at the moment a blow lands, how far is the weapon or hand really from Rynn's body?
+
+[01:26:12] Four runs are left. I'll wait for them rather than start a third page.
+
+[01:26:18] All safe to commit: no game files or images in it. Waiting for the last regression runs.
+
+[01:26:57] Committed and pushed; the work is safe. Waiting for the two endurance runs.
+
+[01:27:17] Regression is complete: all 12 parts are as good as before. Now the blow-distance check for your bug 12, and `dropped` with its proper level list.
+
+[01:27:36] "Fell 2" is right now: the trolls drop their weapon and their shield, as in the original. The check still expected one item. Correcting both checks.
+
+[01:28:00] Dropped weapons and shields: all right. The blow check got no attacks at all; I'll do it the way the duel check starts its fights.
+
+[01:28:27] Blows do land now, but the creature's model isn't being placed or recognised by the check. Fixing how it reads the model.
+
+[01:28:53] Rynn's own model isn't moved on this private clock either. That explains it.
+
+[01:29:19] There already is a touch test (`strikeByTouch`). Let me see who gets it and who doesn't.
+
+[01:29:28] Weapon blows already ask for a touch, but scavengers have no weapon and only go by distance. And the Mines' Wartok needs explaining. Reading the damage side and the original's data for the scavenger.
+
+[01:30:03] Still on your bug 12. Scavengers hit Rynn from up to 2.9 m away because ours only checks distance, so I'm confirming in the original code that their claws have to touch her before I change it.
+
+[01:30:16] Fields 0x3a and 0x3b belong to the shared creature part, the same in every class. Now, which code reads them, and who calls it?
+
+[01:30:51] It's treated as unarmed (`armed: False`). Is there really nothing in its hand, or did ours look before the weapon was loaded?
+
+[01:32:06] The original code confirms it: a creature's own body parts ("Dmg Inflicting Chans") hurt only on a real contact, and without a weapon or such parts a blow does nothing. Finishing the edit.
+
+[01:32:29] A spider fighting another creature would also have hurt Rynn at any distance, because "touched" was assumed to mean her. Fixing that too, then measuring.
+
+[01:33:11] The check counted the wrong joints for scavengers, whose hands are called `jnt9_3` and `jnt19_3`. The plate troll is a separate matter, so I'll see what those two carry.
+
+[01:33:29] Scavengers now really touch her (median 0.42 m between joints, and joints sit inside the flesh). Now the plate trolls.
+
+[01:33:48] Alone, the plate troll's blows touch properly (median 0.24 m). I want to know where the 1.3 m values in the mixed run came from, so I'm running the second troll separately along with the mixed set.
+
+[01:34:05] Bug 12 is fixed: every blow now lands on contact. Did I break the other direction, though? The bare-handed giants must still be able to hit her, and the unarmed Wartok shouldn't.
+
+[01:34:23] Giants still hit. Their hand size is my estimate, though, so I'll take it from the model instead: how far the flesh of each hurting part really extends from its joint.
+
+[01:35:01] Two checks to write: the camera after an arrival on foot (every way between levels), and how much her hair really turns while she rises.
+
+[01:35:46] Found something: while she rises, her hair jumps up to 167° between two pictures, and before that it's completely still. Reading how it's driven.
+
+[01:36:36] The spinning is gone (179° down to 110°, jumps 167° down to 48°), but 48° in one picture is still too much. I need to see when it happens.
+
+[01:37:06] `len` was simply undefined, which itself means `h.hair` was never set on that entry. Let me read the values.
+
+[01:38:29] The whole-game run is going. Meanwhile I'm adding today's findings to the prepared notes.
+
+[01:39:04] Something better turned up. A blow hurts only within time windows, and each window hurts once. We guess those windows (15–85 % of the clip), so I'm checking whether the original stores them.
+
+[01:39:22] `0x10100cc0` appends a window. Its only caller must be the place where the clip's data is read.
+
+[01:40:36] Types pass. Which clips now have hit windows, and is any attack left with none, so that it could never hurt?
+
+[01:42:34] The whole-game run and the list of strike speeds are both going in the background. I'll carry on with bug 12 as soon as they report.
+
+**Fixed since the last commit** (not committed yet):
+- **Hits from afar (bug 12):** scavengers could hurt Rynn from up to 2.9 m away. As in the original, only a weapon, claw or hand that touches her counts now. The unarmed Wartok can no longer hurt her.
+- **Hair while she gets up (bug 42):** it spun round because of my own earlier change. It sways now.
+- **Camera after a map change (bug 32):** it stood still on 8 of 9 arrivals. The ninth, Canyons to the Mines, showed too little to judge.
+
+**In progress, not tested in play yet:**
+- **Hit timing:** blows hurt only in the moments of the swing that the original's rule gives, so two swings can hit twice.
+- **Walking giants:** they hurt Rynn when they step on her, as in the original. How often they can is my estimate: once per second.
+
+The whole-game run uses a copy made before those last two changes. I'll test them separately, then repeat the affected checks before building release b16.
+
+[01:43:59] Hits now land where weapons, claws and hands really are, including the giants' hands. The whole-game run is done too.
+
+[01:44:19] The regression and the second whole-game run are going on the current code. When they're clean I'll build b16.
+
+[01:46:20] Not the final b16 yet. The code itself builds without errors, and I made a test copy from it that the checks are running on now.
+
+There is already a `b16` folder from yesterday evening, but it's out of date: it has none of today's fixes. Please don't use that one. The last proper release is b15.
+
+- **Whole game:** played through from start to credits without errors, on a copy made just before the newest combat changes (hit timing and giants trampling). It runs again on the current code after the regression.
+- **Regression:** 6 of 12 checks have finished their runs, and I compare their results with the earlier ones at the end. A seventh, the one for dropped weapons, stopped with an error. I think I started it without its list of levels, which it needs, but I still have to confirm that and run it again.
+
+If all of that is clean, I'll build b16 and test the finished release itself.
+
+You can already play the current code here: `http://localhost:5191/?cheats`
+
+[01:49:10] Two new points, and I'm taking them on now. She still hops even though my check called that fixed, so the check misses something. I'll look at the scene picture by picture instead of trusting it.
+
+[01:50:25] The regression is through and one page is free. I'm recording Rynn in every picture of the scene and judging it with much finer limits than before.
+
+[01:52:12] The original gives each weapon its own list of three swing sounds ("Swoosh Sounds"). Does ours use them, and how is the running strike chosen?
+
+[01:52:52] The regression and whole-game run have finished too. I'm reading that result, and the original's choice of swing, together.
+
+[01:53:01] All clean: the regression matches the earlier results, and the whole game went 81 of 81 again. The dropped-weapons error was my missing level list, as I thought. Now the original's running strike.
+
+[01:53:58] The original has a hand-made table: for each of her swings, the seconds from when to when it hurts (and when it swooshes). Decoding it.
+
+[01:54:14] `0x1005d990` is the original's whole swing logic. I'm reading it in parts.
+
+[01:55:06] Next: the grunt rule, the sounds for a blade hitting something, and a step-by-step trace of the scene clip.
+
+[01:55:47] The next clip has been shifted to the moment of the camera cut (29.891) when the scene loads. I'm looking for that code, and for the impact sounds in `fx.json`.
+
+[01:55:53] That's the real sound fault: the original gives **every surface its own weapon-hit sounds** (flesh, armour, sword, wood, stone). Ours plays `flesh01` for everything.
+
+[01:56:29] The original takes the sound from the material of the exact spot the blade touches. Our creature models don't carry that information yet, so I'm checking the rule and how the exporter can add it.
+
+[01:57:09] `0x100dfa4c` / `0x100dfa82` sit right in the weapon code, so that should be the reader.
+
+[01:59:41] Quick status: I've found the cause of all four bugs, and I'm now writing the fixes for the swing side, the original hit sounds, the loading music and the cutscene jump. Tests come right after.
+
+[02:01:07] Compiles. Now the checks that would have caught these bugs. First, the shared helpers they'll build on.
+
+[02:02:28] Swings, timing and loading music are right. Two leftovers: some creatures have no named material, and level sounds (rain, gate, "map updated") also start under the loading screen. Checking both.
+
+[02:02:59] It was the health bars above their heads (nearest thing to the blade). Only the skinned body should count. I'm also holding back level sounds until the loading screen is gone.
+
+[02:03:23] Next, the original's rule for landing, sword-into-ground and the like is in place. While the scenes run, I'll write up the notes for the four bugs and store the unused-data list as open work.
+
+[02:09:06] Confirmed: his landing animation (2.9 s, wings folding) is only used in one scene. When you land, he blends straight from flapping to standing. Now to see when the original plays it.
+
+[02:12:30] The landing now runs like the original's. Next I'm looking at pictures of it, because the wings could still be wrong even if the timing is right.
+
+[02:13:12] That's the bug: after landing, his wings stood up to 4.5 m away from their folded position and never folded. It was my fault, from the blend I rewrote on 25 December. Fixing it at the source.
+
+[02:13:43] The wings now fold properly on every landing. On to the Volcano question.
+
+[02:14:20] While that runs, I'm adding the six new reports to the bug list and the notes.
+
+[02:14:47] The other places that add to joints all restore the clip's pose first, so only Arokh had this fault. Waiting for the scene run.
+
+[02:19:03] One left that matters, in the very first cutscene again (53.58 s, for 33 ms). My own rounding let that one begin another round. Correcting it.
+
+[02:19:35] The first cutscene is clean now. Next: Arokh coming to a call, hit sounds and loading sounds again, then the full regression.
+
+[02:21:53] Every creature now sounds like what it's made of (flesh, armour, fur, plate), and Arokh lands properly when called. Now the full regression, two pages at a time.
+
+[02:30:43] The opening is right: logos with their sounds, silence while loading, menu song through the title scene. Waiting for the whole-game result.
+
+[02:30:48] The whole game ran from New Game to the credits: 81 of 81 steps, no errors. Now release b16.
+
+[02:32:40] b16 is built and works. Now the picture of "YOU DIED" and her rise for you, while I write the notes.
+
+[02:35:56] High graphics is too slow on this hidden browser. One more try with the light setting, alongside the logs.
+
+[02:36:34] I'm following her picture by picture now: hips, feet and height, at three frame rates.
+
+[02:38:27] You're right, and that's a gap in my checks: none of them looks at feet. I'm writing one now that finds any figure moving while all its ground contacts slide, starting with the first cutscene.
+
+[02:40:59] The film was black only because the test draws every 30th picture. Drawing all of them now.
+
+[02:48:14] The trees are now exported as solid but not standable, so I'm building the new export. While it runs, I'm testing the cellar floor.
+
+[02:54:31] The walls hold and ordinary running doesn't break the floor, so I'm testing what else can happen down there: saving and loading, dying and coming back, and slow picture rates.
+
+[02:54:41] Trying real loads in the cellar, real walking through the house and down the stairs with triggers live, and slow frames.
+
+[03:00:43] The new build is no worse anywhere, and better in several scenes. I'm switching both local servers to the new export, then checking the trees and the house.
+
+[03:02:24] Zero on both builds means the check may simply be blind. I'm verifying the check itself first, with a control case.
+
+[03:02:50] The check was blind above 1.4 m: its ray to the ground was too short, so anything higher was thrown away. I'm fixing that and comparing the builds again.
+
+[03:03:21] Still zero on both builds, so running and jumping at trunks isn't how it's done. A stricter question: set her on every surface near the trees and see which ones carry her, however she got there.
+
+[03:04:44] Now there's something real: three trees do carry her, and those 30 hardly touch the trees built into the land. I'm testing those too, and finding out which surface holds her at trees 13 and 15.
+
+[03:05:14] Most baked trees hold nobody; `level_24` is a flat slab, not a tree. But tree 15 is marked as "no footing" and she still stands on its branches. I'm tracing why.
+
+[03:07:35] I'll trace trees in the original's files now, so the open point about flat branches gets a real answer.
+
+[03:07:42] The slope test has no tree exception. Next I'm checking what the callers skip, plus the tree class data and the real tree shapes.
+
+[03:08:17] The house results are in; the tree run is still going. Meanwhile I'm starting on the fleeing question.
+
+[03:08:52] Queued on the list. Back to fleeing: only two creature functions read the limit, the orc one and `0x100efb90`. I'm finding out which creature that one belongs to and what it does.
+
+[03:09:26] The fleeing state is number 0x21. Who enters it?
+
+[03:10:33] That check is too blind to prove anything: it tested one creature, and that one never noticed her. I'm changing it to cover them all and start each one mid-fight.
+
+[03:12:20] Scavengers feeding on corpses is a real missing behaviour: the clips and values are in the data, and our code never uses them. I'm reading how it works while the tests run.
+
+[03:14:31] The exporter had already prepared a `feed` clip that the engine never used. Fixing the clip name and a misplaced comment; the rebuild waits until the running tests are done.
+
+[03:14:52] Both the succubus and the queen have whole behaviours in the data. While the tests finish, I'm checking what ours already does with them, and how the original uses them.
+
+[03:15:06] Both classes have code of their own: succubus around `0x1010cdf0`, queen around `0x10109e90`. The queen first, since she's a boss.
+
+[03:15:17] The queen really has two extra attacks that ours lacks. Before I go deeper: are the scene tests finished? Then the finished work should be checked and committed first.
+
+[03:15:26] All 14 regression checks give the same results as before the changes. The cutscene pass is still running; meanwhile, the queen's attack choice.
+
+[03:15:57] The clip names settle it: `buttcrush_spin`, `_drop`, `_bounce` and `bellycharge`. So she spins above her target, drops onto it and bounces off. Now ours, line by line.
+
+[03:16:19] The scene pass uses only one page, so there's room for a second. I'm building the feeding version into its own copy, so the running test isn't disturbed, and testing it now.
+
+[03:16:47] They eat. But the check also says the scavenger didn't notice her standing in front of it for 3 s. That would be a new fault, so I'm looking into it right away.
+
+[03:17:05] `notices` itself says no, so it isn't the meal code. My check put her at the scavenger's own height, which on a hillside can mean inside the slope. Correcting that by standing her on the ground:
+
+[03:17:23] The feeding works: all eight notice her within 0.2 s, and six ate. Next, the queen. I'm measuring how far her body travels in the four clips.
+
+[03:18:30] The landing rule has a natural limit too: she lands only if the ground there is within 4 m of her target's height. Now I'm building both.
+
+[03:19:24] Both compile. Now I'm connecting the water check and writing a test for the queen and the succubus.
+
+[03:20:11] The succubus now lands, walks up and strikes with her wing. The original may limit how often she strikes and from how close, so I'm checking that before I trust my numbers.
+
+[03:20:21] Damage 10 and the repeated wing strikes match the original. Now the exact reach from the clip, the queen's test with a floating target, and a smoother touchdown.
+
+[03:20:51] Both of the queen's attacks work now. One thing is wrong, though: she attacks again right away instead of darting off first. I'm checking how that state ends.
+
+[03:21:01] The wing's reach is 2.8 m (I had 2.6). Next: does the original's queen pick her next attack while still darting, or only after?
+
+[03:21:09] The original sets her timer back to one second after each such attack, and also allows five seconds to reach a place, exactly what I'd estimated. I'm applying both, plus the wing's reach.
+
+[03:22:02] All 85 scenes ran without errors, and nothing new shows up compared with last time. The queen does have one visible 1.4 m hop as she flies off after the drop. I'm smoothing that out.
+
+[03:24:57] So that's it. With a bow in hand, the second mouse button in the original looks through her eyes at 40° and switches back on the next press. Ours needs this. What does that button do now?
+
+[03:25:07] Regression looks nearly done. Meanwhile I'm building the bow's eye view: a second press ends it, and it also ends with a weapon change, water, death, mounting or a scene.
+
+[03:25:16] The regression runs match again, 0 errors. Now the bow view goes in.
+
+[03:28:31] The arrow check says 16° off, and death doesn't end the view yet. I'm looking at both.
+
+[03:29:08] The arrow does hit what you look at. The 16° came from standing 2 m from a wall. Death gets fixed in the function the game calls when she really dies, and now I'm writing the notes.
+
+[03:29:51] Everything passes. Writing it all up.

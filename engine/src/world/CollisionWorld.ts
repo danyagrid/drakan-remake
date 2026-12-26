@@ -24,6 +24,8 @@ interface CollisionChunk {
   floorOf: Uint8Array | null;
   /** Nobody can stand on it or slide down it, it only stands in the way (trees). */
   noFooting: boolean;
+  /** Where its trunks stand, for many trees in one. */
+  trunks?: number[][];
   /** The level's own ground and rooms, not an object standing in it: another slope limit (see footing). */
   land: boolean;
   /** A lying body: its mound may tilt with a hillside without becoming too steep to walk over. */
@@ -142,9 +144,14 @@ export class CollisionWorld {
             const flat = Math.hypot(this._pushDir.x, this._pushDir.z);
             if (flat > 0.2) this._pushDir.set(this._pushDir.x / flat, 0, this._pushDir.z / flat);
             else {
-              const box = this._activeChunk.geometry.boundingBox;
-              const ax = box ? this._activeSeg.start.x - (box.min.x + box.max.x) / 2 : 1;
-              const az = box ? this._activeSeg.start.z - (box.min.z + box.max.z) / 2 : 0;
+              const box = this._activeChunk.geometry.boundingBox, at = this._activeSeg.start;
+              let ax = box ? at.x - (box.min.x + box.max.x) / 2 : 1;
+              let az = box ? at.z - (box.min.z + box.max.z) / 2 : 0;
+              for (const [tx, , tz] of this._activeChunk.trunks ?? []) {
+                if (ax * ax + az * az <= (at.x - tx) ** 2 + (at.z - tz) ** 2) continue;
+                ax = at.x - tx;
+                az = at.z - tz;
+              }
               const len = Math.hypot(ax, az);
               this._pushDir.set(len > 1e-3 ? ax / len : 1, 0, len > 1e-3 ? az / len : 0);
             }
@@ -191,13 +198,13 @@ export class CollisionWorld {
     };
   }
 
-  addChunk(chunkId: string, root: THREE.Object3D, noFooting = false, land = false, mound = false): void {
+  addChunk(chunkId: string, root: THREE.Object3D, noFooting = false, land = false, mound = false, trunks?: number[][]): void {
     this.removeChunk(chunkId);
     root.updateMatrixWorld(true);
 
     const meshes: THREE.Mesh[] = [];
     root.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh && obj.visible) {
+      if ((obj as THREE.Mesh).isMesh && obj.visible && obj.parent?.visible !== false) {
         meshes.push(obj as THREE.Mesh);
       }
     });
@@ -273,7 +280,7 @@ export class CollisionWorld {
     const merged = new THREE.BufferGeometry();
     merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const bvh = new MeshBVH(merged);
-    const chunk: CollisionChunk = { geometry: merged, bvh, surfaceOf: anySurface ? surfaceOf : null, floorOf, noFooting, land, mound };
+    const chunk: CollisionChunk = { geometry: merged, bvh, surfaceOf: anySurface ? surfaceOf : null, floorOf, noFooting, land, mound, trunks };
     if (noFooting) merged.computeBoundingBox();
     this.chunks.set(chunkId, chunk);
     this.chunkList.push(chunk);
@@ -393,6 +400,8 @@ export class CollisionWorld {
       return;
     }
 
+    // No tree is a step, a ledge or ground here: she went up them root by root (owner: "you can climb on trees again").
+    this._groundRays = true;
     this._origFeet.copy(feetPos);
     const preHorizX = velocity.x;
     const preHorizZ = velocity.z;
@@ -560,6 +569,7 @@ export class CollisionWorld {
       velocity.y = 0;
     }
 
+    this._groundRays = false;
     // Prevent drift reference warnings.
     this._moveDelta.subVectors(feetPos, this._origFeet);
   }

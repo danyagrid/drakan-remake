@@ -204,7 +204,7 @@ F8. Actor jumps meet camera cuts: every cut key within 0.1 s of a camera cut, an
     happens on the cut. WHY: with uneven frames Rynn stood in the wrong place for a frame "sometimes" (1.3, awakening).
 F9. Calling Arokh: he flies from where he is (within 150 m, at his cruise speed 18 m/s = "Max Fly Speed" 4.5 lu/s),
     else from 70 m out and 30 m up in his own direction. Inferred: the original's call logic is not traced; the
-    class's "Follow Human Distance" 10 lu is unexplained. WHY: he vanished and reappeared on every call.
+    class's "Follow Human Distance" 10 lu is unexplained (correction, 26 Dec 2026: it is how near Arokh keeps to her while he follows on his own, 0x1004b9c0; built). WHY: he vanished and reappeared on every call.
 
 
 PART G. SAVES, CHECKPOINTS AND SAFETY (engine/src/gameplay/SaveSystem.ts, core/Engine.ts)

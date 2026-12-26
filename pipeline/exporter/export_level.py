@@ -33,6 +33,8 @@ import light  # noqa: E402
 from water import is_hole, water_volumes  # noqa: E402
 INVISIBLE_TEX = 0xFFFE  # terrain cell texture ref meaning "solid, not drawn" (OpenDrakan Layer.cpp InvisibleTextureRef)
 INVISIBLE_NODE = "terrain_invisible"
+TREE_NODE = "objects_no_footing"  # solid, but nobody can stand on it: trees that are part of the level
+TREE = re.compile(r"\btree|(small|med|large) ?tree|fan palm", re.I)
 
 M_PER_LU = 4.0  # contract v1.2
 # A2 estimate (not in the data, not located in the binary): seconds between enemy swings at "Attack Speed" 1.0.
@@ -273,6 +275,13 @@ class Exporter:
         self.shared.surface_classes.setdefault(name, (mdb, cls))
         return name
 
+    def name_surfaces(self, glb):
+        """Write the surface of its texture into each material's extras."""
+        for key, i in glb.material_index.items():
+            surface = self.shared.surfaces.get(key[0]) if isinstance(key, tuple) else None
+            if surface:
+                glb.materials[i]["extras"] = {"surface": surface}
+
     def material(self, glb, db, ref, double, additive=False):
         key, image, alpha = self.texture(db, ref) if ref else (None, None, False)
         mode = "BLEND" if additive or alpha == "soft" else "MASK" if alpha else "OPAQUE"
@@ -437,7 +446,7 @@ class Exporter:
                 self.add_layer(visual, "water_no_collision", layer, color=(1, 1, 1, 0.45), alpha="BLEND", double=True)
             else:
                 self.add_layer(solid, "terrain_ceiling" if layer.kind == srsc.LAYER_CEILING else "terrain_floor", layer)
-        self.skipped = Counter()
+        self.skipped, trunks = Counter(), []
         for o, cls, fields, mdb, model in self.items:
             if model is None or cls.rfl not in BAKED | {MOVER, LADDER} or self.is_breakable(cls, fields):
                 continue
@@ -473,10 +482,13 @@ class Exporter:
             solid_ok = cls.rfl not in (MOVER, LADDER)  # Rynn climbs the strip, so the rungs must not push her away
             lit = self.layer_lights().of_object(o.pos)
             probe = Glb()
-            self.add_model(probe, lambda mode: "objects" if mode == "OPAQUE" and solid_ok else "decor_no_collision",
+            tree = bool(TREE.search(cls.name))
+            if tree:
+                trunks.append([round(c, 2) for c in place((0, 0, 0))])
+            self.add_model(probe, lambda mode: (TREE_NODE if tree else "objects") if mode == "OPAQUE" and solid_ok else "decor_no_collision",
                            mdb, model, place, spin, flip)
             for node, parts in probe.meshes.items():
-                target = solid if node == "objects" else visual
+                target = solid if node in ("objects", TREE_NODE) else visual
                 keys = {i: k for k, i in probe.material_index.items()}
                 for mat, batch in parts.items():
                     key, double, mode = keys[mat]
@@ -490,13 +502,12 @@ class Exporter:
                         dst.corner(batch.pos[3 * c:3 * c + 3], n, batch.uv[2 * c:2 * c + 2], light=lit(n) if lit else (255, 255, 255, 255))
         for glb, flag in ((solid, True), (visual, False)):
             # Each material carries the surface of its texture: the engine picks footsteps by it.
-            for key, i in glb.material_index.items():
-                surface = self.shared.surfaces.get(key[0]) if isinstance(key, tuple) else None
-                if surface:
-                    glb.materials[i]["extras"] = {"surface": surface}
+            self.name_surfaces(glb)
             glb.pack_atlases()
             for name in glb.meshes:
                 glb.extras[name] = {"collision": flag}
+                if name == TREE_NODE:
+                    glb.extras[name].update(footing=False, trunks=trunks)
         return solid, visual
 
     @staticmethod
@@ -611,6 +622,8 @@ class Exporter:
                 hung = self.held_weapon(animated[0], fields, key=MOUNTED_BY[mesh]) if node in there else None
                 if hung:
                     self.add_model(glb, lambda mode: mesh, *hung, lambda v: tuple(c * M_PER_LU for c in v), None)
+            # What each part is made of (flesh, plate armour, shell): a blade sounds by the spot it strikes (0x100df770).
+            self.name_surfaces(glb)
             rel = self.shared.write_once("models/%s.glb" % name, glb.to_bytes())
             self.model_files[key] = (rel, foot, glb.triangles())
         return self.model_files[key][:2]

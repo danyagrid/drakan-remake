@@ -69,6 +69,9 @@ const CAM_MIN_DIST = 0.12;
 const CAM_ROOM = 0.2;
 /** Nearer than this the camera is in her head: she is not drawn. */
 const CAM_HIDES_HER = 0.42;
+/** Her eyes above her feet, and how long the view takes to get there and back (ours; the original's camera changes at its own spin speed). */
+const EYE_HEIGHT = 1.62;
+const EYE_VIEW_S = 0.25;
 /** How fast she comes round to the mouse after a move of her own (1/s). */
 const YAW_CATCH_UP = 16;
 /** ... and never faster than this (rad/s). */
@@ -105,6 +108,8 @@ const LANDING_POSE_S = 0.6;
 /** Damage field of Rynn's class for each special attack. */
 const SPECIAL_FIELDS = { thrust: 'Thrust', left: 'Left', right: 'Right', spin: 'Spin', half: 'Swing 180', leap: 'Jump' } as const;
 const SLIDE_HEARD_SPEED = 1.5; // m/s
+/** A stick this far to the side (sine of the angle, 22.5 degrees) is the original's strafe key. */
+const STRAFE_SHARE = 0.38;
 const SETTLE_M = 3;
 const SLIDE_HEARD_S = 0.25;
 
@@ -181,6 +186,8 @@ export class OnFootMode implements IControlMode {
   private travel: {
     clip: string; move: MoveData; t: number; yaw: number; air: boolean; ahead: number; camera: boolean;
     fix: THREE.Vector3 | null; done: (() => void) | null;
+    /** How fast the clip runs (a weapon's own speed). */
+    rate?: number;
   } | null = null;
   private readonly _way0 = { x: 0, y: 0, z: 0 };
   private readonly _way1 = { x: 0, y: 0, z: 0 };
@@ -955,16 +962,41 @@ export class OnFootMode implements IControlMode {
       : Math.abs(r) > Math.abs(f) ? (r < 0 ? 'left' : 'right') : f > 0 ? 'thrust' : 'half';
   }
 
+  /** Her weapon from the grip to its tip, in the world; false with nothing in her hand. */
+  bladeLine(grip: THREE.Vector3, tip: THREE.Vector3): boolean {
+    if (!this.heldWeapon) return false;
+    if (this.bladeOf !== this.heldWeapon) {
+      this.bladeOf = this.heldWeapon;
+      this.heldWeapon.updateWorldMatrix(true, true);
+      const back = new THREE.Matrix4().copy(this.heldWeapon.matrixWorld).invert(), p = new THREE.Vector3();
+      this.bladeEnd.set(0, 0, 0);
+      this.heldWeapon.traverse((o) => {
+        const at = (o as THREE.Mesh).isMesh ? (o as THREE.Mesh).geometry.getAttribute('position') : null;
+        for (let i = 0; at && i < at.count; i += 1) {
+          p.fromBufferAttribute(at as THREE.BufferAttribute, i).applyMatrix4(o.matrixWorld).applyMatrix4(back);
+          if (p.lengthSq() > this.bladeEnd.lengthSq()) this.bladeEnd.copy(p); // the grip is its origin
+        }
+      });
+    }
+    this.heldWeapon.updateWorldMatrix(true, false);
+    grip.setFromMatrixPosition(this.heldWeapon.matrixWorld);
+    tip.copy(this.bladeEnd).applyMatrix4(this.heldWeapon.matrixWorld);
+    return true;
+  }
+  private bladeOf: THREE.Object3D | null = null;
+  private readonly bladeEnd = new THREE.Vector3();
+
   canRollStrike(): boolean {
     return this.dodgeTimer > 0 && this.rollFor < 0.6 && this.moveData(`${this.rollClip}_strike`) !== null;
   }
 
   /** The swing `clip` moves and turns her itself. */
-  carryAttack(clip: string): void {
+  carryAttack(clip: string, rate = 1): void {
     this.dodgeTimer = 0;
     this.taps.clear();
     const move = this.moveData(clip);
     if (move?.path && this.grounded) this.startCarry(clip, move, { camera: true });
+    if (this.travel?.clip === clip) this.travel.rate = rate;
   }
 
   private startCarry(clip: string, move: MoveData, how: { air?: boolean; ahead?: number; camera?: boolean; fix?: THREE.Vector3; yaw?: number; done?: () => void }): void {
@@ -986,8 +1018,8 @@ export class OnFootMode implements IControlMode {
     // A flip's way ends a little before its clip: she falls on from there at the speed she has (she stopped in the air).
     const way = c.air ? c.move.path?.at(-1)?.[0] : undefined;
     const end = way ? Math.min(way, c.move.seconds) : c.move.seconds;
-    const t = Math.min(end, c.t + dt);
-    const step = c.air ? Math.max(1e-4, t - c.t) : dt;
+    const t = Math.min(end, c.t + dt * (c.rate ?? 1));
+    const step = c.air ? Math.max(1e-4, t - c.t) / (c.rate ?? 1) : dt;
     wayAt(c.move, c.t, this._way0);
     wayAt(c.move, t, this._way1);
     const x = (this._way1.x - this._way0.x) / step, z = (this._way1.z - this._way0.z) / step;
@@ -1124,11 +1156,10 @@ export class OnFootMode implements IControlMode {
     const vx = this.velocity.x;
     const vz = this.velocity.z;
     if (this.attackTimer > 0 ? this.attackPlanted : Math.hypot(vx, vz) < PLANTED_SPEED) return 'planted';
-    const fx = -Math.sin(this.facingYaw);
-    const fz = -Math.cos(this.facingYaw);
-    const side = vx * -fz + vz * fx; // + to her right
-    const ahead = vx * fx + vz * fz;
-    if (Math.abs(side) > Math.abs(ahead) * 1.2) return side > 0 ? 'right' : 'left';
+    // The original goes by the keys: with a strafe key down, W or not, she swings to that side (0x1005d990). By her way over the ground W with A or D
+    // counted as straight on, and every swing on the run was the same one (owner: "she attacks only to the left now while running??").
+    // (a stick a little off straight ahead is not a strafe key)
+    if (Math.abs(this.wantRight) > STRAFE_SHARE * Math.hypot(this.wantRight, this.wantForward)) return this.wantRight > 0 ? 'right' : 'left';
     return 'forward';
   }
 
@@ -1211,6 +1242,7 @@ export class OnFootMode implements IControlMode {
   }
 
   setDead(dead: boolean): void {
+    if (dead) this.eyeFov = null;
     if (dead && !this.dead) {
       // Nothing she had begun goes on: she falls where she stands.
       this.dodgeTimer = 0;
@@ -1384,6 +1416,7 @@ export class OnFootMode implements IControlMode {
   }
 
   exit(outTransfer?: ModeTransferState): void {
+    this.endEyeView();
     if (outTransfer) {
       outTransfer.position.copy(this.feetPos);
       outTransfer.yaw = this.facingYaw;
@@ -2447,8 +2480,53 @@ export class OnFootMode implements IControlMode {
     return Math.max(CAM_MIN_DIST, free);
   }
 
+  /** The view along her bow: the picture's height in degrees, or null for the usual one. */
+  lookAlong(fov: number | null): void {
+    this.eyeFov = fov;
+    if (fov !== null) this.eyeSeen = fov;
+  }
+
+  isLookingAlong(): boolean {
+    return this.eyeFov !== null;
+  }
+
+  private eyeFov: number | null = null;
+  private eyeSeen = 40;
+  private readonly _noWay = new THREE.Vector3();
+  /** 0 behind her, 1 through her eyes. */
+  private eyeView = 0;
+  private eyeCamera: THREE.PerspectiveCamera | null = null;
+  private usualFov = 0;
+
+  private stepEyeView(camera: THREE.PerspectiveCamera, frameDt: number): number {
+    if (this.eyeFov === null && this.eyeView === 0) return 0;
+    if (this.eyeView === 0) {
+      this.eyeCamera = camera;
+      this.usualFov = camera.fov;
+    }
+    this.eyeView = THREE.MathUtils.clamp(this.eyeView + ((this.eyeFov === null ? -1 : 1) * frameDt) / EYE_VIEW_S, 0, 1);
+    const k = this.eyeView * this.eyeView * (3 - 2 * this.eyeView);
+    camera.fov = this.usualFov + (this.eyeSeen - this.usualFov) * k;
+    camera.updateProjectionMatrix();
+    return k;
+  }
+
+  /** A scene, a mount, another level: the usual picture at once. */
+  endEyeView(): void {
+    this.eyeFov = null;
+    if (this.eyeView === 0 || !this.eyeCamera) return;
+    this.eyeView = 0;
+    this.eyeCamera.fov = this.usualFov;
+    this.eyeCamera.updateProjectionMatrix();
+  }
+
   updateCamera(camera: THREE.PerspectiveCamera, alpha: number, frameDt: number): void {
     this.input.consumeMouseDelta(this._mouseDelta);
+    const eye = this.stepEyeView(camera, frameDt);
+    if (eye > 0) {
+      this._mouseDelta.x *= camera.fov / this.usualFov; // as far on the screen as before
+      this._mouseDelta.y *= camera.fov / this.usualFov;
+    }
     this.cameraYaw -= this._mouseDelta.x * MOUSE_SENSITIVITY;
     // Back on land the camera glides to its usual lowest angle instead of jumping there.
     const lowest = this.swimming ? -SWIM_STEEPEST : Math.min(-0.55, this.cameraPitch + 1.5 * frameDt);
@@ -2486,7 +2564,7 @@ export class OnFootMode implements IControlMode {
     }
 
     // Compute orbital camera position around shoulder pivot with BVH wall-clip raycast.
-    this._pivotPos.set(this._interpFeet.x, this._interpFeet.y + PIVOT_HEIGHT - this.lookDown * LOOK_DOWN_BY, this._interpFeet.z);
+    this._pivotPos.set(this._interpFeet.x, this._interpFeet.y + PIVOT_HEIGHT - this.lookDown * LOOK_DOWN_BY + (EYE_HEIGHT - PIVOT_HEIGHT) * eye, this._interpFeet.z);
     const cosPitch = Math.cos(this.cameraPitch);
     this._idealCamOffset.set(
       Math.sin(this.cameraYaw) * cosPitch * this.targetCamDist,
@@ -2496,7 +2574,7 @@ export class OnFootMode implements IControlMode {
 
     const idealLen = this._idealCamOffset.length();
     this._rayDir.copy(this._idealCamOffset).divideScalar(Math.max(0.001, idealLen));
-    const desiredDist = this.freeWayBack(idealLen);
+    const desiredDist = this.freeWayBack(idealLen) * (1 - eye);
 
     if (desiredDist < this.currentCamDist) {
       this.currentCamDist = desiredDist;
@@ -2510,7 +2588,8 @@ export class OnFootMode implements IControlMode {
       this.avatarGroup.traverse((o) => o.layers.set(inHead ? 1 : 0));
     }
     this._finalCamPos.copy(this._pivotPos).addScaledVector(this._rayDir, this.currentCamDist);
-    this._camLookMat.lookAt(this._finalCamPos, this._pivotPos, this._worldUp);
+    // Along the way back, not to the shoulder: through her eyes both are the same place.
+    this._camLookMat.lookAt(this._rayDir, this._noWay, this._worldUp);
     this._targetCamQuat.setFromRotationMatrix(this._camLookMat);
 
     if (this.blendActive) {
@@ -2553,6 +2632,7 @@ export class OnFootMode implements IControlMode {
 
   /** Hide the model while a scene shows its own actor in its place. */
   setHidden(hidden: boolean): void {
+    if (hidden) this.endEyeView();
     this.avatarGroup.visible = !hidden;
     // A hidden actor is not updated, so a running upper-body swing would resume later: drop it (Gemini's 871ec9a note).
     if (hidden) this.animationSystem.stopUpperBody('player');

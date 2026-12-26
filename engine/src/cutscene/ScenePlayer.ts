@@ -30,6 +30,8 @@ interface SceneClip {
   speed: number;
   /** Where in the clip it starts, in seconds (the frame a held speed-0 pose shows). */
   startAt?: number;
+  /** When the next clip was due, where that one waits for the camera's cut (syncToCuts): this one does not begin again after it. */
+  givesWay?: number;
   /** The original's blend into this clip, in seconds (0: a hard switch). */
   blend?: number;
   /** The original animation's own flag: false plays once and holds the last frame (attacks, deaths). */
@@ -164,6 +166,8 @@ interface LiveActor {
   leaving?: Map<THREE.AnimationAction, { from: number; start: number; seconds: number }>;
   /** Horizontal speed the keys move the actor at right now (m/s; 0 between cut keys). */
   keySpeed?: number;
+  /** The camera has just cut. */
+  newShot?: boolean;
 }
 
 /**
@@ -325,6 +329,8 @@ export class ScenePlayer {
     }
     for (const a of this.actors) {
       a.seams?.restore();
+      a.newShot = sinceCut < 0.04; // a new shot shows her at her height at once, nothing eases in view
+      const keyBefore = a.keyIndex;
       this.updateActor(a, t, dt);
       if (a.deck) a.root?.updateMatrixWorld(true); // whoever stands on it is posed next
       if (a.root) this.heard.get(a)?.setFromMatrixPosition(a.root.matrixWorld);
@@ -332,7 +338,7 @@ export class ScenePlayer {
       a.seams ??= new SeamSmoother(a.root);
       a.seams.moves = !a.heldBy;
       const key = a.data.keys?.[a.keyIndex];
-      a.seams.apply(dt, a.root.visible, key?.curve === 'cut' && jumpOf(a.data.keys!, a.keyIndex) > FAR_KEY && t - key.time < dt ? 0 : sinceCut, a.actions);
+      a.seams.apply(dt, a.root.visible, key?.curve === 'cut' && jumpOf(a.data.keys!, a.keyIndex) > FAR_KEY && t - key.time < dt ? 0 : sinceCut, a.actions, a.keyIndex !== keyBefore);
     }
   }
 
@@ -483,7 +489,10 @@ export class ScenePlayer {
           : KEY_TRAVEL_CLIP.test(a.body.getClip().name) ? clipLow : Math.min(a.standFoot, clipLow);
         if (keyWalk) a.settledKey = a.keyIndex + 1; // he arrives with his feet on the floor and stays on it
         const feetNow = p.y - foot + (a.liftSet ? a.lift : 0);
-        const ground = this.floorAt(p.x, feetNow + TRAVEL_SEARCH_UP, p.z);
+        // The floor his keys have him on comes first: searched from high up, a rock or trunk he passes through counted as ground, and 1.1's Wartok
+        // hung 1.15 m up and slid down in view (25.4 s; owner: "wartok just sliding"), Rynn was thrown up 0.33 m at 144 pictures a second (8.67 s).
+        const keyed = clipTravel ? null : this.floorAt(p.x, p.y - foot + KEYED_FLOOR, p.z);
+        const ground = keyed !== null && Math.abs(keyed - (p.y - foot)) < KEYED_FLOOR ? keyed : this.floorAt(p.x, feetNow + TRAVEL_SEARCH_UP, p.z);
         want = ground === null ? a.lift : ground - (p.y - foot);
         // Walking along its keys (no clip travel), an actor follows bumps of the ground, not a hill its key path goes
         // through: 1.2a Heuge Y4's keys run 26 m inside the hill at 9.8-11 s (off screen in the original), and the
@@ -624,7 +633,7 @@ export class ScenePlayer {
     }
     a.liftFrom = undefined;
     const step = (travel ? 4 * LIFT_SPEED : LIFT_SPEED) * dt;
-    a.lift = a.liftSet ? a.lift + Math.max(-step, Math.min(step, want - a.lift)) : want;
+    a.lift = a.liftSet && !a.newShot ? a.lift + Math.max(-step, Math.min(step, want - a.lift)) : want;
     a.liftSet = true;
     if (a.root) a.root.position.y += a.lift - poseDrop;
   }
@@ -727,6 +736,20 @@ export class ScenePlayer {
         const once = !this.repeats(c);
         next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
         next.clampWhenFinished = once; // a one-off holds its last frame instead of starting over
+        const rounds = c.givesWay === undefined || once || clipSpeed(c) <= 0 ? 0 : ((c.givesWay - c.time) * clipSpeed(c)) / Math.max(1e-6, next.getClip().duration);
+        if (rounds > 0.02) {
+          const whole = Math.floor(rounds + 1e-3), more = ((rounds - whole) * next.getClip().duration) / clipSpeed(c);
+          next.setLoop(THREE.LoopRepeat, whole >= 1 && more < SHORT_RESTART ? whole : whole + 1);
+          next.clampWhenFinished = true;
+        } else if (!once && clipSpeed(c) > 0 && c.givesWay === undefined && startsWithALeap(next.getClip())) {
+          // It would begin again for a few pictures only before the next one takes over: it holds its last picture instead.
+          const after = (a.data.clips ?? []).find((o) => o.time > c.time && (o.channel ?? 0) === channel);
+          const length = next.getClip().duration / clipSpeed(c), turns = after ? (after.time - c.time) / length : 0, whole = Math.floor(turns + 1e-3);
+          if (whole >= 1 && (turns - whole) * length < SHORT_RESTART) {
+            next.setLoop(THREE.LoopRepeat, whole);
+            next.clampWhenFinished = true;
+          }
+        }
         next.reset().setEffectiveTimeScale(clipSpeed(c)).setEffectiveWeight(weight).play();
         // Started where the clip would be by now: a clip that begins between two frames is not late by up to a frame
         // (33 ms at 30 fps, 17 ms at 60), so scenes play the same at every frame rate.
@@ -1046,6 +1069,7 @@ const MAX_DROP_GROUNDED = 1.0; // m: more than this above the floor is a real he
 const LIFT_SPEED = 2; // m/s: a lift eases in instead of popping
 const KEY_WALK_SPEED = 0.5; // m/s: keys moving an actor faster than this, with a walk or run clip, count as travelling
 const KEY_TRAVEL_CLIP = /walk|run/i;
+const KEYED_FLOOR = 0.35; // m: a floor this near to the feet as keyed is the one he walks on
 const TRAVEL_SEARCH_UP = 1.5; // m above the current feet where a travelling actor's floor search starts
 const TRAVEL_FOLLOW_MAX = 60; // m/s: a travelling actor's feet follow the ground up at once up to this vertical speed (12 let 1.2a Heuge Y3, keyed down a slope at 16 m/s, hang 3 m over it; A6)
 /**
@@ -1126,11 +1150,27 @@ function sampleRoot(action: THREE.AnimationAction, bone: THREE.Object3D | null, 
  * held for a few ms). A clip that starts with no blend within CUT_CLIP_NEAR of a moved key starts with it (awakening
  * 107.650 s: "1_6y" moved her body a frame before the cut at 107.656 s).
  */
-const CUT_SYNC = 0.1; // s
+const CUT_SYNC = 0.12; // s (1.1, 19.77 s: Rynn's key came 0.103 s after the cut and she hopped 8 cm aside in view)
 const CUT_SYNC_FAR = 0.3; // s: the same for a jump of over FAR_JUMP metres (nobody means to show one in the middle of a shot)
 const FAR_JUMP = 0.5;
 const FAR_KEY = 1.8; // m: a key jump up to this in the middle of a shot is glided over (SeamSmoother)
 const CUT_CLIP_NEAR = 0.02; // s: a no-blend clip this close to a moved cut key belongs to the same jump
+const SHORT_RESTART = 0.12; // s: a round of a clip shorter than this before the next clip is not begun
+const LEAP = 0.1; // rad between a clip's last and first pose: less than this and starting over is not seen
+const leaps = new WeakMap<THREE.AnimationClip, boolean>();
+/** Does the clip end in another pose than it starts with? */
+function startsWithALeap(clip: THREE.AnimationClip): boolean {
+  let leap = leaps.get(clip);
+  if (leap === undefined) {
+    leap = clip.tracks.some((t) => {
+      const v = t.values, n = v.length;
+      if (!t.name.endsWith('.quaternion') || n < 8) return false;
+      return 2 * Math.acos(Math.min(1, Math.abs(v[0] * v[n - 4] + v[1] * v[n - 3] + v[2] * v[n - 2] + v[3] * v[n - 1]))) > LEAP;
+    });
+    leaps.set(clip, leap);
+  }
+  return leap;
+}
 const NEXT_SHOT_CLIP = 0.5; // s: a no-blend clip begun this long before a cut that also moves the actor belongs to the next shot
 const CUT_CLIP_SYNC = 0.12; // s: a no-blend body clip this close to a camera cut starts with the cut (Rynn hopped 1.3 m mounting Arokh)
 function jumpOf(keys: SceneKey[], i: number): number {
@@ -1224,7 +1264,13 @@ function syncCutsToCamera(data: SceneData): void {
       const same = a.clips.filter((o) => (o.channel ?? 0) === 0 && o !== clip);
       const before = Math.max(-Infinity, ...same.filter((o) => o.time < clip.time).map((o) => o.time));
       const after = Math.min(Infinity, ...same.filter((o) => o.time > clip.time).map((o) => o.time));
-      if (hit[1] > before && hit[1] < after) clip.time = hit[1];
+      if (hit[1] > before && hit[1] < after) {
+        // The one it replaces must not start over while it waits: 1.1's "1_1drawsword" ended 0.05 s before the cut, began again, and Rynn rose
+        // 5 cm for two pictures (owner: "rynn still jumps in the very first cutscene"). It holds its last picture.
+        const old = same.find((o) => o.time === before);
+        if (old && hit[1] > clip.time) old.givesWay = clip.time;
+        clip.time = hit[1];
+      }
     }
   }
 }

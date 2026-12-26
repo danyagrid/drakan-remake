@@ -150,6 +150,7 @@ def surfaces(shared, scale):
         def sounds(field):
             return [p for p in (shared.sound(db, r) for r in f.get(field) or []) if p]
         entry = {"class": cls.name.strip(), "rynnFootsteps": sounds("Rynn Foot Sounds"), "weaponHits": sounds("Weapon Hit Sounds"),
+                 "weaponHitNotes": round(f.get("Weapon Freq Shift Range (0.0 - 24.0 notes)") or 0.0, 3) or None,  # random pitch, up or down
                  "damagePerSecond": f.get("Damage (hp/s)", 0.0), "dragonCanLand": f.get("Landable?", 1) == 1}
         out[name] = {k: v for k, v in entry.items() if v not in ([], None)}
     return out

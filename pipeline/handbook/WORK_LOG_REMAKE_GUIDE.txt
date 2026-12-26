@@ -607,3 +607,10 @@ Asked: "do open tasks now". Export v23, release b13. Rules with addresses: guide
 =======================================================================
 Asked: "fix what's still open. Always do that. Don't stop". Export v24, release b14. Rules with addresses: guide 4.72. The way there: debug/2026-12-25_dropped_weapons/.
 Then, owner's decision: weapons show the original's own names (guide 4.73). Release b15.
+25 DEC 2026, NIGHT: OWNER'S ANSWERS, AND THE WHOLE GAME PLAYED THROUGH
+======================================================================
+Difficulties, guard with empty hands, waterfalls, swimming; then "you should do full playthrough test after that". Rules: guide 4.74. The way there and the results: debug/2026-12-25_playthrough/. Release b16.
+26 DEC 2026: THE OWNER'S OWN TESTING, AND WHAT OUR CHECKS HAD MISSED
+====================================================================
+Reports 45 to 61 (list in PLANS_AND_FIXES): swings and blades, landing, scenes, trees, cellar, fleeing. Export v33. Rules with addresses: guide 4.75 to 4.82. New testing rules 21g to 21v.
+Then the search for what the original has and ours had not: scavengers eat, the queen's own attacks, the succubus on the ground, the view along the bow (guide 4.83). List of what is still open: PLANS_AND_FIXES.

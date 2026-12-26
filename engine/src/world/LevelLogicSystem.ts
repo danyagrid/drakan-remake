@@ -1,7 +1,7 @@
 import type { FadeSpec } from '../cutscene/ScreenFader';
 import * as THREE from 'three';
 import type { CollisionWorld } from './CollisionWorld';
-import type { SpawnedEntity } from './WorldManager';
+import { hasNoFooting, type SpawnedEntity } from './WorldManager';
 import type { RaycastHit } from '../core/types';
 import { TouchShape } from './TouchShape';
 
@@ -659,7 +659,7 @@ export class LevelLogicSystem {
         root.updateMatrixWorld(true);
         if (def.type === 'light_torch') this.hooks.moveTorch?.(def.id, this._v);
         else if (def.type === 'prop_destructible') this.hooks.propMoved?.(def.id);
-        else if (def.params.collidable === true && !this.hiddenIds.has(def.id)) this.collisionWorld.addChunk(`prop_${def.id}`, root);
+        else if (def.params.collidable === true && !this.hiddenIds.has(def.id)) this.collisionWorld.addChunk(`prop_${def.id}`, root, hasNoFooting(def));
       }
     }
   }
@@ -693,6 +693,7 @@ export class LevelLogicSystem {
     this.done.clear();
     this.shown.clear();
     this.hiddenIds.clear();
+    this.rooms = null;
   }
 
   /** InteractableSystem asks before a trigger fires: a detector the scripts have switched off does not. */
@@ -832,6 +833,7 @@ export class LevelLogicSystem {
       this.sendLinks(t.node, msg, 0);
     }
     if (player) {
+      this.showRooms(player);
       this.updateLocks(player);
       this.pushing = false;
       if (moveDir && grounded) this.updatePushables(dt, player, moveDir, wantedSpeed);
@@ -1300,7 +1302,7 @@ export class LevelLogicSystem {
       ent.root.quaternion.copy(turn);
     }
     ent.root.updateMatrixWorld(true);
-    if (ent.def.params.collidable === true && !this.hiddenIds.has(ent.def.id)) this.collisionWorld.addChunk(`prop_${ent.def.id}`, ent.root);
+    if (ent.def.params.collidable === true && !this.hiddenIds.has(ent.def.id)) this.collisionWorld.addChunk(`prop_${ent.def.id}`, ent.root, hasNoFooting(ent.def));
   }
 
   private updateLocks(player: THREE.Vector3): void {
@@ -2342,6 +2344,39 @@ export class LevelLogicSystem {
     }
   }
 
+  /** Houses the level draws only while she is near (a visibility toggler that one detector switches on and another off), with their solid parts. */
+  private rooms: Array<{ node: LogicNode; show: number; parts: Array<{ id: string; box: THREE.Box3 }> }> | null = null;
+
+  private findRooms(): NonNullable<LevelLogicSystem['rooms']> {
+    const out: NonNullable<LevelLogicSystem['rooms']> = [];
+    for (const node of this.nodes.values()) {
+      if (node.kind !== 'visibility_toggler' || this.num(node, 'Trigger Mode', 0) !== 1) continue;
+      const show = this.num(node, 'Show Message', 0), hide = this.num(node, 'Hide Message', 0);
+      const sent = [...this.nodes.values()].filter((n) => n.kind === 'detector' && n.links?.includes(node.id)).map((n) => this.num(n, 'Trigger Message', MSG_ON));
+      if (!sent.includes(show) || !sent.includes(hide)) continue;
+      const parts = (node.links ?? []).map((i) => this.nodes.get(i)?.entity).filter((id): id is string => !!id && this.entities.get(id)?.def.params.collidable === true).map((id) => {
+        const root = this.entities.get(id)!.root;
+        root.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(root).expandByScalar(0.5);
+        box.max.y += 1.5;
+        return { id, box };
+      });
+      if (parts.length) out.push({ node, show, parts });
+    }
+    return out;
+  }
+
+  /**
+   * She is never in a house that is switched off: it takes its floor with it, and she fell from the village house into its cellar
+   * (owner: "falling through the floor in the cellar"). The original counts on her coming in past its detectors.
+   */
+  private showRooms(player: THREE.Vector3): void {
+    this.rooms ??= this.findRooms();
+    for (const room of this.rooms) {
+      if (room.parts.some((p) => this.hiddenIds.has(p.id) && p.box.containsPoint(player))) this.receive(room.node.id, room.show, 0);
+    }
+  }
+
   private setVisible(entityId: string, visible: boolean): void {
     const ent = this.entities.get(entityId);
     if (!ent) return;
@@ -2356,7 +2391,7 @@ export class LevelLogicSystem {
     if (visible) {
       this.hiddenIds.delete(entityId);
       this.shown.add(entityId);
-      if (ent.def.params.collidable === true) this.collisionWorld.addChunk(`prop_${entityId}`, ent.root);
+      if (ent.def.params.collidable === true) this.collisionWorld.addChunk(`prop_${entityId}`, ent.root, hasNoFooting(ent.def) && !this.trees.some((t) => t.ent === ent && t.t >= 0));
       if (ent.def.type === 'prop_destructible') this.collisionWorld.addChunk(`destructible_${entityId}`, ent.root);
     } else {
       this.hiddenIds.add(entityId);

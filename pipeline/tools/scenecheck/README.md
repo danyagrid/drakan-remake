@@ -135,3 +135,33 @@ Load them like the others (copy to the served export as `zz_<name>.js`, `headles
 - `shots.js` (`await __shots([{ at, look, name }], { cols, quality })`), then `python shotsave.py <result.json>`: pictures of any place, for looking at.
 - `whatis.js` (`__whatis([{ at, look, px }])`): what is seen at this point of the picture?
 - `pipeline/tools/completeness.py`: compares an export with the original: every model, clip and script that is not in it. Run after every export.
+- `wholegame.js` (`await __wholeGame({ scale: 1 })`, needs `goto`, the playthroughs, `journey`, `finale`): the whole game in one session, New Game to the credits; `scale: 1.9` is Impossible.
+- `decisions.js`: `__healthScale([levels])` (everyone's health on every difficulty), `__bareGuard()` (pose and real blows), `__surfaceDive()` (needs `swimlook.js`).
+- `arrivals.js`: `await __arrivals([['mines','grotto','ride'],...])`: through the real exits, on foot and riding, then what a player does first; save, load, back again.
+- `allscenes.js`: `await __allScenes()`: every scene of the open level, watched and skipped, with all its figures, clips and sounds, and the state it leaves behind.
+- `ears.js`: `await __ears()`: does moving the listener cost more and more, also with the sound suspended?
+- `duel.js`: `__duels(list, { scale, rounds })`: a player that blocks and strikes against one creature at a time: can Impossible be won?
+- `headless.mjs`: a page that hangs also gets `busy`: which process of its browser works, and its memory.
+- `river.js`: `await __river(from, to)`, in slices; one long call blocks the page for minutes.
+Added 26 Dec 2026:
+
+- `hover.js` (`await __hover({ places: 25, compare: true })`, needs `moves.js`): she runs on against whatever is there, from places all over the level: hangs in the air, shakes? `compare` runs the old rule too. `shiver.js`
+  (`await __shiver([x, y, z, yaw], secs)`): one such place, height by height.
+- `swimtrace.js` (`await __swimTrace([x, y, z, yaw, look], secs)`, needs `moves.js`): one place that `swimedges.js` complains about, step by step. Its flags "in and out" 3 and "pose flips" 4 are also what leaving the water looks like: look before judging.
+- `blowgap.js` (`await __blowGap({ kinds: /wartok/, n: 6, secs: 6 })`, needs `goto`, `moves`): how far is the weapon or claw from her when a blow hurts her? About 0.4 m between joints is a touch.
+- `arrivalcam.js` (`await __arrivalCam([['mines', 'grotto']])`, `await __hairInRise()`, needs `goto`): does the camera travel after an arrival? How far does her hair turn while she gets up?
+- `skim.js` (`await __flameWalls()`, `await __skim()`, needs `goto.js`, Arokh ridden): flame behind walls; flying down into the ground and on along it.
+- `throwers.js` (`await __throwers({ secs, foot, first })`, needs `goto.js`): do the giants lift and throw, and do they hit? `icebreak.js` (`await __iceBreak({ n })`): frozen creatures burst when struck.
+- `looks.js` (`await __looks([/name/])`, needs `goto`, `shots`): pictures of creatures close up with what they hold. `fields.js` (`await __fields()`): force fields are solid, red and spark.
+- `strikes.js` (needs `moves.js`): `__strikes([weapon ids])`: which swing for which keys, how long, when the swoosh comes, against the original's table. `__hitSounds()`: what every creature of the level sounds like
+  when struck, and of which material. `await __loadingMusic([levels])`: nothing of a level is heard while its loading screen is up (needs `goto`).
+- `cliptrace.js` (needs `goto`): `await __startsOver([scene ids])`: clips of a scene that start over just before the next one; `await __clipTrace(scene, person, from, to)`: one person, picture by picture.
+- `landing.js` (needs `shots.js`): `__landing({ pictures: true })`: Arokh comes down, clip by clip; `__restPose()`: is his pose of rest clean after every other clip?
+- `../unused_data.py --bundle <export>`: original data that is exported and that no source file names. Run it after every new export and before every release.
+- `scenepops.js` (needs `goto`): `await __scenePops([scene ids], { rate: 144 })`: every visible figure that leaps up or aside. `footslide.js`: `await __footSlide([ids])`: feet that slide. `bodytrace.js`: one figure, picture by picture.
+- `treestand.js` (needs `moves`): `await __treeStand({ toggled: 1 })`: does any surface near a tree hold her, also after hide and show? `treeclimb.js`: `await __treeClimb({ rough: 1 })`: can she get up there by running and jumping?
+- `roomfloor.js` (needs `moves`): `await __roomFloor(959, [[x, y, z]])`: does a house that is switched off drop her? `roompush.js`, `fallthrough.js`: pushing at walls, playing at random, does she fall out of the level?
+- `whoflees.js` (needs `goto`): `await __whoFlees()`: which kinds of creature run away with 1 health left. Only orcs and trolls (class 49) may.
+- `feeding.js`: `await __feeding({ far: 8, secs: 25 })`: does a scavenger go to a dead body and eat, and does it stop when she comes?
+- `queenmoves.js`: `await __queenMoves({ species: 'queen' | 'succubus', secs: 40, n: 2 })`: one flyer against a target that stands still: its states, hits, and the longest way its body moves in one step. Levels: succubus_lair, volcano (queen), islands.
+- `bowview.js`: `await __bowView({ scene: '381_1_1' })`: the view along the bow, on, off, and everything that must end it; does the arrow go where one looks?
