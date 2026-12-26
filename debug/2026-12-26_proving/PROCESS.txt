@@ -1,0 +1,33 @@
+PROVING WHAT WAS NOT PROVEN, AND NEW REPORTS (26 Dec 2026, evening, sixth round)
+
+Owner: "Not proven from the original's code then find it / Arokh on the Islands i don't know yet, test is running. But there should be armor yes"
+Owner: "environment sounds is still pretty broken btw on http://localhost:5191"
+Owner: "don't forget to update test guide"
+Owner: "after youre done with that, you don't need to run EVERY SINGLE test"
+Owner: "using bow is broken. Also, if rynn dies, she'd not fall"
+Owner: "Not proven from the original's code then find it / did you find everything?"
+Owner: "I still can't prove what a creature does when Arokh burns it while he's alone, or how the bricks fly in a blast, and / then  prove"
+Owner: "wartok canyons" (with a picture)
+Owner: "if you go under the lift it should kill you?? / after all that work, do complete logs"
+Owner: "why don't wartoks attack dragons?"
+Owner: "why didn't you check?"
+Owner: "well maybe they fear arokh"
+Owner: "run forward and move camera tokio drift"
+Owner: "arokh has no collision"
+Owner: "rift crystal i hear only fire cracking"
+Owner: "* Make Arokh solid, creatures fight him back / why?? i didn't say anything about that / do like original"
+
+1. WHAT THE ORIGINAL DOES: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, sixth round". The way there and the mistakes: guide 4.96.
+2. WHAT WAS CHANGED: PLANS_AND_FIXES, "sixth round".
+3. COUNTER-CHECKS (old build 9191c7e with export v37 -> new build with export v38)
+   bow, 6 ways to move: 6 wrong -> 0; the bow hand 0.04 to 0.29 m ahead, up to 80 degrees aside -> 0.56 m ahead, 1 to 5 degrees
+   drift and Arokh's body, Alwarren: 10 wrong -> 0
+   Rift Crystal, fresh, saved, old save: 2 wrong -> 0
+   Arokh on slopes: canyons 4 of 5 wrong, Alwarren 8 of 8 wrong (claws up to 1.28 m deep) -> 0
+   resting poses, 7 levels: 27 wrong -> 0 (Mines and Rift Crystal: only the new build was run, 0 wrong)
+   deaths: 14 of 14 fall or burst as they should. Lifts on 4 levels and the first level's death boxes: right on the new build; the old one was not run.
+   sounds of the surroundings, Alwarren: 4 of 4 kinds of measurement wrong (up to 5 dB) -> 0; all levels: 0 wrong on 11 levels; the intro was not measured, the book level has none
+4. EXPORT v38: 2938 files as in v37, nothing visible missing, no clip lost by its original name. EXPORT v39: only the atmosphere.json files differ (12 levels) and the manifest.
+5. RESULTS: 169 runs on the build before the last two changes, no page errors; one fault found (Arokh's take-off) and mended, one check mended, 2 runs without a value as always. After that, by the owner's wish, only what was touched: take-off, Arokh and dragons again; sounds on 11 levels; saves; whole game (Normal, by script) 81 of 81 steps with credits on the final build. The full list was NOT run again on the final build (owner: "you don't need to run EVERY SINGLE test"). No value: bld_wartok_canyons, bld_islands (no breakable boulders there).
+6. RELEASE b17: Opened from file://: menu, music, difficulty, first scene, Wartok Canyons, no errors. The APK was built, not started. b16 is in the archive on E:.
+7. NOT DONE: by hand, by ear, on a real phone; the APK was built, not started.

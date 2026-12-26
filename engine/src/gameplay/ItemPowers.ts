@@ -329,7 +329,7 @@ export class ItemPowers {
     if (charges > 0) this.inventory.useCharge(bowId);
     else if (pack) this.inventory.takeItem(pack);
     this.reloadAll = this.reload = (this.animation.getClipDuration('player', 'bow') ?? 1.93) / Math.max(0.2, this.num(bow, 'Rate of Fire (1.0 = normal)', 1));
-    this.animation.playUpperBody('player', 'bow', this.reload);
+    this.animation.drawBow('player', this.reload);
     this.onFoot.holdArrow(null);
     this.inventory.wearEquipped(1);
   }
@@ -394,7 +394,7 @@ export class ItemPowers {
     const weapon = this.inventory.getEquippedWeapon().id;
     const bow = this.fields(weapon);
     let show: string | null = null;
-    if (this.inventory.isBow(weapon) && this.onFoot.readyToShoot() && 1 - this.reload / this.reloadAll > NEXT_ARROW_SHARE && this.reload > 0) {
+    if (this.inventory.isBow(weapon) && this.onFoot.readyToShoot() && (this.reload <= 0 || 1 - this.reload / this.reloadAll > NEXT_ARROW_SHARE)) {
       const charges = this.num(bow, 'Number of Energy Charges');
       show = this.ref(this.fields(charges > 0 ? this.ref(bow['Ammo Object']) : this.inventory.getSelected(true)?.id ?? null)['My Ammo Object']);
     }

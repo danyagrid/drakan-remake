@@ -59,6 +59,12 @@ const SILENT_HIT = 3;
 /** 0x10118640: it taunts only from at least 2048 wu away. */
 const TAUNT_FROM = 2048 * WU;
 
+/** `#`: the place in the list from 1; `*`: nothing for the first, _2 for the second. */
+const OWN_CLIPS: Readonly<Record<string, string>> = {
+  'Base Idle': 'idle', 'Into Idle': 'settle', 'Out Of Idle': 'rise_up', 'Into Sleep': 'doze_in', Sleep: 'doze', 'Out Of Sleep': 'doze_out',
+  'Spontaneous Idle Anims': 'extra_#', 'Taunt Animation': 'taunt*', 'Victory Dance': 'cheer*', 'Idle Death': 'slump_still*',
+};
+
 export interface EnemyKind {
   cls: string;
   rfl: number;
@@ -178,6 +184,20 @@ export class EnemyPowers {
     this.placed.clear();
     this.letGo();
     for (const n of nodes) if (n.entity) this.placed.set(n.entity, { cls: n.class, fields: n.fields ?? {} });
+  }
+
+  /** Clips that the level gives this one creature: our name -> the original's (fields 0x5c to 0x5f and the like). */
+  ownClips(entityId: string): Record<string, string> {
+    const out: Record<string, string> = {};
+    const fields = this.placed.get(entityId)?.fields ?? {};
+    for (const [field, name] of Object.entries(OWN_CLIPS)) {
+      const value = fields[field];
+      (Array.isArray(value) ? value : [value]).forEach((v, i) => {
+        const clip = (v as { clip?: string } | null | undefined)?.clip;
+        if (clip) out[name.replace('#', String(i + 1)).replace(/\*/, i ? `_${i + 1}` : '')] = clip;
+      });
+    }
+    return out;
   }
 
   /** A placed creature's class fields with what the level changes, or null when the bundle has none. */

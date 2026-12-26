@@ -458,6 +458,7 @@ export class WorldManager {
           intensity,
           distance,
           flicker,
+          pulse: typeof entity.params.pulse === 'number' ? entity.params.pulse : undefined,
           enabled: entity.params.hidden !== true,
         });
       }

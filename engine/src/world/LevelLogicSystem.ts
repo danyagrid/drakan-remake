@@ -370,6 +370,8 @@ export interface LogicHooks {
   /** A Triggered Sound object (Sound Effect class) got a message: play one of its files. `distance` is from Rynn to
    *  the object (Location 0, at the effect site), or null for Location 1/2 (at the player / camera). */
   playSoundObject?(file: string, at: THREE.Vector3 | null): void;
+  /** A message for one of the level's sound objects. */
+  soundMessage?(id: number, on: boolean): void;
   /** Creatures can hear something heavy there (0x10021440: boulders). */
   heard?(at: THREE.Vector3): void;
   /** A torch entity was shown or hidden: its light follows its flame. */
@@ -1300,20 +1302,8 @@ export class LevelLogicSystem {
         if (node.entity && (msg === MSG_ON || msg === MSG_OFF)) this.setVisible(node.entity, msg === MSG_ON);
         break;
       case 'sound': {
-        // Original Sound Effect class (OpenDrakan SoundEffect, documentation): Play Mode 3 "Triggered" and 4 "Looping
-        // and Triggered" play one random sound of the object on any message; Location 0 at the object, 1 at the
-        // player, 2 at the camera. A missing field is the class default (these Triggered Sound objects: 3, 0).
-        const mode = this.num(node, 'Play Mode', 3);
-        if (mode !== 3 && mode !== 4) break;
-        const list = this.field(node, 'Sounds');
-        const files = Array.isArray(list)
-          ? list.map((x) => (x as { sound?: string } | null)?.sound).filter((f): f is string => typeof f === 'string' && f.length > 0)
-          : [];
-        if (!files.length) break;
-        const file = files[Math.floor(Math.random() * files.length)];
-        const at = this.num(node, 'Location', 0) === 0;
-        const p = node.position;
-        this.hooks.playSoundObject?.(file, at ? new THREE.Vector3(p[0], p[1], p[2]) : null);
+        // 0x10155a00: these four messages start a sound that waits for one, Off stops it (audio/AtmospherePlayer.ts).
+        if (WAKING.has(msg) || msg === MSG_OFF) this.hooks.soundMessage?.(id, msg !== MSG_OFF);
         break;
       }
       default:

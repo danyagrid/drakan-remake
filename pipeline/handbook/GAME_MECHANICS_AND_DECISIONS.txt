@@ -297,3 +297,13 @@ UPDATE 26 Dec 2026, fifth round (owner: "find and fix what's still open"; addres
 - Fire sets Rynn alight: 5 damage a second for 3 s, 6 s with the bigger fires (fire balls, fiery blasts, flaming arrows). Water puts her out (ours). Creatures and breakable things burn too. All turn dark and get their colour back.
 - Arokh and the dragons never burn. Arokh cannot take off with low rock over his head or the root of his tail; his wings do not matter.
 - A rock bounces off whoever it hits, at 65% of its speed, and hurts once per meeting.
+
+UPDATE 26 Dec 2026, sixth round (owner: "Not proven from the original's code then find it / Arokh on the Islands i don't know yet, test is running. But there should be armor yes"; "do like original"; addresses in ORIGINAL_ENGINE_NOTES.md):
+- With a bow in her hands Rynn always holds it drawn, standing, running or crouched. The arrow leaves at once. Her body leans with the view, without a bow too.
+- Arokh is solid for Rynn. Creatures walk round him. On a slope he stands square to the ground.
+- Creatures that sit or sleep get up first, then decide. Wartoks do not attack dragons; they panic when Arokh flies.
+- Arokh has no armour in the original.
+- Lifts do no damage, except the one on the Islands. Death boxes under some lifts kill.
+- A save keeps the song, the background noise and the loops a message has started. In saves from before, all waiting loops play, as they did then.
+- Every sound with a place has a side. Rivers and waterfalls are heard from their nearest point. Sounds of the surroundings are as loud as all others (before: 70%).
+- Surfaces do not shine unless their material asks for it (skins, some debris).

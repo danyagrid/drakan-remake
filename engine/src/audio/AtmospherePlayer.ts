@@ -8,6 +8,9 @@ export interface AtmosphereSoundSpec {
   node: number;
   class: string;
   position: Vec3Tuple;
+  /** The object's turn and size: it sounds from the nearest point of a box 2 m to each side times its size (export v39). */
+  rotation?: Vec3Tuple;
+  scale?: Vec3Tuple;
   files: string[];
   playMode?: number | string | null;
   period: number;
@@ -94,6 +97,12 @@ export interface AtmospherePlayerOptions {
   getContext?: () => AudioContext | null;
   /** The game's sounds are held (menu open): a click must not wake them. */
   isHeld?: () => boolean;
+  /** Plays a sound of the level: from a place that may move, or everywhere (null). Returns what stops it. */
+  play?: (path: string, at: Readonly<THREE.Vector3> | null, loop: boolean, ended: () => void) => () => void;
+  /** How far a sound is heard, m. */
+  range?: (path: string) => number;
+  /** How loud a sound's own record makes it (0..1). */
+  recordLevel?: (path: string) => number;
   /** Optional MusicPlayer instance notified when entering a music zone. */
   musicPlayer?: MusicPlayerHandle | null;
   /** Optional callback fired whenever the active music zone changes. */
@@ -117,19 +126,24 @@ export interface AtmospherePlayerHandle {
   readonly water: AtmosphereWaterSpec | null;
   /** The level's layers with their light (world/PlaceLight.ts). */
   readonly layers: readonly unknown[];
-  loadLevel(levelId: string, resumeSong?: number | null): Promise<boolean>;
+  loadLevel(levelId: string, resumeSong?: number | null, resumeAmbience?: Record<string, string> | null, resumeSounds?: readonly number[] | 'all'): Promise<boolean>;
+  /** What plays in each slot of background noise, for the save. */
+  ambience(): Record<string, string>;
+  /** The level's song that begins with start() (the loading screen still shows), or 0. */
+  readonly nextSong: number;
   /** Call it when the loading screen goes away. */
   start(): void;
   unloadLevel(): void;
   update(
     dt: number,
     listenerPos: Readonly<THREE.Vector3>,
-    listenerForward?: Readonly<THREE.Vector3>,
-    listenerUp?: Readonly<THREE.Vector3>,
     /** Where the zones (ambient transitions, music) are tested: the player; the listener when left out. */
     zonePos?: Readonly<THREE.Vector3>,
   ): void;
-  triggerSoundNode(nodeId: number): void;
+  /** A message for one of the level's sound objects: on starts those that wait for one, off stops them. */
+  soundMessage(nodeId: number, on: boolean): void;
+  /** The sound objects a message has started and none has stopped, for the save. */
+  awakeSounds(): number[];
   sampleCurrentAt(position: Readonly<THREE.Vector3>, outVelocity: THREE.Vector3): boolean;
   getActiveMusicZone(): Readonly<ActiveMusicZone> | null;
   setVolume(volume: number): void;
@@ -139,28 +153,33 @@ export interface AtmospherePlayerHandle {
   dispose(): void;
 }
 
+/** One sound object of the level (dragon.rfl 0x101554a0). */
 interface SoundRuntime {
   spec: AtmosphereSoundSpec;
-  isLoop: boolean;
-  /** Linear gain from the record's millibel volume. */
-  level: number;
-  /** Audible range in metres (Dropoff in LU x 4); the sound is silent beyond it. */
-  range: number;
-  /** At the effect site (Location 0) rather than at the player or camera. */
-  positional: boolean;
+  /** Play Mode: 0 once, 1 a loop, 2 single sounds with silence between, 3 on a message, 4 a loop from a message on. */
+  mode: number;
+  /** World to local turn of its box, and the box's half sides. */
+  turn: THREE.Quaternion;
+  back: THREE.Quaternion;
+  half: THREE.Vector3;
+  /** Where it sounds from now. */
+  at: THREE.Vector3;
+  awake: boolean;
   timer: number;
-  active: boolean;
-  loading: boolean;
-  source: AudioBufferSourceNode | null;
-  gain: GainNode | null;
-  panner: PannerNode | null;
+  /** The sound drawn from its list; it keeps it until it was heard to its end. */
+  file: string | null;
+  stop: (() => void) | null;
+  ended: boolean;
 }
 
-interface AmbientSlotRuntime {
-  slot: number;
-  currentPath: string;
+/** 0x10155b10: the box around a sound object reaches 1024 wu to each side, times its size. */
+const SOUND_BOX_M = 2;
+
+interface AmbientVoice {
+  level: number;
   source: AudioBufferSourceNode | null;
   gain: GainNode | null;
+  loading: boolean;
 }
 
 /** How far her body reaches from its middle, when she touches a current's box. */
@@ -175,9 +194,7 @@ interface CurrentRuntime {
   inv: THREE.Quaternion;
 }
 
-const SOUND_CHECK_INTERVAL_SEC = 0.2;
 const DEFAULT_ZONE_HALF_EXTENT = 4.0;
-const MAX_ACTIVE_LOOPS = 12;
 
 function clamp01(value: number): number {
   if (!Number.isFinite(value)) {
@@ -189,7 +206,6 @@ function clamp01(value: number): number {
 function stopLoopNodes(
   source: AudioBufferSourceNode | null,
   gain: GainNode | null,
-  panner: PannerNode | null = null,
 ): void {
   if (source) {
     try {
@@ -206,13 +222,6 @@ function stopLoopNodes(
   if (gain) {
     try {
       gain.disconnect();
-    } catch {
-      // Ignore.
-    }
-  }
-  if (panner) {
-    try {
-      panner.disconnect();
     } catch {
       // Ignore.
     }
@@ -242,13 +251,15 @@ export function createAtmospherePlayer(
   let activeLevelId = '';
   let loaded = false;
   let loadSeq = 0;
-  let checkTimer = 0;
-  let activeLoopCount = 0;
+  /** Messages that came before the level's sounds were read. */
+  const early: Array<[number, boolean]> = [];
 
   let data: AtmosphereData | null = null;
   const soundRuntimes: SoundRuntime[] = [];
   const soundByNode = new Map<number, SoundRuntime>();
-  const ambientSlots = new Map<number, AmbientSlotRuntime>();
+  const ambientSlots = new Map<number, Map<string, AmbientVoice>>();
+  /** The transitions she stood in at the last test, with how far she was to the back (0..1). */
+  const crossing = new Map<number, number>();
   const currentRuntimes: CurrentRuntime[] = [];
   let homeCurrent: CurrentRuntime | null = null;
   /** A loaded game brought its song: the zone she stands in does not start another one. */
@@ -351,179 +362,133 @@ export function createAtmospherePlayer(
     return task;
   };
 
-  const stopSoundRuntime = (rt: SoundRuntime): void => {
-    if (!rt.active) {
-      return;
-    }
-    rt.active = false;
-    activeLoopCount = Math.max(0, activeLoopCount - 1);
-    stopLoopNodes(rt.source, rt.gain, rt.panner);
-    rt.source = null;
-    rt.gain = null;
-    rt.panner = null;
+  const silence = (rt: SoundRuntime): void => {
+    rt.stop?.();
+    rt.stop = null;
   };
 
-  const startLoopSound = (rt: SoundRuntime): void => {
-    if (rt.active || rt.loading || activeLoopCount >= MAX_ACTIVE_LOOPS || !rt.spec.files.length) {
-      return;
+  const drawSilence = (rt: SoundRuntime): number => Math.max(0, rt.spec.period + (Math.random() * 2 - 1) * (rt.spec.periodDeviation || 0));
+
+  /** 0x10155900: where the object is heard from: the nearest point of its box (Location 0), the player (1), everywhere (2). */
+  const placeSound = (rt: SoundRuntime, ear: Readonly<THREE.Vector3>, player: Readonly<THREE.Vector3>): void => {
+    const location = Number(rt.spec.location ?? 0);
+    if (location === 1) rt.at.copy(player);
+    else if (location === 2) rt.at.copy(ear);
+    else {
+      const p = rt.spec.position;
+      rt.at.set(ear.x - p[0], ear.y - p[1], ear.z - p[2]).applyQuaternion(rt.back);
+      rt.at.set(
+        Math.max(-rt.half.x, Math.min(rt.half.x, rt.at.x)), Math.max(-rt.half.y, Math.min(rt.half.y, rt.at.y)), Math.max(-rt.half.z, Math.min(rt.half.z, rt.at.z)),
+      ).applyQuaternion(rt.turn);
+      rt.at.set(rt.at.x + p[0], rt.at.y + p[1], rt.at.z + p[2]);
     }
-    const ctx = ensureAudioGraph();
-    if (!ctx || !masterGain || ctx.state !== 'running') {
-      return;
-    }
-    const path = rt.spec.files[0];
-    const token = loadSeq;
-    rt.loading = true;
-    void loadBuffer(path, ctx, token).then((buffer) => {
-      rt.loading = false;
-      if (!buffer || disposed || token !== loadSeq || !masterGain || rt.active) {
-        return;
-      }
-      if (activeLoopCount >= MAX_ACTIVE_LOOPS) {
-        return;
-      }
-      try {
-        const source = ctx.createBufferSource();
-        source.buffer = buffer;
-        source.loop = true;
-
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0, ctx.currentTime);
-        gain.gain.linearRampToValueAtTime(rt.level, ctx.currentTime + 0.35);
-
-        let panner: PannerNode | null = null;
-        if (rt.positional && typeof ctx.createPanner === 'function') {
-          panner = ctx.createPanner();
-          panner.panningModel = 'equalpower';
-          panner.distanceModel = 'linear';
-          panner.refDistance = 1;
-          panner.maxDistance = rt.range;
-          panner.rolloffFactor = 1;
-          panner.positionX.value = rt.spec.position[0];
-          panner.positionY.value = rt.spec.position[1];
-          panner.positionZ.value = rt.spec.position[2];
-          source.connect(gain);
-          gain.connect(panner);
-          panner.connect(masterGain);
-        } else {
-          source.connect(gain);
-          gain.connect(masterGain);
-        }
-
-        source.start();
-        rt.source = source;
-        rt.gain = gain;
-        rt.panner = panner;
-        rt.active = true;
-        activeLoopCount += 1;
-      } catch {
-        // Ignore node setup failures on constrained browsers.
-      }
-    });
   };
 
-  const playOneShotSound = (rt: SoundRuntime): void => {
-    if (!rt.spec.files.length) {
-      return;
-    }
-    const ctx = ensureAudioGraph();
-    if (!ctx || !masterGain || ctx.state !== 'running' || muted) {
-      return;
-    }
-    const idx =
-      rt.spec.files.length === 1 ? 0 : Math.floor(Math.random() * rt.spec.files.length);
-    const path = rt.spec.files[idx];
-    const token = loadSeq;
-    void loadBuffer(path, ctx, token).then((buffer) => {
-      if (!buffer || disposed || token !== loadSeq || !masterGain || muted) {
+  /** One step of a sound object, as 0x101555d0 does it. */
+  const stepSound = (rt: SoundRuntime, dt: number, ear: Readonly<THREE.Vector3>, player: Readonly<THREE.Vector3>): void => {
+    if (!rt.awake || !options.play) return;
+    const loops = rt.mode === 1 || rt.mode === 4;
+    placeSound(rt, ear, player);
+    if (rt.stop) {
+      if (!rt.ended) {
+        // A loop out of earshot is taken away; it comes back with the same sound.
+        if (loops && rt.file && rt.at.distanceTo(ear) > (options.range?.(rt.file) ?? 0)) silence(rt);
         return;
       }
-      try {
-        const source = ctx.createBufferSource();
-        source.buffer = buffer;
-
-        const gain = ctx.createGain();
-        gain.gain.value = rt.level;
-
-        if (rt.positional && typeof ctx.createPanner === 'function') {
-          const panner = ctx.createPanner();
-          panner.panningModel = 'equalpower';
-          panner.distanceModel = 'linear';
-          panner.refDistance = 1;
-          panner.maxDistance = rt.range;
-          panner.rolloffFactor = 1;
-          panner.positionX.value = rt.spec.position[0];
-          panner.positionY.value = rt.spec.position[1];
-          panner.positionZ.value = rt.spec.position[2];
-          source.connect(gain);
-          gain.connect(panner);
-          panner.connect(masterGain);
-          source.onended = () => stopLoopNodes(null, gain, panner);
-        } else {
-          source.connect(gain);
-          gain.connect(masterGain);
-          source.onended = () => stopLoopNodes(null, gain);
-        }
-        source.start();
-      } catch {
-        // Silent fallback on playback error.
+      rt.stop = null;
+      rt.file = null;
+      if (rt.mode === 0 || rt.mode === 3 || rt.mode === 4) {
+        rt.awake = false;
+        return;
       }
-    });
+    }
+    if (rt.mode === 2) {
+      rt.timer -= dt;
+      if (rt.timer > 0) return;
+      rt.timer = drawSilence(rt);
+    }
+    rt.file ??= rt.spec.files[Math.floor(Math.random() * rt.spec.files.length)];
+    if (rt.at.distanceTo(ear) > (options.range?.(rt.file) ?? 0)) return;
+    rt.ended = false;
+    rt.stop = options.play(rt.file, Number(rt.spec.location ?? 0) === 2 ? null : rt.at, loops, () => { rt.ended = true; });
   };
 
-  const triggerSoundNode = (nodeId: number): void => {
+  /** A message for a sound object (0x10155a00): only those that wait for one listen. */
+  const soundMessage = (nodeId: number, on: boolean): void => {
+    if (!loaded) return void early.push([nodeId, on]);
     const rt = soundByNode.get(nodeId);
-    if (!rt) {
-      return;
+    if (!rt || (rt.mode !== 3 && rt.mode !== 4)) return;
+    rt.awake = on;
+    if (on) return;
+    silence(rt);
+    rt.file = null;
+  };
+
+  const awakeSounds = (): number[] => soundRuntimes.filter((rt) => rt.awake && (rt.mode === 3 || rt.mode === 4)).map((rt) => rt.spec.node);
+
+  /**
+   * One slot of background noise plays up to two files (0x10154690): inside a transition both, by how far she is between its two sides, elsewhere
+   * the louder one alone at full loudness (0x10154e20). What cannot sound yet (the sound clock sleeps) begins as soon as it can.
+   */
+  const setAmbientSlot = (slot: number, want: Record<string, number>): void => {
+    let voices = ambientSlots.get(slot);
+    if (!voices) ambientSlots.set(slot, (voices = new Map()));
+    for (const [path, voice] of voices) {
+      if (path in want) continue;
+      stopLoopNodes(voice.source, voice.gain);
+      voice.source = voice.gain = null;
+      voices.delete(path);
     }
-    if (rt.isLoop) {
-      startLoopSound(rt);
-    } else {
-      playOneShotSound(rt);
+    for (const path in want) {
+      let voice = voices.get(path);
+      if (!voice) voices.set(path, (voice = { level: 0, source: null, gain: null, loading: false }));
+      if (voice.level === want[path]) continue;
+      voice.level = want[path];
+      if (voice.gain && boundCtx) voice.gain.gain.setTargetAtTime(voice.level * (options.recordLevel?.(path) ?? 1), boundCtx.currentTime, 0.05);
     }
   };
 
-  const switchAmbientSlot = (slot: number, path: string): void => {
-    let entry = ambientSlots.get(slot);
-    if (entry && entry.currentPath === path) {
-      return;
+  const keepAmbience = (): void => {
+    for (const voices of ambientSlots.values()) {
+      for (const [path, voice] of voices) {
+        if (voice.source || voice.loading) continue;
+        const ctx = ensureAudioGraph();
+        if (!ctx || !masterGain || ctx.state !== 'running') return;
+        const token = loadSeq;
+        voice.loading = true;
+        void loadBuffer(path, ctx, token).then((buffer) => {
+          if (!buffer) return; // (stays "loading": a file that is not there is asked for once)
+          voice.loading = false;
+          if (disposed || token !== loadSeq || !masterGain || voices.get(path) !== voice) return;
+          try {
+            const source = ctx.createBufferSource();
+            source.buffer = buffer;
+            source.loop = true;
+            const gain = ctx.createGain();
+            gain.gain.setValueAtTime(0, ctx.currentTime);
+            gain.gain.setTargetAtTime(voice.level * (options.recordLevel?.(path) ?? 1), ctx.currentTime, 0.1);
+            source.connect(gain);
+            gain.connect(masterGain);
+            source.start();
+            voice.source = source;
+            voice.gain = gain;
+          } catch {
+            // Silent fallback.
+          }
+        });
+      }
     }
-    if (entry) {
-      stopLoopNodes(entry.source, entry.gain);
-      entry.source = null;
-      entry.gain = null;
-      entry.currentPath = path;
-    } else {
-      entry = { slot, currentPath: path, source: null, gain: null };
-      ambientSlots.set(slot, entry);
-    }
+  };
 
-    const ctx = ensureAudioGraph();
-    if (!ctx || !masterGain || ctx.state !== 'running') {
-      return;
+  /** What the slots play, for the save (the original saves the whole table: 0x10016a80, 0x10017990). */
+  const ambience = (): Record<string, string> => {
+    const out: Record<string, string> = {};
+    for (const [slot, voices] of ambientSlots) {
+      let best = '', level = -1;
+      for (const [path, voice] of voices) if (voice.level > level) [best, level] = [path, voice.level];
+      if (best) out[slot] = best;
     }
-    const token = loadSeq;
-    const slotEntry = entry;
-    void loadBuffer(path, ctx, token).then((buffer) => {
-      if (!buffer || disposed || token !== loadSeq || !masterGain || slotEntry.currentPath !== path) {
-        return;
-      }
-      try {
-        const source = ctx.createBufferSource();
-        source.buffer = buffer;
-        source.loop = true;
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0, ctx.currentTime);
-        gain.gain.linearRampToValueAtTime(0.45, ctx.currentTime + 0.8);
-        source.connect(gain);
-        gain.connect(masterGain);
-        source.start();
-        slotEntry.source = source;
-        slotEntry.gain = gain;
-      } catch {
-        // Silent fallback.
-      }
-    });
+    return out;
   };
 
   /** The loading screen is gone: only now the level is heard. */
@@ -537,22 +502,21 @@ export function createAtmospherePlayer(
     loadSeq += 1;
     waitingSong = 0;
     shown = false;
-    for (let i = 0; i < soundRuntimes.length; i += 1) {
-      stopSoundRuntime(soundRuntimes[i]);
-    }
+    for (const rt of soundRuntimes) silence(rt);
+    early.length = 0;
     soundRuntimes.length = 0;
     soundByNode.clear();
 
-    for (const slotEntry of ambientSlots.values()) {
-      stopLoopNodes(slotEntry.source, slotEntry.gain);
+    for (const voices of ambientSlots.values()) {
+      for (const voice of voices.values()) stopLoopNodes(voice.source, voice.gain);
     }
     ambientSlots.clear();
+    crossing.clear();
     currentRuntimes.length = 0;
     homeCurrent = null;
     bufferCache.clear();
     bufferInflight.clear();
 
-    activeLoopCount = 0;
     data = null;
     loaded = false;
     activeLevelId = '';
@@ -586,7 +550,7 @@ export function createAtmospherePlayer(
     }
   };
 
-  const loadLevel = async (levelId: string, resumeSong: number | null = null): Promise<boolean> => {
+  const loadLevel = async (levelId: string, resumeSong: number | null = null, resumeAmbience: Record<string, string> | null = null, resumeSounds: readonly number[] | 'all' = []): Promise<boolean> => {
     unloadLevel();
     if (disposed || !levelId) {
       return false;
@@ -601,7 +565,6 @@ export function createAtmospherePlayer(
     activeLevelId = levelId;
     data = doc;
     loaded = true;
-    checkTimer = SOUND_CHECK_INTERVAL_SEC;
 
     const sounds = Array.isArray(doc.sounds) ? doc.sounds : [];
     for (let i = 0; i < sounds.length; i += 1) {
@@ -609,34 +572,20 @@ export function createAtmospherePlayer(
       if (!spec || !Array.isArray(spec.files) || spec.files.length === 0) {
         continue;
       }
-      // Play Mode (original Sound Effect class): 0 Once, 1 Looping, 2 Intermittent, 3 Triggered, 4 Looping and
-      // Triggered. Triggered plays come from LevelLogicSystem (a message), so mode 3 has nothing to do here.
       const mode = Number(spec.playMode ?? 1);
-      if (mode === 3) {
-        continue;
-      }
-      const isLoop = mode === 1 || mode === 4;
-      const initialTimer = isLoop || mode === 0
-        ? 0
-        : Math.max(0.5, spec.period + (Math.random() * 2 - 1) * (spec.periodDeviation || 0));
-      const mb = Number(spec.volumes?.[0] ?? 0);
-      const drop = Number(spec.dropoffs?.[0] ?? 0);
+      const turn = new THREE.Quaternion().setFromEuler(_euler.set(...(spec.rotation ?? [0, 0, 0]), 'XYZ'));
+      const size = spec.scale ?? [1, 1, 1];
       const rt: SoundRuntime = {
-        spec,
-        isLoop,
-        level: Math.pow(10, Math.min(0, mb) / 2000),
-        range: drop > 0 ? drop * 4 : 32,
-        positional: Number(spec.location ?? 0) === 0,
-        timer: initialTimer,
-        active: false,
-        loading: false,
-        source: null,
-        gain: null,
-        panner: null,
+        spec, mode, turn, back: turn.clone().invert(), half: new THREE.Vector3(Math.abs(size[0]), Math.abs(size[1]), Math.abs(size[2])).multiplyScalar(SOUND_BOX_M), at: new THREE.Vector3(),
+        awake: (mode !== 3 && mode !== 4) || (resumeSounds === 'all' ? mode === 4 : resumeSounds.includes(spec.node)),
+        timer: 0, file: null, stop: null, ended: false,
       };
+      if (mode === 2) rt.timer = drawSilence(rt);
       soundRuntimes.push(rt);
       soundByNode.set(spec.node, rt);
     }
+
+    for (const [node, on] of early.splice(0)) soundMessage(node, on);
 
     if (Array.isArray(doc.currents) && doc.currents.length > 0) {
       buildCurrentRuntimes(doc.currents);
@@ -644,6 +593,7 @@ export function createAtmospherePlayer(
 
     // A loaded game goes on with the song that played when it was saved, not with the level's first one.
     resumed = resumeSong !== null;
+    for (const slot in resumeAmbience ?? {}) setAmbientSlot(Number(slot), { [resumeAmbience![slot]]: 1 });
     const startSong = resumeSong ?? Number(doc.initialMusic ?? 0);
     if (startSong > 0) {
       hasActiveZone = true;
@@ -655,42 +605,6 @@ export function createAtmospherePlayer(
     }
 
     return true;
-  };
-
-  const syncListener = (
-    ctx: AudioContext,
-    pos: Readonly<THREE.Vector3>,
-    forward?: Readonly<THREE.Vector3>,
-    up?: Readonly<THREE.Vector3>,
-  ): void => {
-    const listener = ctx.listener;
-    if (!listener) {
-      return;
-    }
-    if ('positionX' in listener && listener.positionX) {
-      listener.positionX.value = pos.x;
-      listener.positionY.value = pos.y;
-      listener.positionZ.value = pos.z;
-      if (forward) {
-        listener.forwardX.value = forward.x;
-        listener.forwardY.value = forward.y;
-        listener.forwardZ.value = forward.z;
-      }
-      if (up) {
-        listener.upX.value = up.x;
-        listener.upY.value = up.y;
-        listener.upZ.value = up.z;
-      }
-    } else if ('setPosition' in listener) {
-      const legacy = listener as AudioListener & {
-        setPosition(x: number, y: number, z: number): void;
-        setOrientation(fx: number, fy: number, fz: number, ux: number, uy: number, uz: number): void;
-      };
-      legacy.setPosition(pos.x, pos.y, pos.z);
-      if (forward && up) {
-        legacy.setOrientation(forward.x, forward.y, forward.z, up.x, up.y, up.z);
-      }
-    }
   };
 
   const isInsideOrientedBox = (
@@ -719,8 +633,6 @@ export function createAtmospherePlayer(
   const update = (
     dt: number,
     listenerPos: Readonly<THREE.Vector3>,
-    listenerForward?: Readonly<THREE.Vector3>,
-    listenerUp?: Readonly<THREE.Vector3>,
     /** Where the zones (ambient transitions, music) are tested: the player; the listener when left out. */
     zonePos?: Readonly<THREE.Vector3>,
   ): void => {
@@ -728,40 +640,7 @@ export function createAtmospherePlayer(
       return;
     }
 
-    const ctx = boundCtx;
-    if (ctx && ctx.state === 'running') {
-      syncListener(ctx, listenerPos, listenerForward, listenerUp);
-    }
-
-    // Advance periodic sound countdowns each frame (zero allocations).
-    for (let i = 0; i < soundRuntimes.length; i += 1) {
-      const rt = soundRuntimes[i];
-      if (rt.isLoop || rt.timer === Infinity) {
-        continue;
-      }
-      rt.timer -= dt;
-      if (rt.timer <= 0) {
-        const dx = listenerPos.x - rt.spec.position[0];
-        const dy = listenerPos.y - rt.spec.position[1];
-        const dz = listenerPos.z - rt.spec.position[2];
-        const inRange = !rt.positional || dx * dx + dy * dy + dz * dz <= rt.range * rt.range;
-        if (Number(rt.spec.playMode) === 0) {
-          // Once: the first time it can be heard.
-          if (inRange) {
-            playOneShotSound(rt);
-            rt.timer = Infinity;
-          }
-          continue;
-        }
-        rt.timer = Math.max(
-          0.5,
-          rt.spec.period + (Math.random() * 2 - 1) * (rt.spec.periodDeviation || 0),
-        );
-        if (inRange) {
-          playOneShotSound(rt);
-        }
-      }
-    }
+    for (const rt of soundRuntimes) stepSound(rt, dt, listenerPos, zonePos ?? listenerPos);
 
     // Zones are thin (0.8 m and up): test her way since the last frame in short pieces, so neither a run through one nor
     // the side she leaves it on is missed. A jump of more than 5 m is a teleport: only the new place counts.
@@ -772,31 +651,9 @@ export function createAtmospherePlayer(
       testZones(zoneAt.lerpVectors(zoneFrom, here, i / pieces));
     }
     testZones(here);
+    keepAmbience();
     zoneFrom.copy(here);
 
-    // Throttle proximity checks for looping 3D sounds.
-    checkTimer += dt;
-    if (checkTimer < SOUND_CHECK_INTERVAL_SEC) {
-      return;
-    }
-    checkTimer = 0;
-
-    for (let i = 0; i < soundRuntimes.length; i += 1) {
-      const rt = soundRuntimes[i];
-      if (!rt.isLoop) {
-        continue;
-      }
-      const dx = listenerPos.x - rt.spec.position[0];
-      const dy = listenerPos.y - rt.spec.position[1];
-      const dz = listenerPos.z - rt.spec.position[2];
-      const distSq = rt.positional ? dx * dx + dy * dy + dz * dz : 0;
-      const stopAt = rt.range + 4;
-      if (!rt.active && distSq <= rt.range * rt.range) {
-        startLoopSound(rt);
-      } else if (rt.active && distSq >= stopAt * stopAt) {
-        stopSoundRuntime(rt);
-      }
-    }
   };
 
   /** Ambient transitions and music zones at one point of her way. */
@@ -807,13 +664,23 @@ export function createAtmospherePlayer(
       for (let i = 0; i < transitions.length; i += 1) {
         const tr = transitions[i];
         if (!isInsideOrientedBox(at, tr.position, tr.rotation, tr.scale, tr.box)) {
+          const left = crossing.get(i);
+          if (left !== undefined) {
+            crossing.delete(i);
+            const kept = left <= 0.5 ? tr.front : tr.back;
+            setAmbientSlot(tr.slot, kept ? { [kept]: 1 } : {});
+          }
           continue;
         }
-        // Front is the local -z side (checked at the temple door: inside interior_1, outside the wind).
-        const chosen = _local.z < 0 ? tr.front : tr.back;
-        if (chosen) {
-          switchAmbientSlot(tr.slot, chosen);
-        }
+        // Front is the local -z side (checked at the temple door: inside interior_1, outside the wind). Between the sides the two share the
+        // loudness as the cosine and the sine of a quarter turn (0x10154c60).
+        const half = tr.box ? Math.max(0.01, tr.box.max[2]) : Math.max(1, Math.abs(tr.scale[2] || 1)) * DEFAULT_ZONE_HALF_EXTENT;
+        const u = Math.min(1, Math.max(0, (_local.z / half + 1) / 2));
+        crossing.set(i, u);
+        const want: Record<string, number> = {};
+        if (tr.front) want[tr.front] = tr.front === tr.back ? 1 : Math.cos((u * Math.PI) / 2);
+        if (tr.back && tr.back !== tr.front) want[tr.back] = Math.sin((u * Math.PI) / 2);
+        setAmbientSlot(tr.slot, want);
       }
     }
 
@@ -950,11 +817,16 @@ export function createAtmospherePlayer(
     get water(): AtmosphereWaterSpec | null {
       return data?.water ?? null;
     },
+    ambience,
+    get nextSong(): number {
+      return waitingSong;
+    },
     loadLevel,
     start,
     unloadLevel,
     update,
-    triggerSoundNode,
+    soundMessage,
+    awakeSounds,
     sampleCurrentAt,
     getActiveMusicZone(): Readonly<ActiveMusicZone> | null {
       return hasActiveZone ? _activeZone : null;

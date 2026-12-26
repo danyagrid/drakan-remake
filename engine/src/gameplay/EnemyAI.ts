@@ -193,6 +193,11 @@ interface EnemyInternal extends EnemyActor {
   fallSeconds: number;
   /** Seconds left of an extra idle clip. */
   extraIdle: number;
+  /** It stands (or sits) in its resting pose; seconds left of getting up from it. */
+  rests: boolean;
+  rise: number;
+  /** Seconds it still stays up to look again before it may sit down. */
+  upFor: number;
   /** A scavenger at a body: whose, what it does there, for how much longer; how long it has not come nearer. */
   meal: { body: EnemyInternal | null; does: 'go' | 'feed' | 'pause'; left: number; nearest: number; stuck: number } | null;
   noMealFor: number;
@@ -385,6 +390,9 @@ const ARCHETYPE_DEFAULTS: Record<string, EnemyArchetypeDefaults> = {
   },
 };
 
+/** The ball round all of Arokh (record 0x0208 of model 3471: 2.03 LU). */
+const AROKH_BALL_M = 8.12;
+
 /** Bodies of the later creatures, measured on their models (radius, height, metres); the others keep the Wartok's. */
 const SPECIES_SIZE: ReadonlyArray<readonly [RegExp, number, number]> = [
   [/goblin/, 0.38, 1.05], [/primitive_giant/, 1.3, 4.8], [/giant/, 1.7, 6.8], [/knight/, 0.5, 1.9], [/mage|delon/, 0.42, 1.5]];
@@ -411,6 +419,8 @@ const MSG_DESTROY = 5;
 const MSG_GIB = 9;
 /** A lying body is solid, but never higher than this (m): everybody can step over it, so none can close a way. */
 const CORPSE_TOP = 0.3;
+/** Up from its resting pose, a creature looks round this long before it may settle again (s, ours). */
+const LOOK_AROUND_S = 0.6;
 /** How far the mound goes into the ground (m), and how steep its sides are (rise over run; walkable up to 1). */
 const CORPSE_ROOT = 0.25;
 const CORPSE_SIDE = 0.55;
@@ -907,6 +917,7 @@ export class EnemyManager {
           weaponPivot: spawned.weaponPivot,
         },
       );
+      if (this.powers) this.animationSystem.ownClips(def.id, this.powers.ownClips(def.id));
 
       const enemy: EnemyInternal = {
         id: def.id,
@@ -980,6 +991,9 @@ export class EnemyManager {
         deadFor: 0,
         fallSeconds: 0,
         extraIdle: 0,
+        rests: true,
+        rise: 0,
+        upFor: 0,
         meal: null,
         noMealFor: 0,
         lies: false,
@@ -1347,7 +1361,18 @@ export class EnemyManager {
       let running = false;
       let pressing = false;
       const meal = enemy.kind?.rfl === SCAVENGER_CLASS ? this.stepMeal(enemy, dt, distSq, playerPos, playerAlive) : null;
-      if (meal !== null) {
+      if (enemy.state !== 'idle') {
+        enemy.rests = false;
+        enemy.rise = 0;
+      }
+      if (enemy.rise > 0) {
+        this.halt(enemy);
+        enemy.rise -= dt;
+        if (enemy.rise <= 0) {
+          enemy.losCheckTimer = 0;
+          enemy.upFor = LOOK_AROUND_S;
+        }
+      } else if (meal !== null) {
         movingSpeed = meal;
         running = meal > (enemy.walkSpeed ?? enemy.moveSpeed * PATROL_WALK_SHARE) * 1.05;
       } else if (enemy.state === 'idle' && routes) {
@@ -1355,7 +1380,9 @@ export class EnemyManager {
         running = movingSpeed > (enemy.walkSpeed ?? enemy.moveSpeed * PATROL_WALK_SHARE) * 1.05;
       } else if (enemy.state === 'idle') {
         if (playerAlive && !enemy.ignoringPlayer && enemy.losCheckTimer <= 0 && this.notices(enemy, distSq, playerPos)) {
-          if (enemy.seenPath) {
+          if (this.getsUp(enemy)) {
+            // up first, then it looks again
+          } else if (enemy.seenPath) {
             this.takePath(enemy, enemy.seenPath); // first sight: its "Player Seen" waypoints first (stays idle)
             enemy.seenPath = null;
             enemy.chaseAtEnd = true;
@@ -1525,8 +1552,9 @@ export class EnemyManager {
         if (enemy.stateTimer >= enemy.attackDuration) {
           // A2: the class's perturbation spreads the delay between swings (inferred use; the delay itself is an estimate).
           enemy.attackCooldownTimer = enemy.attackCooldown * (1 + (Math.random() * 2 - 1) * enemy.attackCooldownJitter);
-          // 0x101184f0: after each blow at another creature "Retaliate" is the chance that it stays with it; else back to Rynn.
-          if (enemy.foe && Math.random() > num0(enemy.kind?.fields['Retaliate (0-1)'])) {
+          // 0x101184f0: after each blow at another creature "Retaliate" is the chance that it stays with it; else back to Rynn. From a
+          // flyer (kind 5) it always turns back; from Arokh (kind 2, like Rynn) never by itself.
+          if (enemy.foe && enemy.foe.id !== 'arokh' && (!this.enemiesById.has(enemy.foe.id) || Math.random() > num0(enemy.kind?.fields['Retaliate (0-1)']))) {
             enemy.foe = null;
             playerAlive = rynnAlive;
           }
@@ -1672,7 +1700,7 @@ export class EnemyManager {
    * a flag of the running clip, was not followed).
    */
   private stepExtraIdle(enemy: EnemyInternal, dt: number, still: boolean): void {
-    const calm = still && enemy.state === 'idle' && !enemy.meal && !this.guided(enemy)?.active(enemy.id) && !enemy.search;
+    const calm = still && enemy.state === 'idle' && enemy.rise <= 0 && !enemy.meal && !this.guided(enemy)?.active(enemy.id) && !enemy.search;
     if (enemy.extraIdle > 0) {
       enemy.extraIdle -= dt;
       if (!calm) {
@@ -1681,11 +1709,31 @@ export class EnemyManager {
       }
       return;
     }
+    if (!calm) {
+      if (enemy.rise <= 0) enemy.rests = false;
+    } else if (!enemy.rests) {
+      if ((enemy.upFor -= dt) > 0) return;
+      enemy.rests = true; // 0x1011a470: "Into Idle", then its resting pose
+      const length = this.animationSystem.getClipDuration(enemy.id, 'settle');
+      if (length && this.animationSystem.playMove(enemy.id, 'settle', undefined, false, 0.05, 0.25)) enemy.extraIdle = length;
+      return;
+    }
     const list = enemy.kind?.fields['Spontaneous Idle Anims'];
     if (!calm || !Array.isArray(list) || Math.random() >= dt * 0.1) return;
     const clip = `extra_${1 + Math.floor(Math.random() * list.length)}`;
     const length = this.animationSystem.getClipDuration(enemy.id, clip);
     if (length && this.animationSystem.playMove(enemy.id, clip, undefined, false, 0.05, 0.25)) enemy.extraIdle = length;
+  }
+
+  /** It leaves its resting pose, for a fight, a path or a noise: "Out Of Idle" first, if it has one. Then it looks again and decides (0x10117890, 0x1011a530). */
+  private getsUp(enemy: EnemyInternal): boolean {
+    if (!enemy.rests) return false;
+    enemy.rests = false;
+    enemy.extraIdle = 0;
+    const length = this.animationSystem.getClipDuration(enemy.id, 'rise_up');
+    if (!length || !this.animationSystem.playMove(enemy.id, 'rise_up', undefined, false, 0.05, 0.25)) return false;
+    enemy.rise = length;
+    return true;
   }
 
   /** Ids of defeated enemies, for a saved game. */
@@ -1824,6 +1872,9 @@ export class EnemyManager {
   getEnemies(): readonly EnemyActor[] {
     return this.enemies;
   }
+
+  /** Arokh on the ground, whom creatures walk round as they do each other (0x10115ca0 asks for kinds 6 and 2). */
+  arokhStands: (() => THREE.Vector3 | null) | null = null;
 
   /** The living creatures that are really there (not those a scene hides), solid for Rynn. */
   *getSolid(): Iterable<EnemyActor> {
@@ -2265,7 +2316,7 @@ export class EnemyManager {
   }
 
   private arokhComes = false;
-  /** The one they hunt is riding Arokh. */
+  /** The one they hunt is riding Arokh, and he is in the air (object + 0x70 is 0 from his take-off to his landing); on the ground they fight him. */
   setRiding(riding: boolean): void {
     this.arokhComes = riding;
   }
@@ -2327,6 +2378,7 @@ export class EnemyManager {
     if (playerAlive && !hunting && !fleeing && !routes.blind(id) && enemy.losCheckTimer <= 0) {
       enemy.losCheckTimer = LOS_CHECK_INTERVAL;
       if (this.notices(enemy, distSq, playerPos)) {
+        if (this.getsUp(enemy)) return 0;
         enemy.search = null;
         if (this.wantsToFlee(enemy)) {
           if (distSq < FLEE_AGAIN * FLEE_AGAIN) this.runAway(enemy);
@@ -2346,16 +2398,17 @@ export class EnemyManager {
         routes.rouse(id);
       } else if (noise && !enemy.search) this.lookInto(enemy, routes, noise);
     }
-    if (enemy.search) return this.stepSearch(enemy, enemy.search, dt);
+    if (enemy.search) return this.getsUp(enemy) ? 0 : this.stepSearch(enemy, enemy.search, dt);
     if (!routes.active(id)) {
       this.halt(enemy);
       enemy.lookAgain -= dt;
       if (enemy.lookAgain <= 0) {
         enemy.lookAgain = LOOK_AGAIN_S * (1 + Math.random());
-        routes.begin(id, WHEN.idle);
+        if (routes.begin(id, WHEN.idle)) this.getsUp(enemy);
       }
       return 0;
     }
+    if (!routes.asleep(id) && this.getsUp(enemy)) return 0;
     const step = routes.step(id, enemy.position, dt, hunting, distSq <= enemy.attackRange * enemy.attackRange);
     if (step.do === 'go') return this.goTo(enemy, step.to, step.run, dt);
     this.halt(enemy);
@@ -2858,23 +2911,25 @@ export class EnemyManager {
   private addEnemySeparation(enemy: EnemyInternal, selfIndex: number, outDir: THREE.Vector3): void {
     const given = enemy.kind?.fields?.['Creature Avoidance Factor'], factor = typeof given === 'number' ? given : 0.85;
     if (factor === 0) return; // 0x10115ca0: slaves go straight on past each other
-    for (let j = 0; j < this.enemies.length; j += 1) {
+    const arokh = enemy.foe?.id === 'arokh' ? null : this.arokhStands?.() ?? null; // (whom it fights it goes to: ours, not read in the original)
+    for (let j = arokh ? -1 : 0; j < this.enemies.length; j += 1) {
       if (j === selfIndex) {
         continue;
       }
-      const other = this.enemies[j];
-      if (other.state === 'dead') {
+      const other = j < 0 ? null : this.enemies[j];
+      if (other?.state === 'dead') {
         continue;
       }
       // 0x10115ca0: nearer than the factor times the bigger of the two bodies' balls, and only when it goes towards the other.
-      const minDist = factor * Math.max(this.ballOf(enemy), this.ballOf(other));
-      const tx = other.position.x - enemy.position.x;
-      const tz = other.position.z - enemy.position.z;
+      const place = other ? other.position : arokh!, pace = other ? Math.hypot(other.velocity.x, other.velocity.z) : 0;
+      const minDist = factor * Math.max(this.ballOf(enemy), other ? this.ballOf(other) : AROKH_BALL_M);
+      const tx = place.x - enemy.position.x;
+      const tz = place.z - enemy.position.z;
       const sq = tx * tx + tz * tz;
-      if (sq < 1e-4 || sq >= minDist * minDist || Math.abs(other.position.y - enemy.position.y) > 2) continue;
+      if (sq < 1e-4 || sq >= minDist * minDist || Math.abs(place.y - enemy.position.y) > 2) continue;
       const d = Math.sqrt(sq), towards = (outDir.x * tx + outDir.z * tz) / d;
       if (towards <= 0) continue;
-      if (Math.hypot(enemy.velocity.x, enemy.velocity.z) >= 2 * Math.hypot(other.velocity.x, other.velocity.z)) {
+      if (Math.hypot(enemy.velocity.x, enemy.velocity.z) >= 2 * pace) {
         // Twice as fast as the other, or that one stands: past it, 2.5 to the side for 1 ahead, on the side it is on already.
         const side = outDir.x * tz - outDir.z * tx > 0 ? -1 : 1;
         const x = outDir.x, z = outDir.z;

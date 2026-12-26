@@ -12,6 +12,7 @@ interface ManagedTorch {
   distance: number;
   baseIntensity: number;
   flicker: boolean;
+  pulse: number;
   phase: number;
 }
 
@@ -46,6 +47,13 @@ const DEFAULT_LIGHTING: LevelLighting = {
 };
 
 // The original's picture: texture times light, cut off at full, then the screen gamma ("Gamma" in its settings, 1.2).
+// The original draws light on a surface as its own colour times the light, nothing more. The shading used from "low" up also mirrors light at glancing
+// angles, on every material: a torch in front of Rynn drew yellow strips down the sides of her ponytail and on rocks in the Wartok canyons.
+// Materials without a shine of their own (roughness 1, all exported ones) mirror nothing; skins and debris that ask for a shine keep it.
+THREE.ShaderChunk.lights_physical_fragment = THREE.ShaderChunk.lights_physical_fragment
+  .replace(/material\.specularColor = vec3\( 0\.04 \);([\s\S]*?)material\.specularF90 = 1\.0;/, (_all, between: string) =>
+    `float ownShine = roughnessFactor < 0.999 ? 1.0 : metalnessFactor;\n\tmaterial.specularColor = vec3( 0.04 * ownShine );${between}material.specularF90 = ownShine;`);
+
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
   'vec3 CustomToneMapping( vec3 color ) { return color; }',
   'vec3 CustomToneMapping( vec3 color ) { return pow( saturate( color ), vec3( 1.0 / toneMappingExposure ) ); }',
@@ -235,6 +243,7 @@ export class RendererManager {
         distance: spec.distance,
         baseIntensity: scaledIntensity,
         flicker: spec.flicker,
+        pulse: spec.pulse ?? 0,
         phase,
       });
       this.torchDistSq.push(0);
@@ -334,7 +343,8 @@ export class RendererManager {
       const wave = entry.flicker
         ? Math.sin(elapsedSec * 7.3 + p) * 0.08 + Math.sin(elapsedSec * 13.7 + p * 1.7) * 0.05
         : 0;
-      light.intensity = entry.baseIntensity * (1.0 + wave);
+      const lit = entry.pulse > 0 ? Math.abs(1 - ((elapsedSec / entry.pulse) % 2)) : 1; // 0x10015a00
+      light.intensity = entry.baseIntensity * (1.0 + wave) * lit;
     }
     for (let i = used; i < this.torchPool.length; i += 1) {
       this.torchPool[i].intensity = 0;

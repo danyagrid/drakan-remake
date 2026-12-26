@@ -276,3 +276,6 @@ counts over all 11 songs and their 11 instrument collections) [M]:
 - **Body spheres [M, 25 Dec 2026]:** record 0x0208 goes on after the channels: `u16 LODs`, then for each LOD `u16 n` + n x (`u16 first child, u16 next sibling, u32 vertex, f32 radius, u32 joint`). A tree; entries without a
   child are the body. The original adds up their volumes (0x10110810). Read by `characters.body_volume`.
 - **Body spheres, used by number [M, 26 Dec 2026, fifth round]:** Arokh's 12 is his head (joint 21), 17 the root of his tail (joint 35), 28 and 9 the outer wings (joints 6 and 12). Table 0x1016c8bc names them.
+- **Creatures' own clips [M, 26 Dec 2026, sixth round]:** a placed creature may set its resting, sleeping and getting-up clips itself; since export v38 they are in the main model file (before: only as numbered clips in `models/more/`). Numbers of clips changed, none was lost (compared by original name).
+- **Sound objects [M, 26 Dec 2026, sixth round]:** `atmosphere.json` `sounds[]` have `rotation` and `scale` since export v39: they sound from the nearest point of a box 2 m to each side times the scale.
+- **Lights [M, 26 Dec 2026, sixth round]:** class 0x85, "Intensity Effect" 1 with "Effect Time": optional `pulse` (seconds each way) in the light's params, since export v38.

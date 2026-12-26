@@ -41,6 +41,9 @@ const FOLLOW_TRY = 3; // s between two looks for a place to land by her (inferre
 // On the ground, with Rynn in the saddle, his main fire is a bite while a creature is this near his head (0x100494e0: 1122 wu); its clip runs 1.3 times as fast.
 const BITE_REACH = 2.19, BITE_LOOK = 0.2, BITE_SPEED = 1.3, BITE_FROM = 0.3, BITE_TO = 0.5, BITE_HURTS = 2.7; // the part of the clip that hurts, and how near, are inferred
 
+/** Seconds until he stands square to a slope: the original's 0.3 s, eased. */
+const FOOTING_S = 0.1;
+const LEVEL = new THREE.Vector3(0, 1, 0);
 type State = 'waiting' | 'called' | 'mounting' | 'ground' | 'air' | 'landing' | 'dismounting' | 'falling' | 'led';
 
 export interface FlightHooks {
@@ -115,6 +118,18 @@ const CAVE_NEAR_M = 8;
 const CELL = 4;
 const RADIUS = 1.4;
 const HEIGHT = 3.0;
+/** Arokh's body as the original touches it (record 0x0208 of model 3471, the balls without a child): joint, radius, middle from the joint (m). */
+const BODY_BALLS: readonly [string, number, number, number, number][] = [
+  ['j_01_upperbody', 0.64, -0.02, -0.04, 0.29], ['j_03_rwing', 0.64, 0.4, -0.12, 0.12], ['j_09_lwing', 0.64, -0.42, -0.11, 0.18],
+  ['j_08_rin_strut', 0.76, -1.14, 0.02, 1.37], ['j_14_lin_strut', 0.76, 1.24, -0.03, 1.4], ['j_07_rout_strut', 0.72, 0.05, -0.12, 0.57],
+  ['j_13_lout_strut', 0.72, 0.01, -0.17, 0.63], ['j_06_rwing4', 0.52, 1.28, -0.08, 0.31], ['j_06_rwing4', 0.6, 0.19, 0.02, 0.44],
+  ['j_06_rwing4', 0.68, -0.88, 0.02, 0.94], ['j_12_lwing4', 0.52, -1.26, -0.05, 0.43], ['j_12_lwing4', 0.6, -0.19, 0, 0.5],
+  ['j_12_lwing4', 0.68, 0.9, 0.03, 1.01], ['j_17_neck1', 0.35, -0.01, 0.07, 0.01], ['j_18_neck2', 0.4, 0.01, 0.47, 0.13],
+  ['j_21_head', 0.44, 0.02, -0.09, -0.09], ['j_26_larm', 0.44, 0.05, -0.69, 0.1], ['j_29_rarm', 0.44, -0.09, -0.71, 0.1],
+  ['j_33_spine', 0.54, -0.01, -0.05, 0.11], ['j_34_pelvis', 0.48, 0, -0.05, 0.3], ['j_35_tail', 0.44, 0, -0.08, 0.33],
+  ['j_37_tail3', 0.34, 0.01, 0.05, 0.33], ['j_37_tail3', 0.4, -0.01, 0.07, -0.36], ['j_41_lleg', 0.64, 0.27, -0.69, -0.47],
+];
+const BODY_PUSH_M = 200 / 512; // at most, for one contact (0x100657f0)
 const BODY_Y = 1.13; // Arokh's own origin above his feet
 const MOUSE = 0.0022;
 const VIEW_LEADS = 2.6;
@@ -305,6 +320,7 @@ export class FlightMode implements IControlMode {
     });
     this.anim = new ClipPlayer(bodyPivot, clips);
     this.anim.play('idle', 0);
+    this.ballJoints = null;
     this.saddle = bodyPivot.getObjectByName(String(def.params.saddleNode)) ?? null;
     this.jaw = bodyPivot.getObjectByName(String(def.params.jawNode)) ?? null;
     this.riderOffsetY = Number(def.params.riderOffsetY) || 0;
@@ -427,6 +443,8 @@ export class FlightMode implements IControlMode {
     this.root.visible = this.known && !this.bound;
     this.root.position.copy(this.pos);
     this.root.rotation.set(0, this.yaw, 0);
+    this.footing.set(0, 1, 0);
+    this.stepFooting(1);
     this.fallen = false;
     this.hp = Number.isFinite(save.hp) && save.hp > 0 ? Math.min(this.maxHp(), save.hp) : this.hp;
     this.energy = Number.isFinite(save.energy) ? save.energy : this.energy;
@@ -525,6 +543,42 @@ export class FlightMode implements IControlMode {
     if (p.at === this.root) this.say(p.field); // not after a level change
   }
 
+  /** Where he stands on the ground, for those who walk past him; null in the air. */
+  standingAt(): THREE.Vector3 | null {
+    return this.root?.visible && this.known && (this.active ? this.state === 'ground' : this.state === 'waiting') ? this.pos : null;
+  }
+
+  private ballJoints: (THREE.Object3D | null)[] | null = null;
+  private readonly _ball = new THREE.Vector3();
+
+  /**
+   * He is solid (owner: "arokh has no collision"): every ball of his body pushes an upright body out sideways, as the original does (0x100657f0),
+   * but not while she mounts, rides or gets off. Walls come after it and win.
+   */
+  pushOut(feet: THREE.Vector3, radius: number, height: number): void {
+    if (!this.root || !this.root.visible || !this.known || this.active || this.state === 'mounting') return;
+    if (Math.hypot(feet.x - this.pos.x, feet.z - this.pos.z) > 12 || Math.abs(feet.y - this.pos.y) > 8) return;
+    const root = this.root;
+    this.ballJoints ??= BODY_BALLS.map(([name]) => root.getObjectByName(name) ?? null);
+    for (let i = 0; i < BODY_BALLS.length; i += 1) {
+      const joint = this.ballJoints[i];
+      if (!joint) continue;
+      const [, r, x, y, z] = BODY_BALLS[i];
+      const at = this._ball.set(x, y, z).applyMatrix4(joint.matrixWorld);
+      const level = Math.min(Math.max(at.y, feet.y + radius), feet.y + Math.max(radius, height - radius)) - at.y;
+      const reach = (r + radius) ** 2 - level * level;
+      if (reach <= 0) continue;
+      const dx = feet.x - at.x, dz = feet.z - at.z, far = Math.hypot(dx, dz), near = Math.sqrt(reach);
+      if (far >= near) continue;
+      const push = Math.min(BODY_PUSH_M, near - far);
+      if (far < 1e-3) feet.x += push;
+      else {
+        feet.x += (dx / far) * push;
+        feet.z += (dz / far) * push;
+      }
+    }
+  }
+
   // -- while Rynn walks: prompt, mount, call --------------------------------
 
   canMount(playerPos: THREE.Vector3): boolean {
@@ -600,13 +654,47 @@ export class FlightMode implements IControlMode {
     this.burst = GUARD_BURST;
   }
 
+  /** "Follow Human Distance" of the Arokh placed in this level, if it is his own (Alwarren: he stays where she left him). */
+  ownFollow: number | null = null;
+
+  /**
+   * On the ground he stands square to it: his body's upright is the ground's slope right under him (0x10056270, set by 0x1004a7b0 on landing and by
+   * 0x1004acc0 when placed; 0.3 s to get into it, 0x10051370). Upright on a slope his claws went through the thin roof of a cave (Wartok canyons).
+   */
+  private stepFooting(dt: number): void {
+    const stands = !this.fallen && (this.state === 'waiting' || this.state === 'ground' || this.state === 'mounting' || this.state === 'dismounting');
+    if (stands && !this.footAt.equals(this.pos)) {
+      this.footAt.copy(this.pos);
+      this.collision.raycast(this._a.copy(this.pos).setY(this.pos.y + 1), this._b.set(0, -1, 0), 2.5, this._hit);
+      this.slope.set(0, 1, 0);
+      if (this._hit.hit && this._hit.normal.y > 0.3) this.slope.copy(this._hit.normal);
+    }
+    this.footing.lerp(stands ? this.slope : LEVEL, Math.min(1, dt / FOOTING_S)).normalize();
+  }
+
+  /** Turned to `yaw`, square to `footing`. */
+  private turnRoot(yaw: number): void {
+    const up = this.footing, side = this._a.set(Math.sin(yaw), 0, Math.cos(yaw)).cross(up).negate().normalize();
+    this.root!.quaternion.setFromRotationMatrix(this.turned.makeBasis(side, up, this._b.crossVectors(side, up)));
+  }
+
+  private readonly footing = new THREE.Vector3(0, 1, 0);
+  private readonly slope = new THREE.Vector3(0, 1, 0);
+  private readonly footAt = new THREE.Vector3(NaN, 0, 0);
+  private readonly turned = new THREE.Matrix4();
+
+  /** She rides him and he is off the ground. */
+  get aloft(): boolean {
+    return this.active && (this.state === 'air' || this.state === 'landing' || this.state === 'falling');
+  }
+
   /** Rynn is on foot: he fights what comes near him and follows her. */
   standGuard(dt: number, her: THREE.Vector3, herYaw: number): void {
     if (!this.root || !this.known || !this.root.visible || this.active || this.state !== 'waiting' || this.fallen || this.hp <= 0) return;
     this.energy = Math.min(this.stat('energyMax', 100), this.energy + this.stat('energyRecharge', 10) * dt);
     this.fireTimer = Math.max(0, this.fireTimer - dt);
     this.mocked = Math.max(0, this.mocked - dt);
-    const far = this.classes.dragon?.fields['Follow Human Distance (lu)'];
+    const far = this.ownFollow ?? this.classes.dragon?.fields['Follow Human Distance (lu)'];
     this.followIn -= dt;
     if (this.followIn <= 0 && !this.noFly && Math.hypot(her.x - this.pos.x, her.z - this.pos.z) > (typeof far === 'number' ? far : 10) * 4) {
       this.followIn = FOLLOW_TRY;
@@ -844,7 +932,8 @@ export class FlightMode implements IControlMode {
         }
       }
       this.root.position.copy(this.pos);
-      this.root.rotation.set(0, this.yaw, 0);
+      this.stepFooting(dt);
+      this.turnRoot(this.yaw);
       this.rotor.rotation.set(0, 0, 0);
     }
     if (this.root.visible) {
@@ -965,6 +1054,25 @@ export class FlightMode implements IControlMode {
     }
   }
 
+  /** He stands there without her: creatures he strikes fight him (0x101148e0: he is of the same kind of object as Rynn, 2). */
+  standsAlone(): { root: THREE.Object3D; dead: boolean; radius: number } | null {
+    if (!this.root || !this.root.visible || !this.known || this.captive || this.active || this.fallen || this.state !== 'waiting') return null;
+    const alone = (): boolean => !this.active && !this.fallen && this.hp > 0 && this.state === 'waiting';
+    return { root: this.root, get dead() { return !alone(); }, radius: RADIUS };
+  }
+
+  /** A creature's blow while she is not with him (0x10058400 asks for no rider); his death is hers too. */
+  hurtAlone(amount: number): void {
+    if (!this.standsAlone() || this.hp <= 0) return;
+    const before = this.hp / this.maxHp();
+    this.hp = Math.max(0, this.hp - amount);
+    this.say(before > 0.25 && this.hp > 0 && this.hp / this.maxHp() < 0.25 ? 'Health Low Sounds' : 'Got Hit Sounds');
+    if (this.hp > 0) return;
+    this.fallen = true;
+    this.anim?.play('fall_impact', 0.2, true);
+    this.hooks.crashed();
+  }
+
   /** When "Fly-->Hover" began (this.timer). */
   private hoverFrom = 0;
   /** Drawn only: his body turned towards where he runs. */
@@ -1032,8 +1140,9 @@ export class FlightMode implements IControlMode {
     this.prev.copy(this.pos);
     this.yaw = this.prevYaw = yaw;
     this.root.position.copy(this.pos);
-    this.root.rotation.set(0, yaw, 0);
     this.state = 'waiting';
+    this.stepFooting(1);
+    this.turnRoot(yaw);
     this.anim?.play('idle', 0.3);
     // "Dragon Takes Off Upon Teleport?": from there he flies to her (0x1004ff00).
     const place = takesOff && this.pos.distanceTo(takesOff) > MOUNT_RANGE + 3 ? this.landingPlace(takesOff, yaw + Math.PI) : null;
@@ -1096,6 +1205,7 @@ export class FlightMode implements IControlMode {
     if (!this.root || !this.anim) {
       return;
     }
+    this.stepFooting(dt);
     this.prev.copy(this.pos);
     this.prevYaw = this.yaw;
     Object.assign(this.held, { pitch: this.pitch, lean: this.lean, roll: this.roll, throttle: this.throttle });
@@ -1709,7 +1819,7 @@ export class FlightMode implements IControlMode {
     this.zoom = THREE.MathUtils.clamp(this.zoom + this.input.consumeWheelDelta() * 0.0006, 0.7, 2.2);
 
     this.root.position.lerpVectors(this.prev, this.pos, alpha);
-    this.root.rotation.set(0, yaw, 0);
+    this.turnRoot(yaw);
     const { lerp } = THREE.MathUtils, held = this.held;
     this.rotor.rotation.set(lerp(held.pitch, this.pitch, alpha), lerp(held.lean, this.lean, alpha), lerp(held.roll, this.roll, alpha));
 
@@ -1755,9 +1865,12 @@ export class FlightMode implements IControlMode {
   /** 0x10049e30: no roof of rock too low over his head or over the root of his tail. */
   private roomAbove(): boolean {
     const over: THREE.Vector3[] = [];
-    this.root?.traverse((o: THREE.Object3D) => {
+    const look = (o: THREE.Object3D): void => {
+      if (o === this.riderGroup) return; // Rynn on his back has a head too, and it does not count
       if (ROOF_SPOTS.test(o.name)) over.push(o.getWorldPosition(new THREE.Vector3()).setY(this.pos.y));
-    });
+      o.children.forEach(look);
+    };
+    if (this.root) look(this.root);
     return over.every((p) => {
       this._hit.hit = false;
       this.collision.raycast(p.setY(p.y + 2), this._up, NO_FLY_HEADROOM - 2, this._hit);

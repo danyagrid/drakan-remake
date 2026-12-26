@@ -585,6 +585,12 @@ class Exporter:
                     if cls.rfl not in ENEMIES:
                         continue
                     mdb, mid = dbs[o.cls[1]].follow(cls.model)
+                    # Its own clips where the level changes a field of its class: sitting, on guard, asleep (26 Dec 2026).
+                    for value in o.fields.values() if mdb and mid else ():
+                        for ref in value if isinstance(value, list) else [value]:
+                            clip = scene.read_clip_name(dbs[o.cls[1]], ref) if getattr(ref, "kind", None) == "clip" and tuple(ref) != (0, 0) else None
+                            if clip:
+                                found.setdefault((mdb.path, mid), {}).setdefault(clip["name"], clip)
                     todo, seen = list(o.links), set()
                     while todo:
                         i = todo.pop()
@@ -1094,7 +1100,9 @@ class Exporter:
                 col = f.get("Color", 0xFFFFFF)
                 col = int(col[1:], 16) if isinstance(col, str) else col & 0xFFFFFF
                 add(item, "light_torch", {"color": "#%06x" % col, "intensity": round(2.2 * f.get("Intensity Scaling", 1.0), 3),
-                                          "distance": m(f.get("Radius (lu)", 2.0)), "flicker": False, "lightOnly": True},
+                                          "distance": m(f.get("Radius (lu)", 2.0)), "flicker": False, "lightOnly": True,
+                                          # "Intensity Effect" 1: from full to dark and back, "Effect Time" each way (0x10015a00)
+                                          **({"pulse": round(f["Effect Time (s)"], 3)} if f.get("Intensity Effect") == 1 and f.get("Effect Time (s)", 0) > 0 else {})},
                     "dynamic_light", False)
             elif cls.rfl in (FLAME, FIRE) and (visible or self.incoming[o.index]) and ("flame" in cls.name.lower()):
                 near = min(lights, key=lambda l: math.dist(l[0], o.pos), default=None)

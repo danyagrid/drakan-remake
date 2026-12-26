@@ -65,7 +65,7 @@ import type { EntityDef, RaycastHit, SpawnTransform } from './types';
 import { EventBus } from './EventBus';
 import { LevelLogicSystem, type LogicState } from '../world/LevelLogicSystem';
 import { FixedLoop } from './FixedLoop';
-import { sceneLoudness, type SoundRecord } from '../audio/loudness';
+import { loudness, sceneLoudness, type SoundRecord } from '../audio/loudness';
 import { StepSmoother } from './StepSmoother';
 import { createAtmospherePlayer, type AtmospherePlayerHandle } from '../audio/AtmospherePlayer';
 import { createMusicPlayer, type MusicPlayerHandle } from '../audio/MusicPlayer';
@@ -185,7 +185,7 @@ export interface EngineOptions {
 }
 
 /** Full sound volume keeps the mix there was; full music is louder: the default 60 of 100 is the level there was (0.55). */
-const ATMOSPHERE_FULL = 0.7;
+const ATMOSPHERE_FULL = 1; // as loud as every other sound (drakan.exe 0x00430060); 0.7 until 26 Dec 2026
 const MUSIC_FULL = 0.55 / 0.6;
 
 /** The original's burning (what a "Damage Effect" sets going). */
@@ -199,7 +199,7 @@ export class Engine {
   /** The level's own sound: placed 3D sounds, ambient transitions, music zones (atmosphere.json) and the songs. */
   private readonly music: MusicPlayerHandle;
   private readonly atmosphere: AtmospherePlayerHandle;
-  private readonly _listenerFwd = new THREE.Vector3();
+  private readonly _listenerRight = new THREE.Vector3();
   private readonly _zonePos = new THREE.Vector3();
   private atmosphereWarned = false;
   /** Stops the under-water loop (Water Properties "Under-water looped sound") while the camera is under water. */
@@ -341,6 +341,9 @@ export class Engine {
     this.menuAudio = new AudioManager(this.assetProvider, this.eventBus);
     this.music = createMusicPlayer(this.assetProvider, { getContext: () => this.menuAudio.getContext(), muted: this.audioManager.isMuted() });
     this.atmosphere = createAtmospherePlayer(this.assetProvider, {
+      play: (path, at, loop, ended) => this.audioManager.playPlaced(path, at, loop, ended),
+      range: (path) => this.audioManager.range(path),
+      recordLevel: (path) => loudness(this.audioManager.record(path)),
       getContext: () => this.audioManager.getContext(), isHeld: () => this.audioManager.isHeld(), musicPlayer: this.music, muted: this.audioManager.isMuted(),
     });
     this.collisionWorld = new CollisionWorld();
@@ -388,6 +391,7 @@ export class Engine {
       setTorchLit: (id, lit) => this.rendererManager.setTorchEnabled(id, lit),
       moveTorch: (id, to) => this.rendererManager.moveTorch(id, to),
       playSoundObject: (file, at) => this.audioManager.playFile(file, at),
+      soundMessage: (id, on) => this.atmosphere.soundMessage(id, on),
       heard: (at) => this.noises.make(at, 'rustle'),
       enemyMessage: (id, msg) =>
         this.enemyDragons.has(id) ? this.enemyDragons.receiveMessage(id, msg) : this.enemyManager.receiveMessage(id, msg),
@@ -538,8 +542,8 @@ export class Engine {
     this.enemyPowers.throwing = this.throwing;
     this.enemyManager.setPowers(this.enemyPowers);
     this.enemyManager.flyers = {
-      find: (id) => this.enemyDragons?.find(id) ?? null,
-      hurt: (id, amount, by) => this.enemyDragons.hurtOne(id, amount, by),
+      find: (id) => id === 'arokh' ? this.flightMode?.standsAlone() ?? null : this.enemyDragons?.find(id) ?? null,
+      hurt: (id, amount, by) => { if (id === 'arokh') this.flightMode.hurtAlone(amount); else this.enemyDragons.hurtOne(id, amount, by); },
     };
     this.enemyManager.setCrawlers(new CeilingCrawlers(this.collisionWorld, this.animationSystem,
       async (path) => (await this.assetProvider.loadGltf(path))?.scene.clone() ?? null));
@@ -711,6 +715,8 @@ export class Engine {
       },
     );
     this.onFootMode.creatures = () => this.enemyManager.getSolid();
+    this.onFootMode.dragonBody = (feet, radius, height) => this.flightMode.pushOut(feet, radius, height);
+    this.enemyManager.arokhStands = () => this.flightMode.standingAt();
     this.onFootMode.onWeaponInHand = (id, model, held) => this.effects.wear(id, model, held, () => this.combatSystem.isSwinging());
     this.combatSystem.modelOf = (id) => (id === 'arokh' ? this.flightMode.getFigures().body : this.enemyDragons.rootOf(id));
     this.combatSystem.bladeMeets = (from, to) => {
@@ -1308,6 +1314,8 @@ export class Engine {
     }
     const node = nodes.find((n) => n.kind === 'arokh');
     const ent = level.entities.find((e) => e.type === 'mount_arokh');
+    const follow = node?.fields?.['Follow Human Distance (lu)'];
+    this.flightMode.ownFollow = typeof follow === 'number' ? follow : null;
     this.arokhMiddle = node && ent ? node.position[1] - ent.position[1] : 0;
   }
 
@@ -1626,7 +1634,10 @@ export class Engine {
         powers: this.powers.getState(),
       },
       quests: this.questTracker.getState(),
-      song: this.music.currentSongId,
+      // At the start of a level the save is written before its song begins: that song, not "none" (owner: "rift crystal i hear only fire").
+      song: this.atmosphere.nextSong || this.music.currentSongId,
+      ambience: this.atmosphere.ambience(),
+      sounds: this.atmosphere.awakeSounds(),
     };
     return game;
   }
@@ -2012,7 +2023,7 @@ export class Engine {
     this.layersRead = [];
     this.flightTop = null;
     this.music.unloadLevel();
-    void this.atmosphere.loadLevel(levelId, save?.song ?? null).then(() => {
+    void this.atmosphere.loadLevel(levelId, save ? (save.ambience ? save.song : save.song || null) ?? null : null, save?.ambience ?? null, save ? (save.sounds ?? 'all') : []).then(() => {
       this.placeLight.setLayers(this.atmosphere.layers);
       const w = this.atmosphere.water;
       if (w) this.rendererManager.setUnderwaterFilter(w.filterColor, w.filterAlpha);
@@ -2407,7 +2418,7 @@ export class Engine {
       this.controlModes.fixedUpdate(dt);
 
       const isOnFoot = this.controlModes.getActiveModeId() === 'on_foot';
-      this.enemyManager.setRiding(!isOnFoot);
+      this.enemyManager.setRiding(!isOnFoot && this.flightMode.aloft);
       this.fireballs.fixedUpdate(dt);
       this.throwing.fixedUpdate(dt);
       this.fireballs.forEachFlying((at) => this.enemyManager.missileNear(at));
@@ -2787,15 +2798,14 @@ export class Engine {
     }
 
     const cam = this.rendererManager.camera;
-    this.audioManager.listen(cam.position);
-    cam.getWorldDirection(this._listenerFwd);
+    this.audioManager.listen(cam.position, this._listenerRight.setFromMatrixColumn(cam.matrixWorld, 0));
     // Zones test Rynn's body centre (feet + half her 1.65 m capsule), the listener is the camera.
     this._zonePos.copy(this._playerPos).y += 0.825;
     this.placeLight.update(frameDt, this.cutscenePlayer.isPlaying() || !this.levelPlaced ? cam.position : this._playerPos);
     // Sound never stops the frame: a bad position (NaN) or a browser audio error only skips this update.
     if (Number.isFinite(cam.position.x + cam.position.y + cam.position.z + this._zonePos.x + this._zonePos.y + this._zonePos.z)) {
       try {
-        if (this.levelShown) this.atmosphere.update(frameDt, cam.position, this._listenerFwd, cam.up, this._zonePos);
+        if (this.levelShown) this.atmosphere.update(frameDt, cam.position, this._zonePos);
         this.music.update(frameDt);
       } catch (err) {
         if (!this.atmosphereWarned) {

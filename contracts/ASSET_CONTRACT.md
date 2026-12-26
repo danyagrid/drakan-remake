@@ -372,6 +372,7 @@ keyed height.
 - Slaves and Navy Hueges are creatures like the others; figures that a level places in a pose keep it.
 - Pictures with soft edges have `alphaMode: BLEND`; samplers clamp where the original does.
 - `atmosphere.json` `sounds[]`: torches have a negative `node` (minus the index of the object), since no script node belongs to them.
+- `atmosphere.json` `sounds[]` (export v39, optional): `rotation`, `scale`: the turn and size of the box the sound comes from (2 m to each side times the scale). A light's `pulse` (export v38, optional): seconds from full to dark.
 - `fx/effects.json`: class `throwingaxe` (original class 0x71) with a `model`.
 ## Optional additions, 26 Dec 2026 (export v32)
 

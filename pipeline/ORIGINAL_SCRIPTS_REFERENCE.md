@@ -298,6 +298,7 @@ fish stay below their marker's height instead of testing the water's layer.
 
 All: range 16000 wu (31.25 m), accuracy 100 %, missile offset 60 wu up and 100 wu forward, zoomed view angle 40.
 
+**CORRECTION 26 Dec 2026, sixth round:** the original keeps her on that first picture all the time the bow is in her hands (0x100b1e70), not only for the shot. Rules: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, sixth round".
 **The clip** [measured from her hand positions, 1.933 s]: it *starts* at full draw, so the arrow leaves at once. The right hand
 reaches over her shoulder at about 0.9 s, lays the next arrow on at about 1.29 s and has drawn it by about 1.8 s.
 Reload = 1.933 s / rate.
@@ -864,3 +865,7 @@ Later the same day: cave entrances (Detector Task 7), breaking floors (0x2C) and
 ### Ways round and burning (26 Dec 2026, fifth round)
 
 Rules and addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, fifth round"; guide 4.95. "Player Unreachable" (occasion 4) comes when the planner finds no way, not after a time. Message 0x1087 asks "do you burn?", 0x1086 is the yes. Engine: `WayPlanner`, `Scorch`, `Engine.setAlight`.
+
+### Bow, rest and Arokh's footing (26 Dec 2026, sixth round)
+
+Rules and addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, sixth round"; guide 4.96. Engine: `AnimationSystem.setLook` and `drawBow`, `OnFootMode.lookAndHold`, `EnemyAI.getsUp`, `FlightMode.stepFooting` and `pushOut`, `AtmospherePlayer.ambience`.

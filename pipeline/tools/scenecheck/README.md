@@ -189,4 +189,11 @@ Added 26 Dec 2026:
 - `shots.js`: `__shots()` (any level; push block: ruined_village, snow: grotto, slaves: mines): speed every kind of shot reaches, the shooter's speed, pitch of launch sounds, slaves passing each other, the panic roll, the push grunt, "can't reach", snow
 - `loose.js`: `__loose()` (any level on foot; a loose rock: mines): what burns, limbs with health, what a blast throws, the axe off rock, walking up to a thing, distance between creatures, creatures on steep land. Fails on the build before it (10 lines).
 - `lastopen.js`: `__lastOpen()` (any level with creatures): ways out of a dead end, no way at all, rocks thrown back, who burns and turns dark, Arokh's room for take-off. Fails on the build before it (8a8ce4c).
+- `poses.js`: `__poses()`: resting, getting up, settling, sleeping with each creature's own clips; fear of Arokh; pulsing lights.
+- `bowdeath.js`: `__bowDeath({ part: 'bow' | 'death', bows, only, soul })`: shoots with every bow in every movement and looks at her hands; dies in 14 situations.
+- `solid.js`: `__solid({ part: 'drift' | 'arokh' })`: running and turning without drifting; nobody walks through Arokh.
+- `heard.js`: `__heard()`: song and background noise, fresh, after a save and from an old save.
+- `placed.js`: `__placed()`: every kind of sound the level placed: loudness, silence, messages, left and right, measured at the loudspeakers.
+- `lifts.js`: `__lifts({ part: 'lifts' | 'boxes' })`: under every lift and in every death box.
+- `footing.js`: `__footing([[x, y, z]])`: Arokh on slopes, claws against the ground.
   Rynn. `__lowRoof()`: Arokh lands by himself under low rock, not under open sky.

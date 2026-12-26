@@ -424,9 +424,10 @@ def sounds(ex):
     out = []
     for item in ex.items:
         o, cls, f, _, _ = item
-        db, node = ex.dbs[o.cls[1]], o.index
+        db, node, size = ex.dbs[o.cls[1]], o.index, o.scale
         if cls.rfl == 0x14 and o.flags & srsc.OBJ_VISIBLE and isinstance(f.get("Sound Effect Object"), tuple) and f["Sound Effect Object"][0]:
             # Every flame puts its crackling where it stands (0x100a0290). A number of its own: messages to the flame do not reach the sound.
+            size = [s * f.get("Sound Object Scale", 1) for s in o.scale]
             db, sid = db.follow(f["Sound Effect Object"])
             cls, node = db.classes().get(sid) if db else None, -o.index
             if cls is None:
@@ -437,6 +438,8 @@ def sounds(ex):
         files = [x for x in (ex.shared.sound(db, r) for r in f.get("Sounds", [])) if x]
         if files:
             out.append({"node": node, "class": cls.name, "position": [ex.m(c) for c in o.pos], "files": files,
+                        # It sounds from the nearest point of a box: 2 m to each side times its size (0x10155b10).
+                        "rotation": ex.euler(o), "scale": [round(s, 4) for s in size],
                         "playMode": f.get("Play Mode"), "period": round(f.get("Average Period (sec)", 0), 3),
                         "periodDeviation": round(f.get("Period random deviation", 0), 3), "location": f.get("Location"),
                         "triggered": bool(node >= 0 and ex.incoming[o.index]),

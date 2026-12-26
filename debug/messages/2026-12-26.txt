@@ -1119,3 +1119,318 @@ I haven't deleted anything that was already on E:, any browser profiles, recordi
 [19:43:44] 146 runs, no errors and no failed checks. Now I'm building the release, with today's earlier b16 kept.
 
 [19:45:02] The whole game passed: 81 of 81 steps, with credits. Now I'm testing the release and moving the old one to E: at the same time.
+
+[19:47:22] Seven of the eight open points are settled, the new release b16 is built, the logs are written, and everything is committed and pushed. The eighth is whether bricks thrown by a blast hurt in the original: I couldn't prove it either way, so in our game they still do.
+
+**What changed in the game, all from the original's code:**
+- **Creatures find their way:** they plan a route round walls and out of dead ends. If there is no way to Rynn, they stop and taunt her, or go to a set place if they have one.
+- **The stuck troll in the Grotto:** it now gets round the 5 m wall.
+- **Long weapons:** creatures with spears no longer stand still in front of a wall with Rynn behind it.
+- **Boulders:** they bounce off whoever they hit, at 65% of their speed.
+- **Arokh's take-off:** low rock over his head or the base of his tail keeps him down. His wings no longer count.
+- **Fire:** burning creatures, crates and barrels turn dark, then get their colour back.
+- **New: Rynn can catch fire**, as in the original. She loses 5 health a second for 3 or 6 seconds, so fire is more dangerous than before. Going into water puts her out; that part is our own.
+
+**Staying as it is:** Rynn's bag still holds everything, as you decided. Creatures' heads turn quickly, but don't snap round at once as in the original, because that would look like a glitch.
+
+**Tests:**
+- **Full run:** 146 runs with no errors, and the whole game played through by script, 81 of 81 steps with credits.
+- **Walls:** creatures got round 120 of 120 test walls.
+- **Release:** I opened it like a player would. The menu, music, difficulty choice, first scene and Wartok Canyons all worked.
+- **Not tested:** playing by hand, listening to the sounds, a real phone, traps on Hard and Impossible, and the Android app, which is built but was never started.
+
+**Where things are:**
+- **Play now:** http://localhost:5191/
+- **New release:** `pipeline/dist/drakan_remake_v0.1.0-pre-alpha_b16`
+- **Previous release:** `E:\drakan-remake-archive\superseded_26dec_night_b16`
+- **Free space:** 11 GB on C:, 8 GB on E:
+
+[20:11:37] I've been through all my open lists, and there's no known bug or big missing feature left. These smaller things are the rest of what's still open:
+
+- **Two of your 78 reports (39 and 40):** I couldn't make them happen again, so I can't say they're fixed.
+- **Not proven from the original's code:**
+  - exactly when Rynn says "I can't use that"
+  - whether her special stair animations are ever used
+  - what the Ebon Knight's "Defense Reduction" value does
+- **About 220 settings in the original's data that our game doesn't use:** I've been through that list. Many are for multiplayer or particles, or the original never reads them either. I can't rule out a small detail hiding among them.
+- **Impossible difficulty:** the last full playthrough on it was on 25 December, before the latest changes. Today's was on Normal.
+
+This only covers what I know about. Your own playing has found bugs my tests missed, so more could turn up.
+
+The one thing I can't move forward without you is Arokh on the Islands. What looked wrong or missing on him there: his armour, his colours, his wings, or something else? A screenshot would be enough.
+
+[20:12:39] I'll look for all of them in the original's code, and check Arokh's armour on the Islands against the original level data.
+
+[20:13:35] Continuing with both searches. The next release will be b17.
+
+[20:13:51] Arokh has a single model in the original's game data, so I'm looking at its textures and at how each level places him.
+
+[20:14:04] Carrying on. Every level uses the same Arokh in our export, so I'm comparing that with the original's own level files, and reading the code for the unproven points.
+
+[20:14:19] I found exactly where Rynn says both lines: one place for "I can't use that" and three for "I can't reach that". Next I'm reading the conditions and comparing them with ours.
+
+[20:15:02] The stairs animations are settled: Rynn's code names every field around them, but never these six. Now the search for dragon parts in the original's databases, without tripping over odd files.
+
+[20:16:39] Noted: the card is approved and stays. Now the original's code for these remaining values.
+
+[20:16:50] Music is fine: its fade times do come through. Next: the pulsing lights, sitting down, and how creatures get their own values.
+
+[20:17:04] Creatures' own values do reach our game; that was a false alarm. But this looks like a real gap: goblins and wartoks that the original sits down at their places. I'm checking whether ours sit.
+
+[20:17:28] The clips may already be inside our models under neutral names. If so, only the game code needs a fix, with no new export.
+
+[20:17:56] I'll look that up in the original's code now, alongside the poses.
+
+[20:18:14] Struck creatures turn on whoever hit them, and ours already do that. What's still missing is how they pick a target by themselves.
+
+[20:18:43] Confirmed so far. The last question is whether Arokh counts as "player" or "creature" there, because that decides whether a wartok he burns goes for him. The original's class table should tell.
+
+[20:19:31] Good thought, and it's quick to check: the original has a setting for exactly that.
+
+[20:20:29] Plan: the exporter puts each creature's own clips into the loaded models, and the game assigns them per creature. First, the rest of the light's code and the spot where creatures are set up.
+
+[20:20:57] I have all the formulas. The light fades evenly from full to dark and back within its effect time. Now I'm building all five changes.
+
+[20:21:40] Types pass. Now I'm connecting the creatures' own clips and starting export v38.
+
+[20:21:58] While the export runs, I'm writing the check for all of this.
+
+[20:22:39] The old build must fail this check first:
+
+[20:23:41] The loader needs its helper scripts back in the export folder. I'm restoring them and repeating the run.
+
+[20:24:24] Both come first now. I'm reading how death and the bow work at present while the check runs.
+
+[20:24:34] There's a gap: the full run has no check at all that plays the bow. I'll read both and then play them through.
+
+[20:24:45] I'm adding both bugs to the list as their own step. Next I'm reading the arrow logic and what happens to a dead Rynn's body.
+
+[20:25:07] Neither was covered: the bow check only looks at the view along the bow, and no check plays her death in different situations. I'm writing one that shoots and dies through the real keys.
+
+[20:25:41] While the bow and death check runs on the old build, I'm tracing both points in the original's code.
+
+[20:25:57] The real question on the bricks is whether a blast's bricks **hurt**: it depends on a filter table filled at run time. Let me find who fills it, and Arokh's object kind.
+
+[20:26:34] Her hair is exported with a cut-out edge, so the strips shouldn't show at all. I need to see the texture and the spot in the game.
+
+[20:27:21] The table has one entry per object class, held in the contact manager. I'm looking for whoever writes entries of that shape.
+
+[20:27:31] Found: the table's writers are the small functions at `0x00407440`–`0x004074d0`. An object's kind is a field of its class entry, so it may already be in the game's databases. Reading both:
+
+[20:29:05] Found: the contact filter is set inside `dragon.rfl` through one table slot, so the brick question can be settled. I'm listing every use, and looking at the screen now.
+
+[20:30:13] The class record doesn't hold the kind, so it comes from the game library's registration. Checking that table, and searching the caves for the owner's spot by what sticks out of the ceilings.
+
+[20:30:41] Good candidate: spiders hang from exactly such cave ceilings, in threes near a yellow lamp. I'm going there to look.
+
+[20:31:40] Right cave. Going in under the ceiling, and turning the camera like in your picture:
+
+[20:33:05] The lift goes on the list: I'll read in the original what it does to someone underneath. First the death results:
+
+[20:33:58] So the box really is in the original's level file, right at the lift. Now its damage, when it's on, and whether the original tears Rynn apart or lets her fall when it kills her:
+
+[20:35:04] The engine reads the kinds from a resource called `OBJECTS` inside `dragon.rfl`. That can be read out directly:
+
+[20:35:14] The resource is a table of 145 classes with 8 numbers each: class, **kind**, and so on. Now the kinds of Arokh, Rynn, creatures, shots and bricks:
+
+[20:37:31] The death box delivers at least 166 damage per step, so in the original she bursts there too. Now pictures of the bow, the burst and her hair, using the existing picture tool:
+
+[20:38:17] The bow run already hinted at this: holding only W, her legs switched to a sideways clip (`gstrafe_r`). Reading how she turns while running:
+
+[20:39:05] Confirmed: only creatures push Rynn aside; Arokh was never in that list, so she walks through him. Checking how the original treats that contact, and viewing the pictures.
+
+[20:41:10] Quick update: on Rift Crystal the original has its own song (number 7) and cave noise from 17 places, so hearing only fire is wrong. I'm now checking which of these really start in ours.
+
+[20:46:15] Drift: before the fix she moved up to 71° beside where she faced on a quarter turn, now 0°. Arokh and the "goes for Arokh" case pass too. Next, large pictures of the bow:
+
+[20:47:29] The bow is taking longer: I'm reading how the original has her stand with the bow in hand. In ours the first arrow leaves from her hip while the bow still hangs down, and that looks broken.
+
+[20:47:39] FUN_100b1e70 looks like the function that readies the bow. Reading it and what's around it:
+
+[20:48:06] Checking that first: does the original push creatures away from Arokh too?
+
+[20:50:37] FUN_00418800 is what applies the +0x1c matrix. Reading it:
+
+[20:51:08] Settled: the matrix is her chest's resting direction, tipped 0.18 rad and turned 0.4 rad (Rz·Rx·Ry), and it's fixed in body space. Checking where that points her arms:
+
+[20:55:13] The drawn bow now looks right standing, aiming up or down, shooting and running. Next I'm adding checks for the pose, then moving on to the canyon picture.
+
+[20:58:05] The canyon level starts with her riding Arokh, which is why the pictures failed. I'm putting her on foot first, and extending the sound check with a save and reload.
+
+[20:59:37] The Rift Crystal silence is now reproduced on the old build (song 0, nothing plays) and gone on the new one, including for old saves. Now the canyon on foot, with the death check in parallel.
+
+[21:06:00] While that runs, I'm comparing the lifts in the exported levels with what our lift code does.
+
+[21:07:04] While the death checks finish, I'm looking up what's already proven about standing under a lift that comes down.
+
+[21:11:25] Found the place: six boulders lie on top of the cave ceiling near [43, 25, 219], with their tips poking through. Now photographing them from below on the old and new builds, and checking their data.
+
+[21:12:27] That chamber is grey-blue, so it isn't the owner's spot. `push_brace_01` at [56, 33, 173] also pokes through a ceiling, and it's near a yellow torch. Photographing that one:
+
+[21:13:27] Four hidden spiders sit inside that yellow cave's ceiling (01, 02, 24, 25) and appear when she walks in. That fits three shapes stuck in the ceiling. Triggering them now to see where they end up:
+
+[21:20:02] Arokh now stands square on slopes, claws exactly on the ground. Now the old-build counter-check, plus the resting-pose check on the new build.
+
+[21:21:25] The old build fails as it should: his claws went up to 1.28 m into the ground. Next, the poses check on the new build (three runs at a time in sequence) and the export check in parallel.
+
+[21:22:14] Seven troll models are each missing three to five clips by content. Finding out which clips those are:
+
+[21:24:22] Two Islands Wartoks have waypoints to walk at first sight ("Player Seen"). Ours sends them off without getting up first. Checking what the original does:
+
+[21:24:41] In the original, "Out Of Idle" plays whenever a creature leaves its rest, for a path as well as for a fight (0x10117890 and the end of 0x1011a530). Ours skips it for paths, so I'm fixing that:
+
+[21:27:35] The check caught a fault in my change: they sat straight down again before looking. They need a moment on their feet to look again first.
+
+[21:28:41] All pose checks pass. One open point left before the full regression: the pushable things' "Pivot Point".
+
+[21:29:40] Regression running (169 runs). Meanwhile I'm collecting the older log lines that turned out wrong and need a dated correction.
+
+[21:30:49] The script broke on nested quotes. I'm recovering its text from the session record instead of typing it all again.
+
+[21:31:27] While the regression runs, I'm following the last unproven point ("Pivot Point") to its use.
+
+[21:32:06] Settled, nothing to build: for everything that rolls, the two points are 3 to 5 cm apart, and the rest only slide. Correcting the log text and waiting for the regression.
+
+[21:32:20] The full regression is running: 169 runs, 10 done so far. One failed, "slowest step 29.6 ms" in Succubus Lair. My own searches were running at the same moment, so I'll repeat it on its own before judging it.
+
+Your reports so far:
+
+| Your report | Result |
+|---|---|
+| Bow broken | Fixed. She now holds it drawn and aims straight ahead, as in the original. Ours left it hanging at her hip and aimed about 40° to the left. |
+| Canyon picture | Two causes, both fixed. The yellow strips by her hair were a false shine from our lighting. The dark shapes in the ceiling were most likely Arokh's claws: he stood too stiffly on the slope above, and I got the same pattern that way. |
+| Rift Crystal, only fire to hear | Fixed. The save lost the song and the background noise. Old saves work again too. |
+| Drifting while running and turning | Fixed. |
+| Arokh has no collision | Fixed. You can't walk through him, and creatures walk around him, as in the original. |
+| Rynn doesn't fall when she dies | I couldn't reproduce it. She falls in every situation I tried and is only torn apart by huge damage, as in the original. |
+| Under the lift | The first level's lift does no damage in the original either. A death zone under it kills you, and ours works the same. Only the Islands lift kills by itself. |
+| Armour for Arokh | The original has none on any level. |
+
+Still to come: the rest of the regression, release b17, complete logs, and commit and push. I'll continue by myself as the results come in.
+
+[21:52:38] The full regression: 71 of 169 runs are done, two at a time. Right now it's testing the Rift Crystal level. All 71 finished without crashing, and so far one check failed: the slow step in Succubus Lair, which I'll repeat on its own.
+
+Also running in the background:
+- **Your test game** at http://localhost:5191. It has the new code but still the older export v37. I'll switch it to v38 when the tests are done.
+- **Two small local servers for the tests**, one with the new build and one with the old build for comparison.
+- **A watcher** that tells me when a run fails.
+
+After the regression come release b17, the logs, and the commit and push. None of those has started, though the log text is already drafted.
+
+[21:58:19] About **40 minutes** if nothing fails, so around 22:40.
+
+- **Tests:** about 20 more minutes. 96 of 169 are done, and the longest one, the whole game played through by script, is already behind us.
+- **Release b17, logs, commit and push:** roughly another 20 minutes. This part is a guess, because I didn't time it last round.
+
+If a test finds a real fault, I'll have to fix it and repeat the affected tests. That could add anywhere from 15 minutes to an hour. The one failed check so far looks like it came from my own searches running at the same time, but I still have to confirm that.
+
+[22:01:08] While the repeats run, I'm adding this fault to the log text.
+
+[22:01:20] The commit times fit, but my earlier note says the changed check "passed". I'm checking that before the log claims otherwise.
+
+[22:01:36] Good that I checked: the changed check was repeated, but only on Alwarren, where Rynn wasn't on his back. It never ran on the other two levels. I'm correcting the wording.
+
+[22:07:04] The repaired check now fails on the build without the fix and passes on every level where Arokh is present with it. I'm confirming those results are all fresh, and logging the lesson.
+
+[22:07:15] The regression is at 137 of 169 runs, and no run has crashed. It has turned up one real bug, which is now fixed.
+
+- **Arokh couldn't take off:** when you rode him, a low roof over Rynn's head kept him on the ground. In the original, only his own head and the base of his tail count. This bug is also in b16.
+- **Why I missed it last time:** after changing one check, I repeated it on Alwarren only, not on the other two levels it covers. A second check made the same mistake as the game, so it passed. Both now catch the bug.
+- **Slow moment in Succubus Lair:** it passed both times I repeated it (18.5 ms on the first repeat, 29.6 ms before). My own searches running at the same time probably caused it.
+
+The regression started before this fix, so most runs use the build without it. I've already repeated the take-off, Arokh and related checks on the fixed build, and they pass.
+
+The last 32 runs are still going. After that I'll build and test release b17, finish the logs, then commit and push.
+
+[22:11:56] I'll look for it in the tests, your game's server and the terminal.
+
+[22:12:23] I looked, and I can't find an error right now:
+
+- **Tests:** 163 of 169 runs are done and none crashed. None of the results from the last hour contains a page error. The two runs with no result are normal, because those levels have no breakable boulders to test.
+- **Your game** at http://localhost:5191 responds, and its server log shows no errors.
+- **Code:** it compiles without errors. The terminal is empty.
+
+You may have seen one of these:
+- **A "FAIL" in my test output.** Those were the take-off bug, which is fixed, and the slow moment in Succubus Lair, which passed when repeated.
+- **Your game reloading by itself.** That happens whenever I save a code change, most recently at 22:00. If it interrupted you, that was me, not a crash.
+
+If it was something else, it's still there and I haven't found it. Tell me what it said or send a screenshot, and which level you were in if it was in the game. Meanwhile I'll carry on with the last 6 runs and then b17.
+
+[22:13:16] All 169 runs are done. The take-off fix came after most of them, so I'm playing the whole game through once more on the fixed build. Meanwhile I compare all results with last time.
+
+[22:13:30] Six of the 169 have no result file, although all of them reported finishing. I need to know why before the release.
+
+[22:14:05] They're still going: 153 of 169 are really done. I had also started the whole-game run as a third game at once, which breaks my own limit of two. I'm stopping that one and queueing it properly.
+
+[22:14:22] Nothing of the stopped run is left over. I'm removing its lock and setting up a waiter that counts by name.
+
+[22:14:31] **One correction:** I told you 163 of 169 runs were done, but that was wrong. My repeat runs had been counted too. By name, 155 are really done and **14 are still running**, including bow, deaths, lifts, Rift Crystal sound and Arokh's footing. All of those passed on this same build when I ran them one by one earlier, but the full regression isn't finished until they're through.
+
+No finished run shows an error. After the last 14, the whole game is played through once more on the build with the take-off fix, and then I build b17. I'll continue on my own when the runs finish.
+
+[22:15:24] I won't forget the logs. The environment sounds come before the release: b17 waits until they're right. My check only listened in Rift Crystal, and mostly on the new export, not on your game at 5191. So I'm looking at how the sounds are really played, on every level.
+
+[22:16:26] This is clear. The original differs from ours in seven ways here already. One helper is left: it moves the place a sound comes from, which matters for waterfalls and rivers.
+
+[22:17:39] Everything I need from the original is clear now. One last lookup, the pan strength and how our game wires these sounds, then I'll rebuild this part.
+
+[22:20:02] Understood: only the tests for what I changed from here on. While the export runs, I'm fixing a gap in my new check and preparing the build.
+
+[22:21:17] The check asked for its data at the wrong address. My earlier Rift Crystal check (`heard.js`) does the same, but hid the error and just skipped that comparison. I'm fixing both.
+
+[22:22:36] The environment sounds really were broken, and the cause is found. The original's code shows our level sounds broke its rules in eight ways:
+
+| | Original | Ours until now |
+|---|---|---|
+| **Volume by distance** | drops quickly | dropped too slowly: about 9 dB too loud halfway, so fires drowned out the rest |
+| **Rivers, waterfalls** | heard from their nearest spot | heard only from their middle |
+| **Birds, gusts, creatures far away** | each has its own volume and range | all used the first one's |
+| **The same bird or gust** | never overlaps itself | could overlap itself |
+| **Loops waiting for a trigger** (17 in Alwarren and the Mines) | silent until triggered | played from the start |
+| **Left and right** | every sound with a place | most sounds came from the middle |
+| **Environment volume** | same as other sounds | turned down to 70% |
+| **How many loops at once** | I found no limit | 12, so some were missing |
+
+All eight are rebuilt to follow the original, and the code compiles. **I haven't confirmed yet that it sounds right.** A new check is measuring the old and new builds in Alwarren now, and the other levels follow. My earlier Rift Crystal check missed this because it only tested whether something plays, not how loud or from where.
+
+http://localhost:5191 already runs the new code, so you can listen there. It still uses the older export, so rivers only sound right after I switch it to v39, which is being made now.
+
+One thing is still missing: the original also had echo in caves, on sound cards that supported it. Ours has none, and I haven't added it.
+
+Next are the sound checks on every level and short checks of saving and loading, without another full regression. Then b17, the logs and the test guide, commit and push.
+
+[22:24:15] Export v39 is finished and passed its validation. The whole game also played through on the fixed build, 81 of 81 steps. I'm switching your test game to v39 now, so it restarts once.
+
+[22:24:53] Your game is up again with v39. While the sound measurements run, I'm moving the two oldest exports to drive E:, each file compared before it leaves C:.
+
+[22:25:04] The environment sounds are fixed in your test game: http://localhost:5191 now runs the new code with export v39. In Alwarren, volumes and left/right now match the original's formula. I'm measuring the other levels now, so there I can't promise it yet.
+
+- **Worth listening for:** fires should be quieter from a distance. You should hear rivers along their whole length and each sound from its own side. Birds and wind should vary in volume.
+- **Regression:** 167 of 169 runs are done, and no failure is open so far. The whole game also played through on the build with the take-off fix, 81 of 81 steps. That was before the sound change.
+- **Drive E:** I'm moving the old exports v35 and v36 there. Each file is compared before it's removed from C:.
+
+After the sound checks come b17, the logs and the test guide, then commit and push. If something still sounds wrong to you, tell me the level and what you hear.
+
+[22:25:27] No response requested.
+
+[22:25:38] 169 of 169 are done, with one gap: the second death test didn't get a page, so it tested nothing. I'm repeating it on the newest build, between the sound measurements.
+
+[22:26:34] The same three again, so this isn't the check's naming. Something in the level seems to have switched these loops on already. I'm looking at who sends them messages.
+
+[22:26:54] The full regression is through: 169 of 169 runs, with no fault still open. One of the two death tests never got its page and so tested nothing. I'm repeating it now.
+
+**Environment sounds:** Alwarren, the Grotto and Islands at night match the original's volumes and left/right. The other levels are being measured now.
+
+**You may notice one change in Alwarren:** the magic flames there now go quiet and start again every few seconds. That's correct, because the level's own timers switch them on and off. Before, their sound never stopped.
+
+Once the measurements are done, I'll build b17, finish the logs and the test guide, then commit and push.
+
+[22:31:26] The environment sounds are now measured on all 11 levels that have them, with **0 wrong**: volume by distance, triggered loops and left/right all follow the original's formula. The same check finds faults in the old build in all four things it measures. The missing death test passes too.
+
+Two last tests are running: the whole game played through with the new sounds, and whether a save remembers which triggered loops are on. If both pass, I'll build and test b17, finish the logs and the test guide, then commit and push.
+
+These are measurements, not ears. If something at http://localhost:5191 still sounds off to you, tell me where.
+
+[22:37:26] Both passed: the whole game is 81 of 81 steps, and saves remember the loops. Now I'm building b17.
+
+[22:39:44] The release works. Now the logs: writing all prepared entries, then regenerating the generated ones.

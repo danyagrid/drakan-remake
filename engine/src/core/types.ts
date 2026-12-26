@@ -300,6 +300,8 @@ export interface TorchLightSpec {
   intensity: number;
   distance: number;
   flicker: boolean;
+  /** Optional: it goes from full to dark in this many seconds, and back in as many. */
+  pulse?: number;
   /** Optional: false = placed hidden (a visibility toggler lights it later). */
   enabled?: boolean;
 }

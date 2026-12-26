@@ -131,6 +131,28 @@ interface ActorAnimEntry {
 }
 
 const UPPER_BODY_DEFAULT_JOINT = 'j_01_upperbody';
+/** Rynn's "Torso chan" (joint 2): from here up her moving swings and the bow play. */
+const TORSO_JOINT = 'j_02_torso';
+const LOOK_FRESH_S = 0.15;
+const _xAxis = new THREE.Vector3(1, 0, 0);
+const _yAxis = new THREE.Vector3(0, 1, 0);
+
+interface Look {
+  entry: ActorAnimEntry;
+  torso: THREE.Object3D | null;
+  neck: THREE.Object3D | null;
+  saved: [THREE.Quaternion, THREE.Quaternion];
+  bent: boolean;
+  pitch: number;
+  eased: number;
+  bow: { clip: string; moving: boolean } | null;
+  action: THREE.AnimationAction | null;
+  /** Second of the clip, and how fast it runs (0: held). */
+  at: number;
+  rate: number;
+  /** Not asked for in this long: she does something else. */
+  fresh: number;
+}
 // Matches ScenePlayer OVERLAY_WEIGHT: Three.js averages simultaneous weights, so 40 gives ~97.6% dominance.
 const UPPER_BODY_PEAK_WEIGHT = 40;
 const UPPER_BODY_BLEND_IN = 0.09;
@@ -696,6 +718,26 @@ export class AnimationSystem {
     return null;
   }
 
+  /** A creature's own clips instead of its kind's: `own` = our clip name -> the original's name of the clip. */
+  ownClips(id: string, own: Readonly<Record<string, string>>): void {
+    const entry = this.actors.get(id);
+    if (!entry?.mixer) return;
+    for (const [name, source] of Object.entries(own)) {
+      const from = this.clipFrom(id, source);
+      const found = from && entry.rawClips.get(from);
+      if (!found) continue;
+      const clip = found.clone(); // its own action: the same clip can run at a way point too
+      clip.name = name;
+      entry.rawClips.set(name, clip);
+      const before = entry.clipActions[name as AnimState];
+      if (!before) continue;
+      const action = entry.mixer.clipAction(clip);
+      action.setLoop(before.loop, before.repetitions);
+      action.clampWhenFinished = before.clampWhenFinished;
+      entry.clipActions[name as AnimState] = action;
+    }
+  }
+
   /** Runs a clip over and over until endMove or another move; asked for every step it just goes on. */
   loopMove(id: string, clip: string, blend = 0.25): boolean {
     const entry = this.actors.get(id);
@@ -779,6 +821,109 @@ export class AnimationSystem {
     entry.upperBodyElapsed = 0;
     entry.upperBodyDuration = totalDuration;
   }
+  private readonly looks = new Map<string, Look>();
+
+  /**
+   * What Rynn's upper body does besides her clips, asked for every step (0x10084100, 0x100b1af0, 0x100b1e70). `pitch`: the view, down is positive: her
+   * torso follows it whole, with a bow one and a half times, her neck half of it without one. `bow`: "Archer Medium" (crouched "Archer Low") stands on
+   * its first picture, the bow drawn; standing it is her whole pose, moving only from the torso up, which then keeps one direction, 0.4 rad aside.
+   */
+  setLook(id: string, pitch: number, bow: { clip: string; moving: boolean } | null): void {
+    const entry = this.actors.get(id);
+    if (!entry || !entry.mixer || entry.dead) return;
+    let look = this.looks.get(id);
+    if (!look) {
+      const find = (name: string): THREE.Object3D | null => entry.root.getObjectByName(name) ?? null;
+      this.looks.set(id, (look = { entry, torso: find(TORSO_JOINT), neck: find('j_04_neck'), saved: [new THREE.Quaternion(), new THREE.Quaternion()], bent: false, pitch: 0, eased: 0, bow: null, action: null, at: 0, rate: 0, fresh: 0 }));
+    }
+    if (look.entry !== entry) {
+      this.looks.delete(id);
+      this.setLook(id, pitch, bow);
+      return;
+    }
+    look.pitch = pitch;
+    look.fresh = LOOK_FRESH_S;
+    this.holdBow(look, bow);
+  }
+
+  /** The arrow has gone: the clip runs once through, over `seconds`, and ends drawn again. */
+  drawBow(id: string, seconds: number): void {
+    const look = this.looks.get(id);
+    if (!look?.action) return;
+    look.rate = look.action.getClip().duration / Math.max(0.05, seconds);
+    look.at = 0;
+    look.action.time = 0;
+    look.action.timeScale = look.rate;
+  }
+
+  private holdBow(look: Look, bow: { clip: string; moving: boolean } | null): void {
+    const entry = look.entry, own = look.action !== null && entry.upperBodyAction === look.action;
+    const source = bow ? this.resolveSourceClip(entry, bow.clip) ?? this.resolveSourceClip(entry, 'bow') : null;
+    const next = source && bow ? this.getUpperBodyAction(entry, source, bow.moving ? TORSO_JOINT : 'j_00_wrynn') : null;
+    look.bow = next ? bow : null;
+    if (!next) {
+      if (own) this.clearUpperBody(entry, 0.3);
+      look.action = null;
+      look.rate = 0;
+      return;
+    }
+    if (own) look.at = look.action!.time;
+    if (look.rate > 0 && look.at >= next.getClip().duration - 1e-3) {
+      look.at = 0;
+      look.rate = 0;
+      if (own) {
+        look.action!.reset().play();
+        look.action!.timeScale = 0;
+      }
+    }
+    if (own && look.action === next) return;
+    const old = entry.upperBodyAction;
+    this.changeClips(entry, 0.2, () => {
+      if (old && old !== next) old.stop();
+      next.reset();
+      next.setLoop(THREE.LoopOnce, 1);
+      next.clampWhenFinished = true;
+      next.time = Math.min(look.at, next.getClip().duration);
+      next.timeScale = look.rate;
+      next.setEffectiveWeight(UPPER_BODY_PEAK_WEIGHT);
+      next.play();
+    });
+    look.action = next;
+    entry.upperBodyAction = next;
+    entry.upperBodyElapsed = 0;
+    entry.upperBodyDuration = Infinity;
+  }
+
+  /** Before the clips are mixed: her joints as the clips left them (three.js writes a joint only when its clip changes it). */
+  private unbend(look: Look): void {
+    if (!look.bent) return;
+    look.bent = false;
+    look.torso?.quaternion.copy(look.saved[0]);
+    look.neck?.quaternion.copy(look.saved[1]);
+  }
+
+  private bend(look: Look, dt: number): void {
+    look.fresh -= dt;
+    if (look.fresh <= 0 && look.action) this.holdBow(look, null);
+    // Something else begins or ends (a scene, a roll): she straightens up in a moment, not at once.
+    const goal = look.fresh > 0 ? look.pitch : 0;
+    look.eased = Math.abs(goal - look.eased) < 0.002 ? goal : look.eased + (goal - look.eased) * (1 - Math.exp(-18 * dt));
+    const { torso, neck, bow } = look, pitch = look.eased;
+    if (!torso || !neck || (pitch === 0 && !bow?.moving)) return;
+    look.saved[0].copy(torso.quaternion);
+    look.saved[1].copy(neck.quaternion);
+    look.bent = true;
+    if (bow?.moving) {
+      _bq.identity();
+      const model = look.entry.root.getObjectByName('j_00_wrynn')?.parent ?? null;
+      for (let up = torso.parent; up && up !== model; up = up.parent) _bq.premultiply(up.quaternion);
+      torso.quaternion.copy(_bq.invert()).multiply(_bq2.setFromAxisAngle(_yAxis, -0.4)).multiply(_bq2.setFromAxisAngle(_xAxis, -0.017 - 1.5 * pitch));
+    } else {
+      torso.quaternion.multiply(_bq2.setFromAxisAngle(_xAxis, (bow ? -1.5 : -1) * pitch));
+      if (!bow) neck.quaternion.multiply(_bq2.setFromAxisAngle(_xAxis, -0.5 * pitch));
+    }
+  }
+
   private readonly frozen = new Set<string>();
 
   /** Ice holds an actor in its pose. */
@@ -995,7 +1140,10 @@ export class AnimationSystem {
       writePose(b.bones, b.raw);
       b.rawSaved = false;
     }
+    const look = this.looks.get(entry.id);
+    if (look?.entry === entry) this.unbend(look);
     entry.mixer?.update(dt);
+    if (look?.entry === entry) this.bend(look, dt);
     if (!b || b.seconds <= 0) return;
 
     const { bones, raw, offset, shown } = b;

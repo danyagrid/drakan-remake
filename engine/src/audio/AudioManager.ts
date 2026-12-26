@@ -1,6 +1,6 @@
 import type { IAssetProvider } from '../assets/IAssetProvider';
 import type { EventBus } from '../core/EventBus';
-import { loudness, type SoundRecord } from './loudness';
+import { loudness, sideways, type SoundRecord } from './loudness';
 
 export type SfxId =
   | 'sword_swing'
@@ -28,6 +28,9 @@ type Place = Readonly<{ x: number; y: number; z: number }>;
 interface Placed {
   sent?: number; // the last level told to the browser, and when (its sound clock)
   sentAt?: number;
+  sentSide?: number;
+  left: GainNode;
+  right: GainNode;
   gain: GainNode;
   path: string;
   at: Place;
@@ -103,8 +106,11 @@ export class AudioManager {
     this.records = records;
   }
 
-  /** The listener (the camera), every frame: sounds that have a place get louder and quieter with the way to it. */
-  listen(ear: Place): void {
+  private readonly rightward = { x: 1, y: 0, z: 0 };
+
+  /** The listener (the camera, and where its right is), every frame: sounds that have a place get louder and quieter with the way to it. */
+  listen(ear: Place, rightward?: Place): void {
+    if (rightward) [this.rightward.x, this.rightward.y, this.rightward.z] = [rightward.x, rightward.y, rightward.z];
     this.ear.x = ear.x;
     this.ear.y = ear.y;
     this.ear.z = ear.z;
@@ -114,7 +120,11 @@ export class AudioManager {
       // Only a change, and one for each moment of the sound clock: the browser keeps every change it is told until its clock has passed it. Told one
       // for every sound and picture, a page whose clock lagged behind collected so many that it stopped answering (25 Dec 2026).
       const level = this.levelOf(p.path, p.at, p.extra);
-      if (p.sentAt === now || Math.abs(level - (p.sent ?? -1)) < 0.0005) continue;
+      const side = this.sideOf(p.at);
+      if (p.sentAt === now || (Math.abs(level - (p.sent ?? -1)) < 0.0005 && Math.abs(side - (p.sentSide ?? 0)) < 10)) continue;
+      p.sentSide = side;
+      p.left.gain.setTargetAtTime(side > 0 ? 10 ** (-side / 2000) : 1, now, 0.02);
+      p.right.gain.setTargetAtTime(side < 0 ? 10 ** (side / 2000) : 1, now, 0.02);
       p.sent = level;
       p.sentAt = now;
       p.gain.gain.setTargetAtTime(level, now, p.loop ? LOOP_FADE_S / 3 : 0.01);
@@ -129,6 +139,10 @@ export class AudioManager {
   /** The bundle's record of a sound: its volume, range and length. */
   record(path: string): SoundRecord | undefined {
     return this.records[path];
+  }
+
+  private sideOf(at: Place): number {
+    return sideways(at.x - this.ear.x, at.y - this.ear.y, at.z - this.ear.z, this.rightward);
   }
 
   private levelOf(path: string, at: Place | null, extra: number): number {
@@ -251,6 +265,11 @@ export class AudioManager {
     return this.start(path, at, false, 1, extra);
   }
 
+  /** A sound the level itself placed: `at` may move, and `ended` tells when a single one is over (or cannot be heard at all). */
+  playPlaced(path: string, at: Place | null, loop: boolean, ended: () => void): () => void {
+    return this.start(path, at, loop, 1, 0, ended);
+  }
+
   private waiting: Array<() => void> | null = null;
   /** While a loading screen is up every new sound waits for its end. */
   setWaiting(waiting: boolean): void {
@@ -260,10 +279,10 @@ export class AudioManager {
     for (const go of held) go();
   }
 
-  private start(path: string, at: Place | null, loop: boolean, rate: number, extra: number): () => void {
+  private start(path: string, at: Place | null, loop: boolean, rate: number, extra: number, ended?: () => void): () => void {
     if (this.waiting) { // the level is not seen yet: it sounds when the loading screen is gone
       let stop: (() => void) | null = null, gone = false;
-      this.waiting.push(() => { if (!gone) stop = this.start(path, at, loop, rate, extra); });
+      this.waiting.push(() => { if (!gone) stop = this.start(path, at, loop, rate, extra, ended); });
       return () => { gone = true; stop?.(); };
     }
     let stopped = false;
@@ -272,6 +291,7 @@ export class AudioManager {
     let placed: Placed | null = null;
     // A loop also starts while the sound is off: it is there when the sound comes back.
     const ctx = this.disposed || (this.muted && !loop) ? null : this.ensureContext();
+    if (!ctx && !loop) ended?.();
     if (ctx) {
       let loading = this.files.get(path);
       if (!loading) {
@@ -279,9 +299,12 @@ export class AudioManager {
         this.files.set(path, loading);
       }
       void loading.then((buffer) => {
-        if (!buffer || stopped || this.disposed || (this.muted && !loop) || this.ctx !== ctx || !this.masterGain) return;
+        if (!buffer || stopped || this.disposed || (this.muted && !loop) || this.ctx !== ctx || !this.masterGain) {
+          if (!stopped && !loop) ended?.();
+          return;
+        }
         const level = this.levelOf(path, at, extra);
-        if (level <= 0 && !loop && !at) return;
+        if (level <= 0 && !loop && !at) return void ended?.();
         node = ctx.createBufferSource();
         node.buffer = buffer;
         node.playbackRate.value = rate;
@@ -290,12 +313,24 @@ export class AudioManager {
         gain.gain.value = loop ? 0 : level;
         if (loop) gain.gain.setTargetAtTime(level, ctx.currentTime, LOOP_FADE_S / 3);
         node.connect(gain);
-        gain.connect(this.masterGain);
         if (at) {
-          const p: Placed = { gain, path, at, extra, loop };
+          const ears = ctx.createChannelMerger(2), left = ctx.createGain(), right = ctx.createGain(), side = this.sideOf(at);
+          left.gain.value = side > 0 ? 10 ** (-side / 2000) : 1;
+          right.gain.value = side < 0 ? 10 ** (side / 2000) : 1;
+          gain.connect(left).connect(ears, 0, 0);
+          gain.connect(right).connect(ears, 0, 1);
+          ears.connect(this.masterGain);
+          const p: Placed = { gain, left, right, path, at, extra, loop, sentSide: side };
           placed = p;
           this.placed.add(p);
-          node.onended = () => this.placed.delete(p);
+          node.onended = () => {
+            this.placed.delete(p);
+            ears.disconnect();
+            if (!stopped) ended?.();
+          };
+        } else {
+          gain.connect(this.masterGain);
+          if (ended) node.onended = () => { if (!stopped) ended(); };
         }
         node.start();
       });

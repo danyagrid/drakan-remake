@@ -1370,6 +1370,42 @@ ORIGINAL_SCRIPTS_REFERENCE.md and ORIGINAL_ENGINE_NOTES.md. More detail on each 
   - Mistakes of the check: real house walls stood in the "open" place in Alwarren; a knight cast spells instead of walking; a wartok that struck her with its spear past the edge was not counted; others.js still wanted
     the wings for the take-off; and a village slave stood among the hunters, who never hunts.
 
+4.96 26 Dec, evening, sixth round: "Not proven from the original's code then find it"
+  Owner: "Not proven from the original's code then find it / Arokh on the Islands i don't know yet, test is running. But there should be armor yes"; then, while it went on:
+    "environment sounds is still pretty broken btw on http://localhost:5191"
+    "don't forget to update test guide"
+    "after youre done with that, you don't need to run EVERY SINGLE test"
+    "using bow is broken. Also, if rynn dies, she'd not fall"
+    "Not proven from the original's code then find it / did you find everything?"
+    "I still can't prove what a creature does when Arokh burns it while he's alone, or how the bricks fly in a blast, and / then  prove"
+    "wartok canyons" (with a picture)
+    "if you go under the lift it should kill you?? / after all that work, do complete logs"
+    "why don't wartoks attack dragons?"
+    "why didn't you check?"
+    "well maybe they fear arokh"
+    "run forward and move camera tokio drift"
+    "arokh has no collision"
+    "rift crystal i hear only fire cracking"
+    "* Make Arokh solid, creatures fight him back / why?? i didn't say anything about that / do like original"
+  - Addresses and results: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, sixth round". Checks: poses.js, bowdeath.js, solid.js, heard.js, lifts.js, footing.js; each fails on the build before.
+  - The bow: the old check counted shots and their direction, never her pose, and found nothing wrong. Seen in pictures, the bow hung at her hip and her arms aimed to the left. A check of a weapon also asks where the hands are.
+  - Her torso: trying ways to multiply the matrix onto the joint gave nothing (best 76 degrees off). Reading the exe's own step (0x00418800) showed at once that it replaces the turn. Read how a number is used before trying it out.
+  - Rift Crystal: the level was right when begun afresh. Only a loaded save was silent: the save at a level's start was written before the song began and held song 0. My first guess ("our noise is too quiet") was wrong; it was too loud.
+  - The picture of the canyon had TWO causes. Yellow strips beside her hair: a mirror shine our shading adds from "low" up; every picture I had taken before was at the lowest setting, where it does not exist. Dark shapes in the roof: Arokh's toes. He stood upright on a slope above the cave.
+  - On the way to them I suspected and ruled out by picture: cut-out textures, boulders on the roof, a brace, hanging spiders. The three shapes had the pattern of a foot.
+  - The first change of the shader hit the wrong one of two equal lines. The picture after it still showed the strips; without that second picture it would have gone out as fixed.
+  - "Make Arokh solid": I had let him push creatures as well. Nobody asked for it and it was not proven. The original does not do it; taken out.
+  - The poses check caught my own change: creatures got up and sat down again for ever, because nothing kept them up long enough to look.
+  - Death: my first check used 1,000,000 damage, which tears her apart in the original too. With an ordinary blow she falls in all 14 situations tried. The report "she'd not fall" was not reproduced in any other way.
+  - "environment sounds is still pretty broken btw": the owner heard what heard.js could not: it only asked whether something plays. The level's own sounds were the one place that did not use loudness.ts; they had a browser panner with a straight line (6 dB less at half the range, the original 14.7 to 15.3).
+  - heard.js also asked for the level's file at a wrong address, caught the error and skipped the comparison without a word. A check that cannot read its data must fail.
+  - placed.js follows every sound through the browser's own graph to the loudspeakers and holds it against the formula written out a second time. It first knew sounds by file name only and called three good loops wrong; now by place.
+  - CORRECTION to 4.58 and its later correction: "Defense Reduction %" is read at 0x10114c3f and was built before.
+  - Room for take-off: others.js was changed late in the fifth round and repeated on Alwarren only, where it passed; its old results for the Grotto and Wartok Canyons were kept. So the fault went out with 9191c7e and b16. The full list found it: three looks upward instead of two, the third from Rynn's head. A check that is changed is run again before the commit.
+  - lastopen.js hid the same fault: it put its rock over the LAST head it found, which was Rynn's when she rode him. Game and check shared one mistake and agreed. It now also puts a rock over her head, which must not matter (fails on the build before).
+  - "Pivot Point": an address with the right field number was another class's reader (0x10041a70). The class's own start code (0x10043690) gave the answer. First ask whose code it is.
+  - CORRECTION to 4.95: the bricks of a blast are settled (they hurt).
+
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------
 Each line: when, the mistake or question that taught it, the rule kept (TESTING_GUIDE.txt numbers where they exist).
@@ -3611,3 +3647,7 @@ CONTINUED (23 to 25 Dec 2026)
 - 26 Dec, fourth round: "which number is the step height?" had no answer -> read what the code does with the height; the rule may need no number.
 - 26 Dec, fifth round: "after how long does it give up?" had no answer -> look for the thing that decides (a planner), not for the number we made up.
 - 26 Dec, fifth round: who burns -> list all receivers of a message before building for one of them; those missing from the list are a result too.
+- 26 Dec, sixth round: a picture from the owner -> take ours at the owner's graphics setting, not at the fastest one.
+- 26 Dec, sixth round: "it is broken" and the check says 0 wrong -> the check asks the wrong question; look at pictures first, then add what the eye saw.
+- 26 Dec, sixth round: a sound is there -> that proves nothing; measure how loud, from where, when, against the original's formula.
+- 26 Dec, sixth round: sound missing in one level -> test beginning, loading and the save at the level's start apart.

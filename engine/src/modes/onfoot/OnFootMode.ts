@@ -153,6 +153,8 @@ const SWIM_LEAN_EASE = 4;
 const SWIM_PITCH_EASE = 3.6;
 /** How far down the camera looks unless the mouse moves it (rad). */
 const CAMERA_REST = 0.28;
+/** How far her body goes along with the view (0x10084360: 0.7 rad). */
+const LOOK_MOST = 0.7;
 /** Swimming she tilts round her model's own origin (0x1007a5e0), her hips: so high over her feet (m). */
 const SWIM_MIDDLE = 0.973;
 /** How far beside its outline water still holds a swimmer (m). Ours: the banks leave gaps of up to half a metre. */
@@ -275,6 +277,8 @@ export class OnFootMode implements IControlMode {
   private slideState = false;
   onFatalFall: ((phase: 'start' | 'impact') => void) | null = null;
 
+  /** Arokh's body pushes hers out. */
+  dragonBody: ((feet: THREE.Vector3, radius: number, height: number) => void) | null = null;
   /** The living creatures around her; each pushes her out of its body. */
   creatures: (() => Iterable<{ position: THREE.Vector3; capsuleRadius: number; capsuleHeight: number; state: string }>) | null = null;
 
@@ -285,6 +289,7 @@ export class OnFootMode implements IControlMode {
    */
   private giveWay(): void {
     if (!this.creatures || this.dead || this.noClip) return;
+    this.dragonBody?.(this.feetPos, CAPSULE_RADIUS, CAPSULE_HEIGHT);
     for (const c of this.creatures()) {
       if (c.state === 'dead') continue;
       if (this.feetPos.y > c.position.y + c.capsuleHeight * 0.9 || this.feetPos.y + CAPSULE_HEIGHT < c.position.y) continue;
@@ -567,6 +572,14 @@ export class OnFootMode implements IControlMode {
   /** The bow is in her hand and nothing else keeps her arms busy. */
   readyToShoot(): boolean {
     return this.heldWeaponId !== null && this.isBow(this.heldWeaponId) && !this.isHandBusy() && !this.inWater && !this.dead && this.dodgeTimer <= 0;
+  }
+
+  /** Her upper body follows the view, and holds a bow drawn (AnimationSystem.setLook). */
+  private lookAndHold(): void {
+    if (this.dead || this.inWater || this.dodgeTimer > 0 || this.travel) return;
+    const pitch = Math.max(-LOOK_MOST, Math.min(LOOK_MOST, this.cameraPitch - CAMERA_REST));
+    const moving = !this.grounded || this.gait !== 'idle';
+    this.animationSystem.setLook('player', pitch, this.readyToShoot() ? { clip: this.crouched ? 'bow_low' : 'bow', moving } : null);
   }
 
   /** The arrow between her fingers, or none. */
@@ -1502,6 +1515,7 @@ export class OnFootMode implements IControlMode {
   }
 
   fixedUpdate(dt: number): void {
+    this.lookAndHold();
     this.updateHand(dt);
     // Turn rate of the last step (rad/s), smoothed over a few steps: picks the turn-on-the-spot clips.
     const turned = shortestAngleDiff(this.prevFacingYaw, this.facingYaw) / Math.max(1e-3, dt);
@@ -1509,6 +1523,8 @@ export class OnFootMode implements IControlMode {
     this.prevFeetPos.copy(this.feetPos);
     this.prevFacingYaw = this.facingYaw;
     this.followedLast = this.follows;
+    this.paceYawLast = this.paceYaw;
+    this.paceYaw = null;
     this.follows = false;
     this.yawLagBefore = this.yawLag;
     if (this.held && !this.dead) {
@@ -1831,8 +1847,12 @@ export class OnFootMode implements IControlMode {
     if (!(attacking && this.attackPlanted) && !this.dead) this.followMouse(dt); // (the dead do not turn with the mouse)
     const yaw = this.facingYaw;
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
-    let vf = this.velocity.x * fx + this.velocity.z * fz;
-    let vs = this.velocity.x * rx + this.velocity.z * rz;
+    // Her clips carry her, so her pace turns with her (0x10069500): what she had is measured along where she faced in the last step. (Kept in the
+    // world's directions it ran on the old way after a turn at a run and died down over seconds: owner, "tokio drift".)
+    const was = this.paceYawLast ?? yaw, wx = -Math.sin(was), wz = -Math.cos(was);
+    let vf = this.velocity.x * wx + this.velocity.z * wz;
+    let vs = this.velocity.x * -wz + this.velocity.z * wx;
+    this.paceYaw = yaw;
     // Sideways and backwards she moves as far as her clips carry her (0x10069500). With forward held as well she keeps the
     // sidestep clip and goes at an even diagonal: forward 1448.15 wu/s, sideways the clip's travel less 599.85 wu/s.
     const f = this.wantForward;
@@ -1891,6 +1911,9 @@ export class OnFootMode implements IControlMode {
   }
 
   private paceTo = { f: 0, s: 0, df: 0, ds: 0 };
+  /** Where she faced when her pace was set in this step and in the last one; null: something else moved her. */
+  private paceYaw: number | null = null;
+  private paceYawLast: number | null = null;
   private yawLag = 0;
   private yawLagBefore = 0;
   private follows = false;

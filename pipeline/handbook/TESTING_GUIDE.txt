@@ -1098,3 +1098,13 @@ Rules added 26 Dec 2026, third part, after "regressions are CLEARLY NOT being de
 22k. A creature that hunts is tested in a dead end and with Rynn walled in, not only before a wall: a short wall is passed by luck (lastopen.js).
 22l. A place the check calls open is looked at from the side too (upright walls), and a way past an obstacle is tested with slow, heavy creatures: they hang on corners first.
 22m. A check of a message asks everybody who can get it: Rynn, creatures, things, Arokh, dragons.
+22n. A weapon is checked by the hands as well: where they are before, during and after a blow or shot, standing and in every direction of movement (bowdeath.js).
+22o. Pictures for a report about looks are taken at the owner's graphics setting. The lowest one has other materials and hides faults (?level=...&quality=high).
+22p. Sound of a level: begun afresh, loaded from a save, and loaded from the save written at its start (heard.js).
+22q. Whoever stands on the ground is tested on slopes: deepest point of the body against the ground (footing.js).
+22s. A check that was changed is run again on every level it is listed for before the commit (others.js, 26 Dec).
+22t. A check does not find its spot by the same search as the game: both then make the same mistake (lastopen.js, Rynn's head taken for Arokh's).
+22u. Finished runs are counted by name, not by lines: repeats write into the same list, and "169 done" came 16 runs too early (26 Dec).
+22v. SOUNDS OF THE SURROUNDINGS, on every level (placed.js): (a) loudness of loops at the edge of their box and at half their range, within 1.5 dB of the original's formula; (b) single sounds with their own file's volume, never two of one object at once; (c) loops that wait for a message: silent, On, Off; (d) 12 m to the right: 20 dB less in the left ear. "Something plays" is not a result.
+22w. A check that cannot read its data fails; it does not skip.
+22r. Creatures leave their rest in more ways than by a fight: path, noise, fright (poses.js).

@@ -1230,3 +1230,26 @@ Built: creatures plan their way round (out of dead ends too) and see at once whe
 Settled, ours on purpose: her bag holds everything (owner, 23 Dec); necks turn in a moment instead of at once; creatures go on moving while they plan; 6 s between taunts; one hit per meeting with a rock; water puts Rynn out.
 
 Still open: whether the bricks of a blast hurt (ours do). Results: 146 runs on the final build, no page errors, no failed check; whole game (Normal, by script) 81 of 81 steps with credits; ways round a wall 120 of 120 (before: 118; the check now counts a hit past the edge as arrived).
+
+### Proving what was not proven, and the owner's new reports (26 Dec 2026, evening, sixth round)
+
+Owner: "Not proven from the original's code then find it / Arokh on the Islands i don't know yet, test is running. But there should be armor yes". Addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, sixth round"; guide 4.96; export v38.
+
+| Report | Result |
+|---|---|
+| "using bow is broken" | FIXED: bow held drawn, arms aim ahead, body follows the view (bowdeath.js) |
+| "if rynn dies, she'd not fall" | She falls in all 14 situations tried; only a huge blow tears her apart, as in the original. Not reproduced otherwise |
+| "wartok canyons" (picture) | FIXED: false shine on every surface; Arokh's claws through the cave's roof (footing.js) |
+| "if you go under the lift it should kill you??" | As in the original: the lift does no damage, the death box under it kills. Islands' lift kills by itself (lifts.js) |
+| "run forward and move camera tokio drift" | FIXED: her speed turns with her (solid.js) |
+| "arokh has no collision" | FIXED: Rynn cannot walk through him, creatures walk round him (solid.js) |
+| "rift crystal i hear only fire cracking" | FIXED: song and background noise are kept in saves; older saves are mended on loading (heard.js) |
+| "environment sounds is still pretty broken" | FIXED: loudness by distance, rivers and falls from their nearest point, each file its own volume, no overlapping, waiting loops wait, left and right (placed.js, export v39) |
+| "there should be armor yes" | The original has no armour for Arokh on any level |
+| "why don't wartoks attack dragons?" | They never do unasked; they panic when Arokh flies |
+
+Found by the full list: a low roof over Rynn's head alone kept Arokh on the ground (also in b16). FIXED.
+
+Also built: creatures get up from sitting or sleeping with their own clips before anything else; pulsing lights; 17 creatures with their own resting poses.
+
+Settled too: "Pivot Point" (nothing to build). OPEN FOR THE OWNER: echo in caves (the original had it on sound cards with EAX). Not looked for: whether the original limits how many sounds play at once. Ours, not the original's: 0.6 s looking round after getting up; a creature that fights Arokh does not walk round him. Results: 169 runs on the build before the last two changes, no page errors; one fault found (Arokh's take-off) and mended, one check mended, 2 runs without a value as always. After that, by the owner's wish, only what was touched: take-off, Arokh and dragons again; sounds on 11 levels; saves; whole game (Normal, by script) 81 of 81 steps with credits on the final build.

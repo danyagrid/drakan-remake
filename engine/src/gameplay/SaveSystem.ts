@@ -104,6 +104,10 @@ export interface SaveGame {
   quests: QuestState;
   /** The song that played (0: none). Optional: older saves start with the level's first song. */
   song?: number;
+  /** The background noise in each slot. Optional: a save without it is from before 26 Dec 2026, and its "no song" is not to be trusted. */
+  ambience?: Record<string, string>;
+  /** The level's sound objects a message has started. Optional: with an older save all loops that wait for one play. */
+  sounds?: number[];
 }
 
 export interface Progress {
