@@ -151,6 +151,9 @@ interface EnemyInternal extends EnemyActor {
   /** The size a thing must have for that (m^3), or null. */
   coverVolume: number | null;
   limbLost: boolean;
+  /** Limbs it has lost, and the seconds until they cost it the next point of health. */
+  stumps: number;
+  bleedIn: number;
   disarmed: boolean;
   /** It holds no weapon and its class names no part of its body that hurts: its blows do nothing (0x10117c40). */
   harmless: boolean;
@@ -904,6 +907,8 @@ export class EnemyManager {
         cover: null,
         coverVolume: num(def.params.coverVolume),
         limbLost: false,
+        stumps: 0,
+        bleedIn: 0,
         disarmed: false,
         search: null,
         lookAgain: 0,
@@ -1203,6 +1208,7 @@ export class EnemyManager {
     this.noises?.step(dt);
     for (let i = 0; i < count; i += 1) {
       const enemy = this.enemies[i];
+      if (enemy.stumps > 0) this.bleed(enemy, dt);
       playerPos = rynnPos;
       playerAlive = rynnAlive;
 
@@ -2495,6 +2501,17 @@ export class EnemyManager {
     return best;
   }
 
+  /** 0x10088070, 0x10088390: each lost limb costs "Bleeding Damage (hp/s)", point by point, until it is dead. */
+  private bleed(enemy: EnemyInternal, dt: number): void {
+    const rate = enemy.stumps * num0(enemy.kind?.fields['Bleeding Damage (hp/s)']);
+    if (rate <= 0 || enemy.state === 'dead' || this.frozen.has(enemy.id)) return;
+    enemy.bleedIn -= dt;
+    if (enemy.bleedIn > 0) return;
+    enemy.bleedIn += 1 / rate;
+    if (enemy.hp > 1) enemy.hp -= 1;
+    else this.applyDamage(enemy.id, 1, 'player', 0, 0, false, true);
+  }
+
   /** Its weapon falls out of its hand. */
   onDisarmed: ((enemy: EnemyActor & { kind: EnemyKind | null }, held: THREE.Object3D) => void) | null = null;
 
@@ -2503,6 +2520,8 @@ export class EnemyManager {
     const enemy = this.enemiesById.get(id);
     if (!enemy) return;
     enemy.limbLost = true;
+    enemy.stumps = Math.min(4, enemy.stumps + 1);
+    enemy.bleedIn = 0;
     this.disarm(enemy);
   }
 

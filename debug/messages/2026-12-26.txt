@@ -291,3 +291,57 @@ You can already play the current code here: `http://localhost:5191/?cheats`
 [03:29:08] The arrow does hit what you look at. The 16° came from standing 2 m from a wall. Death gets fixed in the function the game calls when she really dies, and now I'm writing the notes.
 
 [03:29:51] Everything passes. Writing it all up.
+
+[03:30:54] Committed and pushed (`8b2df17`). On to the rest of the list, starting by checking which of these gaps are real.
+
+[03:32:10] Bleeding compiles. The goblins' reload is already part of their firing clip, so nothing is missing there. Now Navaros, the final boss: six of his settings are never named in our code.
+
+[03:32:27] Navaros is covered. His neck ranges already reach the engine under another name, and I found no code that reads the 'light hit' clip. That leaves the tornado's sound and the blood pools.
+
+[03:32:34] Both gaps are real and small: the tornadoes in the Rift Crystal are silent, and every blood pool uses the same picture. Fixing both.
+
+[03:33:17] The new export runs in the background. Meanwhile I'm testing the bleeding and looking into your open report 45, "arokh on islands is missing original details".
+
+[03:34:18] A detector on the Islands sends 'Task 7' to one of these places. Do we handle that?
+
+[03:34:37] Cave entrances that move Arokh are built. But the original also switches something on him (flag 0x20) at entrances that don't move him. What does that flag do?
+
+[03:34:47] Most of these entrances don't store a value, so the class default decides, and our code assumes 0. If the default is 1, we'd be missing a whole behaviour.
+
+[03:35:57] Export v34 is finished. I'm checking its new pictures and how we work out the side at an entrance, then I'll build the cave rule.
+
+[03:36:08] The new pools are in the export. Before I write the rule, I'm measuring which side of each cave entrance is open sky, instead of trusting the sign I read from the code.
+
+[03:36:51] My check script tripped over a missing field. I'm fixing that and running it again.
+
+[03:38:10] Arokh was facing the wrong way at the entrance, and the greeting could be left unsaid. I'm fixing both, then sending her through every cave entrance in a test.
+
+[03:38:58] The Volcano is right on all 12 ways through. In the other levels he didn't move at all, most likely because the level starts with her on his back. In the check I'll get her off first.
+
+[03:39:30] Everything off target is an entrance whose rotation is empty (`[]`) in our export. Is that only these, or a wider export gap?
+
+[03:41:04] Morphing objects, skies and ambient props now turn too, so I have to check they really look right that way and I haven't introduced a new bug. Taking before/after pictures.
+
+[03:41:15] These tunnel pieces settle it: a straight corridor segment turned 90° would stand across the passage. Comparing the old build with the new one:
+
+[03:42:00] Those are too dark to judge by eye, so I'll measure it instead. Neighbouring tunnel pieces share their edge vertices. The correct turn is the one where the edges line up.
+
+[03:46:57] The original's floor code is at 0x10028680. I'm reading it and the damage function for the knight's 75%.
+
+[03:47:56] The wobble before a brick falls (0x10029ed0) is missing in ours too, and that's the player's warning on all 183 floors. I'm reading it before I build.
+
+[03:49:07] Now I have it all. The brick jitters around its middle, tilted towards where she stands, for its "Pause". Then it tips over as it falls, at 1–3 rad/s. Building the export and engine parts.
+
+[03:49:59] While that exports, I'm writing the floor check and looking into the Tuiri Lady.
+
+[03:50:49] The tornadoes are heard now. While the export finishes, I'm taking the one queen behaviour I'd read but not built: her last drop when dying.
+
+[03:52:26] Export v35 is complete, and all 2748 script objects now face the same way as the objects they belong to. I'm switching both test servers to it.
+
+[03:53:45] The notes are in. Waiting for the regression run and the cutscenes.
+
+[03:57:08] Regression matches everywhere. While the cutscenes play on the first copy, the whole-game run starts on the second. Death zones and floors changed, so that's the test that matters most.
+
+[04:02:29] The whole game runs through: 81 of 81 steps, credits, no errors. Next are the cutscene results, the levels' tree and climbing checks on the new export, and who flees.
+
+[04:03:08] No tree holds her, only orcs and trolls flee, and the bleeding is right. Now the validator on the clean export, the build, and the commit.

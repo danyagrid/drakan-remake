@@ -1120,3 +1120,7 @@ Done: scavengers eat; the queen's drop and belly attacks; the succubus on the gr
 Open, in this order: throwing axes come back into her hand ("Respawn time") and glance off with a sound; bleeding after a lost limb ("Bleeding Damage"); slaves that run ("Flee Percentage" 30);
 torches flicker by the original's numbers (rate 6, amount 0.5); her words "I can't use that", "I can't reach that"; sounds when she pushes things; goblins reload after 10 or 15 shots; Navaros: light hit
 sound, turning range by number of heads; loop sound of the tornado; blood pools with several pictures; the Islands (45). The rest of the 212 fields: `pipeline/tools/unused_data.py`.
+
+Update, later on 26 Dec 2026 (guide 4.84): done: bleeding, the tornado's sound, pictures of the blood pools, Arokh at cave entrances, floors that break brick by brick, and our own old fault of the
+missing quarter turn (death zones, passage pieces, effects). Settled, nothing to build: throwing axes, slaves that run, torches, goblins' reload, pushing sounds, Navaros's sectors. Not proven: her words
+"I can't use that" / "I can't reach that", her clips on stairs, the Ebon Knight's "Defense Reduction" (no reader found). Still open: the Islands (45: which details?).

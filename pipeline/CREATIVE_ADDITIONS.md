@@ -74,3 +74,4 @@ Decided by the owner (creative director) unless marked "made to fit", which the 
 - A house stays switched on while she is inside it (26 Dec 2026), so that its floor cannot vanish under her.
 - The view along the bow takes 0.25 s to come and go, and the mouse is slower in it by the same share as the picture is nearer (26 Dec 2026). The view itself is the original's.
 - A succubus does not land in water, and leaves when she cannot walk on (26 Dec 2026).
+- Arokh can still be called while she is in a cave if there is open sky above her; in the original he does not come then (26 Dec 2026). A broken floor is gone 3 s after it fell.

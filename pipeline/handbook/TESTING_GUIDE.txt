@@ -1057,3 +1057,6 @@ Rules added 26 Dec 2026, third part, after "regressions are CLEARLY NOT being de
 21w. A model that changes its clip: measure the first bone in the world at every step, not only the model's own place. A flash of one picture shows there and nowhere else (queenmoves.js: body).
 21x. A view, a mode, a pose that a button switches on: list everything that must end it (weapon, water, death, mount, scene, level) and test each one (bowview.js).
 21y. A check that waits between steps lets the game itself go on; what moves in that moment is not the thing tested.
+21z. A value that stands in two files is compared over all objects (rotation in level.json and logic.json). "None" in an export has to mean what the reader makes of it.
+21aa. A piece that belongs into a gap is tested against its neighbours: at the right turn its corners meet theirs (seamturn.js). Better than a dark picture.
+21bb. Doors, caves, zones: walk through in and out, by the same and by another one (caves.js); measure which side is outdoors instead of trusting a sign (cavesides.js).

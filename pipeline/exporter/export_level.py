@@ -625,6 +625,15 @@ class Exporter:
             # What each part is made of (flesh, plate armour, shell): a blade sounds by the spot it strikes (0x100df770).
             self.name_surfaces(glb)
             rel = self.shared.write_once("models/%s.glb" % name, glb.to_bytes())
+            more = self.break_pieces.get((mdb.path, model.id), [])
+            if more:  # each piece breaks for itself (0x100287e0): one file for each as well
+                files = []
+                for i, (pdb, piece) in enumerate([(mdb, model)] + more):
+                    if piece is not None and piece.polys:
+                        one = Glb()
+                        self.add_model(one, lambda mode: "%s_piece_%d" % (name, i), pdb, piece, lambda v: tuple(c * M_PER_LU for c in v), None)
+                        files.append(self.shared.write_once("models/%s_piece_%d.glb" % (name, i), one.to_bytes()))
+                self.shared.floor_pieces[rel] = files
             self.model_files[key] = (rel, foot, glb.triangles())
         return self.model_files[key][:2]
 
@@ -812,6 +821,8 @@ class Exporter:
                  "scale": [round(s, 4) for s in o.scale], "model": path, "params": params}
             ids[o.index] = e["id"]
             ents.append((item, e))
+            if path in self.shared.floor_pieces and "breakFloor" in params:
+                params["breakFloor"]["pieces"] = self.shared.floor_pieces[path]
             if path and params.get("weaponId"):
                 self.shared.item_models[params["weaponId"]] = path  # several bows share one model
 

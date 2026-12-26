@@ -48,6 +48,7 @@ class Shared:
         self.game, self.out, self.pool = game, out, srsc.DatabasePool(game)
         self.files, self.blobs = [], {}  # blobs: digest -> path, so that equal files are written once
         self.model_files, self.images, self.characters, self.triangles = {}, {}, {}, {}
+        self.floor_pieces = {}  # floor model -> the files of its bricks
         self.sounds, self.sound_info, self.sound_paths = {}, {}, set()
         self.class_keys, self.classes, self.todo = {}, {}, []
         self.stations = None  # clips of the way points, by model (export_level.station_clips)
@@ -371,8 +372,8 @@ def logic(ex, ids):
         if cls.rfl in PLAIN and not o.links and not ex.incoming[o.index]:
             continue
         n = {"id": o.index, "kind": KINDS.get(cls.rfl, "rfl_%02x" % cls.rfl), "class": ex.class_key(item), "position": [ex.m(c) for c in o.pos]}
-        if any(o.rot):
-            n["rotation"] = ex.euler(o)
+        # Always: the original's zero is a quarter turn for us. Left out, 21 death zones lay crosswise (26 Dec 2026).
+        n["rotation"] = ex.euler(o)
         if o.scale != (1.0, 1.0, 1.0):
             n["scale"] = [round(s, 4) for s in o.scale]
         if not o.flags & srsc.OBJ_VISIBLE:

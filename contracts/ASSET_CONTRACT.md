@@ -212,7 +212,7 @@ Each entity has:
 | `lever` | Interactive switch | `targetId`, `requiresKey` |
 | `door` | Openable gate/door | `locked`, `requiresKey`, `openOffset`, `openAngle` (v1.3), `keyFrom` |
 | `trigger` | Invisible volume/script trigger | `radius`, `event`, `targets` (v1.3), `cutscenes` (v1.3) |
-| `prop_static` | Non-interactive decorative mesh | `collidable`, `mover` (v1.3), `breakFloor` (v1.3), optional `hidden` (shown by a visibility toggler), optional `push` (`{ friction, detectOthers }`: a push block Rynn moves by walking into it; original class fields), optional `roll` (`{ friction, elasticity, waitForTrigger, damagePerMps }`: a boulder that rolls downhill once pushed or, with `waitForTrigger`, once a logic message frees it; hurts by speed) |
+| `prop_static` | Non-interactive decorative mesh | `collidable`, `mover` (v1.3), `breakFloor` (v1.3; optional `pieces`: one model per brick, all in the floor's own space, for floors whose bricks break one by one), optional `hidden` (shown by a visibility toggler), optional `push` (`{ friction, detectOthers }`: a push block Rynn moves by walking into it; original class fields), optional `roll` (`{ friction, elasticity, waitForTrigger, damagePerMps }`: a boulder that rolls downhill once pushed or, with `waitForTrigger`, once a logic message frees it; hurts by speed) |
 | `prop_destructible` | Breakable crate/barrel | `hp`, `drops`: `[{ "type", "params", "chance" }]` |
 | `light_torch` | Cheap dynamic point light for night visibility | `color`, `intensity`, `distance`, `flicker` |
 

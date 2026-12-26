@@ -1189,6 +1189,27 @@ ORIGINAL_SCRIPTS_REFERENCE.md and ORIGINAL_ENGINE_NOTES.md. More detail on each 
   - CORRECTION to 4.82: the second reader of "Flee Health Limit" (0x100efb90) stands in the tables of the flying creatures (0x1016b89c, 0x1016bbbc). In all their data seen the value is 0: none flees.
   - Looked at, nothing to build: sky lightning and lens flare of the sky (no sky class names an object for them); the crimson knights' "Period", "Amplitude" (their "Phase Out Type" is 0).
   - Tests: feeding.js, queenmoves.js, bowview.js. Regression list (14 runs) the same as before; all 85 cutscenes without errors.
+4.84 26 Dec: a quarter turn left out of the export, Arokh at caves, bricks that fall one by one, bleeding
+  - Our own fault, old and wide: the original's rotation of zero is a quarter turn (-90 degrees about the height) in our axes. logic.json left a rotation of zero out, and the engine took "none" for
+    "straight". Visible objects of level.json were right; everything read from logic.json was not: 21 oblong death zones lay crosswise, passage pieces that morph (Volcano, Succubus Lair, Islands by
+    night) stood across their passage, also fire zones, directions of effects, skies, places in front of caves. Found because Arokh waited 28 m off at some caves. Proof: the corners of
+    those passage pieces meet their neighbours only when turned (seamturn.js, 29 pieces: 23 fit better than before, 5 the same, one ceiling 2 points of 100 worse); narrow pits
+    filled to 45-58% before, 100% after (zoneturn.js); 2748 objects now have the same rotation in both files. Export v35; the engine also mends older exports.
+    Rule: a value left out of an export must mean what the reader takes it for. Compare every value that stands in two files.
+  - Cave entrances (Detector, Task 7) [binary 0x10034310 case 7, 0x1004fcb0, 0x1004fea0, 0x1004ff00]: the front is outdoors. She leaves it on its back: Arokh flies to its place (a link that links back,
+    else 3 lu in front) and waits. She leaves another one on its front: he is set there and flies to her ("Dragon Takes Off Upon Teleport?"), and greets her. The same one: he stays. Not while she rides.
+    "Does Cave Entrance Teleport?" 0: only the waiting ends. Before, ours moved him already as she went in, and only at entrances with a marker. In the original a call does not bring him while she is
+    inside; ours still looks for open sky, so that nobody is left without him (own safeguard).
+  - Breaking floors (class 0x2C) [binary 0x10028f00, 0x10029ed0, 0x10029c10, 0x1002a270, 0x1002a400, 0x100287e0]: touched, a piece shakes about its middle for its "Pause" (up to 1 rad/s either way, on the
+    side she stands on), then falls and tips at 1 to 3 rad/s, at most 8192 wu/s. A floor of several bricks breaks brick by brick ("Single Break Sounds"); fewer than a third left, the rest starts at once with
+    the "Collective Break Sound". Eight such floors (Ruined Village, Mines, Grotto). This closes the open point of the floors' order and timing. Ours: the crash is heard once; gone after 3 s.
+  - Bleeding [binary 0x10088070, 0x10088390]: "Bleeding Damage (hp/s)" for every limb lost, point by point, until it is dead. EnemyAI.ts bleed.
+  - Tornado: one of its "Loop Sounds" goes along with it. Blood pools: their own picture or one of the "Alternate Models" (exporter).
+  - CORRECTION to 4.58: "Defense Reduction %" is not 0 everywhere, the Ebon Knight has 75. No code that reads it was found (not proven that there is none); not built.
+  - CORRECTION to 4.83: the queen's last drop with no health left (0x10109a00): nothing found that leads there, her dying state is left out in that code. Not built.
+  - Looked at, nothing to build: throwing axes (only the giants have them), the slaves' "Flee Percentage", torches' own light (0), goblins' reload (part of the clip), "Push Object Sounds", Navaros's sectors
+    (in the export under another name), the Tuiri lady's wandering (she is hidden, only scenes show her). Rynn's clips on stairs, "Can't Use", "Can't Reach": no reader found, not proven.
+  - Tests: caves.js, cavesides.js, floors.js, bleeding.js, seamturn.js, zoneturn.js.
 5. THE METHODS, IN THE ORDER THEY WERE LEARNED, AND WHAT TAUGHT EACH
 --------------------------------------------------------------------
 Each line: when, the mistake or question that taught it, the rule kept (TESTING_GUIDE.txt numbers where they exist).

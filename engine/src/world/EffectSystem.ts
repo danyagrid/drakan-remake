@@ -308,6 +308,7 @@ interface Tornado {
   sheet: Sheet | null;
   seeds: Float32Array;
   hurtLeft: number;
+  stopSound: () => void;
 }
 
 interface Ring {
@@ -455,6 +456,7 @@ export class EffectSystem {
     this.sprites = [];
     this.solids = [];
     this.bolts = [];
+    for (const t of this.tornados) t.stopSound();
     this.tornados = [];
     this.rings = [];
     this.blastShakeLeft = 0;
@@ -812,7 +814,8 @@ export class EffectSystem {
         const look = this.looks[cls]?.pictures?.[0];
         const seeds = new Float32Array(Math.ceil(this.num(f, 'Number of Particles') * this.density));
         for (let i = 0; i < seeds.length; i += 1) seeds[i] = Math.random();
-        this.tornados.push({ position: at.clone(), velocity: velocity.clone().setY(0), fields: f, age: 0, seeds, hurtLeft: 0,
+        const place = at.clone(), winds = this.sounds(f['Loop Sounds']), wind = winds[Math.floor(Math.random() * winds.length)];
+        this.tornados.push({ position: place, stopSound: wind ? this.hooks.loopSound(wind, place) : () => undefined, velocity: velocity.clone().setY(0), fields: f, age: 0, seeds, hurtLeft: 0,
           sheet: look ? this.ready.get(look.sheet + (this.additiveClass(cls) ? '+' : '')) ?? null : null });
         break;
       }
@@ -855,10 +858,11 @@ export class EffectSystem {
     const look = this.looks[cls];
     const sheet = this.sheetOf(cls);
     if (!sheet || !look) return;
-    let material = this.poolMaterials.get(cls);
+    const key = `${cls} ${sheet.batch.texture.uuid}`; // one of its pictures ("Alternate Models")
+    let material = this.poolMaterials.get(key);
     if (!material) {
       material = new THREE.MeshLambertMaterial({ map: sheet.batch.texture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-      this.poolMaterials.set(cls, material);
+      this.poolMaterials.set(key, material);
     }
     const mesh = new THREE.Mesh(this.poolShape, material);
     mesh.position.copy(at).addScaledVector(normal, 0.012);
@@ -2020,7 +2024,10 @@ export class EffectSystem {
     const f = t.fields;
     t.age += dt;
     const life = this.num(f, 'Effect Timer');
-    if (life > 0 && t.age > life) return false;
+    if (life > 0 && t.age > life) {
+      t.stopSound();
+      return false;
+    }
     if (this.hasPlayer) {
       this._d.copy(this.player).sub(t.position).setY(0);
       const d = this._d.length();

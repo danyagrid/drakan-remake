@@ -850,3 +850,4 @@ Added 25 Dec 2026, late night. Correction: slot 4 "Ignore Collisions?" of a way 
 ### Scavenger's meal, queen, succubus on the ground, bow view (26 Dec 2026)
 
 Rules and addresses in guide 4.83. Engine: `EnemyAI.stepMeal`, `EnemyDragons.bodyAct`, `OnFootMode.lookAlong`. Checks: `feeding.js`, `queenmoves.js`, `bowview.js`.
+Later the same day: cave entrances (Detector Task 7), breaking floors (0x2C) and bleeding: rules and addresses in guide 4.84. Checks: `caves.js`, `floors.js`, `bleeding.js`.

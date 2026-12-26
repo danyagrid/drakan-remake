@@ -164,4 +164,8 @@ Added 26 Dec 2026:
 - `whoflees.js` (needs `goto`): `await __whoFlees()`: which kinds of creature run away with 1 health left. Only orcs and trolls (class 49) may.
 - `feeding.js`: `await __feeding({ far: 8, secs: 25 })`: does a scavenger go to a dead body and eat, and does it stop when she comes?
 - `queenmoves.js`: `await __queenMoves({ species: 'queen' | 'succubus', secs: 40, n: 2 })`: one flyer against a target that stands still: its states, hits, and the longest way its body moves in one step. Levels: succubus_lair, volcano (queen), islands.
+- `caves.js`: `await __caves()`: Rynn in and out of every cave entrance of the level, by the same and by the next one: where Arokh waits and whether he comes. `cavesides.js`: which side is outdoors.
+- `floors.js`: `__floors()`: every breaking floor: shakes for its pause, tips, falls; floors of several bricks brick by brick, with their sounds.
+- `bleeding.js`: `await __bleeding()`: seconds from a lost limb to death against the class's rate.
+- `seamturn.js`, `zoneturn.js`: does a passage piece / a death zone fit its place at this turn or at another quarter turn?
 - `bowview.js`: `await __bowView({ scene: '381_1_1' })`: the view along the bow, on, off, and everything that must end it; does the arrow go where one looks?

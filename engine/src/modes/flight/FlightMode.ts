@@ -90,10 +90,14 @@ export interface ArokhSave {
   power?: number;
   /** In a no-fly zone. */
   noFly?: boolean;
+  /** The cave entrance he waits at (older saves: none). */
+  cave?: number | null;
 }
 
 /** 2048 world units, one length unit (0x10055fc0). */
 const NO_FLY_LANDS_BELOW = 4;
+/** So near the entrance of a cave he stays where he is (estimate). */
+const CAVE_NEAR_M = 8;
 /** One cell of a layer (m). */
 const CELL = 4;
 const RADIUS = 1.4;
@@ -280,6 +284,7 @@ export class FlightMode implements IControlMode {
     this.known = def.params.hidden !== true;
     this.captive = !this.known;
     this.noFly = false;
+    this.caveId = null;
     root.visible = this.known;
     this.hp = this.maxHp();
     this.energy = this.stat('energyMax', 100);
@@ -372,7 +377,7 @@ export class FlightMode implements IControlMode {
     }
     const riding = this.active ? (this.state === 'ground' || this.state === 'mounting' ? 'ground' : 'air') : null;
     return { position: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw, known: this.known, hp: this.hp, energy: this.energy, riding,
-      powers: this.powers.slice(1).map((p) => p.taken), power: this.power, noFly: this.noFly };
+      powers: this.powers.slice(1).map((p) => p.taken), power: this.power, noFly: this.noFly, cave: this.caveId };
   }
 
   /** After attachLevel: put him where the save had him. With `riding`, the next enter() seats Rynn at once. */
@@ -391,6 +396,7 @@ export class FlightMode implements IControlMode {
     this.hp = Number.isFinite(save.hp) && save.hp > 0 ? Math.min(this.maxHp(), save.hp) : this.hp;
     this.energy = Number.isFinite(save.energy) ? save.energy : this.energy;
     this.noFly = save.noFly === true;
+    this.caveId = typeof save.cave === 'number' ? save.cave : null;
     if (Array.isArray(save.powers)) {
       this.forgetPowers();
       for (const p of save.powers) this.learn(p);
@@ -796,6 +802,7 @@ export class FlightMode implements IControlMode {
       return;
     }
     this.active = true;
+    this.caveId = null;
     this.state = 'mounting';
     this.timer = 0;
     this.throttle = this.strafe = this.climb = this.yawRate = this.pitch = this.roll = 0;
@@ -965,6 +972,41 @@ export class FlightMode implements IControlMode {
     const place = takesOff && this.pos.distanceTo(takesOff) > MOUNT_RANGE + 3 ? this.landingPlace(takesOff, yaw + Math.PI) : null;
     this.greets = takesOff !== undefined;
     if (place) this.flyTo(place, yaw + Math.PI);
+    else if (this.greets) {
+      this.greets = false;
+      this.say('Meet At Cave Entrance Sounds');
+    }
+  }
+
+  /** The cave entrance Rynn went in by, while she is inside. */
+  private caveId: number | null = null;
+
+  /**
+   * She goes into a cave: he flies to its entrance and waits there. She comes out by another: he is there and flies to her; by the same
+   * one: he stays as he is (original 0x1004fcb0, 0x1004fea0). With her on his back nothing happens.
+   */
+  cave(way: { id: number; inside: boolean; at: readonly [number, number, number]; comes: boolean; takesOff: boolean }, rynn: THREE.Vector3): void {
+    if (!this.root || !this.known || this.captive || this.active || this.fallen || this.state === 'mounting' || this.state === 'led') return;
+    const at = new THREE.Vector3(way.at[0], way.at[1], way.at[2]);
+    this.collision.raycast(this._a.copy(at).setY(at.y + 1), this._b.set(0, -1, 0), 60, this._hit);
+    const grounded = this._hit.hit;
+    if (grounded) at.copy(this._hit.point);
+    if (way.inside) {
+      if (this.caveId !== null) return;
+      this.caveId = way.id;
+      if (!grounded) {
+        const near = this.landingPlace(at, Math.atan2(rynn.x - at.x, rynn.z - at.z));
+        if (!near) return;
+        at.copy(near);
+      }
+      if (this.pos.distanceTo(at) < CAVE_NEAR_M) return;
+      this.greets = false;
+      this.flyTo(at, Math.atan2(rynn.x - at.x, rynn.z - at.z));
+    } else if (this.caveId !== null) {
+      const same = this.caveId === way.id;
+      this.caveId = null;
+      if (way.comes && !same) this.moveTo([at.x, at.y, at.z], this.yaw, way.takesOff ? rynn : undefined);
+    }
   }
 
   /** Shot down: he lies where he fell until the game goes on from an earlier point. */

@@ -400,6 +400,7 @@ export class Engine {
       carries: (cls) => this.inventory.carries(cls),
       dragonPowerUp: (cls, health) => this.flightMode.powerUp(cls, health),
       moveDragon: (position, yaw, takesOff) => this.flightMode.moveTo(position, yaw, takesOff ? this._playerPos : undefined),
+      arokhCave: (cave) => this.flightMode.cave(cave, this._playerPos),
       arokh: () => this.flightMode.body(),
       hurtArokh: (amount) => this.flightMode.damage(amount),
       setNoFly: (on) => { this.flightMode.noFly = on; },
@@ -2001,7 +2002,10 @@ export class Engine {
       this.interactableSystem.registerFromEntities(world.spawnedEntities);
       this.onFootMode.setLevelGravity(world.level.physics?.gravity?.value ?? null);
       const logic = await this.assetProvider.loadJson<{ nodes?: [] }>(`levels/${levelId}/logic.json`);
+      // Exports before v35 left out the original's rotation of zero, which is a quarter turn in our axes.
+      for (const n of (logic?.nodes ?? []) as { rotation?: number[] }[]) n.rotation ??= [0, -Math.PI / 2, 0];
       this.levelLogic.load(logic, world.spawnedEntities);
+      await this.levelLogic.splitFloors(async (path) => (await this.assetProvider.loadGltf(path))?.scene.clone() ?? null);
       this.tellKeysApart((logic?.nodes ?? []) as EffectNode[], world.spawnedEntities);
       this.setLiveScenes(world.level, (logic?.nodes ?? []) as EffectNode[]);
       this.map.close();

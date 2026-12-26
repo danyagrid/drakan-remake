@@ -120,3 +120,7 @@ Meal             EnemyAI.ts stepMeal. feeding.js
 Queen, succubus  EnemyDragons.ts bodyAct. queenmoves.js
 Bow view         OnFootMode.ts lookAlong; the picture's angle must go back in every case. bowview.js
 Clip change      ClipPlayer.ts play: never show the bare model between two clips
+Rotation zero    a quarter turn in our axes; every script object has its rotation in logic.json (export v35). seamturn.js, zoneturn.js
+Caves            LevelLogicSystem.ts TASK_CAVE, FlightMode.ts cave. caves.js
+Breaking floors  LevelLogicSystem.ts updateFloors, breakNow, splitFloors. floors.js
+Bleeding         EnemyAI.ts bleed. bleeding.js

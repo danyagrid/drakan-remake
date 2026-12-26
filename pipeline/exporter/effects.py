@@ -100,6 +100,17 @@ class Effects:
                 sides = sorted(ext, reverse=True)
                 out.update(s, width=round(ext[0] * self.scale, 4), height=round((ext[1] if ext[1] > 1e-3 else sides[1]) * self.scale, 4),
                            flat=ext[1] < 1e-3)
+                # A pool of blood takes one of several pictures ("Alternate Models").
+                more = cls.fields.get("Alternate Models") or []
+                others = []
+                for ref in more if isinstance(more, list) else [more]:
+                    adb, aid = db.follow(ref) if isinstance(ref, tuple) and tuple(ref) != (0, 0) else (None, None)
+                    other = adb.model(aid) if adb and aid else None
+                    o = self.sheet(adb, [tuple(r) for r in other.textures]) if other is not None and other.textures else None
+                    if o:
+                        others.append(o)
+                if others:
+                    out["pictures"] = [s, *others]
         elif cls.rfl in SPRITES or cls.rfl in SOLIDS:
             name = ex.model_file(cls, mdb, model, animated=(db, cls.fields) if cls.rfl == FLOCK else None)[0]
             if name:

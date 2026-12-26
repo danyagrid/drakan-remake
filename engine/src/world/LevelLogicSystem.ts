@@ -232,12 +232,23 @@ interface Plate {
 }
 
 interface Floor {
+  id: string;
   ent: SpawnedEntity;
+  root: THREE.Object3D;
   delay: number;
   onMessageOnly: boolean;
   timer: number; // > 0: breaking
   fall: number; // seconds falling
+  speed: number;
   broken: boolean;
+  /** What it shakes and tips about: its middle (in its own space) and a level axis. */
+  middle: THREE.Vector3;
+  axis: THREE.Vector3;
+  /** A floor of several bricks: they break one by one. A brick: its floor. */
+  pieces: Floor[];
+  whole: Floor | null;
+  solid: boolean;
+  silent: boolean;
 }
 
 /** A force field (class 0x4A): solid and glowing while up; Off lets it fade out. */
@@ -313,6 +324,8 @@ export interface LogicHooks {
   /** Arokh left a no-fly zone's detector: behind it he may not fly, in front of it he may again. */
   setNoFly?(on: boolean): void;
   moveDragon?(position: readonly [number, number, number], yaw: number, takesOff: boolean): void;
+  /** She went into a cave or came out of one: where Arokh waits, or where he comes to. */
+  arokhCave?(cave: CaveWay): void;
   /** A switch hanging on a rope moves with it. */
   placeSwitch?(entityId: string, position: THREE.Vector3, quaternion: THREE.Quaternion): void;
   loopSound?(file: string, at: THREE.Vector3): () => void;
@@ -414,16 +427,29 @@ const MSG_TRIGGERED = 6;
 const MSG_IM_DEAD = 8;
 const MSG_TAKEN = 0x1004;
 const WAKING: ReadonlySet<number> = new Set([MSG_ON, MSG_TRIGGERED, MSG_IM_DEAD, MSG_TAKEN]);
+/** Rynn at a cave entrance: gone in or come out, the place meant for Arokh, whether he comes there and flies on to her. */
+export interface CaveWay {
+  id: number;
+  inside: boolean;
+  at: readonly [number, number, number];
+  comes: boolean;
+  takesOff: boolean;
+}
 /** Detector tasks (field "Task"). */
 const TASK_SAVING = 1;
 const TASK_NO_FLY = 3;
 const TASK_SCENE = 4;
 const TASK_CAVE = 7;
+/** Arokh waits this far in front of a cave without a place of its own: 3 length units. */
+const CAVE_FRONT_M = 12;
 const TASK_MESSAGE = 8;
 const TASK_TELEPORT_DRAGON = 9;
 /** Force field, confirmed in dragon.rfl: passable after half of its fade-out; collision colour 2 s, sound at most every 0.65 s. */
 const FIELD_FLASH_S = 2;
 const GRAVITY = 9.8;
+/** A broken floor falls at most 8192 wu/s (0x100287e0) and is gone after this long (estimate). */
+const FLOOR_FALL_MAX = 16;
+const FLOOR_FALLS_S = 3;
 /** A dropped rope and its load are gone after falling this far, m. */
 const ROPE_GONE_M = 150;
 const FIELD_SOUND_S = 0.65;
@@ -563,9 +589,7 @@ export class LevelLogicSystem {
     for (const ent of spawned) {
       const brk = ent.def.params.breakFloor as { onMessageOnly?: boolean; delay?: number } | undefined;
       if (ent.def.type === 'prop_static' && brk) {
-        this.floors.set(ent.def.id, {
-          ent, delay: Math.max(0.01, brk.delay ?? 0.5), onMessageOnly: !!brk.onMessageOnly, timer: 0, fall: 0, broken: false,
-        });
+        this.floors.set(ent.def.id, this.makeFloor(ent.def.id, ent, ent.root, Math.max(0.01, brk.delay ?? 0.5), !!brk.onMessageOnly));
       }
     }
     for (const ent of spawned) {
@@ -746,7 +770,17 @@ export class LevelLogicSystem {
       if (typeof text === 'string' && text.trim().length > 1) this.hooks.showMessage?.(text.replace(/\\n/g, '\n'));
     } else if (task === TASK_NO_FLY) {
       this.hooks.setNoFly?.(side < 0);
-    } else if (task === TASK_TELEPORT_DRAGON || (task === TASK_CAVE && this.num(node, 'Does Cave Entrance Teleport?', 0) === 1)) {
+    } else if (task === TASK_CAVE) {
+      // Its front is outdoors: left on the back she went in, on the front she came out (0x10034310, case 7).
+      const links = (node.links ?? []).map((id) => this.nodes.get(id)).filter((n): n is LogicNode => !!n);
+      const inside = side < 0;
+      const marker = inside ? links.find((n) => n.links?.includes(node.id)) : links.find((n) => !n.links?.length);
+      const r = node.rotation ?? [0, 0, 0];
+      const front = new THREE.Vector3(0, 0, 1).applyEuler(new THREE.Euler(r[0], r[1], r[2], 'XYZ')).multiplyScalar(CAVE_FRONT_M);
+      const at = marker?.position ?? [node.position[0] + front.x, node.position[1] + front.y, node.position[2] + front.z];
+      this.hooks.arokhCave?.({ id: node.id, inside, at: [at[0], at[1], at[2]],
+        comes: this.num(node, 'Does Cave Entrance Teleport?', 1) === 1, takesOff: this.num(node, 'Dragon Takes Off Upon Teleport?', 1) === 1 });
+    } else if (task === TASK_TELEPORT_DRAGON) {
       const marker = (node.links ?? []).map((id) => this.nodes.get(id)).find((n) => n && n.kind !== 'detector');
       if (marker) {
         const r = marker.rotation ?? [0, 0, 0];
@@ -884,7 +918,7 @@ export class LevelLogicSystem {
       ropes: Object.fromEntries(this.ropes.map((r) => [String(r.node.id), [r.state, r.t, r.offset, r.changing, r.done, r.fallen]])),
       platesDown: this.plates.filter((p) => p.down).map((p) => p.node.id),
       plateStates: Object.fromEntries(this.plates.map((p) => [String(p.node.id), [p.state, p.enabled, p.sentBottom]])),
-      floorsBroken: [...this.floors.values()].filter((f) => f.broken || f.timer > 0).map((f) => f.ent.def.id),
+      floorsBroken: [...this.floors.values()].filter((f) => f.broken || f.timer > 0).map((f) => f.id),
       pushed: Object.fromEntries(this.pushables.map((b) => [b.ent.def.id, b.ent.root.position.toArray() as [number, number, number]])),
       boulders: Object.fromEntries(this.boulders.map((b) => [b.ent.def.id, [b.center.x, b.center.y, b.center.z, b.waiting, ...(b.resting ? [] : [b.vel.toArray()])] as [number, number, number, boolean, [number, number, number]?]])),
       boulderHealth: Object.fromEntries(this.boulders.filter((b) => Number.isFinite(b.health)).map((b) => [b.ent.def.id, b.health])),
@@ -1185,7 +1219,7 @@ export class LevelLogicSystem {
         if (!f || f.broken) break;
         if (msg === MSG_TRIGGERED) this.breakNow(f);
         else if (msg === MSG_ON && this.hiddenIds.has(f.ent.def.id)) this.setVisible(f.ent.def.id, true);
-        else if (msg === MSG_ON && f.timer <= 0) f.timer = f.delay;
+        else if (msg === MSG_ON) for (const p of f.pieces.length ? f.pieces : [f]) this.shakeFloor(p, null);
         break;
       }
       case 'map_marker': {
@@ -2215,42 +2249,138 @@ export class LevelLogicSystem {
 
   // -- floors and visibility --------------------------------------------------------------------------------------------
 
+  private makeFloor(id: string, ent: SpawnedEntity, root: THREE.Object3D, delay: number, onMessageOnly: boolean): Floor {
+    root.updateMatrixWorld(true);
+    const middle = root.worldToLocal(this._box.setFromObject(root).getCenter(new THREE.Vector3()));
+    return { id, ent, root, delay, onMessageOnly, timer: 0, fall: 0, speed: 0, broken: false, middle, axis: new THREE.Vector3(1, 0, 0),
+      pieces: [], whole: null, solid: true, silent: false };
+  }
+
+  /** Floors made of several bricks: each becomes an object of its own beside the floor, which keeps none (0x100287e0). */
+  async splitFloors(load: (path: string) => Promise<THREE.Object3D | null>): Promise<void> {
+    for (const f of [...this.floors.values()]) {
+      const files = (f.ent.def.params.breakFloor as { pieces?: string[] }).pieces ?? [];
+      const parent = f.root.parent;
+      if (files.length < 2 || !parent) continue;
+      const models = await Promise.all(files.map(load));
+      if (this.floors.get(f.id) !== f || models.some((m) => !m)) continue;
+      f.root.clear();
+      this.collisionWorld.removeChunk(`prop_${f.id}`);
+      models.forEach((model, i) => {
+        const root = new THREE.Group();
+        root.name = `${f.id}#${i}`;
+        root.position.copy(f.root.position);
+        root.quaternion.copy(f.root.quaternion);
+        root.scale.copy(f.root.scale);
+        root.add(model!);
+        root.traverse((o) => { o.receiveShadow = true; });
+        parent.add(root);
+        const piece = this.makeFloor(root.name, f.ent, root, f.delay, f.onMessageOnly);
+        piece.whole = f;
+        piece.solid = false;
+        f.pieces.push(piece);
+        this.floors.set(piece.id, piece);
+      });
+    }
+  }
+
+  /** It starts to shake: touched at a spot it tips that way, by a message any way (0x10029c10, 0x1002a150). */
+  private shakeFloor(f: Floor, at: THREE.Vector3 | null): void {
+    if (f.broken || f.timer > 0) return;
+    f.timer = f.delay;
+    const c = this._v.copy(f.middle).applyMatrix4(f.root.matrixWorld);
+    if (at && Math.hypot(at.x - c.x, at.z - c.z) > 0.01) f.axis.set(at.z - c.z, 0, c.x - at.x).normalize();
+    else {
+      const a = Math.random() * Math.PI * 2;
+      f.axis.set(Math.cos(a), 0, Math.sin(a));
+    }
+  }
+
+  private tipFloor(f: Floor, angle: number): void {
+    f.root.updateMatrixWorld(true);
+    const c = this._v.copy(f.middle).applyMatrix4(f.root.matrixWorld);
+    this._q.setFromAxisAngle(f.axis, angle);
+    f.root.quaternion.premultiply(this._q);
+    f.root.position.sub(c).applyQuaternion(this._q).add(c);
+  }
+
   private updateFloors(dt: number, player: THREE.Vector3 | null, grounded: boolean): void {
     for (const f of this.floors.values()) {
+      if (f.pieces.length) continue;
+      const there = f.ent.root.visible;
+      if (f.whole) {
+        // The floor is what scenes and messages show and hide; its bricks go along.
+        const solid = there && !f.broken;
+        if (solid !== f.solid) {
+          f.solid = solid;
+          if (solid) this.collisionWorld.addChunk(`prop_${f.id}`, f.root);
+          else this.collisionWorld.removeChunk(`prop_${f.id}`);
+        }
+        f.root.visible = there && f.fall < FLOOR_FALLS_S;
+      }
       if (f.broken) {
-        if (f.fall < 1.2) {
+        if (f.fall < FLOOR_FALLS_S) {
           f.fall += dt;
-          f.ent.root.position.y -= 9.8 * f.fall * dt;
-          if (f.fall >= 1.2) f.ent.root.visible = false;
+          f.speed += GRAVITY * (1 - f.speed / FLOOR_FALL_MAX) * dt;
+          f.root.position.y -= f.speed * dt;
+          this.tipFloor(f, (1 + 2 * Math.random()) * dt); // 0x10028f00
+          if (f.fall >= FLOOR_FALLS_S) f.root.visible = false;
         }
         continue;
       }
       if (f.timer > 0) {
         f.timer -= dt;
         if (f.timer <= 0) this.breakNow(f);
+        else this.tipFloor(f, (1 - 2 * Math.random()) * dt);
         continue;
       }
-      if (!f.onMessageOnly && player && grounded && player.distanceToSquared(f.ent.root.position) < 36) {
-        this._box.setFromObject(f.ent.root);
+      if (!f.onMessageOnly && there && player && grounded && player.distanceToSquared(this._v.copy(f.middle).applyMatrix4(f.root.matrixWorld)) < 64) {
+        this._box.setFromObject(f.root);
         if (
           player.x > this._box.min.x && player.x < this._box.max.x &&
           player.z > this._box.min.z && player.z < this._box.max.z &&
           Math.abs(player.y - this._box.max.y) < 0.6
         ) {
-          f.timer = f.delay;
+          this.shakeFloor(f, player);
         }
       }
     }
   }
 
   private breakNow(f: Floor, live = true): void {
+    if (f.pieces.length) {
+      for (const p of f.pieces) if (!p.broken) this.breakNow(p, live);
+      return;
+    }
     f.broken = true;
     f.timer = 0;
-    this.collisionWorld.removeChunk(`prop_${f.ent.def.id}`);
+    f.speed = 0;
+    if (!live) {
+      f.fall = FLOOR_FALLS_S;
+      f.root.visible = false;
+    }
+    this.collisionWorld.removeChunk(`prop_${f.id}`);
     // As it falls it sends Triggered to its links (Rift Crystal's floor falls piece after piece this way). Not when a
     // saved game puts it back.
     const node = this.byEntity.get(f.ent.def.id);
-    if (live && node) this.sendLinks(node, MSG_TRIGGERED, 0);
+    if (!live || !node) return;
+    const at = this._v.copy(f.middle).applyMatrix4(f.root.matrixWorld).clone();
+    const single = (this.field(node, 'Single Break Sounds') as { sound?: string }[] | undefined) ?? [];
+    const file = single[Math.floor(Math.random() * single.length)]?.sound;
+    if (file && !f.silent) this.hooks.playSound(file, at);
+    if (!f.whole) {
+      this.sendLinks(node, MSG_TRIGGERED, 0);
+      return;
+    }
+    // Fewer than a third left: the rest goes at once, with one crash (0x1002a270).
+    const left = f.whole.pieces.filter((p) => !p.broken);
+    if (f.silent || left.length >= f.whole.pieces.length * 0.333) return;
+    const all = (this.field(node, 'Collective Break Sound') as { sound?: string } | undefined)?.sound;
+    if (all) this.hooks.playSound(all, at);
+    for (const p of left) {
+      p.silent = true;
+      this.shakeFloor(p, null);
+    }
   }
 
   private addField(ent: SpawnedEntity): void {
