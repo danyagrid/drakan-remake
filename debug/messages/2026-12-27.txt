@@ -203,3 +203,31 @@ The spider cave and bow fixes passed their checks, and I'm repeating the cave ch
 [02:23:55] The new globe looks exactly like the old one here, full and half full. I'm adding a check for it, and repeating the two checks whose test page never opened, on the final build:
 
 [02:26:11] The globe check fails on b18 and passes now. The last two checks were cut off by my time limit, so they run on in the background while I write the logs:
+
+[02:29:01] Your screenshot showed the problem: the number and the dark disc are there, but the claw and the red ball don't load in your Firefox. I've changed how the globe is drawn, but **I couldn't reproduce the fault**, so only you can tell whether it's gone. Even b18 shows the full globe in my Firefox, including with strict privacy settings.
+
+Those two pictures were loaded differently from everything else on the game screen. The game now paints them directly, with the same look as before. Arokh's aiming mark was loaded the same way, so I changed that too.
+
+Your other two reports are fixed, and everything is committed and pushed:
+
+| Problem | Now |
+|---|---|
+| Spider cave, no way out | Tip the pillar over the gap, jump on it and cross. Go through the low hole with C + Shift + W, climb the crates and go over the wall. |
+| Invisible bow | With the right mouse button held, you see the bow, arrow and arms. Checked with four bows. |
+| Sliding after a landing (I found this one) | Gone. |
+| Rain in the caves (I found this one) | Fixed, but it needs the new export, which localhost:5191 doesn't use yet. |
+
+The new checks for these faults fail on b18 and pass now, except the rain check, which I only ran on the new version. The older checks I repeated show no new faults. The test guide and logs are updated.
+
+**Still open**
+- **Rock wedge in Wartok Canyons:** in one narrow spot Rynn trembles and pokes a few centimetres into the rock. She doesn't get through it.
+- **Other low passages:** I haven't searched the other levels for them.
+- **Whole-game run:** not done yet. I haven't started it because it would slow down your game while you look at the globe.
+
+Your screenshot looks like a release, and b18 has none of these fixes. Please open http://localhost:5191 in the same Firefox; if it was already open, reload with Ctrl + F5. If the globe is there, I'll build b19 with the new export.
+
+Do you see the red globe with the claw there?
+
+[02:32:08] The globe is fixed, then. Now I'm building b19 with the new export:
+
+[02:33:21] b19 is built. I'm opening it as you do, by file, in Firefox and Edge:

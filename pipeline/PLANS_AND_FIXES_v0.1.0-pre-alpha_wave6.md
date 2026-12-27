@@ -1240,7 +1240,7 @@ Owner: "wartok canyons, location with spiders: there's no way out / the bow is s
 | "location with spiders: there's no way out" | FIXED: crouched and rolling her body is low now; the hole into the nest (48 to 52, 5, 192) lets her through both ways. Whole way walked: spidercave.js |
 | "the bow is still invisible" | FIXED: the view along the bow is the original's; bow, arrow and arms are seen (bowlook.js, bowview.js) |
 | found on the way: rain in the caves | FIXED: rain and snow only over ground marked as open to the sky (opensky.js; export v41) |
-| "the health bar is still invisible" | OPEN: not seen in any test (Edge, Firefox, release b18, local); the owner means Rynn's red globe; also shown after a real New Game, at 15 health and on Arokh; in the owner's Firefox its two pictures stay away (owner's picture); now painted on canvases, globe.js; cause in that Firefox unknown, WAITS FOR THE OWNER'S LOOK |
+| "the health bar is still invisible" | OPEN: not seen in any test (Edge, Firefox, release b18, local); the owner means Rynn's red globe; also shown after a real New Game, at 15 health and on Arokh; in the owner's Firefox its two pictures stay away (owner's picture); now painted on canvases, globe.js; cause in that Firefox unknown, the owner, 27 Dec: "Yes, I see it"; in b19 |
 | found on the way: sideways slide after landing (also in b18) | FIXED: her pace blends in 0.2 s after a fall or roll (solid.js) |
 
 Ours, not the original's: under a low rock she stays crouched when the key is let go. Also mended: armour put on while the camera was in her head left the old body unseen later (not tested on its own).
