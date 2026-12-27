@@ -1,0 +1,9 @@
+THE WEDGE AND THE LOW PASSAGES (27 Dec 2026, evening)
+
+Owner: "Do both" / "how long will it take yet?" / "if EVERYTHING is done, you should stop the processes" / "personally i don't need it right npw"
+
+1. WEDGE. Wartok Canyons (438, 58, 261): pushed out of the wedge bit by bit, put back by the guard, for ever; also in b18 and b19. Now put back to a place where nothing pushes, and at rest while she stands still. The search for the same thing found Grotto (476, 73, 286): fixed too; and a bobbing of 2 cm on five rock edges in Volcano, Wartok Canyons and Succubus Lair, in b19 as well: fixed too.
+2. LOW PASSAGES. 261 openings in 11 levels. 522 directions: 185 walked at once. 278 of the rest, without doubles: 190 no passage for anybody, 23 walked by the route finder's way, 65 over rock too steep to stand on, or passed another way. None blocked by ours.
+3. THE FIVE THAT LOOKED ODD. Alwarren (614, 103, 751) and (659, 110, 793): she passes, by another line. Alwarren (824, 155, 818): outer rock with an open edge; who falls there dies. Ruined Village (549, 15, 364): my script had set her down past the edge; 0 falls from 26 starts. Wartok Canyons (244, 55, 881): under furniture in the weapons room. Also Ruined Village (545, 37, 308): at the closed inner door of the temple.
+4. MISTAKES OF MINE. Believed a route finder that counts 1.5 m as "there"; let a crouched body jump in it; counted falls as trembling; called a death an endless fall for ten minutes.
+5. NOT CHECKED. Places that need a jump AND a crouch in one go; what the original's Rynn does between those rocks. Release b19 does not have this fix.

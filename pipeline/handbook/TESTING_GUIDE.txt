@@ -1128,3 +1128,10 @@ Rules added 26 Dec 2026, third part, after "regressions are CLEARLY NOT being de
 23o. When a rule of ours is removed or renamed, search the checks for the value it left (scenelifts.js read one that was gone and listed everyone).
 23p. A check that calls one inner function must set what the steps before it would have set, or measure through whole steps (stops.js instead of a bare call).
 23q. Long scenes: one scene per page. Several pages failing exactly two minutes apart are a held test port, not a fault. Keep the computer from sleeping during a long run.
+27 Dec 2026, evening (the wedge, low passages):
+23r. After a change of her body, the guard against walls or the push out of walls: tremble.js at the wedge (Wartok Canyons 437.95, 58.1, 260.85: b19 trembles) and at the low places of every level (lowways.js gives them).
+23s. Trembling = a long way in a small space AND still going on at the end. Falling and sliding down a rock also cover metres "at rest"; a check without this counts them all.
+23t. Low passages after a change of her body: lowways.js (all levels, about 5 minutes), then __lowQuick for what she did not pass, __lowWhy for what is left. The spiders' hole (48.3, 4.9, 192) must be among the finds, else the search is broken.
+23u. reachwalk.js: `near` 0.6 where a thin wall may stand between start and goal; `jumps: false` for a crouched or rolling body.
+23w. After a change of how she rests: liftride.js beside tremble.js.
+23v. A run cut by its time limit is not a pass: count what was cut and go on there (`skip`).

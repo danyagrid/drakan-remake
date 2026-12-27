@@ -1381,6 +1381,10 @@ export class OnFootMode implements IControlMode {
   /** Steps that would have ended beyond a wall (for checks). */
   heldBack = 0;
   private readonly freeFeet = new THREE.Vector3(1e9, 0, 0);
+  private readonly stillFeet = new THREE.Vector3(1e9, 0, 0);
+  /** Where she was put back to while she stood still: she rests there until she goes or something moves her. */
+  private readonly restAt = new THREE.Vector3(1e9, 0, 0);
+  private readonly liftedTo = new THREE.Vector3(1e9, 0, 0);
 
   /**
    * She takes something that lies `height` metres above her feet: her own pickup clip, kneeling for what lies low. Returns
@@ -2191,6 +2195,7 @@ export class OnFootMode implements IControlMode {
     this.feetPos.addScaledVector(this.velocity, dt);
     this.stepBody();
     this.giveWay();
+    const resting = wasGrounded && !flying && Math.hypot(this.velocity.x, this.velocity.z) < 0.05 && Math.hypot(this.feetPos.x - this._before.x, this.feetPos.z - this._before.z) < 0.002;
     this.collisionWorld.resolveCapsule(
       this.feetPos,
       this.velocity,
@@ -2202,9 +2207,23 @@ export class OnFootMode implements IControlMode {
     );
     this.grounded = this._capsuleResult.grounded;
     const steep = !flying && this.checkSlope(wasGrounded, dt);
+    // Put back between two rocks she was pushed out bit by bit and put back again, for ever (Grotto 476, 73, 286: a metre a step). Standing still there, she stays.
+    if (resting && !steep && this.grounded && this.restAt.distanceToSquared(this._before) < 1e-6 && this.restAt.distanceToSquared(this.feetPos) < 0.01) this.feetPos.copy(this.restAt);
+    else if (resting && !steep && this.grounded && this.feetPos.y > this._before.y + 0.001) {
+      // On some edges she sinks 3 mm a step and is lifted 2 cm again: lifted twice to the very same place (a lift never does that), she rests there.
+      if (this.liftedTo.distanceToSquared(this.feetPos) < 1e-6) this.restAt.copy(this.feetPos);
+      this.liftedTo.copy(this.feetPos);
+    }
     const face = this.collisionWorld.passed(this._before, this.feetPos, CAPSULE_RADIUS, this.tall);
     if (!face) {
       if (this.collisionWorld.standsFree(this.feetPos, CAPSULE_RADIUS, this.tall)) this.freeFeet.copy(this.feetPos);
+      if (this.collisionWorld.standsFree(this.feetPos, CAPSULE_RADIUS, this.tall, 0.004)) this.stillFeet.copy(this.feetPos);
+    } else if (this.stillFeet.distanceToSquared(this._before) < 1 && this.collisionWorld.standsFree(this.stillFeet, CAPSULE_RADIUS, this.tall, 0.004)) {
+      // First to where nothing pushed her at all: put back into a wedge that pushes her 2 cm a step she went round in it for ever (Wartok Canyons 438, 58, 261).
+      this.heldBack += 1;
+      this.velocity.addScaledVector(face, -Math.min(0, this.velocity.dot(face)));
+      this.feetPos.copy(this.stillFeet);
+      if (resting) this.restAt.copy(this.feetPos);
     } else if (this.freeFeet.distanceToSquared(this._before) < 1 && this.collisionWorld.standsFree(this.freeFeet, CAPSULE_RADIUS, this.tall)) {
       // No step ends beyond a face of the world: she is back where her body last stood free, and what drove her against the face is gone. (Without such a
       // place, set down inside a thing or shut in by a door, she gets out as before.)
@@ -2212,6 +2231,7 @@ export class OnFootMode implements IControlMode {
       const into = this.velocity.dot(face);
       if (into < 0) this.velocity.addScaledVector(face, -into);
       this.feetPos.copy(this.freeFeet);
+      if (resting) this.restAt.copy(this.feetPos);
     }
     if (this.travel?.air) {
       // Touching ground ends a cartwheel or flip, but not in its first 0.3 s (0x10060fc0).

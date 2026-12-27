@@ -84,12 +84,13 @@
     const tlist = Object.values(opts.targets ?? {});
     const hit = tlist.map(() => false);
     const untilReached = opts.untilReached ?? true;
+    const near = opts.near ?? 1.5; // how near counts as there; less (0.6) where a thin wall stands between start and goal
     while (head < queue.length && seen.size < maxNodes) {
       const p = queue[head++];
       if (untilReached && tlist.length) {
         for (let i = 0; i < tlist.length; i++) {
           const t = tlist[i];
-          if (!hit[i] && Math.hypot(p.x - t[0], p.z - t[2]) + Math.abs(p.y - t[1]) * 0.5 < 1.5) hit[i] = true;
+          if (!hit[i] && Math.hypot(p.x - t[0], p.z - t[2]) + Math.abs(p.y - t[1]) * 0.5 < near) hit[i] = true;
         }
         if (hit.every(Boolean)) break;
       }
@@ -174,7 +175,7 @@
         .map((c) => c.toArray().map((x) => +x.toFixed(2)));
       const swims = route.some((c) => c.swim);
       const jumps = route.filter((c) => c.jump).map((c) => c.toArray().map((x) => +x.toFixed(2)));
-      out.reached[name] = { reached: bd < 1.5, nearest: best ? best.toArray().map((x) => +x.toFixed(2)) : null, dist: +bd.toFixed(2), route: thin, swims, jumps };
+      out.reached[name] = { reached: bd < near, nearest: best ? best.toArray().map((x) => +x.toFixed(2)) : null, dist: +bd.toFixed(2), route: thin, swims, jumps };
     }
     window.__reachWalkOut = out;
     return out;

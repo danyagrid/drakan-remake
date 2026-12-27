@@ -2,7 +2,7 @@
 
 - Newest release (owner's PC only): `drakan_remake_v0.1.0-pre-alpha_b19` from export v41, built 27 Dec 2026. Opened from file:// in Firefox (new game by clicks, globe seen) and Edge (menu, music, difficulty, first scene, Wartok Canyons): no errors. Whole-game run done: played by script to the credits, no new fault; two checks were stale and are corrected. The APK was built, not started.
 - New in b19 (guide 4.98): crouched and rolling body as low as in the original (way out of the spiders' cave), bow and arms seen in the view along the bow, no slide after landing, rain and snow only under open sky (export v41, optional `open`). The globe's pictures are painted on canvases now (stayed away in the owner's Firefox; not reproduced; the owner sees the globe since).
-- New in b17 (guide 4.96): bow held drawn, Arokh solid and square to slopes, song and noise in saves, sounds of the surroundings rebuilt (`placed.js`), no false shine, no drifting, creatures get up before they act.
+- Since b19, in the source only (guide 4.99): Rynn rests between rocks and on edges instead of trembling; 261 low openings of 11 levels searched, none blocked by ours. New in b17 (guide 4.96): bow held drawn, Arokh solid and square to slopes, song and noise in saves, sounds of the surroundings rebuilt (`placed.js`), no false shine, no drifting, creatures get up before they act.
 - New from the original: enemy dragons, Arokh by himself, his landing, giants throw, ice, shields, blows only where and when they touch, swings by direction and weapon speed, hit sounds by material.
 - Owner's answers built: Easy, Normal, Hard by the original's rule (health 75%, 100%, 128%) and Impossible (190%), asked at New Game; kickboxing guard with empty hands; waterfalls and swimming.
 - Owner's reports: all answered (newest five: `PLANS_AND_FIXES`, seventh round, in b18); not seen again: 39, 40, Rynn not falling at death.
@@ -11,7 +11,7 @@
 - New in it, from the original: scavengers eat, queen's and succubus's attacks, the view along the bow, bleeding, Arokh at caves, bricks that fall one by one. 208 fields our code never names were looked through (guide 4.84).
 - Regression: each fault has a check that fails on b17 and passes now (random play in rooms: the cellar, Alwarren and Grotto 0 on the build with the guard; the other levels were 0 on the build just before it). The whole-game run was done on b19's code (197 runs): `WORK_LOG_REMAKE_GUIDE.txt`, end.
 - Tests: `pipeline/tools/scenecheck/` (`regress.js`, `routes.js`, `onfloor.js`, `hanging.js`, `nerves.js`, `dropped.js`, `wholegame.js`, `strikes.js`, `landing.js`, `scenepops.js`, `scenelifts.js`, `blasts.js`, `treestand.js`, `whoflees.js`, `headless.mjs`).
-- Rules with addresses: `pipeline/ORIGINAL_ENGINE_NOTES.md`, `pipeline/ORIGINAL_SCRIPTS_REFERENCE.md`; the way there: guide sections 4.38 to 4.97.
+- Rules with addresses: `pipeline/ORIGINAL_ENGINE_NOTES.md`, `pipeline/ORIGINAL_SCRIPTS_REFERENCE.md`; the way there: guide sections 4.38 to 4.99.
 - For a rewrite: `pipeline/handbook/REWRITE_HANDBOOK.txt`, `REWRITE_INVENTORY.txt`. New developers: `pipeline/START_HERE.md`.
 - Export v35: `logic.json` has every rotation (left out before when zero: death zones and passage pieces lay crosswise); the engine mends older exports.
 - Contract: optional additions up to export v41 (`layers[].open`, `extras.flow`, a light's `pulse`, `rotation` and `scale` of sound objects) at the end of `ASSET_CONTRACT.md`.

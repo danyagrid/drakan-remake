@@ -877,3 +877,4 @@ Rules and addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, seventh round"
 ### Her height and the view along the bow (27 Dec 2026, eighth round)
 
 Rules and addresses: ORIGINAL_ENGINE_NOTES.md, rows "27 Dec 2026, eighth round"; guide 4.98. Engine: `rynnBody.ts`, `OnFootMode.stepBody`, `atTheString`, `AnimationSystem.aimAlong`.
+Evening of 27 Dec 2026: no script changed. Weapons room of Wartok Canyons (240, 55, 884): axe, two swords, bow and key are reached standing; the low opening there runs under furniture.

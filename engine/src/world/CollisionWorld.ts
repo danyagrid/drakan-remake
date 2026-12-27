@@ -605,11 +605,11 @@ export class CollisionWorld {
     return null;
   }
 
-  /** Whether a body stands free there: nothing would push it further than 2 cm. */
-  standsFree(feet: THREE.Vector3, radius: number, height: number): boolean {
+  /** Whether a body stands free there: nothing would push it further than 2 cm (or `most`). */
+  standsFree(feet: THREE.Vector3, radius: number, height: number, most = 0.02): boolean {
     this._candidateFeet.copy(feet);
     this.depenetrateCapsule(this._candidateFeet, null, radius, height, MAX_SOLVE_ITERATIONS, this._stepSolveResult);
-    return this._candidateFeet.distanceToSquared(feet) < 0.0004;
+    return this._candidateFeet.distanceToSquared(feet) < most * most;
   }
 
   private depenetrateCapsule(

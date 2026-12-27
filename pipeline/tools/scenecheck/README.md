@@ -209,3 +209,9 @@ Added 26 Dec 2026:
 - `footing.js`: `__footing([[x, y, z]])`: Arokh on slopes, claws against the ground.
   Rynn. `__lowRoof()`: Arokh lands by himself under low rock, not under open sky.
 - `stops.js`: `__stops()`: seconds until she stands after the key is let go (0.2), running, walking, sideways, after a jump.
+- `tremble.js`: `__tremble([[x, y, z]], { trace })`, `__trembleAt([x, y, z], half width, step)`: does she come to rest in tight places (eight sides, on foot and crouched)?
+- `lowways.js` (`goto.js`, `strides.js`): `__lowWays({ box, grid, secs, more, walk })`: every low opening of a level between places where she can stand; she walks each, both ways.
+- `lowjudge.js` (`reachwalk.js`, `strides.js`): `__lowQuick(ways, { secs, skip })`: does a low body get through at all, and does she? `__lowWhy(quick.stuck)`: slope, rays and body height where she stops. `__lowJudge(ways)`: ways round and what lies behind (slow).
+- `edgefall.js`: `__edgeFall([x, y, z])`: can she fall out of the world there? `__airWay([x, y, z], { goal, grid })`: is there an open way through the air? `dropin.js`: `__dropIn([[x, y, z]])`: a fall in real play, with her state.
+- `liftride.js`: `__liftRide()`: she stands on every lift while it goes: jerks, height over it.
+- `reachwalk.js`: new option `near` (default 1.5 m): how near counts as reached.

@@ -656,3 +656,11 @@ WHOLE-GAME RUN ON b19'S CODE, 27 Dec 2026 (later10.txt, 197 checks; the computer
 - "Does not start" (every scene without a camera, among them Succubus Lair alc, Volcano 370 and 381, Grotto 58): they have no camera; they run during play (LiveScenes.ts) and are NOT compared by asdrawn.js.
 - Two runs give no value, as always (bld_wartok_canyons, bld_islands: no breakable boulders there).
 Lesson: a stale check can fail without a fault, and can also pass without meaning. When a rule is removed, look for the checks that measured it.
+27 Dec 2026, evening. "Do both": the wedge in Wartok Canyons and the low passages of all levels.
+- OnFootMode.ts: stillFeet (a place where nothing pushes, 4 mm) comes before freeFeet (2 cm); restAt: put back while standing still, she rests. CollisionWorld.standsFree has a fourth argument, `most`.
+- liftedTo: lifted twice to the same place on an edge, she rests there too.
+- Builds d53 (first rule), d54 (restAt), d55 (edges). Port 5253 to 5255; b19 = d52 on 5252, b18 = d48 on 5248.
+- lowways.js, lowjudge.js, tremble.js, edgefall.js, dropin.js, liftride.js new; reachwalk.js has `near`.
+- Runs that gave nothing or were wrong and were repeated: succubus lair (a door left the list of solids during the search; then time limits, done in parts); the judgement with `near` 1.5; two lists stopped by me when the tool proved wrong; tremble.js counted falls and slides, then one that had come to rest.
+- Movement checks on d55: random play in five levels 0 ways through walls; guard, jump, turning, stopping, solid Arokh, spiders' cave, under lifts, on lifts: as before.
+Not run again: the whole-game run (done on b19 this morning); this change touches only her standing still between rocks.

@@ -1,0 +1,7 @@
+// 27 Dec 2026: what happens to her when she drops there from the air, in real play (the game's own loop, no script steps)?
+//   await __dropIn([[x, y, z], ...], { secs: 14 }) -> per place: where she lands, whether she walks off the edge afterwards, health and mode at the end, lowest height
+window.__dropIn = async (places, o = {}) => {
+  const e = window.__engine, F = e.onFootMode, I = F.input, sl = (ms) => new Promise((r) => setTimeout(r, ms)), out = []; e.combatSystem.invulnerable = false;
+  for (const p of places) { F.feetPos.set(...p); F.prevFeetPos.copy(F.feetPos); F.velocity.set(0, 0, 0); F.freeFeet?.set(1e9, 0, 0); F.stillFeet?.set(1e9, 0, 0); I.keysDown.clear(); await sl(2500); const land = F.feetPos.toArray().map((q) => +q.toFixed(1)); let low = land[1]; const log = []; F.cameraYaw = o.yaw ?? Math.PI / 2; I.keysDown.add('KeyW'); for (let i = 0; i < (o.secs ?? 14) * 2; i++) { await sl(500); low = Math.min(low, F.feetPos.y); if (i % 4 === 0) log.push([+F.feetPos.y.toFixed(0), 'top ' + F.topOfFall.toFixed(0), 'v ' + F.velocity.y.toFixed(0), F.fatalFall ? 'fatal' : '', F.dead ? 'dead' : '', F.inWater ? 'water' : '', F.slideState ? 'slide' : '', F.airborne ?? '', F.floorBelow() ? 'floor below at ' + (F._stepHit.hit ? F._stepHit.point.y.toFixed(0) : 'water ' + e.worldManager.waterSurfaceAt(F.feetPos.x, F.feetPos.z, F.feetPos.y)) : 'no floor'].join()); } I.keysDown.clear(); out.push({ p, land, low: +low.toFixed(1), log, end: F.feetPos.toArray().map((q) => +q.toFixed(1)) }); }
+  return out;
+};

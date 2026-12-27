@@ -1286,3 +1286,14 @@ Also built: creatures get up from sitting or sleeping with their own clips befor
 Settled too: "Pivot Point" (nothing to build). OPEN FOR THE OWNER: echo in caves (the original had it on sound cards with EAX). Not looked for: whether the original limits how many sounds play at once. Ours, not the original's: 0.6 s looking round after getting up; a creature that fights Arokh does not walk round him. Results: 169 runs on the build before the last two changes, no page errors; one fault found (Arokh's take-off) and mended, one check mended, 2 runs without a value as always. After that, by the owner's wish, only what was touched: take-off, Arokh and dragons again; sounds on 11 levels; saves; whole game (Normal, by script) 81 of 81 steps with credits on the final build.
 
 UPDATE 27 Dec 2026, evening: the whole-game run and the missing scenes are done on b19's code; no new fault (WORK_LOG, end). Open: the wedge of low rock in Wartok Canyons (438, 58, 261); low ways in the other levels, not searched one by one; scenes without a camera are not compared frame by frame.
+### The wedge and the low passages (27 Dec 2026, evening)
+
+Owner: "Do both"
+
+| Task | Result |
+|---|---|
+| Rock wedge in Wartok Canyons (438, 58, 261) | FIXED: she stands still there. Check tremble.js: b19 trembles, new build 0 of 600 |
+| The same elsewhere | Grotto (476, 73, 286): the same fault, FIXED. Five rock edges in Volcano, Wartok Canyons and Succubus Lair where she bobbed by 2 cm: FIXED |
+| Low passages in the other levels | 261 openings in 11 levels searched and walked: none that a body fits through is blocked by ours |
+
+Not in release b19; in the source since this evening. Open: scenes without a camera are not compared frame by frame; the APK was never started on a phone; why the owner's Firefox drops pictures made from blob addresses.

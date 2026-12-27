@@ -231,3 +231,122 @@ Do you see the red globe with the claw there?
 [02:32:08] The globe is fixed, then. Now I'm building b19 with the new export:
 
 [02:33:21] b19 is built. I'm opening it as you do, by file, in Firefox and Edge:
+
+[02:35:40] Good, the globe is fixed, and **release b19 is ready**. To play it, double-click `pipeline/dist/drakan_remake_v0.1.0-pre-alpha_b19/index.html`.
+
+It includes everything from this round: the way out of the spider cave, the visible bow, the globe, no sliding after a landing, and no rain in the caves.
+
+I opened b19 by file, the way you do:
+- **Firefox:** I started a new game with clicks, and the globe is there with the claw and the red ball.
+- **Edge:** the menu, music, difficulty choice, first scene and Wartok Canyons all work without errors.
+
+I built the Android app too, but haven't tested it on a phone. The notes are updated and pushed.
+
+**The whole-game run is going now:** 197 checks, two at a time, at low priority. It takes six hours at most, probably less. If your game stutters while it runs, tell me and I'll pause it. When it's done, I'll compare the results with the earlier ones, fix any new faults and report back.
+
+Still open are the narrow rock wedge in Wartok Canyons where Rynn trembles, and the search for low passages in the other levels.
+
+[16:20:05] The whole-game run is finished. Comparing its results with the earlier ones:
+
+[16:20:23] Three failures to look into: `ot_grotto`, `ot_wartok_canyons` and one timing. The 8 scene checks run again in smaller parts:
+
+[16:20:35] A real one: "Rynn stands after 0.67 s" instead of the 0.2 s from the original. That's the stopping code I changed in this round, so I'm looking there first:
+
+[16:22:26] Every entry moves someone by 0 m, so nobody is lifted, but a check that lists zeros with a 1.2 m threshold is broken somewhere. Finding out where:
+
+[16:25:15] The computer is fully loaded, and three long scenes in one go don't fit into 4 minutes. I'm restarting these runs with one scene per page and more time:
+
+[16:25:27] Now clearing leftovers of my own test pages, picked out by their test folder, and starting again: the three repeats first, then the scenes one by one.
+
+[16:27:59] In real play she stops after exactly 0.2 s, also after a jump, so the game was right and the check was wrong. The timing passes again too. Meanwhile, I'm going through the other differences by size:
+
+[16:28:10] The whole-game run is done, and so far it shows **no new faults in the game**. A few long scenes are still missing.
+
+- **Playthrough:** the scripted run gets from the first level to the credits, with no errors.
+- **The other checks:** 189 of 197 finished. Three of those failed, and none was a game fault:
+  - **Two checks of how fast Rynn stops:** the test itself was wrong. Measured with simulated key presses in both levels, she stops after 0.2 s, as in the original. I've corrected the test; the repeat passes in Wartok Canyons and is still running in the Grotto.
+  - **One speed measurement:** it was slow once, and normal when I repeated it.
+- **An outdated check:** one scene check was still measuring a rule I removed in b18. I've corrected that too.
+
+**Still missing:** 8 long scene comparisons, covering 21 scenes in the Succubus Lair, the Volcano and Wartok Canyons, each in the old and the new version. They ran out of time, partly because the computer was asleep from about 02:45 to 15:20. I'm now running them one scene at a time.
+
+When they're done, I'll fix anything they show, then add the results to the logs and push. b19 stays as it is unless they turn up a fault. If the computer goes to sleep again, the run pauses and will probably need repeating.
+
+[16:40:40] Seven got no result: they all failed exactly two minutes apart, on one of the two test slots, so that slot was blocked. The game wasn't involved. Freeing the slot and repeating just those:
+
+[16:41:46] Every scene that plays is clean. But ten "do not start" in the check, and I don't want to wave that through. Do they start in the game?
+
+[16:44:28] The whole-game run on b19 is finished, and it found **no new faults in the game**. b19 stays as it is, and the results are in the logs and pushed.
+
+- **Playthrough:** the scripted run gets from the Ruined Village to the credits, with every step passed and no errors.
+- **Scenes:** I ran the missing ones one at a time. In the ones with a camera, nobody hops, slides or sinks any more.
+- **Not compared:** scenes without a camera, such as moving platforms or Arokh flying past. They happen while you play, and this check can't start them.
+- **Failed checks:** none of the failures came from the game. Two checks were wrong or outdated and are now corrected. The rest came from the overloaded or sleeping computer, and passed when repeated.
+
+I also added a new check for how fast Rynn stops: 0.2 s when running, walking, going sideways or after a jump, as in the original.
+
+**Still open**
+1. **Rock wedge in Wartok Canyons:** Rynn trembles there and pokes a few centimetres into the rock, but doesn't get through.
+2. **Low passages in other levels:** the spider cave was blocked because Rynn's crouched body was too tall. That's fixed everywhere, but I haven't checked whether every other low passage can now be used.
+
+Should I do these two next?
+
+[18:13:49] A check for this trembling: place her in a tight spot, push her in from eight sides, let go and see whether she comes to rest. First at the wedge itself:
+
+[18:17:06] The scan is very fast, but it **missed the hole I know about** (into the nest). It isn't trustworthy yet: that wall is thinner than my 0.6 m grid. Trying a finer one:
+
+[18:18:34] Now it's reliable: it finds the spider hole by itself, b18 gets stuck there and the new version gets through. I'm also adding openings that are barely wide enough for her, then running all levels:
+
+[18:22:10] One search failed because moving parts (doors, lifts) change the list of solid objects while it runs. Fixing that and repeating the level:
+
+[18:24:04] Promising: of Alwarren's 15 blocked spots, 14 have a normal way round. Finishing the other levels:
+
+[18:29:25] The route tries are running. I'll look at the repeated level and what has finished so far.
+
+[18:31:03] The repeat of the succubus level never ran (the file still holds the old error). I'm queueing it again, plus the Ruined Village spots reachable only when low and the ones that were cut off.
+
+[18:32:59] The two largest levels run first, so nothing is back yet. I'll use the time to see how the logs end, so I can write the new entries.
+
+[18:36:00] The old route list gives unreliable answers now, so I'm stopping it and what's queued behind it (all mine).
+
+[18:36:03] Cleaning up only my leftover pages. Then I test the judge on the known spider hole, which must come out as "crouched, walked".
+
+[18:42:03] Much better: with the strict check, 8 of Alwarren's 15 places have a real way round, and one low way walks fine. One is left where the route finder gets through crouched but she doesn't (614, 103, 751). About 25 minutes of runs remain; I'll carry on when they're done.
+
+[19:29:35] The name prefix `lr_` is already used by older results. I'm checking before the next step writes over anything:
+
+[19:29:39] No clash: the old ones carry a port number. Continuing, with the slow succubus level queued in parts:
+
+[19:31:28] Nearly every leg is rock too steep to stand on, so no passage. Five places aren't explained by that; looking at them closely:
+
+[19:42:46] She falls forever there: at 1000 m below the ground she's still falling and doesn't die. The game does have a rule for bottomless falls, but it doesn't trigger here. Finding out why:
+
+[19:45:38] I'll stop it now, then: that frees the computer for the last checks.
+
+[19:46:58] All places are now covered. Adding up the totals, and looking at the three Wartok Canyons legs still open:
+
+[19:47:25] One leg deserves a closer look: in Wartok Canyons (244, 55, 881) an axe lies behind the low opening. I'm checking whether she can get to it, alongside the trembling checks.
+
+[19:47:36] That's a weapons room: the low opening runs under furniture, and the axe hangs in the room itself. I'll confirm that after the trembling run. Meanwhile, writing the logs:
+
+[19:51:49] The corrected check separates cleanly at the wedge: b19 trembles, the new build doesn't. While the levels run, I'm writing the logs (results of the level run go in once they're there).
+
+[19:56:18] Builds cleanly. Switching everything to the new build: the trembling at all low places in all levels, plus the movement checks once more, since the body step changed.
+
+[19:57:43] The wedge and the Grotto spot are both fixed. The Alwarren ledge follows some other pattern, so here are its last steps:
+
+[20:00:05] Now the logs, while the rest runs:
+
+[20:01:36] Waiting for the remaining movement checks.
+
+[20:05:28] Nearly all clear. Five small ones are left to look at (movements of 3 mm to 6 cm a step), one level part ran out of time, and Alwarren needs the corrected check. All queued:
+
+[20:07:34] The movement checks match so far (the only difference is the number of random steps played). Waiting for the last ones and the traces:
+
+[20:13:42] All seven are at rest now. One final round on this last build: the wedge, Grotto, lifts (because of the new rule), all movement checks and the levels that had flagged places.
+
+[20:15:22] The final round is running (about 15 minutes). When it's in, I fill in the logs, build, commit, push and stop everything.
+
+[20:21:13] All clean. One gap before I write it down: that lift check stands her *under* lifts, not on them. My new resting rule matters when she rides one, so a quick check of that, new against b19:
+
+[20:22:53] She rides lifts smoothly, exactly as before. (The Islands lift has no floor in its middle, so I couldn't test that one this way.) Now logs, build, commit and push:
