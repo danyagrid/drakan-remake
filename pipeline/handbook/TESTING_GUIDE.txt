@@ -1123,3 +1123,8 @@ Rules added 26 Dec 2026, third part, after "regressions are CLEARLY NOT being de
 23n. Look at the PICTURE of the interface, not only at computed styles: a part can be there and stay empty (globe.js). 23l. After each landing: 0.25 s later she goes where she faces (solid.js). 23m. The interface after a REAL start by clicks, not only at ?level= (start_look.mjs).
 23k. Rain and snow: opensky.js in every level with weather: none in caves, there outside.
 23j. The interface is looked at in a second browser too (firefox_look.mjs) and in the finished release (release_look.mjs).
+
+27 Dec 2026, after the whole-game run:
+23o. When a rule of ours is removed or renamed, search the checks for the value it left (scenelifts.js read one that was gone and listed everyone).
+23p. A check that calls one inner function must set what the steps before it would have set, or measure through whole steps (stops.js instead of a bare call).
+23q. Long scenes: one scene per page. Several pages failing exactly two minutes apart are a held test port, not a fault. Keep the computer from sleeping during a long run.

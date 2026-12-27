@@ -208,3 +208,4 @@ Added 26 Dec 2026:
 - `lifts.js`: `__lifts({ part: 'lifts' | 'boxes' })`: under every lift and in every death box.
 - `footing.js`: `__footing([[x, y, z]])`: Arokh on slopes, claws against the ground.
   Rynn. `__lowRoof()`: Arokh lands by himself under low rock, not under open sky.
+- `stops.js`: `__stops()`: seconds until she stands after the key is let go (0.2), running, walking, sideways, after a jump.

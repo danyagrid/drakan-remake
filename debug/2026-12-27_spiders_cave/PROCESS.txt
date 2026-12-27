@@ -12,3 +12,12 @@ Owner: "Rynn's red globe" / "Firefox" (with a picture: dark disc and number, no 
 6. OPEN. Wedge of low rock in Wartok Canyons (438, 58, 261). Low ways in other levels not searched. Whole-game run. No release has these fixes yet.
 
 UPDATE 27 Dec 2026, after the round: the owner looked in the same Firefox (local server) and wrote "Yes, I see it": the globe painted on canvases is seen there. So the style sheet backgrounds from blob addresses were what stayed away; why that Firefox leaves them out is still unknown. Release b19 (export v41) has everything of this round; opened from file:// in Firefox (new game by clicks, globe in the picture) and in Edge (menu, music, difficulty, first scene, a level): no errors. The whole-game run is still to do.
+
+WHOLE-GAME RUN ON b19'S CODE, 27 Dec 2026 (later10.txt, 197 checks; the computer slept from 02:44 to 15:19): the scripted game from the Ruined Village to the credits, every step good, no page errors. No new fault of the game found. What failed, and why:
+- others.js, "Rynn stands after 0.67 s" (Grotto, Wartok Canyons): the check's fault. It calls her pace code without the step that remembers where she faced; when she was in the air just then, the rate was set anew in every step. Corrected. New check stops.js measures through whole steps: 0.20 s running, walking, sideways and after a jump, in both levels.
+- lastopen.js, slowest step 26.2 ms once; repeated 9.1 ms: load of the computer.
+- scenelifts.js listed people lifted by 0 m: the rule it measured was removed in b18, the value no longer exists. Corrected; it finds nothing now by design, asdrawn.js measures what the player sees.
+- Eight lots of scenes ran out of time (several long scenes in one page, computer at full load and asleep in between): repeated one scene per page. Every scene that plays: no hop, slide or sinking in the new version. Seven pages of the repeat never opened (a test port was still held): repeated.
+- "Does not start" (every scene without a camera, among them Succubus Lair alc, Volcano 370 and 381, Grotto 58): they have no camera; they run during play (LiveScenes.ts) and are NOT compared by asdrawn.js.
+- Two runs give no value, as always (bld_wartok_canyons, bld_islands: no breakable boulders there).
+Lesson: a stale check can fail without a fault, and can also pass without meaning. When a rule is removed, look for the checks that measured it.
