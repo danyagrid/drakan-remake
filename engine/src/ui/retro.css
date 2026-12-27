@@ -178,14 +178,13 @@ body.retro .hud-health-orb {
 }
 
 /* The claw and glass sit on top of the liquid. */
-body.retro .hud-health-orb::after {
-  content: '';
+body.retro .hud-orb-claw {
   position: absolute;
   inset: 0;
   z-index: 2;
-  background: var(--retro-claw) 0 -260px / 512px 512px no-repeat;
+  width: 192px;
+  height: 180px;
   pointer-events: none;
-  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.8));
 }
 
 /* The original's own rule (dragon.rfl 0x10133300 to 0x10133700), here at double size: the red ball of picture 1015 lies in two halves of 35 x 62 at the
@@ -209,23 +208,16 @@ body.retro .hud-health-orb-fill {
   transform: scaleX(-1);
 }
 
-body.retro .hud-health-orb-fill::before,
-body.retro .hud-health-orb-fill::after {
-  content: '';
-  position: absolute;
-  top: auto;
-  right: auto;
-  bottom: 0;
-  left: 0;
-  width: 68px; /* 34 columns: the picture ends there */
-  height: 124px;
-  background: var(--retro-red) -188px -130px / 256px 256px repeat;
+body.retro .hud-health-orb-fill::before {
+  display: none;
 }
 
-body.retro .hud-health-orb-fill::after {
-  left: 68px;
-  width: 70px;
-  background-position: 0 0;
+body.retro .hud-orb-red {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 138px;
+  height: 124px;
 }
 
 body.retro .hud-health-orb-sheen {
@@ -522,4 +514,4 @@ body.in-scene #hud-root {
 .options-words { width: 100%; box-sizing: border-box; padding: 10px 12px; font: inherit; color: #f3e4bf; background: rgba(0, 0, 0, 0.55); border: 1px solid #8a6a34; border-radius: 4px; }
 
 /* The original's aiming mark while Arokh is ridden (picture 0x1031, as large as on its 640 x 480 screen). */
-.arokh-mark { position: fixed; left: 0; top: 0; width: calc(100vh * 32 / 480); height: calc(100vh * 32 / 480); background: var(--retro-mark, none) center / 100% 100% no-repeat; image-rendering: pixelated; pointer-events: none; }
+.arokh-mark { position: fixed; left: 0; top: 0; width: calc(100vh * 32 / 480); height: calc(100vh * 32 / 480); image-rendering: pixelated; pointer-events: none; }

@@ -71,6 +71,8 @@ function writePose(bones: readonly THREE.Object3D[], from: Float32Array): void {
 
 const _bq = new THREE.Quaternion();
 const _bq2 = new THREE.Quaternion();
+const _aimFrom = new THREE.Vector3();
+const _aimTo = new THREE.Vector3();
 const _identity = new THREE.Quaternion();
 
 interface ActorAnimEntry {
@@ -141,6 +143,9 @@ interface Look {
   entry: ActorAnimEntry;
   torso: THREE.Object3D | null;
   neck: THREE.Object3D | null;
+  /** What turned the arrow into the view last, in the space of the torso's parent. */
+  turn: THREE.Quaternion;
+  aimed: boolean;
   saved: [THREE.Quaternion, THREE.Quaternion];
   bent: boolean;
   pitch: number;
@@ -841,7 +846,7 @@ export class AnimationSystem {
     let look = this.looks.get(id);
     if (!look) {
       const find = (name: string): THREE.Object3D | null => entry.root.getObjectByName(name) ?? null;
-      this.looks.set(id, (look = { entry, torso: find(TORSO_JOINT), neck: find('j_04_neck'), saved: [new THREE.Quaternion(), new THREE.Quaternion()], bent: false, pitch: 0, eased: 0, bow: null, action: null, at: 0, rate: 0, fresh: 0 }));
+      this.looks.set(id, (look = { entry, torso: find(TORSO_JOINT), neck: find('j_04_neck'), turn: new THREE.Quaternion(), aimed: false, saved: [new THREE.Quaternion(), new THREE.Quaternion()], bent: false, pitch: 0, eased: 0, bow: null, action: null, at: 0, rate: 0, fresh: 0 }));
     }
     if (look.entry !== entry) {
       this.looks.delete(id);
@@ -861,6 +866,38 @@ export class AnimationSystem {
     look.at = 0;
     look.action.time = 0;
     look.action.timeScale = look.rate;
+  }
+
+  /** Whether the bow is drawn and still (not just being loaded again). */
+  holdsDrawn(id: string): boolean {
+    const look = this.looks.get(id);
+    return !!look?.action && look.rate === 0;
+  }
+
+  /**
+   * In the view along the bow: her torso turns until the line from the string hand to the bow hand points along `dir` (a unit vector). `share` 0 to 1.
+   * Undone before the clips are mixed again, like the rest of her look.
+   */
+  aimAlong(id: string, string: THREE.Object3D, bow: THREE.Object3D, dir: THREE.Vector3, share: number): void {
+    const look = this.looks.get(id), torso = look?.torso;
+    if (!look || !torso?.parent) return;
+    if (!look.bent) {
+      look.saved[0].copy(torso.quaternion);
+      if (look.neck) look.saved[1].copy(look.neck.quaternion);
+      look.bent = true;
+    }
+    if (this.holdsDrawn(id)) {
+      torso.updateWorldMatrix(true, true);
+      _aimFrom.setFromMatrixPosition(string.matrixWorld);
+      _aimTo.setFromMatrixPosition(bow.matrixWorld).sub(_aimFrom);
+      if (_aimTo.lengthSq() < 1e-4) return;
+      torso.parent.getWorldQuaternion(_bq2);
+      look.turn.setFromUnitVectors(_aimTo.normalize(), dir).multiply(_bq2).premultiply(_bq2.invert());
+    }
+    if (look.aimed && !this.holdsDrawn(id)) return; // (the clips stand still: turned already)
+    look.aimed = true;
+    torso.quaternion.premultiply(_bq.identity().slerp(look.turn, share));
+    torso.updateWorldMatrix(false, true);
   }
 
   private holdBow(look: Look, bow: { clip: string; moving: boolean } | null): void {
@@ -905,6 +942,7 @@ export class AnimationSystem {
   private unbend(look: Look): void {
     if (!look.bent) return;
     look.bent = false;
+    look.aimed = false;
     look.torso?.quaternion.copy(look.saved[0]);
     look.neck?.quaternion.copy(look.saved[1]);
   }

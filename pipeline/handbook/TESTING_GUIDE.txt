@@ -1116,3 +1116,10 @@ Rules added 26 Dec 2026, third part, after "regressions are CLEARLY NOT being de
 23c. A check says how much it looked at. "0 wrong" with 0 seen is no pass.
 23d. A formula with 1/x is tried with x near 0 (rest on a slope: 3.7 m through the roof).
 23e. The same line may stand twice: search for it before calling a fault mended, and run the counter-check before writing the cause down.
+23f. "No way out": walk every leg with her own movement on foot, waddling, rolling and jumping (strides.js, hops.js); spidercave.js is the pattern. A search that cannot crouch proves nothing about low places.
+23g. After a change of her body, crouch or rolls: spidercave.js, wallpass.js, moves, guard, footing. Under a low rock let the crouch key go: she must stay down and get out again.
+23h. The bow is LOOKED AT in every pose (bowlook.js: share of the picture the bow covers, degrees between arrow and view, picture sheet), not only its numbers.
+23i. An expected value names its source (address, field, clip). Without one the check only repeats our own idea: bowview.js asked for a hidden bow.
+23n. Look at the PICTURE of the interface, not only at computed styles: a part can be there and stay empty (globe.js). 23l. After each landing: 0.25 s later she goes where she faces (solid.js). 23m. The interface after a REAL start by clicks, not only at ?level= (start_look.mjs).
+23k. Rain and snow: opensky.js in every level with weather: none in caves, there outside.
+23j. The interface is looked at in a second browser too (firefox_look.mjs) and in the finished release (release_look.mjs).

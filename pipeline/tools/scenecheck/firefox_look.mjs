@@ -1,0 +1,20 @@
+// The game in Firefox (WebDriver BiDi, own empty profile): pictures and answers to small questions.
+//   node firefox_look.mjs --firefox <firefox.exe> --profile <empty folder of ours> --url <address> --out <folder> --steps <json: [[name, js, wait ms], ...]> [--size 1280,720] [--prefs file.json] [--clip 300,220] [--port 9777] [--shown]
+import { spawn } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+const a = Object.fromEntries(process.argv.slice(2).join(' ').split('--').filter(Boolean).map((p) => { const i = p.indexOf(' '); return i < 0 ? [p, true] : [p.slice(0, i), p.slice(i + 1).trim() || true]; }));
+const sl = (ms) => new Promise((r) => setTimeout(r, ms)), port = +(a.port ?? 9777), [w, h] = String(a.size ?? '1280,720').split(',').map(Number); mkdirSync(a.profile, { recursive: true }); mkdirSync(a.out, { recursive: true });
+writeFileSync(resolve(a.profile, 'user.js'), ['browser.shell.checkDefaultBrowser', 'datareporting.policy.dataSubmissionEnabled', 'toolkit.telemetry.enabled', 'app.update.enabled', 'browser.aboutwelcome.enabled', 'browser.startup.homepage_override.mstone'].map((k) => `user_pref("${k}", ${k.endsWith('mstone') ? '"ignore"' : false});`).join('\n') + '\nuser_pref("media.autoplay.default", 0);\nuser_pref("webgl.force-enabled", true);\nuser_pref("webgl.disable-fail-if-major-performance-caveat", true);\n');
+if (a.prefs) writeFileSync(resolve(a.profile, 'user.js'), readFileSync(resolve(a.profile, 'user.js'), 'utf8') + '\n' + Object.entries(JSON.parse(readFileSync(a.prefs, 'utf8'))).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n') + '\n'); // --prefs <json>: settings of a player's Firefox to try
+const child = spawn(a.firefox, [...(a.shown ? [] : ['--headless']), '--no-remote', '--profile', resolve(a.profile), `--remote-debugging-port=${port}`, `--width=${w}`, `--height=${h}`, 'about:blank'], { stdio: 'ignore', env: { ...process.env, MOZ_HEADLESS_WIDTH: String(w), MOZ_HEADLESS_HEIGHT: String(h) } });
+let ws; for (let i = 0; i < 60 && !ws; i++) { await sl(500); ws = await new Promise((r) => { const s = new WebSocket(`ws://127.0.0.1:${port}/session`); s.onopen = () => r(s); s.onerror = () => r(null); }); }
+if (!ws) { child.kill(); console.log('no answer from Firefox'); process.exit(1); }
+let id = 0; const wait = new Map(), log = []; ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { wait.get(d.id)?.(d); wait.delete(d.id); } else if (d.method === 'log.entryAdded' && d.params.level === 'error') log.push(String(d.params.text).slice(0, 200)); };
+const ask = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+try {
+  const s = await ask('session.new', { capabilities: {} }); console.log(s.result?.capabilities?.browserName, s.result?.capabilities?.browserVersion); await ask('session.subscribe', { events: ['log.entryAdded'] });
+  const context = (await ask('browsingContext.getTree')).result.contexts[0].context; await ask('browsingContext.setViewport', { context, viewport: { width: w, height: h } }); await ask('browsingContext.navigate', { context, url: a.url, wait: 'complete' });
+  for (const [name, js, ms] of JSON.parse(readFileSync(a.steps, 'utf8'))) { const r = await ask('script.evaluate', { expression: js || '1', target: { context }, awaitPromise: true, userActivation: true }); if (ms) await sl(ms); const p = await ask('browsingContext.captureScreenshot', { context, ...(a.clip ? { clip: { type: 'box', x: 0, y: 0, width: +a.clip.split(',')[0], height: +a.clip.split(',')[1] } } : {}) }); if (p.result) writeFileSync(resolve(a.out, `${name}.png`), Buffer.from(p.result.data, 'base64')); console.log(name, JSON.stringify(r.result?.result?.value ?? r.result?.exceptionDetails?.text ?? r).slice(0, 700)); }
+  console.log('errors', JSON.stringify([...new Set(log)].slice(0, 8)));
+} finally { try { await Promise.race([ask('browser.close'), sl(2000)]); } catch { /* closed */ } child.kill(); process.exit(0); }

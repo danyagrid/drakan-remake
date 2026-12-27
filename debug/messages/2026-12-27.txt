@@ -15,3 +15,191 @@ Assistant messages of 2026-12-27, in order.
 [00:22:43] **b18 is built.** Opening it the way you do, straight from the file, and writing the logs at the same time:
 
 [00:24:13] b18 opens from the file with menu, music, first scene and Wartok Canyons, no errors. Now the logs, then commit and push.
+
+[00:29:43] **Release b18 is ready, with all five of your bugs fixed.** Open `index.html` in `pipeline/dist/drakan_remake_v0.1.0-pre-alpha_b18`. The Android app is in the same folder; I built it but haven't started it.
+
+| Your report | Cause | Now |
+|---|---|---|
+| Big wartok glides | His legs ran at an average pace instead of matching his path | His planted foot slid at up to 4.6 m/s, now 0.5 m/s or less |
+| Victim goes under the floor, others jump | We had added our own floor rule to scenes; the original has none | Rule removed; most jumps and slides in the scenes I compared are gone |
+| W+D jumps to the left | The repeating animation crept sideways, then snapped back | 31 jumps in 8 seconds before, none now |
+| Through the cellar wall when jumping | A slope rule pushed her up through the low ceiling | 29 breakthroughs before, none now |
+
+**Did the tests find more?** Yes, and these are fixed too:
+- **Scenes:** there were similar jumps in the end scene (6.4 m), Islands, Grotto and Riftworld.
+- **Walls:** Alwarren and Grotto each had one more spot you could get through.
+
+**Still open**
+- **Full test:** b18 opens from the file with menu, music, first scene and Wartok Canyons, without errors. The run through the whole game isn't done. It has just started in the background with the scenes I hadn't compared yet, and takes about two hours. It can make the game stutter while you play; tell me if I should pause it.
+- **144 Hz:** I tested this by calculation, not on a real 144 Hz screen.
+- **Small leftovers:** Arokh still shifts sideways by about 0.4 m twice in one Volcano scene, and Rynn jumps 0.6 m up and 1.2 m sideways once in the scene where Arokh awakens. That second jump was there before too.
+- **One difference from the original:** in the first scene, one running wartok climbs into the air in the original. I keep him on the ground because you had complained about flying wartoks.
+
+When you asked me to stop the tests, they kept running for about eight more minutes and slowed the build down. That was my mistake; I then stopped them properly.
+
+The logs and test guide are updated, and everything is pushed to `main`. b17 is now on drive E:, and export v37 is being moved there.
+
+[00:29:57] No response requested.
+
+[00:33:23] I'll start by reproducing all three in b18's code. The run through the whole game keeps going, but my checks for these go first.
+
+[00:33:54] The spider cave, with a door at (90, 31, 159). But all four runs of the big test so far ended with an error, so I'm checking that first:
+
+[00:34:38] Nothing is broken there: the computer is overloaded, so those runs hit their time limit. I'll pause the big run while I work on your three reports; it can restart afterwards.
+
+[00:37:18] In the numbers the globe is there and visible. So I'll look at it with real eyes, with the bow in her hand:
+
+[00:37:25] The Long Bow lies right there in the spider cave, and there's no model file of its own for it. Following that:
+
+[00:37:52] The globe shows here at the start. So something in the course of play makes it disappear. Now to the spider cave with the bow:
+
+[00:40:02] The page stopped answering the moment she took the bow. It could be the hidden pane, or a real hang. Trying the same in my own hidden browser, with pictures:
+
+[00:41:44] The picture came out entirely white. Is that my camera code or the game itself? Same spot, unarmed first, then with the bow:
+
+[00:42:45] Found one: held normally, the bow is visible (it was my camera that made the white picture). But on a **right-click, looking along the bow, the bow is gone**. What does the original do there?
+
+[00:43:06] The original has a camera state of its own for the bow (state 6). I need two things from it: what the camera hangs on, and whether her body and bow are still drawn.
+
+[00:43:17] Ours hides all of her in the bow view, the bow included. Now what the original does with her figure and the bow in state 6:
+
+[00:43:43] The bow camera has its own function, 0x1002e850. That's where "GunCam Horz/Vert Distance" gets used:
+
+[00:44:24] Now the health globe. In the running game it's there, so I'll look at it in the **finished release**, opened from the file like you do, at several window sizes. Meanwhile I'll write the bow view.
+
+[00:48:00] Making one contact sheet from those 15 pictures:
+
+[00:48:18] The darkness from step 5 on is my own menu, which didn't close (my key press didn't reach it). Again with real key presses, so the pictures count:
+
+[00:51:18] The cave runs downhill from the door to the pit, on to (15, 10, 209), back up to (31, 21, 217) and out at (74, 21, 230). I'll let Rynn work out whether every part can really be walked:
+
+[00:51:26] A wall "rock_wall_plug" stands at (16, 7.8, 192). It breaks when hit, and behind it is a scimitar. Now the walkability run, and the phone view with a tap:
+
+[00:55:26] The phone view shows the globe too. The walk is too slow in one piece, so I'll do two halves at once, without drawing:
+
+[00:57:18] 9,000 nodes shouldn't take that long. Checking what the checker is waiting for:
+
+[00:57:25] In a narrow cave it tries eight jumps at every wall, and that takes all the time. First without jumps:
+
+[01:01:08] There it is: at **(56, 26, 175) she can go no further, even jumping**. I need a height map of what's below and across from there:
+
+[01:02:34] The rule is built in, then. So why does the pillar stay up? The code and the real thing at the same time:
+
+[01:03:33] **The pillar falls and makes a bridge** when Rynn runs into it. So that part works, at least from this side. Then the dead end must be further on. I'll go through the rest in small sections:
+
+[01:07:08] The floor runs on in the pit, so something upright is blocking the way there. Taking a look at both spots:
+
+[01:07:53] The entrance to the nest is a **low passage under cobwebs**, probably for crouching. The exit seems to lie behind another passage at (60, 17, 236). Measuring how high both are:
+
+[01:08:27] The ring room and the exit corridor are 4 m apart with rock between them. The question is what's there in the original. View from both sides:
+
+[01:08:55] From the south room there's a **clear line** to the exit corridor, so an opening does exist. Its picture:
+
+[01:09:35] Here's the passage: **crates block it at (56, 17, 241)**, with the opening above and behind them. My walker can't smash crates. What are these crates, and what is behind them?
+
+[01:10:09] Now it's clear: at x = 56 there's a smooth wall, and the way continues **above it**, at about 21 m. The crates in front of it are the **stairs up**. Can Rynn climb them in ours?
+
+[01:11:32] The last jump, the hardest, works 48 out of 48 times. In the first two my test simply ran on and overshot the crate; a player lets go of the key when above it. Correcting that:
+
+[01:13:51] There's an upright wall at z = 192 with a hole in it, and I was walking past its centre. Outline of the hole, in 10 cm steps:
+
+[01:14:31] Our own notes say it: the original collides with **spheres attached to her body**. So when she crouches, they go down with her. Checking that against the code, not assuming it:
+
+[01:14:50] I already have a reader for these spheres, from Arokh. Now the same for Rynn, over all her low clips:
+
+[01:14:57] Now the numbers: the highest point of her spheres during each low clip.
+
+[01:15:33] The spheres sit on their own points that are rigidly bound to a joint. That makes it easier:
+
+[01:17:03] Building a trial version and starting right away with the bow view. That's the second report and is independent of this:
+
+[01:22:04] Both hit the time limit because the level took 45 to 60 s to load. Is the computer busy with something else?
+
+[01:24:42] Firefox refuses WebGL without a graphics card here. In my test profile I can force it on:
+
+[01:25:38] Firefox shows the globe properly too. So it must disappear at some point **during play**. What in the code can hide it at all?
+
+[01:27:15] The globe also shows in release b18 under Firefox. One suspicion left: **fullscreen**. If only the game picture goes fullscreen, everything lying over it disappears.
+
+[01:27:42] Fullscreen takes the whole page, so that isn't it either. Last untested cases: dying and coming back, saving and loading, and changing level.
+
+[01:29:00] The globe also survives saving and loading. After death a key I haven't found yet is needed:
+
+[01:32:44] While those run, I'll write the logs. A look at how I built the last round:
+
+[01:33:35] Tests are running. Meanwhile I'll look at something I noticed in passing: it was **raining inside the spider cave**. What does the original do there?
+
+[01:34:08] The rain keeps a **2D grid** around the camera. That looks like a "what lies above" test per column. These two functions will tell:
+
+[01:34:17] Every drop disappears as soon as a flag on the camera (+0x94) is set. And each drop has a test of its own (0x10094a80):
+
+[01:34:26] Found: the original keeps a grid with squares of one layer cell (4 m) around the camera, and **hides the drops in every square that something is above**. What exactly counts as "above"?
+
+[01:36:29] Types are fine. Export v41 runs in the background at low priority so it doesn't slow the tests:
+
+[01:38:23] All the same as before, no regression. While the rest runs, I'm adding the rain finding to the logs and the process report:
+
+[01:40:48] The spider cave has a way out again and the bow is visible, but I can't get the health bar to disappear. The two fixes are already on http://localhost:5191; release b18 doesn't have them. Nothing is committed yet: about 20 regression checks and a new export are still running. The first six checks finished, and the five I've compared match the earlier results.
+
+- **Spider cave, fixed.** The way on leads through a wide hole that is only about 1.1 m high. When Rynn crouched, our game kept her body at full height, so she got stuck there. Her body is now as low as in the original: 1.18 m crouched and even lower in a roll. I tested the route in sections with her own movement, and she gets outside:
+  1. Run into the pillar at the edge so it falls across the gap, then jump onto it and cross.
+  2. Further down, go through the low hole with C + Shift + W (crouched) or C + W (rolling).
+  3. Climb the crates and go out over the wall.
+- **Bow, fixed.** The right-click view hid Rynn together with the bow. As in the original, the camera now sits at her hand on the string, and you see the bow, arrow and arms. The arrow points exactly at the middle of the screen.
+- **Rain in the cave, found along the way.** The original only shows rain and snow over ground marked as open to the sky. That is now built in, but it only works with the new export and I haven't tested it yet.
+- **Health bar, not found.** The red globe at the top left showed up in every test:
+  - in Edge and Firefox, in b18 and in the local version
+  - at several window sizes, and after the menu, map and a scene
+  - after damage, loading a save, and dying and coming back
+
+When the checks finish, I'll update the test guide and logs, then commit and push. The whole-game run is still to do after that.
+
+Which health bar do you mean: Rynn's red globe at the top left, Arokh's bar, or one for enemies (the original has none), and which browser or device do you play on?
+
+[01:41:32] No response requested.
+
+[01:48:14] Export v41 is valid. Serving it with the new build, then checking the rain while the last few checks finish:
+
+[01:51:39] The bow check now confirms it: b18 reports her and the bow as "hidden", the new version as "seen". The shot hits exactly where you aim (0 m off).
+
+The random-play check also turned up a gap in my crouch fix: Rynn could still jump under a low ceiling, putting her head into the rock. I've closed it, and 18 checks are now repeating on the new build, including the first rain test. Once they pass, I'll write up the logs, commit and push.
+
+I still need your answer on the health bar, because it showed up in every test I ran. Which one do you mean: Rynn's red globe at the top left, Arokh's bar, or one for enemies (the original has none), and which browser or device do you play on?
+
+[01:59:56] Thanks, that helps. One thing I notice: I tested the globe in b18 and in my own test copies, but not at the address you play on, http://localhost:5191. That one loads its files differently. Checking exactly there, in both browsers:
+
+[02:04:01] This check stopped too early: it doesn't recognise the running scene, so that FAIL proves nothing yet. I'll look at the picture and make it skip the scenes until she can move.
+
+[02:05:29] Here the globe appears after the scenes. Now I'll look at the picture itself, because "shown" in the page doesn't mean you can see it:
+
+[02:06:13] The `||` in my line clashed with the list's separator. I'm moving that part into the script:
+
+[02:07:42] The globe shows at very low health, on Arokh and after dismounting too. So in everything I could test it's visible. Now the slide after landing, which is real movement code:
+
+[02:08:37] While these run, I'm preparing the remaining log parts: the globe tests, the slide after landing, the status file and the process report.
+
+[02:10:46] I still can't make Rynn's red globe disappear. This time I tested at the address you play on (http://localhost:5191), and it was visible every time:
+
+- opening a level directly, in Edge and Firefox
+- a real start with clicks in Edge at 1920×1080: logos, menu, New Game, difficulty, skipping the scenes
+- in Edge with only 15 health left, while riding Arokh, and after getting off
+
+My test browsers run without a window or a real graphics card, so a fault that only shows on your graphics card wouldn't appear here.
+
+**Also fixed since my last message**
+- **Sliding after a landing:** if Rynn turned in the air, she kept sliding sideways for a second or more after landing. b18 has this fault too. She now changes pace within 0.2 s, as in the original.
+- **Rain in the caves:** the first test shows none in the spider nest and full rain outside. Near the way out you still see some, because the open ground is close. This needs the new export, which http://localhost:5191 doesn't use yet.
+
+The spider cave and bow fixes passed their checks, and I'm repeating the cave check on the final build. The sliding check fails on b18 and passes now. About nine more checks are still running; after that I'll finish the logs and test guide, then commit and push. The whole-game run is still to do, and none of these fixes are in a release yet.
+
+**To find the globe problem, I need two things from you:** which browser do you play in, and can you send a screenshot of the whole game window while the globe is missing?
+
+[02:12:26] Firefox helps. There I've only opened a level directly, never a real start from the menu with clicks, so I'm doing that now with pictures. I use a separate test profile and don't touch your own Firefox profile.
+
+[02:21:41] All six pictures are byte-for-byte the same size, even "half full", so they can't be showing the globe. Looking at one:
+
+[02:21:44] That's the loading screen; my wait was too short. Using the reliable wait from earlier:
+
+[02:23:55] The new globe looks exactly like the old one here, full and half full. I'm adding a check for it, and repeating the two checks whose test page never opened, on the final build:
+
+[02:26:11] The globe check fails on b18 and passes now. The last two checks were cut off by my time limit, so they run on in the background while I write the logs:

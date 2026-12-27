@@ -341,6 +341,7 @@ keyed height.
 - Vertex attribute `_LIGHT` (4 bytes, normalised) on ground, ceilings and fixed objects: colour of the light there and, in the fourth byte, the share of it that
   has a direction (0 to 230). Without it the engine lights the surface by its place.
 - `atmosphere.json` `layers[]`: `cells` [width, height], `heights` and `solid` (base64): the ground of a layer, to find the layer below a moving thing.
+- `atmosphere.json` `layers[]`, optional, since export v41: `open` (base64, a bit per corner, row by row, width + 1 per row): this corner lies open to the sky; rain and snow are seen over such corners only. Left out when a floor has none; when no floor of a level has it, they are seen everywhere.
 - Animations: `extras.swing` (which kind of swing a blow is: across, from above, thrust). Clips `reel_h`, `reel_o`, `reel_big`, `reel_big_h`, `reel_big_o`.
 - Rynn: `swimBackSpeed` (m/s). Goblins: clips `hop_off`, `hop_down`, `shoot`.
 - Effect classes: `reach` (half size per axis, metres), `pictures` (their own texture sheets).

@@ -1231,6 +1231,21 @@ Settled, ours on purpose: her bag holds everything (owner, 23 Dec); necks turn i
 
 Still open: whether the bricks of a blast hurt (ours do). Results: 146 runs on the final build, no page errors, no failed check; whole game (Normal, by script) 81 of 81 steps with credits; ways round a wall 120 of 120 (before: 118; the check now counts a hit past the edge as arrived).
 
+### The spiders' cave, the bow, the health bar (27 Dec 2026, eighth round)
+
+Owner: "wartok canyons, location with spiders: there's no way out / the bow is still invisible / the health bar is still invisible". Guide 4.98; addresses: ORIGINAL_ENGINE_NOTES.md, rows "27 Dec 2026, eighth round".
+
+| Report | Result |
+|---|---|
+| "location with spiders: there's no way out" | FIXED: crouched and rolling her body is low now; the hole into the nest (48 to 52, 5, 192) lets her through both ways. Whole way walked: spidercave.js |
+| "the bow is still invisible" | FIXED: the view along the bow is the original's; bow, arrow and arms are seen (bowlook.js, bowview.js) |
+| found on the way: rain in the caves | FIXED: rain and snow only over ground marked as open to the sky (opensky.js; export v41) |
+| "the health bar is still invisible" | OPEN: not seen in any test (Edge, Firefox, release b18, local); the owner means Rynn's red globe; also shown after a real New Game, at 15 health and on Arokh; in the owner's Firefox its two pictures stay away (owner's picture); now painted on canvases, globe.js; cause in that Firefox unknown, WAITS FOR THE OWNER'S LOOK |
+| found on the way: sideways slide after landing (also in b18) | FIXED: her pace blends in 0.2 s after a fall or roll (solid.js) |
+
+Ours, not the original's: under a low rock she stays crouched when the key is let go. Also mended: armour put on while the camera was in her head left the old body unseen later (not tested on its own).
+Release b18 does NOT have these fixes. Open: low ways in other levels were not searched one by one; the whole-game run (later9.txt). Results: checks that fail on b18 and pass now: spidercave.js (hole into the nest), bowview.js (body hidden along the bow), solid.js (35 degrees of slide after landing, now 0), globe.js, opensky.js (drops drawn in the nest 0 of 197, meadow 185 of 185). bowlook.js with four bows: bow, arrow and arms seen in every pose. The touched older checks (guard, jump, ducking, deaths, bows, footing, W+D, player at 144 Hz) as before; one heavy bow row failed once at 1.57 s between shots and passed when repeated. Random wall play in 10 levels: 0 to 4 places, all seen from below on ladders, one stairway going backwards (gone in the repeat) and OPEN: a wedge of low rock in Wartok Canyons (438, 58, 261), where she trembles and her body stands a few centimetres in the slope; she does not get behind it. The ten levels ran on the build before the last three changes (slide, globe), two of them again on the newest. Whole-game run NOT done yet
+
 ### Five faults at 144 Hz (26 Dec 2026, night, seventh round)
 
 Owner: "the big wartok is still gliding / you can go through the wall in the celler behind the unreachable lever if you jump / WD looking left animation is still stuttery / the victim in the 1 cutscene goes under the floor, / others are jumping / note: 144 hz". Addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, seventh round"; guide 4.97; export v40.

@@ -1,0 +1,12 @@
+THE SPIDERS' CAVE, THE BOW, THE HEALTH GLOBE (27 Dec 2026, eighth round)
+
+Owner: "wartok canyons, location with spiders: there's no way out / the bow is still invisible / the health bar is still invisible"
+Owner: "Rynn's red globe" / "Firefox" (with a picture: dark disc and number, no claw, no red)
+
+1. WAY OUT. The hole into the nest is 1.0 to 1.25 m high; her body stayed 1.65 m when she crouched. Original: spheres on her joints, 1.18 m crouched, 0.3 to 0.7 m in a roll. Built. Way: pillar over the gap (jump on it), C + Shift + W or C + W through the hole, crates, over the wall. Check spidercave.js.
+   A fault of this fix, found by the random play: she could jump under a low rock. Closed.
+2. BOW. The view along the bow hid her whole body, bow included. Now the camera is at the hand on the string. Checks bowview.js, bowlook.js.
+3. GLOBE. Not reproduced: drawn in Edge and Firefox 162, from the server and from release b18 as a file, after a real start by clicks, at 15 health, on Arokh. The owner's picture settled what was missing: the two pictures that were style sheet backgrounds from blob addresses. Painted on canvases now. Whether that cures the owner's Firefox is NOT known until the owner looks.
+4. FOUND ON THE WAY. Rain in caves (mark in the ground's corners, export v41); a slide of over a second after landing (pace kept the rate from before the jump), also in b18.
+5. MISTAKES OF MINE. Tested the globe for a round in the wrong places before asking for a picture: the picture answered in a minute what twenty checks did not. A check that stopped during a scene said FAIL without meaning it. Three checks gave no value because the page did not open; repeated.
+6. OPEN. Wedge of low rock in Wartok Canyons (438, 58, 261). Low ways in other levels not searched. Whole-game run. No release has these fixes yet.

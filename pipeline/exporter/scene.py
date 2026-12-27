@@ -516,7 +516,8 @@ def atmosphere(ex):
 
 def layer_ground(layer):
     """A floor's own heights, so that the engine finds the layer something stands on: corner heights as 16 bit steps between
-    the bounds' lowest and highest, row by row (width + 1 per row), and a bit per cell that is not a hole."""
+    the bounds' lowest and highest, row by row (width + 1 per row), and a bit per cell that is not a hole. "open", when any:
+    a bit per corner that lies open to the sky (0x10094280): rain and snow are seen over those only."""
     if layer.kind != 0:
         return {}
     lo, hi = min(layer.verts), max(layer.verts)
@@ -528,8 +529,15 @@ def layer_ground(layer):
     for i, cell in enumerate(layer.cells):
         if cell.left[0] != 0xFFFF or cell.right[0] != 0xFFFF:
             solid[i >> 3] |= 1 << (i & 7)
-    return {"cells": [layer.width, layer.height], "heights": base64.b64encode(heights.tobytes()).decode("ascii"),
-            "solid": base64.b64encode(bytes(solid)).decode("ascii")}
+    out = {"cells": [layer.width, layer.height], "heights": base64.b64encode(heights.tobytes()).decode("ascii"),
+           "solid": base64.b64encode(bytes(solid)).decode("ascii")}
+    if any(f & 2 for f in layer.vflags):
+        marks = bytearray((len(layer.vflags) + 7) // 8)
+        for i, f in enumerate(layer.vflags):
+            if f & 2:
+                marks[i >> 3] |= 1 << (i & 7)
+        out["open"] = base64.b64encode(bytes(marks)).decode("ascii")
+    return out
 
 
 def read_clip_name(db, ref):

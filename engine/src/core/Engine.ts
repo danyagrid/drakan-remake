@@ -536,7 +536,7 @@ export class Engine {
         this.interactableSystem.damageDestructible(id, Infinity);
       },
       body: () => this.flightMode.isActive() ? this.flightMode.body() : this.combatSystem.isDead() ? null
-        : { feet: this._playerPos, radius: 0.35, height: 1.65 },
+        : { feet: this._playerPos, radius: 0.35, height: this.onFootMode.getBodyHeight() },
       gravity: () => this.onFootMode.getGravity(),
     });
     this.enemyPowers.throwing = this.throwing;
@@ -2025,6 +2025,7 @@ export class Engine {
     this.music.unloadLevel();
     void this.atmosphere.loadLevel(levelId, save ? (save.ambience ? save.song : save.song || null) ?? null : null, save?.ambience ?? null, save ? (save.sounds ?? 'all') : []).then(() => {
       this.placeLight.setLayers(this.atmosphere.layers);
+      this.effects.openSky.setLayers(this.atmosphere.layers);
       const w = this.atmosphere.water;
       if (w) this.rendererManager.setUnderwaterFilter(w.filterColor, w.filterAlpha);
       if (this.activeLevelId === levelId) this.layersRead = this.atmosphere.layers;

@@ -1,3 +1,4 @@
+import { OpenSky } from './OpenSky';
 import * as THREE from 'three';
 import { Ribbon, reachOf } from './Ribbon';
 import { breakApart } from './Pieces';
@@ -418,6 +419,8 @@ export class EffectSystem {
   private density = 1;
   private readonly player = new THREE.Vector3();
   private hasPlayer = false;
+  /** Where the level lies open to the sky: rain and snow are seen there only. */
+  readonly openSky = new OpenSky();
   private readonly eye = new THREE.Vector3();
   private readonly _v = new THREE.Vector3();
   private readonly _d = new THREE.Vector3();
@@ -2168,6 +2171,7 @@ export class EffectSystem {
       if (d > r) continue;
       const a = Math.min(1, (r - d) / edge) * w.amount;
       const s = Math.max(0.002, size + w.drops[i * 4 + 3] * dev);
+      if (!this.openSky.at(this.eye.x + x, this.eye.z + z, this.eye.y)) continue;
       const at = this._v.set(this.eye.x + x, this.eye.y + y, this.eye.z + z);
       if (rain) w.sheet.batch.add(at.x, at.y, at.z, s * 0.25, s, 0, 0, 1, 1, 1, a, 1, 0, -s * 6, 0);
       else w.sheet.batch.add(at.x, at.y, at.z, s, s, 0, 0, 1, 1, 1, a);

@@ -61,7 +61,7 @@ export function createFlightHud(parent: HTMLElement): FlightHudHandle {
   element.append(header, hpRow, fireRow, hint);
   parent.appendChild(element);
 
-  const mark = document.createElement('div');
+  const mark = document.createElement('canvas'); // painted by RetroHud
   mark.className = 'arokh-mark';
   mark.style.display = 'none';
   parent.appendChild(mark);

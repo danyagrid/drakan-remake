@@ -8,8 +8,8 @@ window.__solid = async (o = {}) => {
   e.fixedUpdate = () => {};
   try {
     if (o.part !== 'arokh') for (const [name, held, rate, secs] of [['a quarter turn to the left', ['KeyW'], 5, 0.31], ['a quarter turn to the right', ['KeyW'], -5, 0.31], ['a sharp turn round', ['KeyW'], 12, 0.26], ['slow circles', ['KeyW'], 2, 3], ['swinging the camera', ['KeyW'], 0, 3], ['walking and turning', ['KeyW', 'ShiftLeft'], 5, 0.31]]) {
-      F.feetPos.copy(o.at ? new V(...o.at) : e._playerPos); const yaw = F.cameraYaw; keys(...held); F.velocity.set(0, 0, 0); step(50); let worst = 0, side = new Set(); const col = e.collisionWorld.resolveCapsule; e.collisionWorld.resolveCapsule = function (p, v, ...r) { const kx = p.x, kz = p.z, vx = v.x, vz = v.z, a = col.call(this, p, v, ...r); p.x = kx; p.z = kz; v.x = vx; v.z = vz; return a; };
-      step(Math.round(secs * 60) + 30, (i) => { if (i * DT < secs) F.cameraYaw += (rate || 6 * Math.sin(i * 0.2)) * DT; worst = Math.max(worst, angle()); if (/strafe|back/.test(F.gait)) side.add(F.gait); }); e.collisionWorld.resolveCapsule = col; keys(); F.cameraYaw = yaw;
+      F.feetPos.copy(o.at ? new V(...o.at) : e._playerPos); const yaw = F.cameraYaw; keys(...held); F.velocity.set(0, 0, 0); step(50); let worst = 0, side = new Set(), stood = 99; const col = e.collisionWorld.resolveCapsule; e.collisionWorld.resolveCapsule = function (p, v, ...r) { const kx = p.x, kz = p.z, vx = v.x, vz = v.z, a = col.call(this, p, v, ...r); p.x = kx; p.z = kz; v.x = vx; v.z = vz; return a; };
+      step(Math.round(secs * 60) + 30, (i) => { if (i * DT < secs) F.cameraYaw += (rate || 6 * Math.sin(i * 0.2)) * DT; stood = F.grounded ? stood + 1 : 0; /* in the air she flies on; 0.25 s after landing it is over */ if (stood > 15) worst = Math.max(worst, angle()); if (/strafe|back/.test(F.gait)) side.add(F.gait); }); e.collisionWorld.resolveCapsule = col; keys(); F.cameraYaw = yaw;
       say(worst < 12 && !side.size, `${name}: at most ${worst.toFixed(0)} degrees beside where she faces; sideways clips ${[...side].join(',') || '-'}`);
     }
     if (o.part !== 'drift') {

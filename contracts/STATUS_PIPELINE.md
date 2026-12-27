@@ -1,6 +1,7 @@
-# STATUS_PIPELINE (Claude, 26 Dec 2026)
+# STATUS_PIPELINE (Claude, 27 Dec 2026)
 
 - Newest release (owner's PC only): `drakan_remake_v0.1.0-pre-alpha_b18` from export v40. Release b18 opened from file:// (release_sound.mjs): menu, music, difficulty, first scene, Wartok Canyons, no errors. Whole-game run still to do. The APK was built, not started.
+- Fixed after b18, NOT in a release yet (guide 4.98): crouched and rolling body as low as in the original (way out of the spiders' cave), bow and arms seen in the view along the bow, no slide after landing, rain and snow only under open sky (export v41, optional `open`). The globe's pictures are painted on canvases now (stayed away in the owner's Firefox; not reproduced, waits for the owner's look).
 - New in b17 (guide 4.96): bow held drawn, Arokh solid and square to slopes, song and noise in saves, sounds of the surroundings rebuilt (`placed.js`), no false shine, no drifting, creatures get up before they act.
 - New from the original: enemy dragons, Arokh by himself, his landing, giants throw, ice, shields, blows only where and when they touch, swings by direction and weapon speed, hit sounds by material.
 - Owner's answers built: Easy, Normal, Hard by the original's rule (health 75%, 100%, 128%) and Impossible (190%), asked at New Game; kickboxing guard with empty hands; waterfalls and swimming.
@@ -13,7 +14,7 @@
 - Rules with addresses: `pipeline/ORIGINAL_ENGINE_NOTES.md`, `pipeline/ORIGINAL_SCRIPTS_REFERENCE.md`; the way there: guide sections 4.38 to 4.97.
 - For a rewrite: `pipeline/handbook/REWRITE_HANDBOOK.txt`, `REWRITE_INVENTORY.txt`. New developers: `pipeline/START_HERE.md`.
 - Export v35: `logic.json` has every rotation (left out before when zero: death zones and passage pieces lay crosswise); the engine mends older exports.
-- Contract: optional additions up to export v40 (`extras.flow`, a light's `pulse`, `rotation` and `scale` of sound objects) at the end of `ASSET_CONTRACT.md`.
+- Contract: optional additions up to export v41 (`layers[].open`, `extras.flow`, a light's `pulse`, `rotation` and `scale` of sound objects) at the end of `ASSET_CONTRACT.md`.
 - New in it: traps, falling trees, pace, heads, blasts, detours, Arokh's landing (guide 4.92, `settled.js`); shots, panic, push blocks (4.93, `shots.js`); burning wood and limbs, thrown axe, what blasts throw, walking up to things, creatures' distance and steep land (4.94, `loose.js`); planned ways of creatures, fire on Rynn, rocks, take-off (4.95, `lastopen.js`). More: end of `PLANS_AND_FIXES`.
 - Edits in `engine/src/render/` were allowed by the owner.
 - Not tested: a real phone, sounds by ear, whole levels by hand. Owner to decide: echo in caves (the original had it on EAX cards). Next: owner's answers in `OWNER_TODOS.md`.

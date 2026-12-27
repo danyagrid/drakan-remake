@@ -1,4 +1,4 @@
-import { CAPSULE_HEIGHT, CAPSULE_RADIUS, MAX_STEP_HEIGHT } from './rynnBody';
+import { CAPSULE_HEIGHT, CAPSULE_RADIUS, CROUCHED_HEIGHT, LOWEST_HEIGHT, MAX_STEP_HEIGHT, ROLL_HEIGHTS, TO_CROUCH_S } from './rynnBody';
 import * as THREE from 'three';
 import { applySkin } from '../../render/Skins';
 import { findLadder, LADDER_HANG_DISTANCE, type LadderContact, type LadderDef } from '../../gameplay/Ladders';
@@ -87,9 +87,11 @@ const CAM_MIN_DIST = 0.12;
 const CAM_ROOM = 0.2;
 /** Nearer than this the camera is in her head: she is not drawn. */
 const CAM_HIDES_HER = 0.42;
-/** Her eyes above her feet, and how long the view takes to get there and back (ours; the original's camera changes at its own spin speed). */
-const EYE_HEIGHT = 1.62;
+/** How long the view takes to the bow and back (ours; the original's camera changes at its own spin speed). */
 const EYE_VIEW_S = 0.25;
+/** The picture along the bow is taken from the hand at the string, this far ahead and up (0x1002e850). */
+const AT_STRING_AHEAD = 30 / 512;
+const AT_STRING_UP = 40 / 512;
 /** How fast she comes round to the mouse after a move of her own (1/s). */
 const YAW_CATCH_UP = 16;
 /** ... and never faster than this (rad/s). */
@@ -204,6 +206,13 @@ export class OnFootMode implements IControlMode {
   private rollPace = 0;
   private rollClip = '';
   private rollFor = 0;
+  private rollSecs = 0;
+  /** How high her body reaches now: crouched and rolling she is lower. */
+  private tall = CAPSULE_HEIGHT;
+  /** Something right over her keeps her down although the key is let go. */
+  private keptLow = false;
+  private readonly _roomAt = new THREE.Vector3();
+  private readonly _above: RaycastHit = { hit: false, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
   /**
    * A move whose clip carries her along its own way: cartwheel, flip (through the air), special attack, ladder ends.
    * `fix`: what is missing at the end of the way to the place she has to reach (spread over the move).
@@ -289,10 +298,10 @@ export class OnFootMode implements IControlMode {
    */
   private giveWay(): void {
     if (!this.creatures || this.dead || this.noClip) return;
-    this.dragonBody?.(this.feetPos, CAPSULE_RADIUS, CAPSULE_HEIGHT);
+    this.dragonBody?.(this.feetPos, CAPSULE_RADIUS, this.tall);
     for (const c of this.creatures()) {
       if (c.state === 'dead') continue;
-      if (this.feetPos.y > c.position.y + c.capsuleHeight * 0.9 || this.feetPos.y + CAPSULE_HEIGHT < c.position.y) continue;
+      if (this.feetPos.y > c.position.y + c.capsuleHeight * 0.9 || this.feetPos.y + this.tall < c.position.y) continue;
       const near = CAPSULE_RADIUS + c.capsuleRadius * (c.capsuleHeight > 4 ? 0.5 : 0.8);
       let dx = this.feetPos.x - c.position.x, dz = this.feetPos.z - c.position.z;
       const far = Math.hypot(dx, dz);
@@ -533,10 +542,12 @@ export class OnFootMode implements IControlMode {
       child.frustumCulled = false;
     });
     this.avatarBody?.removeFromParent();
+    this.avatarBody?.traverse((o) => o.layers.set(0)); // (put on again later it was not seen)
     this.avatarBody = gltf.scene;
     this.findFeet(gltf.scene);
     applySkin(gltf.scene, 'rynn', this.skin);
     this.bodyPivot.add(gltf.scene);
+    if (this.inHead) gltf.scene.traverse((o) => o.layers.set(1));
     this.handNode = gltf.scene.getObjectByName('weapon_r') ?? null;
     this.leftHandNode = gltf.scene.getObjectByName('weapon_l') ?? null;
     if (this.heldWeapon && this.heldWeaponId) this.handFor(this.heldWeaponId)?.add(this.heldWeapon);
@@ -869,6 +880,7 @@ export class OnFootMode implements IControlMode {
     this.grounded = this._ladderHit.hit && Math.abs(this._ladderHit.point.y - this.feetPos.y) < 0.05;
     this.swimming = false;
     this.submerged = false;
+    this.tall = LOWEST_HEIGHT; // up at once where there is room (a game may be saved under a low rock)
     this.inWater = false;
     this.wasInWater = false;
     this.oxygen = this.maxOxygen;
@@ -1106,6 +1118,7 @@ export class OnFootMode implements IControlMode {
     this.dodgeDir.set((move.x * Math.cos(yaw) + move.z * Math.sin(yaw)) / far, 0, (-move.x * Math.sin(yaw) + move.z * Math.cos(yaw)) / far);
     this.dodgeTimer = move.seconds;
     this.rollPace = far / move.seconds;
+    this.rollSecs = move.seconds;
     this.rollClip = clip;
     this.rollFor = 0;
     this.animationSystem.playMove('player', clip, move.seconds);
@@ -1144,6 +1157,9 @@ export class OnFootMode implements IControlMode {
     this.crouchFor += dt;
     if (this.attackTimer > 0 && this.swinging && down && !this.travel && this.dodgeTimer <= 0 && (this.wantRight !== 0 || this.wantForward !== 0)) this.breakOff();
     if (this.dodgeTimer > 0 || this.travel || this.attackTimer > 0) return;
+    // (under a low rock she stays down; what the original does there is not known)
+    this.keptLow = !down && this.grounded && !this.dead && !this.roomAbove(CAPSULE_HEIGHT);
+    if (this.keptLow) return;
     if (!down) {
       this.crouched = false;
       if (this.grounded && !this.dead && !this.blocking) this.animationSystem.playMove('player', 'to_crouch', undefined, true, 0);
@@ -1153,6 +1169,54 @@ export class OnFootMode implements IControlMode {
       const clip = this.wantRight > 0 ? 'tumble_r' : this.wantRight < 0 ? 'tumble_l' : this.wantForward > 0 ? 'dodge' : 'tumble_back';
       const move = this.moveData(clip);
       if (move) this.startRoll(clip, move);
+    }
+  }
+
+  getBodyHeight(): number {
+    return this.tall;
+  }
+
+  /** How far up from her feet it is free, at most `height`: over her middle and a little to each side. */
+  private freeAbove(height: number): number {
+    let free = height;
+    for (const [x, z] of [[0, 0], [0.2, 0], [-0.2, 0], [0, 0.2], [0, -0.2]]) {
+      this._roomAt.set(this.feetPos.x + x, this.feetPos.y + 0.6, this.feetPos.z + z);
+      this.collisionWorld.raycast(this._roomAt, UP, height - 0.6, this._above);
+      if (this._above.hit) free = Math.min(free, 0.6 + this._above.distance);
+    }
+    return free;
+  }
+
+  private roomAbove(height: number): boolean {
+    return this.freeAbove(height) >= height;
+  }
+
+  /** Her body follows her pose: down at once, up again only where there is room. */
+  private stepBody(): void {
+    let wanted = CAPSULE_HEIGHT;
+    const roll = this.dodgeTimer > 0 ? ROLL_HEIGHTS[this.rollClip] : undefined;
+    if (roll) {
+      const at = Math.min(1, this.rollFor / Math.max(0.1, this.rollSecs)) * (roll.length - 1), k = Math.min(roll.length - 2, Math.floor(at));
+      wanted = roll[k] + (roll[k + 1] - roll[k]) * (at - k);
+    } else if (this.crouched) {
+      wanted = CAPSULE_HEIGHT + (CROUCHED_HEIGHT - CAPSULE_HEIGHT) * Math.min(1, this.crouchFor / TO_CROUCH_S);
+    }
+    wanted = Math.max(LOWEST_HEIGHT, Math.min(CAPSULE_HEIGHT, wanted));
+    if (wanted <= this.tall) {
+      this.tall = wanted;
+      return;
+    }
+    const free = this.freeAbove(wanted);
+    this.tall = Math.max(this.tall, Math.min(wanted, free - 0.02));
+    if (free >= wanted) {
+      this.tall = wanted;
+      return;
+    }
+    // Knocked or set upright under a low rock: she goes on crouched.
+    if (!this.crouched && this.dodgeTimer <= 0 && this.grounded && !this.dead && !this.inWater && !this.travel) {
+      this.crouched = true;
+      this.keptLow = true;
+      this.crouchFor = 1;
     }
   }
 
@@ -1436,7 +1500,7 @@ export class OnFootMode implements IControlMode {
         if (at && !at.steep) p.set(x, at.y, z);
         else p.copy(this._before);
         const vy = this.velocity.y;
-        this.collisionWorld.resolveCapsule(p, this.velocity, CAPSULE_RADIUS, CAPSULE_HEIGHT, 0, true, this._capsuleResult);
+        this.collisionWorld.resolveCapsule(p, this.velocity, CAPSULE_RADIUS, this.tall, 0, true, this._capsuleResult);
         this.velocity.y = Math.min(0, vy);
         this.grounded = true;
         return false;
@@ -1869,7 +1933,8 @@ export class OnFootMode implements IControlMode {
     const tf = targetSpeed <= 0 ? 0 : ahead * f;
     const ts = targetSpeed <= 0 ? 0 : side * r;
     // Her clips carry her, so a change of speed takes as long as one clip needs to blend into the next, starting and stopping (0x10069500).
-    if (tf !== this.paceTo.f || ts !== this.paceTo.s) this.paceTo = { f: tf, s: ts, df: Math.abs(tf - vf) / CLIP_BLEND, ds: Math.abs(ts - vs) / CLIP_BLEND };
+    // The same out of a fall or a roll: what is left of it is gone within that blend (at the rate from before, she slid on sideways for a second after landing).
+    if (this.paceYawLast === null || tf !== this.paceTo.f || ts !== this.paceTo.s) this.paceTo = { f: tf, s: ts, df: Math.abs(tf - vf) / CLIP_BLEND, ds: Math.abs(ts - vs) / CLIP_BLEND };
     const approach = (v: number, t: number, rate: number): number => (v < t ? Math.min(t, v + rate * dt) : Math.max(t, v - rate * dt));
     vf = approach(vf, tf, Math.max(this.paceTo.df, Math.abs(tf) / CLIP_BLEND, 2));
     vs = approach(vs, ts, Math.max(this.paceTo.ds, Math.abs(ts) / CLIP_BLEND, 2));
@@ -2007,6 +2072,7 @@ export class OnFootMode implements IControlMode {
       }
       this.facingYaw = Math.atan2(-this.dodgeDir.x, -this.dodgeDir.z);
       this.rollPace = dodgeSpeed;
+      this.rollSecs = rollTime;
       this.rollClip = 'dodge';
       this.rollFor = 0;
       this.animationSystem.playAction('player', 'dodge', rollTime);
@@ -2044,7 +2110,7 @@ export class OnFootMode implements IControlMode {
         // (she walks up to what she is about to take)
       } else if (this.crouched && this.grounded) {
         // Still, or waddling at the clip's own pace while sneaking (Shift + forward or back, 0x100603b0).
-        const pace = walkHeld && !attacking && !this.blocking && this.crouchFor > 0.25 ? this.wantForward * Math.abs(this.balance.moves?.waddle?.z ?? 0.5) : 0;
+        const pace = (walkHeld || this.keptLow) && !attacking && !this.blocking && this.crouchFor > 0.25 ? this.wantForward * Math.abs(this.balance.moves?.waddle?.z ?? 0.5) : 0;
         if (!attacking && !this.dead) this.followMouse(dt);
         this.velocity.x = -Math.sin(this.facingYaw) * pace;
         this.velocity.z = -Math.cos(this.facingYaw) * pace;
@@ -2077,7 +2143,8 @@ export class OnFootMode implements IControlMode {
     }
 
     // Out of a swing or the guard too: back + jump while blocking is the flip backward. A stagger or picking up holds her.
-    const mayJump = this.takeOff <= 0 && this.jumpBufferTimer > 0 && this.coyoteTimer > 0 && this.dodgeTimer <= 0 && (this.attackTimer <= 0 ? !this.travel : this.swinging);
+    const mayJump = this.takeOff <= 0 && this.jumpBufferTimer > 0 && this.coyoteTimer > 0 && this.dodgeTimer <= 0 && (this.attackTimer <= 0 ? !this.travel : this.swinging)
+      && (this.tall >= CAPSULE_HEIGHT || this.roomAbove(CAPSULE_HEIGHT)); // (not from under a low rock)
     if (mayJump && this.tryAcrobatics(walkHeld)) {
       this.coyoteTimer = 0;
       this.jumpBufferTimer = 0;
@@ -2122,22 +2189,23 @@ export class OnFootMode implements IControlMode {
     const impactSpeed = this.velocity.length();
     this._before.copy(this.feetPos);
     this.feetPos.addScaledVector(this.velocity, dt);
+    this.stepBody();
     this.giveWay();
     this.collisionWorld.resolveCapsule(
       this.feetPos,
       this.velocity,
       CAPSULE_RADIUS,
-      CAPSULE_HEIGHT,
+      this.tall,
       MAX_STEP_HEIGHT,
       stairGrounded || this.slideState,
       this._capsuleResult,
     );
     this.grounded = this._capsuleResult.grounded;
     const steep = !flying && this.checkSlope(wasGrounded, dt);
-    const face = this.collisionWorld.passed(this._before, this.feetPos, CAPSULE_RADIUS, CAPSULE_HEIGHT);
+    const face = this.collisionWorld.passed(this._before, this.feetPos, CAPSULE_RADIUS, this.tall);
     if (!face) {
-      if (this.collisionWorld.standsFree(this.feetPos, CAPSULE_RADIUS, CAPSULE_HEIGHT)) this.freeFeet.copy(this.feetPos);
-    } else if (this.freeFeet.distanceToSquared(this._before) < 1 && this.collisionWorld.standsFree(this.freeFeet, CAPSULE_RADIUS, CAPSULE_HEIGHT)) {
+      if (this.collisionWorld.standsFree(this.feetPos, CAPSULE_RADIUS, this.tall)) this.freeFeet.copy(this.feetPos);
+    } else if (this.freeFeet.distanceToSquared(this._before) < 1 && this.collisionWorld.standsFree(this.freeFeet, CAPSULE_RADIUS, this.tall)) {
       // No step ends beyond a face of the world: she is back where her body last stood free, and what drove her against the face is gone. (Without such a
       // place, set down inside a thing or shut in by a door, she gets out as before.)
       this.heldBack += 1;
@@ -2722,6 +2790,36 @@ export class OnFootMode implements IControlMode {
     return k;
   }
 
+  /**
+   * Where the picture is taken along the bow (dragon.rfl 0x1002e850): at the hand that holds the string, 30 wu ahead along the arrow and 40 wu up. Nothing
+   * of her is hidden there: bow, arrow and arms are seen before her. While she takes the next arrow the place stays (ours: what the original does then is
+   * not known).
+   */
+  private atTheString(eye: number, frameDt: number): THREE.Vector3 {
+    const { handNode: string, leftHandNode: bow } = this;
+    this._eyeAt.set(this._interpFeet.x, this._interpFeet.y, this._interpFeet.z);
+    if (string && bow) {
+      this.avatarGroup.updateWorldMatrix(true, true);
+      this.animationSystem.aimAlong('player', string, bow, this._sight.copy(this._rayDir).negate(), eye);
+      const yaw = this.avatarGroup.rotation.y;
+      if (this.animationSystem.holdsDrawn('player')) {
+        this._eyeGoal.setFromMatrixPosition(string.matrixWorld).sub(this._interpFeet).applyAxisAngle(this._worldUp, -yaw);
+        // (from the old place to the new one in a moment: loaded again, crouched)
+        if (this.eyeView < 1) this._eyeOff.copy(this._eyeGoal);
+        else this._eyeOff.lerp(this._eyeGoal, 1 - Math.exp(-25 * frameDt));
+      }
+      this._eyeAt.add(this._sight.copy(this._eyeOff).applyAxisAngle(this._worldUp, yaw));
+    }
+    this._eyeAt.addScaledVector(this._rayDir, -AT_STRING_AHEAD);
+    this._eyeAt.y += AT_STRING_UP;
+    return this._eyeAt;
+  }
+
+  private readonly _eyeAt = new THREE.Vector3();
+  private readonly _eyeOff = new THREE.Vector3(0, 1.3, 0);
+  private readonly _eyeGoal = new THREE.Vector3();
+  private readonly _sight = new THREE.Vector3();
+
   /** A scene, a mount, another level: the usual picture at once. */
   endEyeView(): void {
     this.eyeFov = null;
@@ -2775,7 +2873,7 @@ export class OnFootMode implements IControlMode {
     }
 
     // Compute orbital camera position around shoulder pivot with BVH wall-clip raycast.
-    this._pivotPos.set(this._interpFeet.x, this._interpFeet.y + PIVOT_HEIGHT - this.lookDown * LOOK_DOWN_BY + (EYE_HEIGHT - PIVOT_HEIGHT) * eye, this._interpFeet.z);
+    this._pivotPos.set(this._interpFeet.x, this._interpFeet.y + PIVOT_HEIGHT - this.lookDown * LOOK_DOWN_BY , this._interpFeet.z);
     const cosPitch = Math.cos(this.cameraPitch);
     this._idealCamOffset.set(
       Math.sin(this.cameraYaw) * cosPitch * this.targetCamDist,
@@ -2785,7 +2883,7 @@ export class OnFootMode implements IControlMode {
 
     const idealLen = this._idealCamOffset.length();
     this._rayDir.copy(this._idealCamOffset).divideScalar(Math.max(0.001, idealLen));
-    const desiredDist = this.freeWayBack(idealLen) * (1 - eye);
+    const desiredDist = this.freeWayBack(idealLen);
 
     if (desiredDist < this.currentCamDist) {
       this.currentCamDist = desiredDist;
@@ -2793,13 +2891,14 @@ export class OnFootMode implements IControlMode {
       this.currentCamDist += (desiredDist - this.currentCamDist) * Math.min(1, frameDt * 8.0);
     }
 
-    const inHead = this.currentCamDist < CAM_HIDES_HER;
+    const inHead = this.currentCamDist < CAM_HIDES_HER && eye === 0;
     if (inHead !== this.inHead) {
       this.inHead = inHead;
       this.avatarGroup.traverse((o) => o.layers.set(inHead ? 1 : 0));
     }
     this._finalCamPos.copy(this._pivotPos).addScaledVector(this._rayDir, this.currentCamDist);
-    // Along the way back, not to the shoulder: through her eyes both are the same place.
+    if (eye > 0) this._finalCamPos.lerp(this.atTheString(eye, frameDt), eye);
+    // Along the way back, not to the shoulder: along the bow it is another place.
     this._camLookMat.lookAt(this._rayDir, this._noWay, this._worldUp);
     this._targetCamQuat.setFromRotationMatrix(this._camLookMat);
 

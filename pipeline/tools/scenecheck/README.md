@@ -190,6 +190,13 @@ Added 26 Dec 2026:
 - `loose.js`: `__loose()` (any level on foot; a loose rock: mines): what burns, limbs with health, what a blast throws, the axe off rock, walking up to a thing, distance between creatures, creatures on steep land. Fails on the build before it (10 lines).
 - `lastopen.js`: `__lastOpen()` (any level with creatures): ways out of a dead end, no way at all, rocks thrown back, who burns and turns dark, Arokh's room for take-off. Fails on the build before it (8a8ce4c).
 - `poses.js`: `__poses()`: resting, getting up, settling, sleeping with each creature's own clips; fear of Arokh; pulsing lights.
+- `spidercave.js` (`goto.js`, `strides.js`, `hops.js`): `__spiderCave()`: the whole way out of the spiders' cave of Wartok Canyons.
+- `strides.js`: `__strides([[x,y,z], ...])`: Rynn goes from place to place, on foot, else waddling, else rolling. `hops.js`: `__hops([[from, to], ...])`: how many of her jumps land there.
+- `bowlook.js`: `__bowLook({ bow })`: picture sheet and numbers of the view along the bow in every pose.
+- `opensky.js` (`goto.js`): `__openSky([[x,y,z,'name'], ...])`: how many drops are drawn with the camera there.
+- `globe.js`: `__globe()`: red, claw and mark painted, nothing in the HUD from blob addresses. `firefox_look.mjs --prefs <json> --clip 300,220`: settings of a player's Firefox, a corner only.
+- `start_look.mjs`: starts a new game by clicks and tells when and by what the globe is hidden.
+- `release_look.mjs`: pictures of a finished release or an address at several window sizes, with steps. `firefox_look.mjs`: the same idea in Firefox with an own empty profile.
 - `asdrawn.js` (needs `goto.js`): `__asDrawn([ids], { rate: 144 })`: every figure, every picture: under the floor, in the air, hops and slides that we add to the scene's path; `{ feet: 1 }`: how fast the carrying foot slides; `{ raw: 'name', from, to }`: one figure.
 - `wdleft.js` (`moves.js`): `__wdLeft({ keys, turn, seconds })`: her body picture by picture while keys are held and the view turns. `clipdrift.py --bundle <export>`: clips that creep and snap back, without the game.
 - `wallpass.js` (`moves.js`): `__wallAbuse(null | [[x,y,z]], { ms })`: random play in rooms, every face she passes; `__wallPass([[x,y,z]])`: planned jumps at walls. `wallholes.js`: `__wallHoles([[x,y,z]])`: walls that are drawn and not solid.

@@ -873,3 +873,7 @@ Rules and addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, sixth round"; 
 ### Scene figures (26 Dec 2026, seventh round)
 
 Rules and addresses: ORIGINAL_ENGINE_NOTES.md, rows "26 Dec 2026, seventh round"; guide 4.97. Engine: `KeyPath.ts`, `ScenePlayer.moveByClip`; exporter: `characters.close_loop`.
+
+### Her height and the view along the bow (27 Dec 2026, eighth round)
+
+Rules and addresses: ORIGINAL_ENGINE_NOTES.md, rows "27 Dec 2026, eighth round"; guide 4.98. Engine: `rynnBody.ts`, `OnFootMode.stepBody`, `atTheString`, `AnimationSystem.aimAlong`.

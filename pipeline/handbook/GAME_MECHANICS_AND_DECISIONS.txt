@@ -312,3 +312,8 @@ UPDATE 26 Dec 2026, seventh round (owner: "the big wartok is still gliding / you
 - Scenes: nobody is lifted or lowered to the floor any more; the scene's own path counts, with its curves. One exception, for the owner: Heuge Y4 in 1.2a stays on the ground.
 - Rynn never ends a step beyond a wall, floor or roof.
 - Spiders and others with one clip for walking and running go by speed / walking speed.
+
+UPDATE 27 Dec 2026, eighth round (owner: "wartok canyons, location with spiders: there's no way out / the bow is still invisible / the health bar is still invisible"):
+- Crouched Rynn is 1.18 m high, in a roll less still: low holes are passed crouched (C + Shift + W) or rolling (C + W). She stays down where there is no room to stand.
+- Rain and snow are seen only over ground the level's makers marked as open: dry in caves and houses.
+- Right button with a bow: the picture is taken at the hand at the string, along the arrow; bow, arrow and arms are seen. The arrow goes to the middle of the picture.
