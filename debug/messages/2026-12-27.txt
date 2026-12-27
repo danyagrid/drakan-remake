@@ -350,3 +350,28 @@ Should I do these two next?
 [20:21:13] All clean. One gap before I write it down: that lift check stands her *under* lifts, not on them. My new resting rule matters when she rides one, so a quick check of that, new against b19:
 
 [20:22:53] She rides lifts smoothly, exactly as before. (The Islands lift has no floor in its middle, so I couldn't test that one this way.) Now logs, build, commit and push:
+
+[20:24:03] Both are done, and everything is committed and pushed.
+
+**1. Rock wedge in Wartok Canyons: fixed.** Rynn now stands still there instead of trembling and poking into the rock. The fault was already in b18 and b19.
+- **Same fault in Grotto:** she jumped by almost a metre between two rocks. Fixed too.
+- **Smaller one on five rock edges** (Volcano, Wartok Canyons, Succubus Lair): she bobbed up and down by about 2 cm. Also fixed.
+
+**2. Low passages: none is blocked by our game.** I searched all 11 levels and found 261 low openings.
+- She gets through wherever her body fits, crouched (C + Shift + W) or rolling (C + W).
+- The rest are gaps too low for anybody, like under tables and beams, or lead over rock too steep to stand on.
+- **Not covered:** places that would need a jump and a crouch in one go.
+
+**Regressions:** none found. I repeated the checks this change touches: walls in five levels, guard, jump, turning, stopping, the spider cave and lifts. I couldn't test her riding the lift on the Islands. I didn't repeat the whole-game run, because the change only affects her standing still.
+
+**Processes:** the game at http://localhost:5191 and all my test servers and test pages are stopped. Only the tool for reading the original game files is still running; it belongs to this app session, so I left it alone.
+
+The logs and test guide are updated. Release b19 doesn't have these fixes yet.
+
+Should I build release b20 with them?
+
+[20:33:06] C: has only 1.7 GB left. b18 moves to drive E: first (copied, checked, nothing overwritten); b19 stays here.
+
+[20:34:00] b18 is safe on E: (21 files, all identical). Export v38 follows by the same rule, for working room, and then the build:
+
+[20:35:16] Built. Now opening it from the file, as you would, in Edge and Firefox at the same time:

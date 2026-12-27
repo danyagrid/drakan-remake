@@ -1297,3 +1297,5 @@ Owner: "Do both"
 | Low passages in the other levels | 261 openings in 11 levels searched and walked: none that a body fits through is blocked by ours |
 
 Not in release b19; in the source since this evening. Open: scenes without a camera are not compared frame by frame; the APK was never started on a phone; why the owner's Firefox drops pictures made from blob addresses.
+
+UPDATE 27 Dec 2026, night: release b20 built from export v41 (owner: "Build b20"). It has the fixes of the evening: rest between rocks and on edges.

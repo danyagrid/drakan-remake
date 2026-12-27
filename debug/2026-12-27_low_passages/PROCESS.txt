@@ -7,3 +7,5 @@ Owner: "Do both" / "how long will it take yet?" / "if EVERYTHING is done, you sh
 3. THE FIVE THAT LOOKED ODD. Alwarren (614, 103, 751) and (659, 110, 793): she passes, by another line. Alwarren (824, 155, 818): outer rock with an open edge; who falls there dies. Ruined Village (549, 15, 364): my script had set her down past the edge; 0 falls from 26 starts. Wartok Canyons (244, 55, 881): under furniture in the weapons room. Also Ruined Village (545, 37, 308): at the closed inner door of the temple.
 4. MISTAKES OF MINE. Believed a route finder that counts 1.5 m as "there"; let a crouched body jump in it; counted falls as trembling; called a death an endless fall for ten minutes.
 5. NOT CHECKED. Places that need a jump AND a crouch in one go; what the original's Rynn does between those rocks. Release b19 does not have this fix.
+
+UPDATE, night: release b20 has these fixes (owner: "Build b20"). Opened as a file in Edge and Firefox: no errors.

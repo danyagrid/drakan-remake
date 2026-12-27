@@ -664,3 +664,7 @@ Lesson: a stale check can fail without a fault, and can also pass without meanin
 - Runs that gave nothing or were wrong and were repeated: succubus lair (a door left the list of solids during the search; then time limits, done in parts); the judgement with `near` 1.5; two lists stopped by me when the tool proved wrong; tremble.js counted falls and slides, then one that had come to rest.
 - Movement checks on d55: random play in five levels 0 ways through walls; guard, jump, turning, stopping, solid Arokh, spiders' cave, under lifts, on lifts: as before.
 Not run again: the whole-game run (done on b19 this morning); this change touches only her standing still between rocks.
+
+27 Dec 2026, night. Owner: "Build b20". Release b20 from export v41 (2938 files valid, 0 errors), the code of d55.
+- Opened as a file: Edge (first card, menu, music, difficulty, first scene, Wartok Canyons: all ok, no page errors) and Firefox 162 (new game by clicks, picture with the globe, no errors). The APK was built, not started. The whole-game run was not repeated on this code (last on b19's).
+- Room on C: release b18 and export v38 moved to the archive on E:, every file compared; nothing deleted. On C: b19, b20, exports v39 to v41.
